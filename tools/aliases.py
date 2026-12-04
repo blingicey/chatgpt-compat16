@@ -30,6 +30,9 @@ SUBS = [
     ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
     ('SwiftUI.Bindable', 'GPTCompat16.CCBindable'),
     ('WidgetKit.ControlCenter', 'GPTCompat16.CCControlCenter'),
+    ('FinanceKit.FinanceStore', 'GPTCompat16.CCFinanceStore'),
+    ('FinanceKit.AuthorizationStatus', 'GPTCompat16.CCFinanceAuthorizationStatus'),
+    ('MarketplaceKit.AppDistributor', 'GPTCompat16.CCAppDistributor'),
     ('SwiftUI.UITraitBridgedEnvironmentKey', 'GPTCompat16.CCUITraitBridgedEnvironmentKey'),
     ('UIKit.UITrait', 'GPTCompat16.CCUITrait'),
     ('UIKit.UIMutableTraits', 'GPTCompat16.CCUIMutableTraits'),
@@ -37,7 +40,7 @@ SUBS = [
     ('DeveloperToolsSupport.ColorResource', 'GPTCompat16.CCColorResource'),
     ('DeveloperToolsSupport.ImageResource', 'GPTCompat16.CCImageResource'),
 ]
-MODS = r'(WidgetKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
+MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
 
 def norm(d, is_target):
     if not is_target:   # our top-level stand-ins for stdlib free functions

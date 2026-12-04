@@ -9,3 +9,57 @@ public class CCControlCenter {
     public func reloadAllControls() {}
     public func reloadControls(ofKind kind: String) {}
 }
+
+// MARK: - FinanceKit (iOS 17.4)  (aliased: FinanceKit.FinanceStore -> CCFinanceStore,
+//                                          FinanceKit.AuthorizationStatus -> CCFinanceAuthorizationStatus)
+// iOS 16: financial data is never available.
+public enum CCFinanceAuthorizationStatus: Equatable, Sendable {
+    case authorized, denied, notDetermined
+}
+
+public final class CCFinanceStore: @unchecked Sendable {
+    public enum DataType: Sendable { case financialData }
+    public static let shared = CCFinanceStore()
+    init() {}
+    public static func isDataAvailable(_ type: DataType) -> Bool { false }
+    public func authorizationStatus() async throws -> CCFinanceAuthorizationStatus { .denied }
+    public func requestAuthorization() async throws -> CCFinanceAuthorizationStatus { .denied }
+}
+
+// MARK: - MarketplaceKit (iOS 17.4)  (aliased: MarketplaceKit.AppDistributor -> CCAppDistributor)
+public enum CCAppDistributor: Sendable {
+    case appStore
+    case testFlight
+    case marketplace(String)
+    case web
+    case other
+    public static var current: CCAppDistributor { get async throws { .appStore } }
+}
+
+// MARK: - Foundation (iOS 17 / 18)
+
+extension URL {
+    public init?(string: __shared String, encodingInvalidCharacters: Bool) {
+        if let u = URL(string: string) { self = u; return }
+        guard encodingInvalidCharacters,
+              let e = string.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed
+                  .union(.urlPathAllowed).union(.urlQueryAllowed).union(CharacterSet(charactersIn: "#%"))),
+              let u = URL(string: e) else { return nil }
+        self = u
+    }
+}
+
+extension URLComponents {
+    public init?(string: __shared String, encodingInvalidCharacters: Bool) {
+        if let c = URLComponents(string: string) { self = c; return }
+        guard encodingInvalidCharacters, let u = URL(string: string, encodingInvalidCharacters: true),
+              let c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
+        self = c
+    }
+}
+
+extension String {
+    public func data(using encoding: String.Encoding, allowLossyConversion: Bool) -> Data? {
+        (self as NSString).data(using: encoding.rawValue, allowLossyConversion: allowLossyConversion)
+    }
+}
