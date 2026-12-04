@@ -66,6 +66,19 @@ static void cc_dump_ui(void) {
 __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
     if (getenv("SIMULATOR_DEVICE_NAME")) {
+        // experiment: force an environment change (dark -> unspecified) to make SwiftUI re-evaluate bodies
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
+                if ([s isKindOfClass:UIWindowScene.class])
+                    for (UIWindow *w in ((UIWindowScene *)s).windows) w.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+            NSLog(@"[GPTCompat16][ui] forced dark");
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
+                if ([s isKindOfClass:UIWindowScene.class])
+                    for (UIWindow *w in ((UIWindowScene *)s).windows) w.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+            NSLog(@"[GPTCompat16][ui] restored style");
+        });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ cc_dump_ui(); });
     }
 }
