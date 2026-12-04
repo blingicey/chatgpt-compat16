@@ -40,6 +40,9 @@ sleep ${WAIT:-45}
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
+cp "$DATA/tmp/viewdebug.json" $R/ 2>/dev/null
+SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
+[ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
 xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/running.txt
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
   --predicate 'process == "ChatGPT" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "openai")' > $R/log.txt 2>&1
