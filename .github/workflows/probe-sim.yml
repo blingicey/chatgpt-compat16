@@ -1,0 +1,16 @@
+name: probe-sim
+on: workflow_dispatch
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          uname -m; sw_vers
+          ls /Applications | grep -i xcode
+          xcrun simctl list runtimes
+          ls /Library/Developer/CoreSimulator/Volumes 2>/dev/null || true
+          df -h / | tail -1
