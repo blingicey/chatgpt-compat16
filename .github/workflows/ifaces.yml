@@ -1,0 +1,22 @@
+name: dump-ifaces
+on: workflow_dispatch
+jobs:
+  dump:
+    runs-on: macos-15
+    steps:
+      - run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path); mkdir -p out
+          for n in SwiftUI UIKit Foundation Observation DeveloperToolsSupport Charts StoreKit AuthenticationServices \
+                   AppIntents WidgetKit CoreTransferable Symbols _MapKit_SwiftUI MapKit _PhotosUI_SwiftUI PhotosUI \
+                   _AuthenticationServices_SwiftUI _StoreKit_SwiftUI CoreGraphics Accessibility Network MarketplaceKit; do
+            f=$SDK/System/Library/Frameworks/$n.framework/Modules/$n.swiftmodule/arm64e-apple-ios.swiftinterface
+            [ -f "$f" ] && cp "$f" out/$n.swiftinterface
+          done
+          for n in Swift _Concurrency Dispatch Synchronization Observation; do
+            f=$SDK/usr/lib/swift/$n.swiftmodule/arm64e-apple-ios.swiftinterface
+            [ -f "$f" ] && cp "$f" out/lib_$n.swiftinterface
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: ifaces, path: out }
