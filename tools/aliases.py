@@ -29,6 +29,8 @@ def demangle(names):
 SUBS = [
     ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
     ('SwiftUI.Bindable', 'GPTCompat16.CCBindable'),
+    ('DeveloperToolsSupport.ColorResource', 'GPTCompat16.CCColorResource'),
+    ('DeveloperToolsSupport.ImageResource', 'GPTCompat16.CCImageResource'),
 ]
 MODS = r'(SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
 
