@@ -28,6 +28,7 @@ def demangle(names):
 # original type (as demangled)  ->  our stand-in in module GPTCompat16
 SUBS = [
     ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
+    ('SwiftUI.Bindable', 'GPTCompat16.CCBindable'),
 ]
 MODS = r'(SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
 

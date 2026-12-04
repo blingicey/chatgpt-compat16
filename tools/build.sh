@@ -45,6 +45,7 @@ xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
 echo '== link'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/libGPTCompat16.dylib "${OBJS[@]}" $B/stubs.o "${LINK[@]}" \
   -Xlinker -alias_list -Xlinker $B/aliases.txt
+install_name_tool -change /usr/lib/swift/libswiftObservation.dylib @rpath/libswiftObservation.dylib $B/libGPTCompat16.dylib
 echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt
 grep -hE '^[FA]	' data/report_*.txt | cut -f2 | sort -u > $B/want.txt
