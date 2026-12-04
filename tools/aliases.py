@@ -33,6 +33,7 @@ SUBS = [
     ('FinanceKit.FinanceStore', 'GPTCompat16.CCFinanceStore'),
     ('FinanceKit.AuthorizationStatus', 'GPTCompat16.CCFinanceAuthorizationStatus'),
     ('MarketplaceKit.AppDistributor', 'GPTCompat16.CCAppDistributor'),
+    ('StoreKit.Transaction.Reason', 'GPTCompat16.CCTransactionReason'),
     ('SwiftUI.UITraitBridgedEnvironmentKey', 'GPTCompat16.CCUITraitBridgedEnvironmentKey'),
     ('UIKit.UITrait', 'GPTCompat16.CCUITrait'),
     ('UIKit.UIMutableTraits', 'GPTCompat16.CCUIMutableTraits'),
