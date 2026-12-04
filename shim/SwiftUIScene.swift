@@ -48,3 +48,21 @@ extension UIImage {
         self.init(named: resource.name, in: resource.bundle, with: nil)!
     }
 }
+
+// MARK: - UITraitBridgedEnvironmentKey  (aliased: SwiftUI.UITraitBridgedEnvironmentKey -> GPTCompat16.CCUITraitBridgedEnvironmentKey)
+// iOS 16: the value lives only in the SwiftUI environment (no bridging to UIKit traits).
+
+public protocol CCUITraitBridgedEnvironmentKey: EnvironmentKey {
+    static func read(from traitCollection: UITraitCollection) -> Value
+    static func write(to mutableTraits: inout any CCUIMutableTraits, value: Value)
+}
+
+extension EnvironmentValues {
+    fileprivate func ccPlainGet<K: EnvironmentKey>(_ k: K.Type) -> K.Value { self[k] }
+    fileprivate mutating func ccPlainSet<K: EnvironmentKey>(_ k: K.Type, _ v: K.Value) { self[k] = v }
+
+    public subscript<K>(key: K.Type) -> K.Value where K: CCUITraitBridgedEnvironmentKey {
+        get { ccPlainGet(key) }
+        set { ccPlainSet(key, newValue) }
+    }
+}
