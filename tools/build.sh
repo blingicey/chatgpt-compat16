@@ -5,9 +5,10 @@
 #   libGPTCompat16.dylib          — runtime shims + real back-fills + trap stubs for the rest
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-T=arm64-apple-ios16.0
-B=build; mkdir -p $B
+PLATFORM=${PLATFORM:-iphoneos}
+SDK=$(xcrun --sdk $PLATFORM --show-sdk-path)
+T=arm64-apple-ios16.0; [ $PLATFORM = iphonesimulator ] && T=arm64-apple-ios16.0-simulator
+B=build/$PLATFORM; mkdir -p $B
 AVAIL=()
 for v in 5.0 5.1 5.2 5.3 5.4 5.5 5.6 5.7 5.8 5.9 5.10 6.0 6.1 6.2; do
   AVAIL+=(-Xfrontend -define-availability -Xfrontend "SwiftStdlib $v:macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, visionOS 1.0")

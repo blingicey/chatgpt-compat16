@@ -15,6 +15,6 @@ jobs:
         with:
           name: gptcompat16
           path: |
-            build/*.dylib
-            build/missing_exports.txt
-            build/stubs.s
+            build/iphoneos/*.dylib
+            build/iphoneos/missing_exports.txt
+            build/iphoneos/stubs.s

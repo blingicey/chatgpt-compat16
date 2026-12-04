@@ -1,0 +1,51 @@
+#!/bin/bash
+# Patch the decrypted IPA (release asset "orig"), retarget it to the iOS Simulator, run it on an
+# iOS 16.4 simulator and collect: stdout/stderr, unified log, crash reports, missing-API log, screenshot.
+# Needs: build/iphonesimulator/*.dylib (PLATFORM=iphonesimulator tools/build.sh), iOS 16.4 runtime, GH_TOKEN.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+W=work; R=$W/result; rm -rf $W; mkdir -p $R
+gh release download orig -p orig.ipa -D $W || exit 1
+unzip -q $W/orig.ipa -d $W/x
+APP=$W/x/Payload/ChatGPT.app
+rm -rf "$APP/PlugIns" "$APP/Extensions"
+codesign -d --entitlements :- "$APP/ChatGPT" > $W/ent.plist 2>/dev/null || true
+# simulator: drop entitlements that need provisioning
+/usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1 || echo '<plist version="1.0"><dict/></plist>' > $W/ent.plist
+
+for kv in MAIN:ChatGPT CGF:Frameworks/ChatGPT.framework/ChatGPT XPLAT:Frameworks/OpenAIXPlat.framework/OpenAIXPlat \
+          EXP:Frameworks/ExperianIDVerifySDK.framework/ExperianIDVerifySDK \
+          FIN:Frameworks/ChatGPTFinanceExperianImplementation.framework/ChatGPTFinanceExperianImplementation; do
+  k=${kv%%:*}; f="$APP/${kv#*:}"
+  python3 tools/patch_bin.py "$f" "$f.p" data/genuine_$k.tsv data/relocated_$k.tsv | tail -2 && mv "$f.p" "$f"
+done
+cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \
+   build/iphonesimulator/libswiftSynchronization.dylib "$APP/Frameworks/"
+for p in "$APP/Info.plist" "$APP"/Frameworks/*.framework/Info.plist; do
+  plutil -replace MinimumOSVersion -string 16.0 "$p" 2>/dev/null
+  plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$p" 2>/dev/null
+  plutil -replace DTPlatformName -string iphonesimulator "$p" 2>/dev/null
+done
+find "$APP" -type f | while read -r f; do python3 tools/replatform.py "$f"; done > $R/replatform.txt
+find "$APP/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3
+for fw in "$APP"/Frameworks/*.framework; do codesign -f -s - "$fw" 2>&1 | tail -1; done
+codesign -f -s - --entitlements $W/ent.plist "$APP" 2>&1 | tail -2
+
+UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
+xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
+xcrun simctl install $UDID "$APP" 2>&1 | tee $R/install.txt
+START=$(date +%s)
+xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
+sleep ${WAIT:-45}
+xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
+DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
+cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
+xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/running.txt
+xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
+  --predicate 'process == "ChatGPT" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "openai")' > $R/log.txt 2>&1
+grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
+cp ~/Library/Logs/DiagnosticReports/ChatGPT*.ips $R/ 2>/dev/null
+for f in $R/*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
+cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
+true

@@ -1,0 +1,27 @@
+name: sim-run
+on:
+  workflow_dispatch:
+    inputs:
+      wait: { description: 'seconds to let the app run', default: '45' }
+  push:
+    paths: ['shim/**', 'vendor/**', 'tools/**', 'data/**', '.github/workflows/sim.yml']
+jobs:
+  sim:
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WAIT: ${{ github.event.inputs.wait || '45' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - name: iOS 16.4 runtime
+        run: xcrun simctl list runtimes | grep -q iOS-16-4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 2>&1 | tail -2
+      - name: Build (simulator)
+        run: PLATFORM=iphonesimulator bash tools/build.sh 2>&1 | tail -20
+      - name: Run on iOS 16.4 simulator
+        run: bash tools/sim_run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-result
+          path: work/result
