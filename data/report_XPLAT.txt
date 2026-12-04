@@ -1,13 +1,12 @@
 #minos -> 16.0
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
+#+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 37, 'func': 55, 'asyncfp': 0, 'data': 39, 'null': 1, 'weakfunc': 23}
+#imports retargeted: {'reloc': 40, 'func': 53, 'asyncfp': 0, 'data': 38, 'null': 1, 'weakfunc': 23}
 #executor witnesses patched: 2
-#compat targets: F=55 A=0 D=39
-D	_$s12CoreGraphics14CGPathFillRuleO7windingyA2CmFWC
-F	_$s12CoreGraphics14CGPathFillRuleOMa
+#compat targets: F=53 A=0 D=38
 F	_$s5UIKit15UIMutableTraitsPAAE16legibilityWeightSo012UILegibilityE0Vvs
 F	_$s5UIKit15UIMutableTraitsPAAE28preferredContentSizeCategorySo09UIContentfG0avs
 D	_$s5UIKit16UITraitOverridesVAA15UIMutableTraitsAAWP
@@ -64,7 +63,6 @@ D	_$sScf31isSameExclusiveExecutionContext5otherSbx_tFTq
 D	_$sScf7enqueueyys11ExecutorJobVnFTq
 D	_$sScf7enqueueyys3JobVnFTq
 D	_$sSd7SwiftUI10AnimatableAAWP
-F	_$sSo12CGContextRefa12CoreGraphicsE8fillPath5usingyAC14CGPathFillRuleO_tF
 F	_$sSo6UIViewC5UIKitE14traitOverridesAC07UITraitD0Vvg
 F	_$sSo6UIViewC5UIKitE14traitOverridesAC07UITraitD0Vvs
 F	_$sSo6UIViewC5UIKitE23registerForTraitChanges_7handlerSo25UITraitChangeRegistration_pSayAC0H10Definition_pXpG_yx_So0H10CollectionCtctSo0H11EnvironmentRzlF

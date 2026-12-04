@@ -103,8 +103,9 @@ def rows(path):
     return out
 REL = rows(A.relocated); GEN = rows(A.genuine)
 
-need_ovl = {f[2] for f in REL}
-for path in [v for k, v in OVERLAYS.items() if k in need_ovl] + [COMPAT]:
+def rel_path(w): return w if w.startswith('/') else OVERLAYS[w]
+need_rel = sorted({rel_path(f[2]) for f in REL})
+for path in need_rel + [COMPAT]:
     if path in dylibs: continue
     raw = path.encode() + b'\0'; size = (24 + len(raw) + 7) & ~7
     assert lc_end + size <= first_text, 'no header room'
@@ -114,7 +115,7 @@ for path in [v for k, v in OVERLAYS.items() if k in need_ovl] + [COMPAT]:
 struct.pack_into('<II', b, 16, ncmds, sizeofcmds)
 ordinal = {p: i+1 for i, p in enumerate(dylibs)}
 ORD_COMPAT = ordinal[COMPAT]
-ORD_OVL = {k: ordinal[v] for k, v in OVERLAYS.items() if v in ordinal}
+assert len(dylibs) < 0xf0, f'too many dylibs for import format 1: {len(dylibs)}'
 
 fo, fs = fix
 _, starts_off, imp_off, sym_off, imp_cnt, imp_fmt, _ = struct.unpack_from('<IIIIIII', b, fo)
@@ -135,7 +136,7 @@ def set_imp(i, lib, weak):
 cnt = {'reloc': 0, 'func': 0, 'asyncfp': 0, 'data': 0, 'null': 0, 'weakfunc': 0}
 for f in REL:
     for i in by_name.get(f[-1], []):
-        set_imp(i, ORD_OVL[f[2]], imports[i][1]); cnt['reloc'] += 1
+        set_imp(i, ordinal[rel_path(f[2])], imports[i][1]); cnt['reloc'] += 1
 targets = {}
 for f in GEN:
     sym = f[-1]
