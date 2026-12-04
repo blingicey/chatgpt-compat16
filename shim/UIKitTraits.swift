@@ -1,0 +1,286 @@
+// iOS 17 UIKit trait system clone (UITraitDefinition / UIMutableTraits / UITraitOverrides + system trait types).
+// aliases.py SUBS: UIKit.UITrait* -> GPTCompat16.CCUITrait*, UIKit.UIMutableTraits -> CCUIMutableTraits.
+// Protocol requirement ORDER must equal UIKit's (witness-table layout).
+// iOS 16 behaviour: userInterfaceStyle overrides map to overrideUserInterfaceStyle; system traits are read
+// from the real UITraitCollection; custom traits live only in our side tables (no propagation).
+import UIKit
+import ObjectiveC
+
+// MARK: - protocols
+
+public protocol CCUITraitDefinition {
+    associatedtype Value
+    static var defaultValue: Value { get }
+    static var identifier: String { get }
+    static var name: String { get }
+    static var affectsColorAppearance: Bool { get }
+    static var _defaultValueRepresentsUnspecified: Bool { get }
+    static var _isPrivate: Bool { get }
+}
+
+extension CCUITraitDefinition {
+    public static var identifier: String { String(reflecting: Self.self) }
+    public static var name: String { String(describing: Self.self) }
+    public static var affectsColorAppearance: Bool { false }
+    public static var _defaultValueRepresentsUnspecified: Bool { false }
+    public static var _isPrivate: Bool { false }
+}
+
+public protocol CC_UICustomRawRepresentableTraitDefinition: CCUITraitDefinition {
+    associatedtype _CustomRawValue
+    static func _customRawValue(for value: Value) -> _CustomRawValue
+    static func _value(from customRawValue: _CustomRawValue) -> Value?
+}
+
+public protocol CCUIMutableTraits {
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == CGFloat { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == CGFloat? { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Double { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Double? { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Int { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Int? { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Bool { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition, T._CustomRawValue == CGFloat { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition, T._CustomRawValue == Double { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition, T._CustomRawValue == Int { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == CGFloat { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == Double { get set }
+    subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == Int { get set }
+}
+
+// MARK: - system traits
+
+public struct CCUITraitUserInterfaceIdiom: CCUITraitDefinition { public static let defaultValue = UIUserInterfaceIdiom.unspecified }
+public struct CCUITraitUserInterfaceStyle: CCUITraitDefinition {
+    public static let defaultValue = UIUserInterfaceStyle.unspecified
+    public static var affectsColorAppearance: Bool { true }
+}
+public struct CCUITraitLayoutDirection: CCUITraitDefinition { public static let defaultValue = UITraitEnvironmentLayoutDirection.unspecified }
+public struct CCUITraitDisplayScale: CCUITraitDefinition { public static let defaultValue: CGFloat = 0 }
+public struct CCUITraitHorizontalSizeClass: CCUITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.unspecified }
+public struct CCUITraitVerticalSizeClass: CCUITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.unspecified }
+public struct CCUITraitPreferredContentSizeCategory: CCUITraitDefinition { public static let defaultValue = UIContentSizeCategory.unspecified }
+public struct CCUITraitDisplayGamut: CCUITraitDefinition { public static let defaultValue = UIDisplayGamut.unspecified }
+public struct CCUITraitAccessibilityContrast: CCUITraitDefinition {
+    public static let defaultValue = UIAccessibilityContrast.unspecified
+    public static var affectsColorAppearance: Bool { true }
+}
+public struct CCUITraitUserInterfaceLevel: CCUITraitDefinition {
+    public static let defaultValue = UIUserInterfaceLevel.unspecified
+    public static var affectsColorAppearance: Bool { true }
+}
+public struct CCUITraitLegibilityWeight: CCUITraitDefinition { public static let defaultValue = UILegibilityWeight.unspecified }
+public struct CCUITraitTypesettingLanguage: CCUITraitDefinition { public static let defaultValue: Locale.Language? = nil }
+
+private let ccStyle = ObjectIdentifier(CCUITraitUserInterfaceStyle.self)
+
+// MARK: - UITraitOverrides (also the mutable-traits container for UITraitCollection(mutations:))
+
+public struct CCUITraitOverrides: CCUIMutableTraits {
+    var values: [ObjectIdentifier: Any] = [:]
+    init() {}
+
+    func get<T: CCUITraitDefinition>(_ t: T.Type) -> T.Value { values[ObjectIdentifier(t)] as? T.Value ?? T.defaultValue }
+    mutating func set<T: CCUITraitDefinition>(_ t: T.Type, _ v: T.Value) { values[ObjectIdentifier(t)] = v }
+
+    public func contains(_ trait: any CCUITraitDefinition.Type) -> Bool { values[ObjectIdentifier(trait)] != nil }
+    public mutating func remove(_ trait: any CCUITraitDefinition.Type) { values[ObjectIdentifier(trait)] = nil }
+
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == CGFloat { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == CGFloat? { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Double { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Double? { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Int { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Int? { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Bool { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition, T._CustomRawValue == CGFloat { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition, T._CustomRawValue == Double { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CC_UICustomRawRepresentableTraitDefinition, T._CustomRawValue == Int { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == CGFloat { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == Double { get { get(trait) } set { set(trait, newValue) } }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == Int { get { get(trait) } set { set(trait, newValue) } }
+
+    /// the iOS 16 trait collections for the system traits that were set
+    var systemCollections: [UITraitCollection] {
+        var r: [UITraitCollection] = []
+        func v<T: CCUITraitDefinition>(_ t: T.Type) -> T.Value? { values[ObjectIdentifier(t)] as? T.Value }
+        if let x = v(CCUITraitUserInterfaceStyle.self) { r.append(.init(userInterfaceStyle: x)) }
+        if let x = v(CCUITraitUserInterfaceIdiom.self) { r.append(.init(userInterfaceIdiom: x)) }
+        if let x = v(CCUITraitLayoutDirection.self) { r.append(.init(layoutDirection: x)) }
+        if let x = v(CCUITraitDisplayScale.self) { r.append(.init(displayScale: x)) }
+        if let x = v(CCUITraitHorizontalSizeClass.self) { r.append(.init(horizontalSizeClass: x)) }
+        if let x = v(CCUITraitVerticalSizeClass.self) { r.append(.init(verticalSizeClass: x)) }
+        if let x = v(CCUITraitPreferredContentSizeCategory.self) { r.append(.init(preferredContentSizeCategory: x)) }
+        if let x = v(CCUITraitDisplayGamut.self) { r.append(.init(displayGamut: x)) }
+        if let x = v(CCUITraitAccessibilityContrast.self) { r.append(.init(accessibilityContrast: x)) }
+        if let x = v(CCUITraitUserInterfaceLevel.self) { r.append(.init(userInterfaceLevel: x)) }
+        if let x = v(CCUITraitLegibilityWeight.self) { r.append(.init(legibilityWeight: x)) }
+        return r
+    }
+    var style: UIUserInterfaceStyle? { values[ccStyle] as? UIUserInterfaceStyle }
+}
+
+// MARK: - UIMutableTraits convenience properties
+
+extension CCUIMutableTraits {
+    public var userInterfaceIdiom: UIUserInterfaceIdiom { get { self[CCUITraitUserInterfaceIdiom.self] } set { self[CCUITraitUserInterfaceIdiom.self] = newValue } }
+    public var userInterfaceStyle: UIUserInterfaceStyle { get { self[CCUITraitUserInterfaceStyle.self] } set { self[CCUITraitUserInterfaceStyle.self] = newValue } }
+    public var layoutDirection: UITraitEnvironmentLayoutDirection { get { self[CCUITraitLayoutDirection.self] } set { self[CCUITraitLayoutDirection.self] = newValue } }
+    public var displayScale: CGFloat { get { self[CCUITraitDisplayScale.self] } set { self[CCUITraitDisplayScale.self] = newValue } }
+    public var horizontalSizeClass: UIUserInterfaceSizeClass { get { self[CCUITraitHorizontalSizeClass.self] } set { self[CCUITraitHorizontalSizeClass.self] = newValue } }
+    public var verticalSizeClass: UIUserInterfaceSizeClass { get { self[CCUITraitVerticalSizeClass.self] } set { self[CCUITraitVerticalSizeClass.self] = newValue } }
+    public var preferredContentSizeCategory: UIContentSizeCategory { get { self[CCUITraitPreferredContentSizeCategory.self] } set { self[CCUITraitPreferredContentSizeCategory.self] = newValue } }
+    public var displayGamut: UIDisplayGamut { get { self[CCUITraitDisplayGamut.self] } set { self[CCUITraitDisplayGamut.self] = newValue } }
+    public var accessibilityContrast: UIAccessibilityContrast { get { self[CCUITraitAccessibilityContrast.self] } set { self[CCUITraitAccessibilityContrast.self] = newValue } }
+    public var userInterfaceLevel: UIUserInterfaceLevel { get { self[CCUITraitUserInterfaceLevel.self] } set { self[CCUITraitUserInterfaceLevel.self] = newValue } }
+    public var legibilityWeight: UILegibilityWeight { get { self[CCUITraitLegibilityWeight.self] } set { self[CCUITraitLegibilityWeight.self] = newValue } }
+    public var typesettingLanguage: Locale.Language? { get { self[CCUITraitTypesettingLanguage.self] } set { self[CCUITraitTypesettingLanguage.self] = newValue } }
+    @available(iOS 17, *)
+    public var activeAppearance: UIUserInterfaceActiveAppearance { get { .unspecified } set {} }
+    @available(iOS 17, *)
+    public var imageDynamicRange: UIImageDynamicRange { get { .unspecified } set {} }
+}
+
+// MARK: - UITraitCollection
+
+private var ccCustomKey: UInt8 = 0
+
+extension UITraitCollection {
+    var ccCustom: [ObjectIdentifier: Any] {
+        objc_getAssociatedObject(self, &ccCustomKey) as? [ObjectIdentifier: Any] ?? [:]
+    }
+
+    func ccValue<T: CCUITraitDefinition>(_ t: T.Type) -> T.Value {
+        let id = ObjectIdentifier(t)
+        let sys: Any?
+        switch id {
+        case ObjectIdentifier(CCUITraitUserInterfaceStyle.self): sys = userInterfaceStyle
+        case ObjectIdentifier(CCUITraitUserInterfaceIdiom.self): sys = userInterfaceIdiom
+        case ObjectIdentifier(CCUITraitLayoutDirection.self): sys = layoutDirection
+        case ObjectIdentifier(CCUITraitDisplayScale.self): sys = displayScale
+        case ObjectIdentifier(CCUITraitHorizontalSizeClass.self): sys = horizontalSizeClass
+        case ObjectIdentifier(CCUITraitVerticalSizeClass.self): sys = verticalSizeClass
+        case ObjectIdentifier(CCUITraitPreferredContentSizeCategory.self): sys = preferredContentSizeCategory
+        case ObjectIdentifier(CCUITraitDisplayGamut.self): sys = displayGamut
+        case ObjectIdentifier(CCUITraitAccessibilityContrast.self): sys = accessibilityContrast
+        case ObjectIdentifier(CCUITraitUserInterfaceLevel.self): sys = userInterfaceLevel
+        case ObjectIdentifier(CCUITraitLegibilityWeight.self): sys = legibilityWeight
+        default: sys = ccCustom[id]
+        }
+        return sys as? T.Value ?? T.defaultValue
+    }
+
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition { ccValue(trait) }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == CGFloat { ccValue(trait) }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value == Bool { ccValue(trait) }
+    public subscript<T>(trait: T.Type) -> T.Value where T: CCUITraitDefinition, T.Value: RawRepresentable, T.Value.RawValue == Int { ccValue(trait) }
+
+    public var typesettingLanguage: Locale.Language? { ccCustom[ObjectIdentifier(CCUITraitTypesettingLanguage.self)] as? Locale.Language }
+
+    public static var systemTraitsAffectingColorAppearance: [any CCUITraitDefinition.Type] {
+        [CCUITraitUserInterfaceStyle.self, CCUITraitAccessibilityContrast.self, CCUITraitUserInterfaceLevel.self]
+    }
+
+    static func cc_make(base: UITraitCollection?, _ o: CCUITraitOverrides) -> UITraitCollection {
+        let tc = UITraitCollection(traitsFrom: (base.map { [$0] } ?? []) + o.systemCollections)
+        var custom = base?.ccCustom ?? [:]
+        for (k, v) in o.values { custom[k] = v }
+        if !custom.isEmpty { objc_setAssociatedObject(tc, &ccCustomKey, custom, .OBJC_ASSOCIATION_RETAIN) }
+        return tc
+    }
+
+    public convenience init(mutations: (inout any CCUIMutableTraits) -> Void) {
+        var m: any CCUIMutableTraits = CCUITraitOverrides()
+        mutations(&m)
+        let built = UITraitCollection.cc_make(base: nil, m as! CCUITraitOverrides)
+        self.init(traitsFrom: [built])
+        if let c = objc_getAssociatedObject(built, &ccCustomKey) { objc_setAssociatedObject(self, &ccCustomKey, c, .OBJC_ASSOCIATION_RETAIN) }
+    }
+
+    public func modifyingTraits(_ mutations: (inout any CCUIMutableTraits) -> Void) -> UITraitCollection {
+        var m: any CCUIMutableTraits = CCUITraitOverrides()
+        mutations(&m)
+        return UITraitCollection.cc_make(base: self, m as! CCUITraitOverrides)
+    }
+}
+
+// MARK: - traitOverrides on UIView / UIViewController / UIWindowScene
+
+private var ccOverridesKey: UInt8 = 0
+
+final class CCOverridesBox { var o = CCUITraitOverrides() }
+
+private func ccBox(_ obj: AnyObject) -> CCOverridesBox {
+    if let b = objc_getAssociatedObject(obj, &ccOverridesKey) as? CCOverridesBox { return b }
+    let b = CCOverridesBox()
+    objc_setAssociatedObject(obj, &ccOverridesKey, b, .OBJC_ASSOCIATION_RETAIN)
+    return b
+}
+
+extension UIView {
+    public var traitOverrides: CCUITraitOverrides {
+        get { ccBox(self).o }
+        set { ccBox(self).o = newValue; overrideUserInterfaceStyle = newValue.style ?? .unspecified }
+    }
+}
+
+extension UIViewController {
+    public var traitOverrides: CCUITraitOverrides {
+        get { ccBox(self).o }
+        set { ccBox(self).o = newValue; overrideUserInterfaceStyle = newValue.style ?? .unspecified }
+    }
+}
+
+extension UIWindowScene {
+    public var traitOverrides: CCUITraitOverrides {
+        get { ccBox(self).o }
+        set {
+            ccBox(self).o = newValue
+            for w in windows { w.overrideUserInterfaceStyle = newValue.style ?? .unspecified }
+        }
+    }
+}
+
+// MARK: - registerForTraitChanges (iOS 16: registrations are accepted but never fire)
+
+final class CCTraitRegistration: NSObject, NSCopying {
+    func copy(with zone: NSZone? = nil) -> Any { self }
+}
+
+@available(iOS 17, *)
+extension UIView {
+    @discardableResult
+    public func registerForTraitChanges<TE: UITraitEnvironment>(_ traits: [any CCUITraitDefinition.Type],
+        handler: @escaping (TE, UITraitCollection) -> Void) -> any UITraitChangeRegistration {
+        unsafeBitCast(CCTraitRegistration(), to: (any UITraitChangeRegistration).self)
+    }
+}
+
+@available(iOS 17, *)
+extension UIViewController {
+    @discardableResult
+    public func registerForTraitChanges<TE: UITraitEnvironment>(_ traits: [any CCUITraitDefinition.Type],
+        handler: @escaping (TE, UITraitCollection) -> Void) -> any UITraitChangeRegistration {
+        unsafeBitCast(CCTraitRegistration(), to: (any UITraitChangeRegistration).self)
+    }
+    public func unregisterForTraitChanges(_ registration: any UITraitChangeRegistration) {}
+}
+
+// MARK: - UIView.animate(springDuration:bounce:...)  (iOS 17)
+
+extension UIView {
+    public static func animate(springDuration duration: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity: CGFloat = 0,
+                               delay: TimeInterval = 0, options: UIView.AnimationOptions = [],
+                               animations: () -> Void, completion: ((Bool) -> Void)? = nil) {
+        withoutActuallyEscaping(animations) { a in
+            UIView.animate(withDuration: duration, delay: delay, usingSpringWithDamping: max(0.05, 1 - bounce),
+                           initialSpringVelocity: initialSpringVelocity, options: options, animations: a, completion: completion)
+        }
+    }
+}
