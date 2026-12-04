@@ -8,7 +8,7 @@ import Observation
 // MARK: - Bindable  (aliased: SwiftUI.Bindable -> GPTCompat16.CCBindable)
 
 @available(iOS 17, *)
-@dynamicMemberLookup @propertyWrapper
+@dynamicMemberLookup   // (@propertyWrapper is compile-time only; omitted to avoid the memberwise-init access rule)
 public struct CCBindable<Value> {
     public var wrappedValue: Value
     public var projectedValue: CCBindable<Value> { self }
