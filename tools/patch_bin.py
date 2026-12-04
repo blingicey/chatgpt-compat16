@@ -37,6 +37,7 @@ ABSENT_FW = ('AlarmKit', 'DeclaredAgeRange', 'FinanceKit', 'FinanceKitUI', 'Mana
              'TipKit', 'JournalingSuggestions', 'SensitiveContentAnalysis', 'AccessorySetupKit',
              'LockedCameraCapture', 'WorkoutKit', 'ContactProvider', 'FoundationModels', 'ImagePlayground',
              'DeviceDiscoveryUI')
+ABSENT_LIBS = ('/usr/lib/swift/libswift_errno.dylib', '/usr/lib/swift/libswift_stdio.dylib')   # Swift 6 Darwin splits
 STATIC_ARRAY = '_$ss20__StaticArrayStorageCN'
 EMPTY_ARRAY = '_$ss19__EmptyArrayStorageCN'
 
@@ -73,7 +74,7 @@ for _ in range(ncmds):
         if path in SHIPPED:
             b[no:off+size] = (SHIPPED[path].encode() + b'\0').ljust(off + size - no, b'\0')
             log.append(f'LC {path} -> {SHIPPED[path]}'); path = SHIPPED[path]
-        elif cmd == 0xc and any(path == f'/System/Library/Frameworks/{f}.framework/{f}' for f in ABSENT_FW):
+        elif cmd == 0xc and (path in ABSENT_LIBS or any(path == f'/System/Library/Frameworks/{f}.framework/{f}' for f in ABSENT_FW)):
             struct.pack_into('<I', b, off, 0x80000018); log.append(f'LC weak {path}')
         dylibs.append(path)
     elif cmd == 0x32:

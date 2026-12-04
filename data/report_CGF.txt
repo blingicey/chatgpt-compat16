@@ -4,6 +4,8 @@
 #LC weak /System/Library/Frameworks/Symbols.framework/Symbols
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
 #LC /usr/lib/swift/libswiftSynchronization.dylib -> @rpath/libswiftSynchronization.dylib
+#LC weak /usr/lib/swift/libswift_errno.dylib
+#LC weak /usr/lib/swift/libswift_stdio.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftNetwork.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotosUI.dylib
