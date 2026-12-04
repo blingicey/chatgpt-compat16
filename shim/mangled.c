@@ -157,3 +157,30 @@ pair2 swift_getTypeByMangledNameInContextInMetadataState(size_t state, const cha
     if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
     return real_getty_state(state, name, len, ctx, args);
 }
+
+// ---- associated-type lookups for requirements that don't exist on iOS 16 (see AsyncIter.swift)
+extern const char cc_failI __asm__("_$s7FailureScITl");
+extern const char cc_failS __asm__("_$s7FailureSciTl");
+extern const char cc_failErrI __asm__("_$sScI7FailureScI_s5ErrorTn");
+extern const char cc_failErrS __asm__("_$sSci7FailureSci_s5ErrorTn");
+extern const char cc_errorSelfConf __asm__("_$ss5ErrorWS") __attribute__((weak_import));
+extern const void *cc_any_error_metadata(void);
+
+typedef pair2 (*assoc_ty_fn)(size_t, void *, const void *, const void *, const void *);
+typedef pair2 (*assoc_conf_fn)(void *, const void *, const void *, const void *, const void *);
+static assoc_ty_fn real_assoc_ty;
+static assoc_conf_fn real_assoc_conf;
+
+__attribute__((visibility("default")))
+pair2 swift_getAssociatedTypeWitness(size_t req, void *wt, const void *T, const void *base, const void *assoc) {
+    if (assoc == &cc_failI || assoc == &cc_failS) return (pair2){cc_any_error_metadata(), 0};
+    if (!real_assoc_ty) real_assoc_ty = (assoc_ty_fn)dlsym(dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_NOLOAD | RTLD_LAZY), "swift_getAssociatedTypeWitness");
+    return real_assoc_ty(req, wt, T, base, assoc);
+}
+
+__attribute__((visibility("default")))
+pair2 swift_getAssociatedConformanceWitness(void *wt, const void *T, const void *A, const void *base, const void *conf) {
+    if (conf == &cc_failErrI || conf == &cc_failErrS) return (pair2){&cc_errorSelfConf, 0};
+    if (!real_assoc_conf) real_assoc_conf = (assoc_conf_fn)dlsym(dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_NOLOAD | RTLD_LAZY), "swift_getAssociatedConformanceWitness");
+    return real_assoc_conf(wt, T, A, base, conf);
+}

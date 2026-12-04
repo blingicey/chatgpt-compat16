@@ -1738,3 +1738,5 @@ S	libswift_errno.dylib		_$s6Darwin5errnos5Int32Vvs
 S	libswift_stdio.dylib		_$s6Darwin6stderrSpySo7__sFILEVGvg
 S	libswiftCore.dylib		_swift_getTypeByMangledNameInContext
 S	libswiftCore.dylib		_swift_getTypeByMangledNameInContextInMetadataState
+S	libswiftCore.dylib		_swift_getAssociatedTypeWitness
+S	libswiftCore.dylib		_swift_getAssociatedConformanceWitness

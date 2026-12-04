@@ -99,3 +99,5 @@ F	_swift_getOpaqueTypeMetadata2
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
 F	_swift_willThrowTypedImpl
+F	_swift_getAssociatedTypeWitness
+F	_swift_getAssociatedConformanceWitness

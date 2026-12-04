@@ -1357,3 +1357,5 @@ F	_swift_willThrowTypedImpl
 F	_vImageSepConvolve_ARGB8888
 F	_swift_getTypeByMangledNameInContext
 F	_swift_getTypeByMangledNameInContextInMetadataState
+F	_swift_getAssociatedTypeWitness
+F	_swift_getAssociatedConformanceWitness

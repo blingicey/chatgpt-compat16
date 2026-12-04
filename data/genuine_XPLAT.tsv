@@ -122,3 +122,5 @@ S	libswift_Concurrency.dylib		_$sScJyScJs11ExecutorJobVncfC
 S	libswift_Concurrency.dylib		_$sScJyScJs3JobVncfC
 S	libswift_Concurrency.dylib		_$sScfsE13checkIsolatedyyF
 W	libswift_Concurrency.dylib		_$sScfsE25isIsolatingCurrentContextSbSgyF
+S	libswiftCore.dylib		_swift_getAssociatedTypeWitness
+S	libswiftCore.dylib		_swift_getAssociatedConformanceWitness

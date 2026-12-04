@@ -20,3 +20,16 @@ _swift_willThrowTypedImpl:
 _swift_getExtendedFunctionTypeMetadata:
     and x0, x0, #0xffffffff7fffffff
     b _swift_getFunctionTypeMetadataGlobalActor
+
+// Our stand-ins for the iOS 18 AsyncSequence/AsyncIteratorProtocol `Failure` descriptors (identity only:
+// swift_getAssociated*Witness in mangled.c recognise them and answer `any Error` / Error self-conformance).
+    .section __TEXT,__const
+    .p2align 3
+    .globl "_$s7FailureScITl"
+"_$s7FailureScITl": .quad 0
+    .globl "_$s7FailureSciTl"
+"_$s7FailureSciTl": .quad 0
+    .globl "_$sScI7FailureScI_s5ErrorTn"
+"_$sScI7FailureScI_s5ErrorTn": .quad 0
+    .globl "_$sSci7FailureSci_s5ErrorTn"
+"_$sSci7FailureSci_s5ErrorTn": .quad 0
