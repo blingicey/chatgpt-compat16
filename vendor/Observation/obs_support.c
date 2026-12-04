@@ -69,8 +69,8 @@ int _cc_obs_active(void) {
     return 1;
 }
 
-void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *nil, int *state, unsigned *lastnil) {
-    *calls = stat_calls; *mainc = stat_main; *nil = stat_nil; *state = ag_state; *lastnil = stat_last_nil;
+void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *nilc, int *state, unsigned *lastnil) {
+    *calls = stat_calls; *mainc = stat_main; *nilc = stat_nil; *state = ag_state; *lastnil = stat_last_nil;
 }
 
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
