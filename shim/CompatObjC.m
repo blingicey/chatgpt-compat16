@@ -56,11 +56,13 @@ extern NSData *cc_swift_data_to_nsdata(uintptr_t a, uintptr_t b);
 
 static void *cc_find_swiftui_sym(const char *must1, const char *must2, const char *suffix) {
     for (uint32_t i = 0; i < _dyld_image_count(); i++) {
-        const char *nm = _dyld_get_image_name(i);
-        size_t l = strlen(nm);
-        if (l < 27 || strcmp(nm + l - 27, "/SwiftUI.framework/SwiftUI") != 0) {
-            if (!(l >= 26 && strcmp(nm + l - 26, "SwiftUI.framework/SwiftUI") == 0)) continue;
+        static const void *swiftui_hdr;
+        if (!swiftui_hdr) {
+            Dl_info di;
+            void *p = dlsym(RTLD_DEFAULT, "$s7SwiftUI4ViewMp");
+            if (p && dladdr(p, &di)) { swiftui_hdr = di.dli_fbase; NSLog(@"[GPTCompat16][ui] SwiftUI at %s", di.dli_fname); }
         }
+        if ((const void *)_dyld_get_image_header(i) != swiftui_hdr) continue;
         const struct mach_header_64 *h = (const void *)_dyld_get_image_header(i);
         intptr_t slide = _dyld_get_image_vmaddr_slide(i);
         const struct load_command *lc = (const void *)(h + 1);
