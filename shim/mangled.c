@@ -1,0 +1,159 @@
+// Swift 5.9+ compilers emit "\x0c" symbolic references (relative ref -> ObjC protocol ref) inside mangled
+// type names, e.g. `any NSURLSessionDelegate.Type`. The iOS 16 runtime's demangler doesn't know kind 0x0c
+// and returns NULL metadata. We wrap the name-lookup entry points the app imports, rewrite every 0x0c
+// reference to its textual form (So<len><name>P, or <module><name>P for Swift @objc protocols) and pass the
+// rewritten copy on. Other relative symbolic refs are re-based, so the copy must sit within ±2 GB of the
+// image: it is placed in arenas allocated right next to the original string.
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include <dlfcn.h>
+#include <mach/mach.h>
+#include <os/lock.h>
+#include <objc/runtime.h>
+
+typedef struct { const void *a, *b; } pair2;   // keep x0 and x1 intact whatever the callee returns
+typedef pair2 (*getty_fn)(const char *, size_t, const void *, const void *const *);
+typedef pair2 (*getty_state_fn)(size_t, const char *, size_t, const void *, const void *const *);
+
+static getty_fn real_getty;
+static getty_state_fn real_getty_state;
+
+static void cc_resolve_real(void) {
+    if (real_getty) return;
+    void *h = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_NOLOAD | RTLD_LAZY);
+    real_getty_state = (getty_state_fn)dlsym(h, "swift_getTypeByMangledNameInContextInMetadataState");
+    real_getty = (getty_fn)dlsym(h, "swift_getTypeByMangledNameInContext");
+}
+
+static int cc_has_objc_proto_ref(const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == 0x0c) return 1;
+        if (c >= 0x01 && c <= 0x17) i += 4;
+        else if (c >= 0x18 && c <= 0x1f) i += 8;
+    }
+    return 0;
+}
+
+// ---- arenas near the originals
+#define ARENA_SIZE (1u << 20)
+struct arena { uintptr_t base, used; };
+static struct arena arenas[64];
+static int narenas;
+
+static char *cc_alloc_near(const void *near, size_t len) {
+    uintptr_t p = (uintptr_t)near;
+    for (int i = 0; i < narenas; i++) {
+        struct arena *a = &arenas[i];
+        intptr_t d = (intptr_t)(a->base - p);
+        if (d > -(1LL << 30) && d < (1LL << 30) && a->used + len <= ARENA_SIZE) {
+            char *r = (char *)(a->base + a->used);
+            a->used += (len + 7) & ~7ul;
+            return r;
+        }
+    }
+    if (narenas == 64) return NULL;
+    for (int k = 1; k < 128; k++) {
+        for (int sgn = 1; sgn >= -1; sgn -= 2) {
+            vm_address_t addr = ((p & ~0xffffful) + (intptr_t)sgn * (intptr_t)k * 0x800000);
+            if (vm_allocate(mach_task_self(), &addr, ARENA_SIZE, VM_FLAGS_FIXED) == KERN_SUCCESS) {
+                arenas[narenas++] = (struct arena){addr, 0};
+                return cc_alloc_near(near, len);
+            }
+        }
+    }
+    return NULL;
+}
+
+// ---- cache: original ptr -> rewritten (ptr, len)
+struct entry { const char *orig; const char *out; size_t outlen; };
+#define CACHE_N 4096
+static struct entry cache[CACHE_N];
+static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+
+static size_t cc_emit_proto(char *o, const char *nm) {
+    size_t n = strlen(nm);
+    if (n > 5 && memcmp(nm, "_TtP", 4) == 0 && nm[n - 1] == '_') {   // Swift @objc protocol: _TtP<mod><name>_
+        memcpy(o, nm + 4, n - 5);
+        o[n - 5] = 'P';
+        return n - 4;
+    }
+    size_t k = 0;
+    o[k++] = 'S'; o[k++] = 'o';
+    char num[16]; int nl = 0; size_t t = n;
+    do { num[nl++] = (char)('0' + t % 10); t /= 10; } while (t);
+    while (nl) o[k++] = num[--nl];
+    memcpy(o + k, nm, n); k += n;
+    o[k++] = 'P';
+    return k;
+}
+
+static const char *cc_rewrite(const char *s, size_t n, size_t *outlen) {
+    os_unfair_lock_lock(&lock);
+    size_t h = ((uintptr_t)s >> 2) % CACHE_N;
+    for (size_t j = 0; j < CACHE_N; j++) {
+        struct entry *e = &cache[(h + j) % CACHE_N];
+        if (e->orig == s) { *outlen = e->outlen; os_unfair_lock_unlock(&lock); return e->out; }
+        if (!e->orig) break;
+    }
+    // pass 1: textual pieces into a temp buffer, remember positions of relative refs
+    size_t cap = n * 4 + 512;
+    char *tmp = malloc(cap);
+    struct { size_t at; uintptr_t target; } refs[64];
+    int nrefs = 0; size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == 0x0c) {
+            int32_t r; memcpy(&r, s + i + 1, 4);
+            const char *T = s + i + 1 + r;
+            int32_t r2; memcpy(&r2, T, 4);
+            Protocol *p = *(Protocol *const *)(T + (r2 & ~1));
+            const char *nm = p ? protocol_getName(p) : "NSObject";
+            k += cc_emit_proto(tmp + k, nm);
+            i += 4;
+        } else if (c >= 0x01 && c <= 0x17) {
+            int32_t r; memcpy(&r, s + i + 1, 4);
+            if (nrefs < 64) { refs[nrefs].at = k; refs[nrefs].target = (uintptr_t)(s + i + 1) + r; nrefs++; }
+            memcpy(tmp + k, s + i, 5); k += 5; i += 4;
+        } else if (c >= 0x18 && c <= 0x1f) {
+            memcpy(tmp + k, s + i, 9); k += 9; i += 8;
+        } else {
+            tmp[k++] = (char)c;
+        }
+    }
+    char *dst = cc_alloc_near(s, k + 1);
+    const char *res = s; size_t reslen = n;
+    if (dst) {
+        memcpy(dst, tmp, k); dst[k] = 0;
+        for (int j = 0; j < nrefs; j++) {
+            int32_t nr = (int32_t)((intptr_t)refs[j].target - (intptr_t)(dst + refs[j].at + 1));
+            memcpy(dst + refs[j].at + 1, &nr, 4);
+        }
+        res = dst; reslen = k;
+    }
+    free(tmp);
+    for (size_t j = 0; j < CACHE_N; j++) {
+        struct entry *e = &cache[(h + j) % CACHE_N];
+        if (!e->orig) { *e = (struct entry){s, res, reslen}; break; }
+    }
+    os_unfair_lock_unlock(&lock);
+    *outlen = reslen;
+    return res;
+}
+
+__attribute__((visibility("default")))
+pair2 swift_getTypeByMangledNameInContext(const char *name, size_t len, const void *ctx, const void *const *args) {
+    cc_resolve_real();
+    if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
+    return real_getty(name, len, ctx, args);
+}
+
+__attribute__((visibility("default")))
+pair2 swift_getTypeByMangledNameInContextInMetadataState(size_t state, const char *name, size_t len,
+                                                               const void *ctx, const void *const *args) {
+    cc_resolve_real();
+    if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
+    return real_getty_state(state, name, len, ctx, args);
+}
