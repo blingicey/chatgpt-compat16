@@ -319,6 +319,9 @@ public struct ObservationRegistrar: Sendable {
       }
       trackingPtr.pointee?.addAccess(keyPath: keyPath, context: context)
     }
+    if _ccObsActive() != 0 {                       // GPTCompat16: iOS 16 SwiftUI bridge
+      _ccObsAccess(UInt(bitPattern: context.id), keyPath.hashValue)
+    }
   }
   
   /// A property observation called before setting the value of the subject.
@@ -343,6 +346,9 @@ public struct ObservationRegistrar: Sendable {
       keyPath: KeyPath<Subject, Member>
   ) {
     context.didSet(subject, keyPath: keyPath)
+    if _ccObsHasAny() != 0 {                       // GPTCompat16: iOS 16 SwiftUI bridge
+      _ccObsMutated(UInt(bitPattern: context.id), keyPath.hashValue)
+    }
   }
   
   /// Identifies mutations to the transactions registered for observers.
@@ -387,3 +393,9 @@ extension ObservationRegistrar: Hashable {
     // hash value.
   }
 }
+
+// GPTCompat16 SwiftUI bridge (obs_support.c)
+@_silgen_name("_cc_obs_active") func _ccObsActive() -> Int32
+@_silgen_name("_cc_obs_has_any") func _ccObsHasAny() -> Int32
+@_silgen_name("_cc_obs_access") func _ccObsAccess(_ ctx: UInt, _ kp: Int)
+@_silgen_name("_cc_obs_mutated") func _ccObsMutated(_ ctx: UInt, _ kp: Int)

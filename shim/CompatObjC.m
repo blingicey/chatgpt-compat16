@@ -1,3 +1,4 @@
+#import <dlfcn.h>
 #import <UIKit/UIKit.h>
 // ObjC-side back-fills (compiled with -fno-objc-arc).
 #import <Foundation/Foundation.h>
@@ -45,6 +46,9 @@ NSString *const CCAAMuteKey __asm__("_AVAudioApplicationMuteStateKey") = @"AVAud
 
 // Stage-1 diagnostic (simulator only): dump windows / view tree 15 s after launch.
 static void cc_dump_ui(void) {
+    void (*st)(unsigned long *, unsigned long *, long *) = dlsym(RTLD_DEFAULT, "_cc_obs_stats");
+    if (st) { unsigned long a, i; long l; st(&a, &i, &l); NSLog(@"[GPTCompat16][ui] obs bridge: access=%lu invalidated=%lu live=%ld", a, i, l); }
+    else NSLog(@"[GPTCompat16][ui] obs bridge: not found");
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *w in ((UIWindowScene *)s).windows) {

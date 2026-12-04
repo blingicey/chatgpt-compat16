@@ -12,3 +12,123 @@ long _swift_observation_lock_size(void) { return sizeof(os_unfair_lock); }
 void _swift_observation_lock_init(void *p) { *(os_unfair_lock *)p = OS_UNFAIR_LOCK_INIT; }
 void _swift_observation_lock_lock(void *p) { os_unfair_lock_lock((os_unfair_lock *)p); }
 void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_lock *)p); }
+
+// ---- SwiftUI bridge for iOS 16 (GPTCompat16)
+// iOS 17 SwiftUI evaluates every view body inside observation tracking and invalidates that body's
+// AttributeGraph attribute when a tracked property changes. iOS 16 SwiftUI knows nothing about
+// Observation, so we do it here: access() remembers the attribute being evaluated (weakly), didSet()
+// invalidates the attributes that read that property and asks the hosting views to render again.
+#include <stdint.h>
+#include <stdlib.h>
+#include <dlfcn.h>
+#include <pthread.h>
+#include <string.h>
+#include <dispatch/dispatch.h>
+#include <objc/runtime.h>
+#include <objc/message.h>
+
+typedef uint32_t ag_attr;
+typedef uint64_t ag_weak;                     // AGWeakAttribute {uint32 attribute, uint32 subgraph seed}
+static ag_attr (*ag_current)(void);
+static ag_weak (*ag_make_weak)(ag_attr);
+static ag_attr (*ag_weak_get)(ag_weak);
+static void (*ag_invalidate)(ag_attr);
+static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
+
+static int ag_resolve(void) {
+    if (ag_state) return ag_state > 0;
+    ag_current = (ag_attr (*)(void))dlsym(RTLD_DEFAULT, "AGGraphGetCurrentAttribute");
+    ag_make_weak = (ag_weak (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGCreateWeakAttribute");
+    ag_weak_get = (ag_attr (*)(ag_weak))dlsym(RTLD_DEFAULT, "AGWeakAttributeGetAttribute");
+    ag_invalidate = (void (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphInvalidateValue");
+    ag_state = (ag_current && ag_make_weak && ag_weak_get && ag_invalidate) ? 1 : -1;
+    return ag_state > 0;
+}
+
+#define AG_NIL(a) ((a) == 0 || (a) == 2)
+
+struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; };
+#define NB 4096
+static struct ent *buckets[NB];
+static long nentries;
+static os_unfair_lock reg_lock = OS_UNFAIR_LOCK_INIT;
+static unsigned long stat_access, stat_inval;
+
+static inline size_t bidx(uintptr_t c, intptr_t k) { return (size_t)((c >> 4) * 31u + (uintptr_t)k) % NB; }
+
+// 1 if the caller should report this access (main thread, inside an AttributeGraph rule evaluation)
+int _cc_obs_active(void) {
+    if (!pthread_main_np()) return 0;
+    if (!ag_resolve()) return 0;
+    return !AG_NIL(ag_current());
+}
+
+void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
+    ag_attr a = ag_current();
+    if (AG_NIL(a)) return;
+    ag_weak w = ag_make_weak(a);
+    size_t b = bidx(ctx, kp);
+    os_unfair_lock_lock(&reg_lock);
+    for (struct ent *e = buckets[b]; e; e = e->next)
+        if (e->ctx == ctx && e->kp == kp && e->w == w) { os_unfair_lock_unlock(&reg_lock); return; }
+    struct ent *e = malloc(sizeof *e);
+    *e = (struct ent){ctx, kp, w, buckets[b]};
+    buckets[b] = e; nentries++; stat_access++;
+    os_unfair_lock_unlock(&reg_lock);
+}
+
+int _cc_obs_has_any(void) { return nentries > 0; }
+
+static void walk_hosting(id v, SEL sub, SEL lay, int depth) {
+    if (!v || depth > 64) return;
+    const char *n = class_getName(object_getClass(v));
+    if (strstr(n, "_UIHostingView")) ((void (*)(id, SEL))objc_msgSend)(v, lay);
+    id subs = ((id (*)(id, SEL))objc_msgSend)(v, sub);
+    long cnt = ((long (*)(id, SEL))objc_msgSend)(subs, sel_registerName("count"));
+    for (long i = 0; i < cnt; i++)
+        walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(subs, sel_registerName("objectAtIndex:"), i), sub, lay, depth + 1);
+}
+
+static int render_pending;
+static void request_render(void) {
+    if (render_pending) return;
+    render_pending = 1;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        render_pending = 0;
+        id app = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("UIApplication"), sel_registerName("sharedApplication"));
+        id wins = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"));
+        long cnt = ((long (*)(id, SEL))objc_msgSend)(wins, sel_registerName("count"));
+        for (long i = 0; i < cnt; i++)
+            walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(wins, sel_registerName("objectAtIndex:"), i),
+                         sel_registerName("subviews"), sel_registerName("setNeedsLayout"), 0);
+    });
+}
+
+static void invalidate_list(struct ent *list) {
+    for (struct ent *e = list, *n; e; e = n) {
+        n = e->next;
+        ag_attr a = ag_weak_get(e->w);
+        if (!AG_NIL(a)) { ag_invalidate(a); stat_inval++; }
+        free(e);
+    }
+    request_render();
+}
+
+void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
+    size_t b = bidx(ctx, kp);
+    struct ent *hit = NULL;
+    os_unfair_lock_lock(&reg_lock);
+    for (struct ent **pp = &buckets[b]; *pp;) {
+        struct ent *e = *pp;
+        if (e->ctx == ctx && e->kp == kp) { *pp = e->next; e->next = hit; hit = e; nentries--; }
+        else pp = &e->next;
+    }
+    os_unfair_lock_unlock(&reg_lock);
+    if (!hit) return;
+    if (pthread_main_np()) invalidate_list(hit);
+    else dispatch_async(dispatch_get_main_queue(), ^{ invalidate_list(hit); });
+}
+
+void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
+    *acc = stat_access; *inv = stat_inval; *live = nentries;
+}
