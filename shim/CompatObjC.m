@@ -44,6 +44,74 @@ NSString *const CCAAMuteKey __asm__("_AVAudioApplicationMuteStateKey") = @"AVAud
 @end
 #pragma clang diagnostic pop
 
+// ---- SwiftUI view-tree dump (sim diagnostic): find _UIHostingView._viewDebugData() and
+// _ViewDebug.serializedData(_:) in SwiftUI's symbol table, call them, log the JSON.
+#import <mach-o/dyld.h>
+#import <mach-o/loader.h>
+#import <mach-o/nlist.h>
+typedef struct { uintptr_t a, b; } cc_pair;
+typedef void *(*cc_vdd_fn)(void *self __attribute__((swift_self))) __attribute__((swiftcall));
+typedef cc_pair (*cc_ser_fn)(void *arr) __attribute__((swiftcall));
+extern NSData *cc_swift_data_to_nsdata(uintptr_t a, uintptr_t b);
+
+static void *cc_find_swiftui_sym(const char *must1, const char *must2, const char *suffix) {
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *nm = _dyld_get_image_name(i);
+        size_t l = strlen(nm);
+        if (l < 27 || strcmp(nm + l - 27, "/SwiftUI.framework/SwiftUI") != 0) {
+            if (!(l >= 26 && strcmp(nm + l - 26, "SwiftUI.framework/SwiftUI") == 0)) continue;
+        }
+        const struct mach_header_64 *h = (const void *)_dyld_get_image_header(i);
+        intptr_t slide = _dyld_get_image_vmaddr_slide(i);
+        const struct load_command *lc = (const void *)(h + 1);
+        const struct segment_command_64 *le = NULL; const struct symtab_command *st = NULL;
+        for (uint32_t k = 0; k < h->ncmds; k++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+            if (lc->cmd == LC_SEGMENT_64 && strcmp(((const struct segment_command_64 *)lc)->segname, "__LINKEDIT") == 0) le = (const void *)lc;
+            else if (lc->cmd == LC_SYMTAB) st = (const void *)lc;
+        }
+        if (!le || !st) return NULL;
+        uintptr_t base = slide + le->vmaddr - le->fileoff;
+        const struct nlist_64 *syms = (const void *)(base + st->symoff);
+        const char *strs = (const char *)(base + st->stroff);
+        for (uint32_t s = 0; s < st->nsyms; s++) {
+            if ((syms[s].n_type & N_TYPE) != N_SECT) continue;
+            const char *sn = strs + syms[s].n_un.n_strx;
+            if (!strstr(sn, must1) || !strstr(sn, must2)) continue;
+            size_t sl = strlen(sn), fl = strlen(suffix);
+            if (sl < fl || strcmp(sn + sl - fl, suffix) != 0) continue;
+            NSLog(@"[GPTCompat16][ui] sym %s", sn);
+            return (void *)(syms[s].n_value + slide);
+        }
+        NSLog(@"[GPTCompat16][ui] sym not found: %s %s", must1, must2);
+        return NULL;
+    }
+    NSLog(@"[GPTCompat16][ui] SwiftUI image not found");
+    return NULL;
+}
+
+static void cc_dump_swiftui(UIView *host) {
+    static cc_vdd_fn vdd; static cc_ser_fn ser;
+    if (!vdd) vdd = (cc_vdd_fn)cc_find_swiftui_sym("14_UIHostingView", "_viewDebugData", "yF");
+    if (!ser) ser = (cc_ser_fn)cc_find_swiftui_sym("10_ViewDebug", "serializedData", "FZ");
+    if (!vdd || !ser) return;
+    void *arr = vdd(host);
+    cc_pair d = ser(arr);
+    NSData *data = cc_swift_data_to_nsdata(d.a, d.b);
+    NSLog(@"[GPTCompat16][ui] viewdebug bytes=%lu", (unsigned long)data.length);
+    if (!data) return;
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"viewdebug.json"];
+    [data writeToFile:path atomically:YES];
+    NSLog(@"[GPTCompat16][ui] viewdebug file %@", path);
+    NSString *s = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+    for (NSUInteger o = 0; o < s.length && o < 60000; o += 800)
+        NSLog(@"[GPTCompat16][vd] %@", [s substringWithRange:NSMakeRange(o, MIN(800, s.length - o))]);
+}
+
+static void cc_find_hosts(UIView *v) {
+    if (strstr(class_getName(object_getClass(v)), "_UIHostingView")) { cc_dump_swiftui(v); return; }
+    for (UIView *c in v.subviews) cc_find_hosts(c);
+}
+
 // Stage-1 diagnostic (simulator only): dump windows / view tree 15 s after launch.
 static void cc_dump_ui(void) {
     void (*st)(unsigned long *, unsigned long *, long *) = dlsym(RTLD_DEFAULT, "_cc_obs_stats");
@@ -61,6 +129,7 @@ static void cc_dump_ui(void) {
             NSString *d = [w performSelector:NSSelectorFromString(@"recursiveDescription")];
             NSArray *lines = [d componentsSeparatedByString:@"\n"];
             for (NSUInteger i = 0; i < lines.count && i < 120; i++) NSLog(@"[GPTCompat16][ui] %@", lines[i]);
+            cc_find_hosts(w);
             UIViewController *vc = w.rootViewController;
             for (int k = 0; vc && k < 8; k++) {
                 NSLog(@"[GPTCompat16][ui] vc %@ presented=%@ children=%lu", vc, vc.presentedViewController,

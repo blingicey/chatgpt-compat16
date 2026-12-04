@@ -63,3 +63,10 @@ extension String {
         (self as NSString).data(using: encoding.rawValue, allowLossyConversion: allowLossyConversion)
     }
 }
+
+// sim diagnostic helper for CompatObjC.m: reinterpret two registers returned by a Swift function as Data?
+@_cdecl("cc_swift_data_to_nsdata")
+public func ccSwiftDataToNSData(_ a: UInt, _ b: UInt) -> NSData? {
+    let d = unsafeBitCast((a, b), to: Optional<Data>.self)
+    return d.map { $0 as NSData }
+}
