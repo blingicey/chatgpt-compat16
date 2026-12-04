@@ -144,7 +144,7 @@ extension CCUIMutableTraits {
     @available(iOS 17, *)
     public var activeAppearance: UIUserInterfaceActiveAppearance { get { .unspecified } set {} }
     @available(iOS 17, *)
-    public var imageDynamicRange: UIImageDynamicRange { get { .unspecified } set {} }
+    public var imageDynamicRange: UIImage.DynamicRange { get { .unspecified } set {} }
 }
 
 // MARK: - UITraitCollection
