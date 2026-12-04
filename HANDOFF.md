@@ -1,0 +1,52 @@
+# ChatGPT 1.2026.328 → iOS 16 兼容层 交接文档（2026-12-04）
+
+## 目标与范围
+- 用户 iPhone：iOS 16.6.1，roothide 越狱 + TrollStore。ChatGPT 新版 1.2026.328（min iOS 18，SDK 27.2）要在 iOS 16 跑。
+- 旧版 1.2024.325（min 16.4）能用、不被强制更新 → 这是实验项目，用户已知成功率不高。
+- **当前任务 = 阶段 1：在云端 iOS 16.4 模拟器里让 App 显示出第一个界面（登录页/欢迎页）。到达后停下、截图、汇报，由用户决定是否进阶段 2。**
+- 先例：Clova Note 3.1.0（min 17）已成功移植（`D:\AI\clovanote\compat16`，仓库 jackiejtr/clovanote-compat16），思路相同但规模小得多。
+
+## 位置
+- 工作目录 `D:\AI\chatgpt\`：`new\x\Payload\ChatGPT.app`（解包的新版，各 Mach-O 旁有 `*.imports.txt`）、`old325`/`old200`（旧版对照）、`ifaces\`（Xcode 16.4 SDK 的 .swiftinterface + `targets_demangled.tsv` = 全部缺失符号的 demangle 表）、`simres\`（上次模拟器结果）。
+- 仓库 `D:\AI\chatgpt\compat16` = 私有 GitHub `jackiejtr/chatgpt-compat16`（gh CLI 已登录）。release `orig` 附件 = 原始解密 IPA（CI 输入）。
+- 原始 IPA：`G:\내 드라이브\com.openai.chat-1.2026.328-Decrypted.ipa`；`D:\AI\chatgpt\orig.ipa`。
+- iOS 16.5 SDK tbd 缓存：`D:\AI\clovanote\sdk16.5`（theos/sdks；WebKit/JSC/AuthenticationServices 在 `System/Cryptexes/OS/` 下）。
+
+## 原理（三层）
+1. **改二进制** `tools/patch_bin.py <in> <out> data/genuine_K.tsv data/relocated_K.tsv --report data/report_K.txt`
+   （K = MAIN/CGF/XPLAT/EXP/FIN，对应 ChatGPT、ChatGPT.framework、OpenAIXPlat、ExperianIDVerifySDK、ChatGPTFinanceExperianImplementation）
+   - minos→16；清 `SG_READ_ONLY`（iOS16 objc 要写 `__objc_protorefs`）。
+   - Observation/Synchronization 加载路径改 `@rpath/`（我们自带）；iOS16 不存在的框架与 `libswift_errno/_stdio` 改弱加载。
+   - relocated（iOS16 有、但在别的库）→ 改序号到那个库（必要时追加 LC_LOAD_DYLIB）。
+   - genuine：数据符号（描述符/元数据/WP/Mc/ObjC 类/常量）→ 弱绑定到兼容库（没导出就是 NULL）；函数/异步函数指针 → 强绑定到兼容库。
+   - `__StaticArrayStorage` 导入名就地改成 `__EmptyArrayStorage`。Executor/SerialExecutor 见证 enqueue(UnownedJob)→enqueue(ExecutorJob)。
+   - 分析：`tools/macho_scan.py <app>`（生成 imports.txt）→ `tools/missing3.py <imports.txt> <tbd缓存> data/K`（按两级命名空间，生成 K_genuine/K_relocated.tsv，需改名为 genuine_K/relocated_K）。**再生成数据后必须重跑 patch_bin 生成 report_K.txt 并提交**（CI 用 report 决定桩/别名）。
+2. **自带库**（CI `tools/build.sh`，`PLATFORM=iphoneos|iphonesimulator`）
+   - `libswiftObservation.dylib`：Swift 6.1.2 源码（vendor/Observation）+ `obs_support.c` 代替 C++。
+   - `libswiftSynchronization.dylib`：自写 Mutex/_Cell/_MutexHandle，**故意 Copyable**（iOS16 运行时无法实例化 ~Copyable 泛型，Mutex<T> 解析返回 NULL）。
+   - `libGPTCompat16.dylib`：`shim/*.swift`（**-enable-library-evolution**，自定义 struct 按间接传参，与 SDK 弹性类型 ABI 一致；需要内联布局的类型要 `@frozen`）、`CompatObjC.m`、`runtime.s/runtime2.s`（*2 运行时入口转发、ExtendedFunctionTypeMetadata 等）、`missing.c`（陷阱）。
+   - 构建：pass0 链接 → `tools/aliases.py`（demangle 规范化 + `SUBS` 原类型→CC 类型 配对，生成 `-alias_list`）→ `tools/gen_stubs.py` 给剩余 F/A 目标生成**陷阱桩** → 最终链接。
+   - 陷阱桩被调用时：abort reason / `__crash_info` / 统一日志 / `Documents/GPTCompat16_missing.log` 写 `GPTCompat16 missing API: $s...`。
+3. **云端模拟器闭环**（`.github/workflows/sim.yml`，push 到 shim/vendor/tools/data 自动触发）
+   - macos-15 + Xcode 16.4；`xcodebuild -downloadPlatform iOS -buildVersion 20E247` 免登录装 iOS 16.4 运行时。
+   - `tools/sim_run.sh`：下载 release orig → 打补丁 → 拷入模拟器版 dylib → plist 改 iPhoneSimulator → `tools/replatform.py`（平台 2→7）→ **不带 entitlements** 的 ad-hoc 签名（带了会 Taskgated Invalid Signature）→ iPhone 14 / iOS 16.4 启动 WAIT=45 秒 → artifact `sim-result`（ips、crash_summary、missing log、log.txt、screen.png）。
+   - 看结果：`gh run view <id> --log` 搜 `== summary`；或 `gh run download <id> -n sim-result`。
+   - 本地反查崩溃点：`tools/triage.py out/CGF.patched <偏移hex> --back 0x100`（标出 GOT 导入名；注意它每次解析全部 fixup，偶尔很慢）；`tools/mangled_at.py <macho> <vmaddr>` 解码混淆名（设 `PYTHONIOENCODING=utf-8`）。
+   - 结果里的 `ChatGPT` 帧：偏移 > 0x1000000 的是 ChatGPT.framework，小偏移是主程序。
+
+## 进度（已过关）
+1. 签名 ✔ 2. dyld 绑定 ✔ 3. objc map_images ✔ 4. Mutex<T> ✔ 5. DispatchSerialQueue（init / Attributes / asUnownedSerialExecutor）✔
+6. **当前停在**：`GPTCompat16 missing API: $s7SwiftUI8BindableVMa`（didFinishLaunching 里 SwiftUI 元数据初始化）。
+
+## 下一步怎么做（阶段 1）
+- 每轮：看 missing API → 查 `D:\AI\chatgpt\ifaces\SwiftUI.swiftinterface` 原声明（是否 @frozen、字段、泛型约束）→ 在 `shim/` 写同构 `CC` 类型 / 同名扩展 → `aliases.py` 的 `SUBS` 加映射（必要时 `MODS` 加模块）→ push → 等 sim-run。
+- **批量**：同一 API 族一次补齐（用 `targets_demangled.tsv` 查同类符号），减少轮数。
+- 重点预计：`Bindable`、`Environment(Observable)`/`.environment(obj)`、`onChange(of:initial:)`、`containerRelativeFrame`、`contentMargins`、`scrollPosition` 等启动界面常用修饰符；Clova 的 `D:\AI\clovanote\compat16\shim\Compat16.swift` 有可复用实现（onChange、Transition、CoordinateSpace、StrokeShapeView、Text.foregroundStyle、trait 系列）。
+- 修饰符（`some View` 返回）可先做“恒等实现”（返回 self 或最接近的 iOS16 写法）以求先跑起来。
+- 已知大坑（阶段 2 才处理）：iOS16 SwiftUI 不跟踪 @Observable → 界面可能不刷新。
+- 设备版 IPA：`tools/make_ipa.ps1 -Tag sN`（用 `out\*.patched` + `dl\` 里 CI 设备版 dylib；build.yml 产物路径 build/iphoneos/）。阶段 1 不需要给用户装真机。
+
+## 约定
+- 聊天回复中文、简洁；本机命令用 PowerShell 7；工作目录在 D 盘。
+- 提交信息结尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
+- 长时间/烧钱任务停之前先问用户。到达阶段 1 目标即停并汇报（附截图）。
