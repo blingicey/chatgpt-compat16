@@ -34,17 +34,17 @@ xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c shim/Comp
 xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/missing.c -o $B/missing.o
 xcrun clang -target $T -isysroot "$SDK" -c shim/runtime.s -o $B/runtime.o
 xcrun clang -target $T -isysroot "$SDK" -c shim/runtime2.s -o $B/runtime2.o
-"${SW[@]}" -module-name GPTCompat16 -c shim/Compat.swift -o $B/compat.o
-nm -gUj $B/objc.o $B/runtime.o $B/runtime2.o $B/compat.o 2>/dev/null | grep -v ':$' | sort -u > $B/defined.txt
+"${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
+OBJS=($B/compat.o $B/objc.o $B/missing.o $B/runtime.o $B/runtime2.o)
+LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework AVFAudio -framework AVFoundation -framework SwiftUI)
+echo '== pass 0 (no stubs, no aliases)'
+"${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
+python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt data/report_*.txt
 python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt data/report_*.txt
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
-
 echo '== link'
-"${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/libGPTCompat16.dylib \
-  $B/compat.o $B/objc.o $B/missing.o $B/runtime.o $B/runtime2.o $B/stubs.o \
-  -Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib \
-  -framework UIKit -framework AVFAudio -framework AVFoundation
-
+"${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/libGPTCompat16.dylib "${OBJS[@]}" $B/stubs.o "${LINK[@]}" \
+  -Xlinker -alias_list -Xlinker $B/aliases.txt
 echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt
 grep -hE '^[FA]	' data/report_*.txt | cut -f2 | sort -u > $B/want.txt

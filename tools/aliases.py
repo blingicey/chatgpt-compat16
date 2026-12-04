@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Pair our exported Swift symbols with the original iOS 17/18 names the app imports, for ld -alias_list.
+
+usage: aliases.py <dylib_without_stubs> <out_alias_list> <out_defined_list> report1 [report2 ...]
+  targets = F/A/D lines of data/report_*.txt
+  ours    = Swift exports of the pass-0 dylib, demangled
+  Both demangled strings are normalised (SUBS: original type -> our CC type, drop "(extension in X):",
+  conformance module " in X") and paired 1:1.
+  out_defined_list = every target now provided (exported directly or via alias) -> gen_stubs skips them.
+"""
+import re, subprocess, sys
+
+dylib, out_alias, out_defined, reports = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+targets = {}
+for r in reports:
+    for line in open(r, encoding='utf-8'):
+        m = re.match(r'^([FAD])\t(_\S+)$', line.rstrip('\n'))
+        if m: targets[m.group(2)] = m.group(1)
+
+exported = subprocess.run(['nm', '-gUj', dylib], capture_output=True, text=True, check=True).stdout.split()
+exported_set = set(exported)
+
+def demangle(names):
+    if not names: return []
+    r = subprocess.run(['xcrun', 'swift-demangle', '--compact'], input='\n'.join(names), capture_output=True, text=True, check=True)
+    return r.stdout.split('\n')[:len(names)]
+
+# original type (as demangled)  ->  our stand-in in module GPTCompat16
+SUBS = [
+    ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
+]
+MODS = r'(SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
+
+def norm(d, is_target):
+    if is_target:
+        for a, b in SUBS: d = d.replace(a, b)
+    d = re.sub(r'\(extension in [^)]*\):', '', d)
+    d = re.sub(r' in ' + MODS + r'$', ' in GPTCompat16', d)
+    return d.strip()
+
+swift_ours = [s for s in exported if s.startswith('_$s')]
+ours_by_norm = {}
+for s, d in zip(swift_ours, demangle([s[1:] for s in swift_ours])):
+    ours_by_norm.setdefault(norm(d, False), []).append(s)
+
+need = [s for s in targets if s not in exported_set and s.startswith('_$s')]
+pairs, amb = [], []
+for s, d in zip(need, demangle([s[1:] for s in need])):
+    cand = ours_by_norm.get(norm(d, True), [])
+    if len(cand) == 1: pairs.append((cand[0], s))
+    elif len(cand) > 1: amb.append((s, cand))
+
+with open(out_alias, 'w') as f:
+    for ours, tgt in pairs: f.write(f'{ours} {tgt}\n')
+with open(out_defined, 'w') as f:
+    for s in sorted(set(t for t in targets if t in exported_set) | {t for _, t in pairs}): f.write(s + '\n')
+print(f'targets {len(targets)}: exported {sum(1 for t in targets if t in exported_set)}, aliased {len(pairs)}, ambiguous {len(amb)}')
+for s, c in amb: print('  AMBIGUOUS', s, c)
+for o, t in pairs: print('  alias', o, '->', t)
