@@ -29,7 +29,7 @@ done
 find "$APP" -type f | while read -r f; do python3 tools/replatform.py "$f"; done > $R/replatform.txt
 find "$APP/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3
 for fw in "$APP"/Frameworks/*.framework; do codesign -f -s - "$fw" 2>&1 | tail -1; done
-codesign -f -s - --entitlements $W/ent.plist "$APP" 2>&1 | tail -2
+codesign -f -s - "$APP" 2>&1 | tail -2
 
 UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
