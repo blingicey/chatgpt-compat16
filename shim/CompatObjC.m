@@ -49,6 +49,10 @@ static void cc_dump_ui(void) {
     void (*st)(unsigned long *, unsigned long *, long *) = dlsym(RTLD_DEFAULT, "_cc_obs_stats");
     if (st) { unsigned long a, i; long l; st(&a, &i, &l); NSLog(@"[GPTCompat16][ui] obs bridge: access=%lu invalidated=%lu live=%ld", a, i, l); }
     else NSLog(@"[GPTCompat16][ui] obs bridge: not found");
+    void (*st2)(unsigned long *, unsigned long *, unsigned long *, int *, unsigned *) = dlsym(RTLD_DEFAULT, "_cc_obs_stats2");
+    if (st2) { unsigned long c, mn, nl; int s; unsigned ln; st2(&c, &mn, &nl, &s, &ln);
+        NSLog(@"[GPTCompat16][ui] obs calls=%lu main=%lu nilattr=%lu agstate=%d lastnil=%u", c, mn, nl, s, ln); }
+    Dl_info di; if (dladdr(dlsym(RTLD_DEFAULT, "_cc_obs_stats"), &di)) NSLog(@"[GPTCompat16][ui] obs lib %s", di.dli_fname);
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *w in ((UIWindowScene *)s).windows) {

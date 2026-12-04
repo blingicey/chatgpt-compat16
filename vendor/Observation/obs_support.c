@@ -57,10 +57,20 @@ static unsigned long stat_access, stat_inval;
 static inline size_t bidx(uintptr_t c, intptr_t k) { return (size_t)((c >> 4) * 31u + (uintptr_t)k) % NB; }
 
 // 1 if the caller should report this access (main thread, inside an AttributeGraph rule evaluation)
+static unsigned long stat_calls, stat_main, stat_nil;
+static ag_attr stat_last_nil;
 int _cc_obs_active(void) {
+    stat_calls++;
     if (!pthread_main_np()) return 0;
+    stat_main++;
     if (!ag_resolve()) return 0;
-    return !AG_NIL(ag_current());
+    ag_attr a = ag_current();
+    if (AG_NIL(a)) { stat_nil++; stat_last_nil = a; return 0; }
+    return 1;
+}
+
+void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *nil, int *state, unsigned *lastnil) {
+    *calls = stat_calls; *mainc = stat_main; *nil = stat_nil; *state = ag_state; *lastnil = stat_last_nil;
 }
 
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
