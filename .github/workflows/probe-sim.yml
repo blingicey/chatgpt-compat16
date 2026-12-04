@@ -2,15 +2,13 @@ name: probe-sim
 on: workflow_dispatch
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-14, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     steps:
       - run: |
-          uname -m; sw_vers
-          ls /Applications | grep -i xcode
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
+          for v in 20E247 16.4; do
+            echo "=== try -buildVersion $v"
+            timeout 1500 xcodebuild -downloadPlatform iOS -buildVersion $v 2>&1 | tail -15 && break || true
+          done
           xcrun simctl list runtimes
-          ls /Library/Developer/CoreSimulator/Volumes 2>/dev/null || true
-          df -h / | tail -1
