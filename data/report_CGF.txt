@@ -1,3 +1,4 @@
+#__DATA_CONST: cleared SG_READ_ONLY
 #minos -> 16.0
 #LC weak /System/Library/Frameworks/FinanceKit.framework/FinanceKit
 #LC weak /System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit

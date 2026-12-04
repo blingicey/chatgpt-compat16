@@ -68,6 +68,9 @@ for _ in range(ncmds):
             sects.append((sn, addr, sz, fo_))
             if name == '__TEXT' and fo_ and (first_text is None or fo_ < first_text): first_text = fo_
         segs.append((name, vmaddr, vmsize, fileoff, filesize, sects))
+        sflags = u32(off+68)
+        if sflags & 0x10:   # SG_READ_ONLY: iOS 16 libobjc still writes __objc_protorefs/selrefs there
+            struct.pack_into('<I', b, off+68, sflags & ~0x10); log.append(f'{name}: cleared SG_READ_ONLY')
     elif cmd in (0xc, 0x80000018, 0x8000001f, 0x80000023):
         no = off + u32(off+8)
         path = b[no:off+size].split(b'\0')[0].decode()

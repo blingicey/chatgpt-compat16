@@ -1,3 +1,4 @@
+#__DATA_CONST: cleared SG_READ_ONLY
 #minos -> 16.0
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib
