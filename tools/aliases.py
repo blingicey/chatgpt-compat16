@@ -29,6 +29,7 @@ def demangle(names):
 SUBS = [
     ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
     ('SwiftUI.Bindable', 'GPTCompat16.CCBindable'),
+    ('WidgetKit.ControlCenter', 'GPTCompat16.CCControlCenter'),
     ('SwiftUI.UITraitBridgedEnvironmentKey', 'GPTCompat16.CCUITraitBridgedEnvironmentKey'),
     ('UIKit.UITrait', 'GPTCompat16.CCUITrait'),
     ('UIKit.UIMutableTraits', 'GPTCompat16.CCUIMutableTraits'),
@@ -36,7 +37,7 @@ SUBS = [
     ('DeveloperToolsSupport.ColorResource', 'GPTCompat16.CCColorResource'),
     ('DeveloperToolsSupport.ImageResource', 'GPTCompat16.CCImageResource'),
 ]
-MODS = r'(SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
+MODS = r'(WidgetKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
 
 def norm(d, is_target):
     if is_target:
