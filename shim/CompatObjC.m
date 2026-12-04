@@ -1,3 +1,4 @@
+#import <UIKit/UIKit.h>
 // ObjC-side back-fills (compiled with -fno-objc-arc).
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
@@ -42,6 +43,29 @@ NSString *const CCAAMuteKey __asm__("_AVAudioApplicationMuteStateKey") = @"AVAud
 @end
 #pragma clang diagnostic pop
 
+// Stage-1 diagnostic (simulator only): dump windows / view tree 15 s after launch.
+static void cc_dump_ui(void) {
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)s).windows) {
+            NSLog(@"[GPTCompat16][ui] window %@ hidden=%d key=%d root=%@", w, w.hidden, w.isKeyWindow,
+                  NSStringFromClass(w.rootViewController.class));
+            NSString *d = [w performSelector:NSSelectorFromString(@"recursiveDescription")];
+            NSArray *lines = [d componentsSeparatedByString:@"\n"];
+            for (NSUInteger i = 0; i < lines.count && i < 120; i++) NSLog(@"[GPTCompat16][ui] %@", lines[i]);
+            UIViewController *vc = w.rootViewController;
+            for (int k = 0; vc && k < 8; k++) {
+                NSLog(@"[GPTCompat16][ui] vc %@ presented=%@ children=%lu", vc, vc.presentedViewController,
+                      (unsigned long)vc.childViewControllers.count);
+                vc = vc.presentedViewController ?: vc.childViewControllers.firstObject;
+            }
+        }
+    }
+}
+
 __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
+    if (getenv("SIMULATOR_DEVICE_NAME")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ cc_dump_ui(); });
+    }
 }
