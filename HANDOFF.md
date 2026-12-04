@@ -36,9 +36,21 @@
 
 ## 进度（已过关）
 1. 签名 ✔ 2. dyld 绑定 ✔ 3. objc map_images ✔ 4. Mutex<T> ✔ 5. DispatchSerialQueue（init / Attributes / asUnownedSerialExecutor）✔
-6. **当前停在**：`GPTCompat16 missing API: $s7SwiftUI8BindableVMa`（didFinishLaunching 里 SwiftUI 元数据初始化）。
+6. SwiftUI：Bindable(CCBindable)、Environment(Observable)/.environment(obj)、WindowGroup(id:title:)、onChange(initial:)、onGeometryChange、一批恒等修饰符（shim/SwiftUIObs/View/Scene.swift）✔
+7. UIKit trait 系统（UITraitDefinition / UIMutableTraits / traitOverrides / registerForTraitChanges，shim/UIKitTraits.swift）✔
+8. 运行时：`\x0c` ObjC 协议符号引用 → iOS16 解不出返回 NULL；shim/mangled.c 包 swift_getTypeByMangledNameInContext(*InMetadataState) 改写成文本形式 ✔
+9. AsyncIteratorProtocol.next(isolation:) 派发桩（runtime2.s 汇编换寄存器→AsyncIter.swift）+ Failure 关联类型（mangled.c 包 swift_getAssociatedType/ConformanceWitness）✔；Concurrency6.swift：withTaskGroup(isolation:) 等 ✔
+10. WidgetKit.ControlCenter、FinanceKit、MarketplaceKit 替身、StoreKit 若干 getter、URL(string:encodingInvalidCharacters:) ✔
+11. **当前状态（12/04 sim-run 47374607125）**：不再崩溃，进程稳定运行 30s+，网络/Statsig 正常；但**画面全白**。
+    视图树诊断（CompatObjC.m，仅模拟器，启动 15s 后打 `[GPTCompat16][ui]`）：UIHostingController<ModifiedContent<AnyView,RootModifier>> 下只有一块白底 _UIGraphicsView，即 SwiftUI body 渲染为空。
+    切深色/切回强制刷新环境 → 仍白（不能排除 Observation，但未证实）。
 
-## 下一步怎么做（阶段 1）
+## 白屏排查方向（下一步）
+- A. Observation 桥：iOS16 SwiftUI 不跟踪 @Observable，根状态从“加载中”变“就绪”后不重绘。方案：重定向 ObservationRegistrar.access/withMutation（同 mangled.c 手法），body 求值期间记录读取，变更时让对应宿主重算（需找 SwiftUI/AttributeGraph 失效入口，如 AGGraphInvalidateAllValues）。
+- B. 先定位根视图逻辑：IDA 找 RootModifier / App.body 对应 CGF 函数，看首屏是哪个分支、依赖哪个状态；确认是 A 还是某个恒等修饰符/弱导入 NULL 造成空视图。
+- C. 补 SwiftUI 调试：调 _UIHostingView 内部 makeViewDebugData 拿 SwiftUI 视图树 JSON。
+
+## 逐 API 回填流程（阶段 1 用过）
 - 每轮：看 missing API → 查 `D:\AI\chatgpt\ifaces\SwiftUI.swiftinterface` 原声明（是否 @frozen、字段、泛型约束）→ 在 `shim/` 写同构 `CC` 类型 / 同名扩展 → `aliases.py` 的 `SUBS` 加映射（必要时 `MODS` 加模块）→ push → 等 sim-run。
 - **批量**：同一 API 族一次补齐（用 `targets_demangled.tsv` 查同类符号），减少轮数。
 - 重点预计：`Bindable`、`Environment(Observable)`/`.environment(obj)`、`onChange(of:initial:)`、`containerRelativeFrame`、`contentMargins`、`scrollPosition` 等启动界面常用修饰符；Clova 的 `D:\AI\clovanote\compat16\shim\Compat16.swift` 有可复用实现（onChange、Transition、CoordinateSpace、StrokeShapeView、Text.foregroundStyle、trait 系列）。
