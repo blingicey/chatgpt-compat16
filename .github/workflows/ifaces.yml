@@ -4,9 +4,14 @@ jobs:
   dump:
     runs-on: macos-15
     steps:
+      - uses: actions/checkout@v4
       - run: |
+          cat data/report_*.txt | grep -E '^[FAD]\s' | sort -u > /tmp/t.txt
+          cut -f2 /tmp/t.txt | sed 's/^_//' | xcrun swift-demangle --compact > /tmp/d.txt
+          mkdir -p out; paste /tmp/t.txt /tmp/d.txt > out/targets_demangled.tsv
+          wc -l out/targets_demangled.tsv
           sudo xcode-select -s /Applications/Xcode_16.4.app
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path); mkdir -p out
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           for n in SwiftUI UIKit Foundation Observation DeveloperToolsSupport Charts StoreKit AuthenticationServices \
                    AppIntents WidgetKit CoreTransferable Symbols _MapKit_SwiftUI MapKit _PhotosUI_SwiftUI PhotosUI \
                    _AuthenticationServices_SwiftUI _StoreKit_SwiftUI CoreGraphics Accessibility Network MarketplaceKit; do
