@@ -5,7 +5,9 @@
 //    keyed on our own copies of the Failure descriptors (shim/runtime2.s).
 @available(iOS 18, *)
 extension AsyncIteratorProtocol {
-    @_silgen_name("$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj")
+    // Implementation behind the dispatch thunk (thin convention: Self/wtable in x3/x4, error buffer x5);
+    // shim/runtime2.s exports the real thunk (witness_method convention: error buffer x3, Self/wtable x4/x5).
+    @_silgen_name("cc_next_isolation_impl")
     public mutating func __cc_nextIsolationDispatch(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element? {
         do { return try await next() } catch { throw error as! Failure }
     }

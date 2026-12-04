@@ -21,3 +21,23 @@ _swift_getExtendedFunctionTypeMetadata:
     and x0, x0, #0xffffffff7fffffff
     b _swift_getFunctionTypeMetadataGlobalActor
 
+
+// dispatch thunk of AsyncIteratorProtocol.next(isolation:) — witness_method CC:
+//   x0 indirect result, x1/x2 actor, x3 typed-error buffer, x4 Self, x5 wtable, x20 self, x22 ctx
+// -> cc_next_isolation_impl (thin CC: x3 Self, x4 wtable, x5 error buffer).
+    .text
+    .p2align 2
+    .globl "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj"
+"_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj":
+    mov x9, x3
+    mov x3, x4
+    mov x4, x5
+    mov x5, x9
+    b _cc_next_isolation_impl
+
+    .section __TEXT,__const
+    .p2align 2
+    .globl "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu"
+"_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu":
+    .long "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj" - "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu"
+    .long 0x200
