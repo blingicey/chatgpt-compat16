@@ -1,0 +1,10 @@
+#minos -> 16.0
+#LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
+#+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
+#static array storage -> __EmptyArrayStorage
+#imports retargeted: {'reloc': 0, 'func': 3, 'asyncfp': 0, 'data': 0, 'null': 0, 'weakfunc': 0}
+#executor witnesses patched: 0
+#compat targets: F=3 A=0 D=0
+F	_swift_getOpaqueTypeConformance2
+F	_swift_getTypeByMangledNameInContext2
+F	_swift_getTypeByMangledNameInContextInMetadataState2

@@ -1,0 +1,16 @@
+#minos -> 16.0
+#LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
+#+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
+#imports retargeted: {'reloc': 0, 'func': 7, 'asyncfp': 0, 'data': 3, 'null': 0, 'weakfunc': 1}
+#executor witnesses patched: 0
+#compat targets: F=7 A=0 D=3
+D	_$s7FailureSciTl
+D	_$s7SwiftUI19UIViewRepresentableP14_layoutOptionsyAA013_PlatformViewd6LayoutF0V0C4TypeQzFZTq
+F	_$s7SwiftUI19UIViewRepresentablePAAE14_layoutOptionsyAA013_PlatformViewd6LayoutF0V0C4TypeQzFZ
+F	_$s7SwiftUI4TextV15foregroundStyleyACxAA05ShapeE0RzlF
+F	_$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___Sbyqd___qd__tctSQRd__lF
+D	_$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___Sbyqd___qd__tctSQRd__lFQOMQ
+F	_$sScS10makeStream2of15bufferingPolicyScSyxG6stream_ScS12ContinuationVyx_G12continuationtxm_AG09BufferingE0Oyx__GtFZ
+F	_swift_getOpaqueTypeConformance2
+F	_swift_getTypeByMangledNameInContext2
+F	_swift_getTypeByMangledNameInContextInMetadataState2

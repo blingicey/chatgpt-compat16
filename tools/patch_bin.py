@@ -1,0 +1,219 @@
+"""Patch one ChatGPT Mach-O (min iOS 18) so dyld on iOS 16 can bind it.
+
+usage: patch_bin.py <in> <out> <genuine.tsv> <relocated.tsv> [--report r.txt]
+
+genuine.tsv / relocated.tsv lines: "S|W \t <lib short name> \t [where] \t sym" (from missing2.py *_cls.txt)
+
+1. minos -> 16.0
+2. load commands:
+   - /usr/lib/swift/libswiftObservation|Synchronization.dylib -> @rpath/... (we ship real ones)
+   - system frameworks absent on iOS 16 -> LC_LOAD_WEAK_DYLIB
+   - + needed Swift overlays (libswiftUIKit/Network/PhotosUI) + @rpath/libGPTCompat16.dylib
+3. imports:
+   - relocated -> overlay ordinal
+   - genuine data (descriptors, metadata, ObjC classes, constants) -> compat ordinal, weak (NULL unless compat exports it)
+   - genuine functions / async fn pointers -> compat ordinal, strong (compat exports real impl or a trap stub)
+   - $ss20__StaticArrayStorageCN -> libswiftCore $ss19__EmptyArrayStorageCN (renamed in place)
+4. Executor / SerialExecutor conformances: enqueue(UnownedJob) witness -> enqueue(ExecutorJob) impl
+Code signature is left stale (TrollStore re-signs)."""
+import sys, struct, argparse, os
+sys.path.insert(0, os.path.dirname(__file__))
+from symkind import kind
+
+ap = argparse.ArgumentParser()
+ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('genuine'); ap.add_argument('relocated')
+ap.add_argument('--report')
+A = ap.parse_args()
+
+COMPAT = '@rpath/libGPTCompat16.dylib'
+OVERLAYS = {'libswiftUIKit': '/usr/lib/swift/libswiftUIKit.dylib',
+            'libswiftNetwork': '/usr/lib/swift/libswiftNetwork.dylib',
+            'libswiftPhotosUI': '/usr/lib/swift/libswiftPhotosUI.dylib',
+            'libswiftPhotos': '/usr/lib/swift/libswiftPhotos.dylib'}
+SHIPPED = {'/usr/lib/swift/libswiftObservation.dylib': '@rpath/libswiftObservation.dylib',
+           '/usr/lib/swift/libswiftSynchronization.dylib': '@rpath/libswiftSynchronization.dylib'}
+ABSENT_FW = ('AlarmKit', 'DeclaredAgeRange', 'FinanceKit', 'FinanceKitUI', 'ManagedApp', 'MarketplaceKit', 'Symbols',
+             'TranslationUIProvider', 'Translation', 'ExtensionFoundation', 'ExtensionKit', 'BrowserEngineKit',
+             'TipKit', 'JournalingSuggestions', 'SensitiveContentAnalysis', 'AccessorySetupKit',
+             'LockedCameraCapture', 'WorkoutKit', 'ContactProvider', 'FoundationModels', 'ImagePlayground',
+             'DeviceDiscoveryUI')
+STATIC_ARRAY = '_$ss20__StaticArrayStorageCN'
+EMPTY_ARRAY = '_$ss19__EmptyArrayStorageCN'
+
+# default impls only reachable through requirements that iOS 16 doesn't have
+NULL_EXACT = {
+    '_$sScFsE7enqueueyys3JobVnF', '_$sScFsE7enqueueyyScJF',
+    '_$sScfsE31isSameExclusiveExecutionContext5otherSbx_tF', '_$sScfsE13checkIsolatedyyF',
+}
+SKIP_LIBS = ('libswiftObservation.dylib', 'libswiftSynchronization.dylib')   # handled by shipped libs
+
+b = bytearray(open(A.inp, 'rb').read())
+u32 = lambda o: struct.unpack_from('<I', b, o)[0]
+assert u32(0) == 0xfeedfacf, 'thin arm64 expected'
+ncmds, sizeofcmds = struct.unpack_from('<II', b, 16)
+log = []
+
+segs = []; dylibs = []; fix = None; off = 32; first_text = None
+for _ in range(ncmds):
+    cmd, size = struct.unpack_from('<II', b, off)
+    if cmd == 0x19:
+        name = b[off+8:off+24].split(b'\0')[0].decode()
+        vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', b, off+24)
+        nsects = u32(off+64); sects = []
+        for i in range(nsects):
+            so = off + 72 + i*80
+            sn = b[so:so+16].split(b'\0')[0].decode()
+            addr, sz = struct.unpack_from('<QQ', b, so+32); fo_ = u32(so+48)
+            sects.append((sn, addr, sz, fo_))
+            if name == '__TEXT' and fo_ and (first_text is None or fo_ < first_text): first_text = fo_
+        segs.append((name, vmaddr, vmsize, fileoff, filesize, sects))
+    elif cmd in (0xc, 0x80000018, 0x8000001f, 0x80000023):
+        no = off + u32(off+8)
+        path = b[no:off+size].split(b'\0')[0].decode()
+        if path in SHIPPED:
+            b[no:off+size] = (SHIPPED[path].encode() + b'\0').ljust(off + size - no, b'\0')
+            log.append(f'LC {path} -> {SHIPPED[path]}'); path = SHIPPED[path]
+        elif cmd == 0xc and any(path == f'/System/Library/Frameworks/{f}.framework/{f}' for f in ABSENT_FW):
+            struct.pack_into('<I', b, off, 0x80000018); log.append(f'LC weak {path}')
+        dylibs.append(path)
+    elif cmd == 0x32:
+        if u32(off+12) > (16 << 16):
+            struct.pack_into('<I', b, off+12, 16 << 16); log.append('minos -> 16.0')
+    elif cmd == 0x80000034:
+        fix = struct.unpack_from('<II', b, off+8)
+    off += size
+lc_end = 32 + sizeofcmds
+
+def va2off(va):
+    for name, vmaddr, vmsize, fileoff, filesize, _ in segs:
+        if vmaddr <= va < vmaddr + filesize: return fileoff + va - vmaddr
+    raise ValueError(hex(va))
+def sect(seg, sn):
+    for name, *_r, sects in segs:
+        if name == seg:
+            for s in sects:
+                if s[0] == sn: return s
+
+def rows(path):
+    out = []
+    for line in open(path, encoding='utf-8-sig'):
+        f = line.rstrip('\n').split('\t')
+        if len(f) >= 3 and f[0] in ('S', 'W'): out.append(f)
+    return out
+REL = rows(A.relocated); GEN = rows(A.genuine)
+
+need_ovl = {f[2] for f in REL}
+for path in [v for k, v in OVERLAYS.items() if k in need_ovl] + [COMPAT]:
+    if path in dylibs: continue
+    raw = path.encode() + b'\0'; size = (24 + len(raw) + 7) & ~7
+    assert lc_end + size <= first_text, 'no header room'
+    b[lc_end:lc_end+size] = (struct.pack('<IIIIII', 0xc, size, 24, 2, 0x10000, 0x10000) + raw).ljust(size, b'\0')
+    lc_end += size; ncmds += 1; sizeofcmds += size; dylibs.append(path)
+    log.append(f'+LC_LOAD_DYLIB {path}')
+struct.pack_into('<II', b, 16, ncmds, sizeofcmds)
+ordinal = {p: i+1 for i, p in enumerate(dylibs)}
+ORD_COMPAT = ordinal[COMPAT]
+ORD_OVL = {k: ordinal[v] for k, v in OVERLAYS.items() if v in ordinal}
+
+fo, fs = fix
+_, starts_off, imp_off, sym_off, imp_cnt, imp_fmt, _ = struct.unpack_from('<IIIIIII', b, fo)
+assert imp_fmt == 1, imp_fmt
+imports = []
+for i in range(imp_cnt):
+    v = u32(fo + imp_off + i*4)
+    nm = bytes(b[fo+sym_off+(v >> 9):]).split(b'\0', 1)[0].decode('utf8', 'replace')
+    imports.append([v & 0xff, (v >> 8) & 1, nm])
+by_name = {}
+for i, (lib, w, nm) in enumerate(imports): by_name.setdefault(nm, []).append(i)
+
+def set_imp(i, lib, weak):
+    v = u32(fo + imp_off + i*4)
+    v = (v & ~0x1ff) | (lib & 0xff) | ((1 if weak else 0) << 8)
+    struct.pack_into('<I', b, fo + imp_off + i*4, v); imports[i][0] = lib; imports[i][1] = weak
+
+cnt = {'reloc': 0, 'func': 0, 'asyncfp': 0, 'data': 0, 'null': 0, 'weakfunc': 0}
+for f in REL:
+    for i in by_name.get(f[-1], []):
+        set_imp(i, ORD_OVL[f[2]], imports[i][1]); cnt['reloc'] += 1
+targets = {}
+for f in GEN:
+    sym = f[-1]
+    if f[1] in SKIP_LIBS: continue
+    for i in by_name.get(sym, []):
+        if sym == STATIC_ARRAY:
+            # rename the import string in place (27 < 28 bytes) and bind it to libswiftCore
+            v = u32(fo + imp_off + i*4); so = fo + sym_off + (v >> 9)
+            b[so:so+len(STATIC_ARRAY)] = EMPTY_ARRAY.encode().ljust(len(STATIC_ARRAY), b'\0')
+            set_imp(i, ordinal['/usr/lib/swift/libswiftCore.dylib'], 0); log.append('static array storage -> __EmptyArrayStorage')
+            continue
+        k = kind(sym)
+        if sym in NULL_EXACT:
+            set_imp(i, ORD_COMPAT, 1); cnt['null'] += 1
+        elif k == 'data':
+            set_imp(i, ORD_COMPAT, 1); cnt['data'] += 1; targets[sym] = 'D'
+        elif imports[i][1]:
+            set_imp(i, ORD_COMPAT, 1); cnt['weakfunc'] += 1      # availability-guarded newer API: leave NULL
+        else:
+            set_imp(i, ORD_COMPAT, 0); cnt[k] += 1; targets[sym] = 'A' if k == 'asyncfp' else 'F'
+log.append(f'imports retargeted: {cnt}')
+
+# ---- chained fixups: GOT vaddr -> import index
+seg_count = u32(fo + starts_off); binds = {}
+for si in range(seg_count):
+    so = u32(fo + starts_off + 4 + si*4)
+    if not so: continue
+    base = fo + starts_off + so
+    size, page_size, pfmt = struct.unpack_from('<IHH', b, base)
+    seg_off_ = struct.unpack_from('<Q', b, base+8)[0]; page_count = struct.unpack_from('<H', b, base+20)[0]
+    assert pfmt in (2, 6), f'pointer format {pfmt}'
+    segva = next(s[1] for s in segs if s[3] == seg_off_)
+    for p in range(page_count):
+        ps = struct.unpack_from('<H', b, base+22+p*2)[0]
+        if ps == 0xffff: continue
+        assert not ps & 0x8000, 'multi-start pages unsupported'
+        o = seg_off_ + p*page_size + ps
+        while True:
+            raw = struct.unpack_from('<Q', b, o)[0]
+            if raw >> 63: binds[segva + (o - seg_off_)] = raw & 0xffffff
+            nxt = (raw >> 51) & 0xfff
+            if not nxt: break
+            o += nxt * 4
+
+def rel_indirect(addr):
+    d = struct.unpack_from('<i', b, va2off(addr))[0]
+    if d & 1:
+        got = addr + (d & ~1)
+        if got in binds: return ('import', imports[binds[got]][2])
+        raw = struct.unpack_from('<Q', b, va2off(got))[0]
+        return ('local', raw & 0xfffffffff)
+    return ('local', addr + d)
+
+s = sect('__TEXT', '__swift5_proto'); patched = 0
+for k in range(s[2] // 4 if s else 0):
+    ent = s[1] + k*4
+    cd = ent + struct.unpack_from('<i', b, va2off(ent))[0]
+    try: _, pv = rel_indirect(cd)
+    except ValueError: continue
+    if pv not in ('_$sScFMp', '_$sScfMp'): continue
+    flags = u32(va2off(cd + 12)); p = cd + 16
+    if flags & (1 << 6): p += 4
+    p += 12 * ((flags >> 8) & 0xff)
+    if not flags & (1 << 16): continue
+    n = u32(va2off(p)); p += 4; ents = {}
+    for j in range(n):
+        ra = p + j*8
+        _, rv = rel_indirect(ra)
+        ents[rv] = (ra, ra + 4 + struct.unpack_from('<i', b, va2off(ra + 4))[0])
+    P = 'ScF' if pv == '_$sScFMp' else 'Scf'
+    old = ents.get(f'_$s{P}7enqueueyyScJFTq'); new = ents.get(f'_$s{P}7enqueueyys11ExecutorJobVnFTq')
+    if old and new:
+        ra, _ = old
+        struct.pack_into('<i', b, va2off(ra + 4), new[1] - (ra + 4)); patched += 1
+log.append(f'executor witnesses patched: {patched}')
+
+open(A.out, 'wb').write(b)
+log.append(f'compat targets: F={sum(1 for v in targets.values() if v=="F")} A={sum(1 for v in targets.values() if v=="A")} D={sum(1 for v in targets.values() if v=="D")}')
+print('\n'.join(log))
+if A.report:
+    open(A.report, 'w', encoding='utf8', newline='\n').write(
+        '\n'.join('#' + l for l in log) + '\n' + ''.join(f'{v}\t{k}\n' for k, v in sorted(targets.items())))
