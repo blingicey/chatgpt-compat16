@@ -184,8 +184,20 @@ static void cc_tap(NSString *label) {
     NSLog(@"[GPTCompat16][tap] '%@' not found; labels: %@", label, [seen componentsJoinedByString:@" | "]);
 }
 
+// SwiftUI only builds its accessibility tree (buttons etc.) when accessibility/automation is on.
+static void cc_enable_ax(void) {
+    void *h = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW);
+    void (*app)(int) = h ? dlsym(h, "_AXSApplicationAccessibilitySetEnabled") : NULL;
+    void (*aut)(int) = h ? dlsym(h, "_AXSSetAutomationEnabled") : NULL;
+    if (app) app(1);
+    if (aut) aut(1);
+    BOOL b = [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/UIAccessibility.framework"] load];
+    NSLog(@"[GPTCompat16][tap] ax enable: lib=%p app=%p automation=%p uiax=%d", h, app, aut, b);
+}
+
 static void cc_schedule_taps(void) {
     const char *t = getenv("CC_TAPS"); if (!t || !*t) return;
+    cc_enable_ax();
     for (NSString *item in [@(t) componentsSeparatedByString:@";"]) {
         NSRange r = [item rangeOfString:@":"]; if (r.location == NSNotFound) continue;
         double sec = [[item substringToIndex:r.location] doubleValue];

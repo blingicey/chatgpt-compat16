@@ -114,18 +114,25 @@ void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *n
 
 // sim diagnostic: name the key paths that end up as ROOT dependencies / trigger ROOT rebuilds.
 // Observation passes keyPath.hashValue; the Swift side reports hash -> name for root reads.
-static unsigned long n_kplog;
-static int kp_log_ok(void) { return n_kplog < 120 && getenv("SIMULATOR_DEVICE_NAME"); }
+#define KPSEEN 512
+static intptr_t kp_seen[KPSEEN]; static int n_kpseen;
+static unsigned long n_mutlog;
+static int kp_first(intptr_t kp) {           // 1 the first time a key path hash is reported
+    for (int i = 0; i < n_kpseen; i++) if (kp_seen[i] == kp) return 0;
+    if (n_kpseen < KPSEEN) kp_seen[n_kpseen++] = kp;
+    return 1;
+}
+static int sim(void) { static int s = -1; if (s < 0) s = getenv("SIMULATOR_DEVICE_NAME") != NULL; return s; }
 static void log_kp(const char *what, uintptr_t ctx, intptr_t kp) {
-    if (!kp_log_ok()) return;
-    n_kplog++;
+    if (!sim()) return;
+    if (what[5] == 'm') { if (n_mutlog++ >= 80) return; }      // "root-mutated": every one (capped)
+    else return;                                                // root reads: named once via the Swift side
     fprintf(stderr, "[GPTCompat16][kp] %s ctx=%p kp=%lx\n", what, (void *)ctx, (unsigned long)kp);
 }
-int _cc_obs_root_pending(void) { return root_read && kp_log_ok(); }
+int _cc_obs_root_pending(void) { return root_read && sim() && n_kpseen < KPSEEN; }
 void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
-    if (!kp_log_ok()) return;
-    n_kplog++;
-    fprintf(stderr, "[GPTCompat16][kp] name kp=%lx %s\n", (unsigned long)kp, name);
+    if (!kp_first(kp)) return;
+    fprintf(stderr, "[GPTCompat16][kp] root-read kp=%lx %s\n", (unsigned long)kp, name);
 }
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
