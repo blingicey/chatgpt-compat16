@@ -206,8 +206,21 @@ static void cc_schedule_taps(void) {
     }
 }
 
+// Sim experiment (CC_FAKE_DC=1): report DeviceCheck / App Attest as supported to see whether they gate no-auth.
+static BOOL cc_yes(id self, SEL _cmd) { return YES; }
+static void cc_fake_devicecheck(void) {
+    dlopen("/System/Library/Frameworks/DeviceCheck.framework/DeviceCheck", RTLD_NOW);
+    for (NSString *cn in @[@"DCDevice", @"DCAppAttestService"]) {
+        Class c = NSClassFromString(cn);
+        Method m = c ? class_getInstanceMethod(c, @selector(isSupported)) : NULL;
+        if (m) method_setImplementation(m, (IMP)cc_yes);
+        NSLog(@"[GPTCompat16][dc] %@ isSupported -> YES (%d)", cn, m != NULL);
+    }
+}
+
 __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
+    if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_FAKE_DC") && atoi(getenv("CC_FAKE_DC"))) cc_fake_devicecheck();
     if (getenv("SIMULATOR_DEVICE_NAME")) {
         double d = getenv("CC_DUMP_AT") ? atof(getenv("CC_DUMP_AT")) : 15;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ cc_dump_ui(); });
