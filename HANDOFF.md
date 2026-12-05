@@ -102,3 +102,10 @@
 - witness table：app 直接引用 SwiftUI 静态 WP；我们对外部协议的一致性只有运行时表 → aliases.py 生成 build/wp.s（按目标名导出 512B 缓冲 + 表），shim/WitnessFill.c 构造函数 swift_conformsToProtocol 后拷入。
 - 统计：aliased 871，NULL data 337（SwiftUI 剩余基本是 iOS 26 #available 门控项 + MapKit/AppIntents 等）。
 - 真机包 s4：D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s4.ipa（G 盘封装夹已放）。
+
+## 12/06 s5（批次 5）
+- 新增 shim/Batch5.swift（AsyncThrowingStream.makeStream、AttributedString.CharacterView._count/_index/_distance、String(_characters:)/_validate、Accessibility Announcement.post、Color.mix + Gradient.ColorSpace）和 shim/Batch5.c（Darwin errno/stderr、ExecutorJob.init、PHPickerConfiguration iOS17 属性、prefersNonBlinkingTextInsertionIndicator）。
+- 修 aliases.py：GPTCompat16.withAnimation 映射回 SwiftUI（之前错映到 Swift，一直是陷阱桩）。
+- 统计：aliased 885，陷阱桩 161（剩下多为 MapKit/Charts/StoreKit/HealthKit/Int128 Codable/Symbols 动效），NULL data 336。
+- 模拟器：首屏、点“Log in or sign up”出邮箱登录页均无崩溃；Skip 仍回登录页（同前，模拟器无法继续）。
+- 真机包 s5：D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s5.ipa（G 盘封装夹已放）。
