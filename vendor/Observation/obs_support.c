@@ -64,6 +64,19 @@ static unsigned long stat_calls, stat_main, stat_nil;
 // a later change calls back into the shim (cc_lazy_refresh) to re-evaluate the content.
 static _Thread_local uint32_t lazy_token;
 #define LAZY_TAG (1ull << 63)
+// Reads inside an AttributeGraph update whose current attribute is nil (iOS 16 evaluates some bodies that
+// way) cannot be tied to an attribute: they are recorded as ROOT dependencies and a change rebuilds the
+// window content (cc_root_rebuild in the shim). Coarse, but correct.
+#define ROOT_TAG (1ull << 62)
+static _Thread_local int root_read;
+static const void *ag_base;
+static int inside_ag_update(void) {
+    if (!ag_base) { Dl_info di; if (dladdr((void *)ag_current, &di)) ag_base = di.dli_fbase; else return 0; }
+    void *bt[48]; int n = backtrace(bt, 48);
+    for (int i = 2; i < n; i++) { Dl_info di; if (dladdr(bt[i], &di) && di.dli_fbase == ag_base) return 1; }
+    return 0;
+}
+static unsigned long stat_root;
 void _cc_obs_lazy_begin(uint32_t t) { lazy_token = t; }
 void _cc_obs_lazy_end(void) { lazy_token = 0; }
 static ag_attr stat_last_nil;
@@ -76,6 +89,7 @@ int _cc_obs_active(void) {
     ag_attr a = ag_current();
     if (AG_NIL(a)) {
         stat_nil++; stat_last_nil = a;
+        if (inside_ag_update()) { root_read = 1; stat_root++; return 1; }
         if (stat_nil <= 12 && getenv("SIMULATOR_DEVICE_NAME")) {   // sim diagnostic: who reads observables outside a rule
             void *bt[14]; int n = backtrace(bt, 14);
             char line[1024]; int k = snprintf(line, sizeof line, "[GPTCompat16][obsbt] #%lu", stat_nil);
@@ -95,12 +109,13 @@ int _cc_obs_active(void) {
 }
 
 void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *nilc, int *state, unsigned *lastnil) {
-    *calls = stat_calls; *mainc = stat_main; *nilc = stat_nil; *state = ag_state; *lastnil = stat_last_nil;
+    *calls = stat_calls; *mainc = stat_main; *nilc = stat_nil - stat_root; *state = ag_state; *lastnil = stat_last_nil;
 }
 
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     if (lazy_token) w = LAZY_TAG | lazy_token;
+    else if (root_read) { root_read = 0; w = ROOT_TAG; }
     else {
         ag_attr a = ag_current();
         if (AG_NIL(a)) return;
@@ -150,6 +165,12 @@ static void invalidate_list(struct ent *list) {
             static void (*refresh)(uint32_t);
             if (!refresh) refresh = (void (*)(uint32_t))dlsym(RTLD_DEFAULT, "cc_lazy_refresh");
             if (refresh) refresh((uint32_t)e->w);
+            free(e); continue;
+        }
+        if (e->w == ROOT_TAG) {
+            static void (*rebuild)(void);
+            if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
+            if (rebuild) rebuild();
             free(e); continue;
         }
         ag_attr a = ag_weak_get(e->w);

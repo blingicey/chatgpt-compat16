@@ -27,6 +27,7 @@ final class CCLazyWindowContent: ObservableObject {
     let typeName: String
     var live = false                     // set once the content changed after init: window shows CCLazyHost
     @Published var generation = 0
+    @Published var rebuild = 0           // bumped by cc_root_rebuild: new identity -> whole content rebuilt
     init<C: View>(_ content: @escaping () -> C) {
         token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
         make = { AnyView(content()) }
@@ -55,7 +56,7 @@ final class CCLazyWindowContent: ObservableObject {
 
 struct CCLazyHost: View {
     @ObservedObject var box: CCLazyWindowContent
-    var body: some View { box.evaluate(box.make) }
+    var body: some View { box.evaluate(box.make).id(box.rebuild) }
 }
 
 protocol CCRootViewReplacing { func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool }
@@ -73,6 +74,20 @@ extension UIHostingController: CCRootViewReplacing {
         }
         if replaced { rootView = root }
         return replaced
+    }
+}
+
+private var ccRootRebuildPending = false
+private var ccRootRebuilds = 0
+@_cdecl("cc_root_rebuild")
+public func ccRootRebuild() {
+    if ccRootRebuildPending { return }
+    ccRootRebuildPending = true
+    DispatchQueue.main.async {
+        ccRootRebuildPending = false
+        ccRootRebuilds += 1
+        if ccRootRebuilds <= 30 { NSLog("[GPTCompat16] root rebuild #%d", ccRootRebuilds) }
+        for b in CCLazyWindowContent.all.values where b.live { b.rebuild += 1 }
     }
 }
 
