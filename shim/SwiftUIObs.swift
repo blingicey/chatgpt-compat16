@@ -100,3 +100,42 @@ extension EnvironmentValues {
     /// iOS 17 EnvironmentValues.accessibilityPlayAnimatedImages
     public var accessibilityPlayAnimatedImages: Bool { !UIAccessibility.isReduceMotionEnabled }
 }
+
+// MARK: - SwiftUI.LazyState (iOS 18, SPI)  (aliased: SwiftUI.LazyState -> GPTCompat16.CCLazyState)
+// `@LazyState var model = Model()`: the initial value is created once, on first read, and kept like @State.
+final class CCLazyStateBox<Value> {
+    var value: Value?
+    init() {}
+}
+
+@propertyWrapper
+public struct CCLazyState<Value>: DynamicProperty {
+    public enum Storage {
+        case value(Value)
+        case initially(() -> Value)
+    }
+    @State private var box = CCLazyStateBox<Value>()
+    @State private var generation = 0
+    private let make: () -> Value
+
+    public init(wrappedValue: @autoclosure @escaping () -> Value) {
+        make = wrappedValue
+    }
+
+    public var wrappedValue: Value {
+        get {
+            if let v = box.value { return v }
+            let v = make()
+            box.value = v
+            return v
+        }
+        nonmutating set {
+            box.value = newValue
+            generation &+= 1
+        }
+    }
+
+    public var projectedValue: Binding<Value> {
+        Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 })
+    }
+}
