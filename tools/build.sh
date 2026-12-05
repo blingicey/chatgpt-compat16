@@ -33,11 +33,12 @@ echo '== GPTCompat16 objects'
 xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c shim/CompatObjC.m -o $B/objc.o
 xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/missing.c -o $B/missing.o
 xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/mangled.c -o $B/mangled.o
+xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/KeychainCompat.c -o $B/keychain.o
 xcrun clang -target $T -isysroot "$SDK" -c shim/runtime.s -o $B/runtime.o
 xcrun clang -target $T -isysroot "$SDK" -c shim/runtime2.s -o $B/runtime2.o
 "${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
-OBJS=($B/compat.o $B/objc.o $B/missing.o $B/mangled.o $B/runtime.o $B/runtime2.o)
-LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework AVFAudio -framework AVFoundation -framework SwiftUI)
+OBJS=($B/compat.o $B/objc.o $B/missing.o $B/mangled.o $B/keychain.o $B/runtime.o $B/runtime2.o)
+LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI)
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
 python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt data/report_*.txt

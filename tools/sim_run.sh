@@ -41,7 +41,7 @@ cat > $W/sim_ent.plist <<'EOF'
 EOF
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > $R/orig_ent.txt 2>&1
 # the simulator does not check provisioning: sign with the app's own entitlements (keychain groups etc.)
-for k in ${SIM_ENT_KEYS:-keychain-access-groups}; do
+for k in ${SIM_ENT_KEYS:-}; do
   /usr/libexec/PlistBuddy -x -c "Print :$k" $W/ent.plist > $W/k.plist 2>/dev/null || continue
   /usr/libexec/PlistBuddy -c "Delete :$k" $W/sim_ent.plist > /dev/null 2>&1
   /usr/libexec/PlistBuddy -c "Add :$k string x" $W/sim_ent.plist > /dev/null 2>&1   # placeholder, replaced below
