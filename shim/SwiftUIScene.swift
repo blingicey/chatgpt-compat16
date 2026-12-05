@@ -28,7 +28,17 @@ final class CCLazyWindowContent: ObservableObject {
     @Published var generation = 0
     init<C: View>(_ content: @escaping () -> C) {
         token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
-        make = { AnyView(content()) }
+        make = {
+            let v = content()
+            #if targetEnvironment(simulator)
+            var s = ""; dump(v, to: &s, maxDepth: 14, maxItems: 400)
+            for chunk in stride(from: 0, to: min(s.count, 24000), by: 900) {
+                let a = s.index(s.startIndex, offsetBy: chunk), b = s.index(a, offsetBy: min(900, s.count - chunk))
+                NSLog("[GPTCompat16][lazydump] %@", String(s[a..<b]))
+            }
+            #endif
+            return AnyView(v)
+        }
         typeName = String(describing: C.self)
         CCLazyWindowContent.all[token] = self
     }
