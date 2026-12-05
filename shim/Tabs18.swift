@@ -46,12 +46,12 @@ extension Never: CCTabContent {
     public typealias TabValue = T
     @MainActor @preconcurrency public let _identifiedView: TupleView<U>
     @inlinable @MainActor @preconcurrency public init(_ content: U) { _identifiedView = .init(content) }
-    @MainActor @preconcurrency public var body: CC_TupleTabContent<T, U> { self }
+    @MainActor @preconcurrency public var body: CC_TupleTabContent<T, U> { return self }
 }
 
 extension ForEach: CCTabContent where Content: CCTabContent {
     public typealias TabValue = Content.TabValue
-    @MainActor @preconcurrency public var body: Never { fatalError() }
+    @MainActor @preconcurrency public var body: Never { return fatalError() }
     @MainActor @preconcurrency public var _identifiedView: some View {
         let items = Array(data)
         return SwiftUI.ForEach(0..<items.count, id: \.self) { i in content(items[i])._identifiedView }
@@ -80,7 +80,7 @@ public struct CCTab<Value, Content, Label> {
 extension CCTab: CCTabContent where Value: Hashable, Content: View, Label: View {
     public typealias TabValue = Value
     @MainActor @preconcurrency public var _identifiedView: some View { content.tabItem { label }.tag(value) }
-    @MainActor @preconcurrency public var body: CCTab<Value, Content, Label> { self }
+    @MainActor @preconcurrency public var body: CCTab<Value, Content, Label> { return self }
 
     public init(value: Value, @ViewBuilder content: () -> Content) where Label == EmptyView {
         self.init(value: value, content: content(), label: EmptyView())
@@ -317,6 +317,7 @@ extension View {
         Path(lhs.path(in: r).cgPath.subtracting(rhs.path(in: r).cgPath, using: eoFill ? .evenOdd : .winding))
     }
     nonisolated public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { lhs.sizeThatFits(p) }
+    @available(iOS 17.0, *) nonisolated public var layoutDirectionBehavior: SwiftUI.LayoutDirectionBehavior { .fixed }
     public var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
         get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
         set { lhs.animatableData = newValue.first; rhs.animatableData = newValue.second }
@@ -327,6 +328,7 @@ struct CCSizedShape<S: Shape>: Shape {
     var shape: S
     var size: CGSize
     var anchor: UnitPoint
+    @available(iOS 17.0, *) nonisolated var layoutDirectionBehavior: SwiftUI.LayoutDirectionBehavior { .fixed }
     func path(in r: CGRect) -> Path {
         let o = CGPoint(x: r.minX + (r.width - size.width) * anchor.x, y: r.minY + (r.height - size.height) * anchor.y)
         return shape.path(in: CGRect(origin: o, size: size))
