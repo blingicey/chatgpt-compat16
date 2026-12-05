@@ -87,3 +87,23 @@ public final class CCIntentParameterDependency<Intent: AppIntent> {
     public init<V, P>(_ keyPath: KeyPath<Intent, P>) where V: _IntentValue, V: Sendable, P: IntentParameter<V> {}
     public var wrappedValue: CCIntentProjection<Intent>? { nil }
 }
+
+// iOS 18 IndexedEntity (Spotlight indexing of app entities). Requirements in Apple's order so the app's
+// resilient witness tables line up; indexing is a no-op on iOS 16.
+import CoreSpotlight
+
+public protocol CCIndexedEntity: AppEntity {
+    var attributeSet: CSSearchableItemAttributeSet { get }
+    var hideInSpotlight: Bool { get }
+}
+
+extension CCIndexedEntity {
+    public var defaultAttributeSet: CSSearchableItemAttributeSet { CSSearchableItemAttributeSet(contentType: .item) }
+    public var attributeSet: CSSearchableItemAttributeSet { defaultAttributeSet }
+    public var hideInSpotlight: Bool { false }
+}
+
+extension CSSearchableIndex {
+    public func indexAppEntities<T: CCIndexedEntity>(_ entities: [T], priority: Int = 0) async throws {}
+    public func deleteAppEntities<T: CCIndexedEntity>(ofType type: T.Type) async throws {}
+}

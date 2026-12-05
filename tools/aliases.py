@@ -37,6 +37,7 @@ SUBS = [
     ('SwiftUI.LazyState', 'GPTCompat16.CCLazyState'),
     ('AppIntents.IntentParameterDependency', 'GPTCompat16.CCIntentParameterDependency'),
     ('AppIntents.IntentProjection', 'GPTCompat16.CCIntentProjection'),
+    ('AppIntents.IndexedEntity', 'GPTCompat16.CCIndexedEntity'),
     ('SwiftUI.UITraitBridgedEnvironmentKey', 'GPTCompat16.CCUITraitBridgedEnvironmentKey'),
     ('UIKit.UITrait', 'GPTCompat16.CCUITrait'),
     ('UIKit.UIMutableTraits', 'GPTCompat16.CCUIMutableTraits'),
