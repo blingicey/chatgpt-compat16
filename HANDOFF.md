@@ -96,3 +96,9 @@
 - ROOT 重建死循环已断：同一属性 3 秒内触发 3 次重建就拉黑（LoginViewModel.deviceAccountLookup 就是这种：task 里读写）。首屏重建 30+ → 6 次。
 - Skip（免登录）在模拟器：healthCheck → loggedOut，不发网络请求；不是 DeviceCheck/AppAttest（伪造 isSupported 无变化）。原因未明，模拟器里无账号无法继续 → 转真机测试。
 - 真机包 s2：本地 patch_bin（out\*.patched）+ build-compat 设备版 dylib（dl\）+ make_ipa -Tag s2 → `D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s2.ipa`（170 MB，G 盘根也有）。App 本体只在本地打包，不传公开仓库。
+
+## 12/06 s4（批次 1–4 + witness table）
+- 新 shim：Scroll / Animation17 / Containers17 / Misc17 / Keyframes17 / Tabs18（CC* 由 aliases.py AUTO 按名映射）；shim/conf + shim/fake 用假 SwiftUI 接口补 iOS17 的 KeyEquivalent:Hashable、Double/CGFloat:Animatable。
+- witness table：app 直接引用 SwiftUI 静态 WP；我们对外部协议的一致性只有运行时表 → aliases.py 生成 build/wp.s（按目标名导出 512B 缓冲 + 表），shim/WitnessFill.c 构造函数 swift_conformsToProtocol 后拷入。
+- 统计：aliased 871，NULL data 337（SwiftUI 剩余基本是 iOS 26 #available 门控项 + MapKit/AppIntents 等）。
+- 真机包 s4：D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s4.ipa（G 盘封装夹已放）。
