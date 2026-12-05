@@ -42,6 +42,8 @@ SUBS = [
     ('SwiftUI.GlobalCoordinateSpace','GPTCompat16.CCGlobalCoordinateSpace'),
     ('SwiftUI.CustomHoverEffect','GPTCompat16.CCCustomHoverEffect'),
     ('SwiftUI.AutomaticHoverEffect','GPTCompat16.CCAutomaticHoverEffect'),
+    ('SwiftUI.Color.Resolved', 'GPTCompat16.CCColorResolved'),
+    ('SwiftUI.Image.DynamicRange', 'GPTCompat16.CCImageDynamicRange'),
     ('SwiftUI.UnitCurve', 'GPTCompat16.CCUnitCurve'),
     ('SwiftUI.StrokeShapeView', 'GPTCompat16.CCStrokeShapeView'),
     ('SwiftUI.StrokeBorderShapeView', 'GPTCompat16.CCStrokeBorderShapeView'),
