@@ -320,6 +320,7 @@ public struct ObservationRegistrar: Sendable {
       trackingPtr.pointee?.addAccess(keyPath: keyPath, context: context)
     }
     if _ccObsActive() != 0 {                       // GPTCompat16: iOS 16 SwiftUI bridge
+      if _ccObsRootPending() != 0 { _ccObsLogKpName(keyPath.hashValue, "\(Subject.self) \(keyPath)") }
       _ccObsAccess(UInt(bitPattern: context.id), keyPath.hashValue)
     }
   }
@@ -399,3 +400,5 @@ extension ObservationRegistrar: Hashable {
 @_silgen_name("_cc_obs_has_any") func _ccObsHasAny() -> Int32
 @_silgen_name("_cc_obs_access") func _ccObsAccess(_ ctx: UInt, _ kp: Int)
 @_silgen_name("_cc_obs_mutated") func _ccObsMutated(_ ctx: UInt, _ kp: Int)
+@_silgen_name("_cc_obs_root_pending") func _ccObsRootPending() -> Int32
+@_silgen_name("_cc_obs_log_kp_name") func _ccObsLogKpName(_ kp: Int, _ name: UnsafePointer<CChar>)

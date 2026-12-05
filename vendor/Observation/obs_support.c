@@ -112,6 +112,21 @@ void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *n
     *calls = stat_calls; *mainc = stat_main; *nilc = stat_nil - stat_root; *state = ag_state; *lastnil = stat_last_nil;
 }
 
+// sim diagnostic: name the key paths that end up as ROOT dependencies / trigger ROOT rebuilds.
+// Observation passes keyPath.hashValue; the Swift side reports hash -> name for root reads.
+static unsigned long n_kplog;
+static int kp_log_ok(void) { return n_kplog < 120 && getenv("SIMULATOR_DEVICE_NAME"); }
+static void log_kp(const char *what, uintptr_t ctx, intptr_t kp) {
+    if (!kp_log_ok()) return;
+    n_kplog++;
+    fprintf(stderr, "[GPTCompat16][kp] %s ctx=%p kp=%lx\n", what, (void *)ctx, (unsigned long)kp);
+}
+int _cc_obs_root_pending(void) { return root_read && kp_log_ok(); }
+void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
+    if (!kp_log_ok()) return;
+    n_kplog++;
+    fprintf(stderr, "[GPTCompat16][kp] name kp=%lx %s\n", (unsigned long)kp, name);
+}
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     if (lazy_token) w = LAZY_TAG | lazy_token;
@@ -129,6 +144,7 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     *e = (struct ent){ctx, kp, w, buckets[b]};
     buckets[b] = e; nentries++; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
+    if (w == ROOT_TAG) log_kp("root-read", ctx, kp);
 }
 
 int _cc_obs_has_any(void) { return nentries > 0; }
@@ -168,6 +184,7 @@ static void invalidate_list(struct ent *list) {
             free(e); continue;
         }
         if (e->w == ROOT_TAG) {
+            log_kp("root-mutated", e->ctx, e->kp);
             static void (*rebuild)(void);
             if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
             if (rebuild) rebuild();
