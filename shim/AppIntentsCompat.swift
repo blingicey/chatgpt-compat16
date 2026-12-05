@@ -66,3 +66,9 @@ extension AppShortcut {
         self.init(intent: intent, phrases: phrases, shortTitle: cc_shortTitle, systemImageName: nil)
     }
 }
+
+// iOS 17 AppShortcutsBuilder entry points (iOS 16 only has buildBlock(AppShortcut...)).
+extension AppShortcutsBuilder {
+    public static func buildExpression(_ expression: AppShortcut) -> [AppShortcut] { [expression] }
+    public static func buildBlock(_ components: [AppShortcut]...) -> [AppShortcut] { components.flatMap { $0 } }
+}
