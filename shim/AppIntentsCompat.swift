@@ -1,5 +1,7 @@
-// AppIntents iOS 17/18 IntentParameter initializers (extra requestDisambiguationDialog / supportedValues
-// parameters). They forward to the iOS 16 overloads; the extra arguments only affect Siri/Shortcuts UI.
+// AppIntents iOS 18 IntentParameter initializers. iOS 16 has the same labels but takes `default` as a
+// compile-time constant (`_const`), so the iOS 18 versions (runtime default) are different symbols.
+// Our versions spell one label with a `cc_` prefix (tools/aliases.py maps it back) so that the self.init
+// calls below can only resolve to Apple's iOS 16 overloads. The default value is dropped (Shortcuts UI only).
 import AppIntents
 import Foundation
 import UniformTypeIdentifiers
@@ -7,30 +9,31 @@ import UniformTypeIdentifiers
 extension IntentParameter where Value.ValueType: AppEntity {
     public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
                             default defaultValue: Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
-                            requestDisambiguationDialog: IntentDialog? = nil,
+                            cc_requestDisambiguationDialog: IntentDialog? = nil,
                             inputConnectionBehavior: InputConnectionBehavior = .default) {
-        self.init(title: title, description: description, default: defaultValue,
-                  requestValueDialog: requestValueDialog, inputConnectionBehavior: inputConnectionBehavior)
+        self.init(title: title, description: description, default: nil, requestValueDialog: requestValueDialog,
+                  requestDisambiguationDialog: cc_requestDisambiguationDialog, inputConnectionBehavior: .default)
     }
 
     public convenience init<Query>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
                                    default defaultValue: Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
-                                   requestDisambiguationDialog: IntentDialog? = nil,
+                                   cc_requestDisambiguationDialog: IntentDialog? = nil,
                                    inputConnectionBehavior: InputConnectionBehavior = .default, query: Query)
         where Query: EntityQuery, Value.ValueType == Query.Entity {
-        self.init(title: title, description: description, default: defaultValue,
-                  requestValueDialog: requestValueDialog, inputConnectionBehavior: inputConnectionBehavior)
+        self.init(title: title, description: description, default: nil, requestValueDialog: requestValueDialog,
+                  requestDisambiguationDialog: cc_requestDisambiguationDialog, inputConnectionBehavior: .default,
+                  query: query)
     }
 
     public convenience init<OptionsProvider>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
                                              default defaultValue: Value.UnwrappedType? = nil,
                                              requestValueDialog: IntentDialog? = nil,
-                                             requestDisambiguationDialog: IntentDialog? = nil,
+                                             cc_requestDisambiguationDialog: IntentDialog? = nil,
                                              inputConnectionBehavior: InputConnectionBehavior = .default,
                                              optionsProvider: OptionsProvider)
         where OptionsProvider: DynamicOptionsProvider, Value.ValueType == OptionsProvider.DefaultValue.ValueType {
-        self.init(title: title, description: description, default: defaultValue,
-                  requestValueDialog: requestValueDialog, inputConnectionBehavior: inputConnectionBehavior,
+        self.init(title: title, description: description, requestValueDialog: requestValueDialog,
+                  requestDisambiguationDialog: cc_requestDisambiguationDialog, inputConnectionBehavior: .default,
                   optionsProvider: optionsProvider)
     }
 }
@@ -39,18 +42,18 @@ extension IntentParameter where Value.ValueType: AppEnum {
     public convenience init(description: LocalizedStringResource? = nil, default defaultValue: Value.UnwrappedType? = nil,
                             requestValueDialog: IntentDialog? = nil, requestDisambiguationDialog: IntentDialog? = nil,
                             inputConnectionBehavior: InputConnectionBehavior = .default,
-                            supportedValues: [Value.ValueType] = Array(Value.ValueType.allCases)) {
-        self.init(description: description, default: defaultValue, requestValueDialog: requestValueDialog,
-                  inputConnectionBehavior: inputConnectionBehavior)
+                            cc_supportedValues: [Value.ValueType] = Array(Value.ValueType.allCases)) {
+        self.init(description: description, default: nil, requestValueDialog: requestValueDialog,
+                  requestDisambiguationDialog: requestDisambiguationDialog, inputConnectionBehavior: .default)
     }
 }
 
 extension IntentParameter where Value.ValueType == IntentFile {
     public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
                             default defaultValue: Value.UnwrappedType? = nil,
-                            supportedContentTypes: [UTType] = [UTType.item], requestValueDialog: IntentDialog? = nil,
+                            cc_supportedContentTypes: [UTType] = [UTType.item], requestValueDialog: IntentDialog? = nil,
                             inputConnectionBehavior: InputConnectionBehavior = .default) {
-        self.init(title: title, description: description, default: defaultValue,
-                  requestValueDialog: requestValueDialog, inputConnectionBehavior: inputConnectionBehavior)
+        self.init(title: title, description: description, default: nil, supportedTypeIdentifiers: [],
+                  requestValueDialog: requestValueDialog, inputConnectionBehavior: .default)
     }
 }

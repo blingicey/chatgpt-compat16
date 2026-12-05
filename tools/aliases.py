@@ -45,6 +45,9 @@ SUBS = [
 MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
 
 def norm(d, is_target):
+    if not is_target:   # labels we spell differently to keep our overloads out of the way (see AppIntentsCompat.swift)
+        for l in ('requestDisambiguationDialog', 'supportedValues', 'supportedContentTypes'):
+            d = d.replace('cc_' + l + ':', l + ':')
     if not is_target:   # our top-level stand-ins for stdlib free functions
         d = re.sub(r'(^|to )GPTCompat16\.(with[A-Za-z]+)<', r'\1Swift.\2<', d)
     if is_target:
