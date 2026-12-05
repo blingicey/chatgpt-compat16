@@ -39,7 +39,9 @@ cat > $W/sim_ent.plist <<'EOF'
 <key>com.apple.security.application-groups</key><array><string>group.com.openai.chat</string></array>
 </dict></plist>
 EOF
-/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups' $W/ent.plist > $R/orig_appgroups.txt 2>&1
+/usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > $R/orig_ent.txt 2>&1
+# the simulator does not check provisioning: sign with the app's own entitlements (keychain groups etc.)
+grep -q 'keychain-access-groups' /ent.plist && cp /ent.plist /sim_ent.plist
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP" 2>&1 | tail -2
 codesign -d --entitlements :- "$APP" > $R/signed_ent.txt 2>&1
 
