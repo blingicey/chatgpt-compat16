@@ -290,7 +290,7 @@ public struct CCMagnifyGesture: Gesture {
     }
     public var minimumScaleDelta: CGFloat
     public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
-    public var body: some Gesture {
+    public var body: _MapGesture<MagnificationGesture, Value> {
         MagnificationGesture(minimumScaleDelta: minimumScaleDelta).map {
             Value(time: Date(), magnification: $0, velocity: 0, startAnchor: .center, startLocation: .zero)
         }
@@ -307,7 +307,7 @@ public struct CCRotateGesture: Gesture {
     }
     public var minimumAngleDelta: Angle
     public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
-    public var body: some Gesture {
+    public var body: _MapGesture<RotationGesture, Value> {
         RotationGesture(minimumAngleDelta: minimumAngleDelta).map {
             Value(time: Date(), rotation: $0, velocity: .zero, startAnchor: .center, startLocation: .zero)
         }

@@ -57,7 +57,7 @@ SUBS = [
     ('DeveloperToolsSupport.ColorResource', 'GPTCompat16.CCColorResource'),
     ('DeveloperToolsSupport.ImageResource', 'GPTCompat16.CCImageResource'),
 ]
-MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
+MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16Conf|GPTCompat16)'
 
 AUTO = {}   # filled below: SwiftUI type missing on iOS 16 -> our GPTCompat16.CC<name>, found by name
 
@@ -70,6 +70,7 @@ def norm(d, is_target):
     if is_target:
         for a, b in SUBS: d = d.replace(a, b)
         if AUTO: d = re.sub(r'\bSwiftUI\.(\w+)', lambda m: AUTO.get(m.group(1), m.group(0)), d)
+    d = d.replace('@Sendable ', '')   # our compiler drops Yb from these closure types; never the only difference
     d = d.replace('_const ', '')   # compile-time-constant parameter marker (Yt) is not spelled in our sources
     d = re.sub(r'\(extension in [^)]*\):', '', d)
     d = re.sub(r' in ' + MODS + r'$', ' in GPTCompat16', d)

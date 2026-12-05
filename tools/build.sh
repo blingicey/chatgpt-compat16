@@ -38,7 +38,13 @@ xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/ConcurrencyCompat.c -o $B/co
 xcrun clang -target $T -isysroot "$SDK" -c shim/runtime.s -o $B/runtime.o
 xcrun clang -target $T -isysroot "$SDK" -c shim/runtime2.s -o $B/runtime2.o
 "${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
-OBJS=($B/compat.o $B/objc.o $B/missing.o $B/mangled.o $B/keychain.o $B/conc.o $B/runtime.o $B/runtime2.o)
+# iOS 17 conformances of iOS 16 types: compiled against a minimal fake SwiftUI interface (see shim/fake)
+TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
+rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
+cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftinterface
+"${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
+  -c shim/conf/Conformances.swift -o $B/conf.o
+OBJS=($B/compat.o $B/conf.o $B/objc.o $B/missing.o $B/mangled.o $B/keychain.o $B/conc.o $B/runtime.o $B/runtime2.o)
 LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI)
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"

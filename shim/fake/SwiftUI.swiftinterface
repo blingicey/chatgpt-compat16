@@ -1,0 +1,45 @@
+// swift-interface-format-version: 1.0
+// swift-module-flags: -enable-library-evolution -swift-version 5 -module-name SwiftUI
+// Minimal stand-in for SwiftUI, used ONLY to compile shim/conf/Conformances.swift. It declares the few iOS 16
+// SwiftUI entities those conformances touch, without the iOS 17+ conformances the real SDK interface carries,
+// so the compiler lets us declare them. Every symbol referenced resolves against the real SwiftUI at link time.
+import Swift
+import CoreFoundation
+public protocol VectorArithmetic : Swift.AdditiveArithmetic {
+  mutating func scale(by rhs: Swift.Double)
+  var magnitudeSquared: Swift.Double { get }
+}
+public struct _GraphValue<Value> {
+}
+public struct _GraphInputs {
+}
+public protocol Animatable {
+  associatedtype AnimatableData : SwiftUI.VectorArithmetic
+  var animatableData: Self.AnimatableData { get set }
+  static func _makeAnimatable(value: inout SwiftUI._GraphValue<Self>, inputs: SwiftUI._GraphInputs)
+}
+extension SwiftUI.Animatable {
+  public static func _makeAnimatable(value: inout SwiftUI._GraphValue<Self>, inputs: SwiftUI._GraphInputs)
+}
+extension SwiftUI.Animatable where Self : SwiftUI.VectorArithmetic {
+  public var animatableData: Self {
+    get
+    set
+  }
+}
+extension Swift.Double : SwiftUI.VectorArithmetic {
+  public mutating func scale(by rhs: Swift.Double)
+  public var magnitudeSquared: Swift.Double {
+    get
+  }
+}
+extension CoreFoundation.CGFloat : SwiftUI.VectorArithmetic {
+  public mutating func scale(by rhs: Swift.Double)
+  public var magnitudeSquared: Swift.Double {
+    get
+  }
+}
+public struct KeyEquivalent {
+  public var character: Swift.Character
+  public init(_ character: Swift.Character)
+}
