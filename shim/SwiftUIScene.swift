@@ -95,7 +95,7 @@ public func ccRootRebuild() {
 public func ccLazyDump() {
     #if targetEnvironment(simulator)
     for box in CCLazyWindowContent.all.values {
-        var s = ""; dump(box.raw(), to: &s, maxDepth: 12, maxItems: 600)
+        var s = ""; dump(box.raw(), to: &s, maxDepth: 17, maxItems: 2500)
         for line in s.split(separator: "\n") where !line.contains("pointerValue") && !line.contains("lock: 0x") {
             NSLog("[GPTCompat16][lazydump] %@", String(line.prefix(300)))
         }
