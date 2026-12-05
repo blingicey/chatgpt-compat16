@@ -41,7 +41,16 @@ cat > $W/sim_ent.plist <<'EOF'
 EOF
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > $R/orig_ent.txt 2>&1
 # the simulator does not check provisioning: sign with the app's own entitlements (keychain groups etc.)
-grep -q keychain-access-groups $W/ent.plist && cp $W/ent.plist $W/sim_ent.plist
+for k in application-identifier com.apple.developer.team-identifier keychain-access-groups; do
+  /usr/libexec/PlistBuddy -x -c "Print :$k" $W/ent.plist > $W/k.plist 2>/dev/null || continue
+  /usr/libexec/PlistBuddy -c "Delete :$k" $W/sim_ent.plist > /dev/null 2>&1
+  /usr/libexec/PlistBuddy -c "Add :$k string x" $W/sim_ent.plist > /dev/null 2>&1   # placeholder, replaced below
+  python3 - $W/sim_ent.plist $W/k.plist $k <<'PY'
+import plistlib, sys
+d = plistlib.load(open(sys.argv[1], 'rb')); d[sys.argv[3]] = plistlib.load(open(sys.argv[2], 'rb'))
+plistlib.dump(d, open(sys.argv[1], 'wb'))
+PY
+done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP" 2>&1 | tail -2
 codesign -d --entitlements :- "$APP" > $R/signed_ent.txt 2>&1
 
