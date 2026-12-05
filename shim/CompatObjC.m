@@ -146,9 +146,59 @@ static void cc_dump_ui(void) {
     if (ld) ld();
 }
 
+// Simulator automation: CC_TAPS="12:Skip;25:Message" -> at t seconds activate the first accessibility
+// element whose label contains the text (accessibilityActivate, falls back to a synthesized control event).
+static id cc_find_ax(id e, NSString *label, int depth, NSMutableArray *seen) {
+    if (!e || depth > 40) return nil;
+    NSString *l = nil;
+    @try { l = [e accessibilityLabel]; } @catch (id x) {}
+    if (l.length && seen.count < 200) [seen addObject:l];
+    if (l && [l rangeOfString:label options:NSCaseInsensitiveSearch].location != NSNotFound) return e;
+    NSArray *kids = nil;
+    @try { kids = [e accessibilityElements]; } @catch (id x) {}
+    if (!kids.count) {
+        NSInteger n = 0; @try { n = [e accessibilityElementCount]; } @catch (id x) {}
+        if (n > 0 && n != NSNotFound) { NSMutableArray *a = [NSMutableArray array];
+            for (NSInteger i = 0; i < n && i < 500; i++) { id c = [e accessibilityElementAtIndex:i]; if (c) [a addObject:c]; }
+            kids = a; }
+    }
+    for (id c in kids) { id r = cc_find_ax(c, label, depth + 1, seen); if (r) return r; }
+    if ([e isKindOfClass:UIView.class])
+        for (UIView *c in ((UIView *)e).subviews) { id r = cc_find_ax(c, label, depth + 1, seen); if (r) return r; }
+    return nil;
+}
+
+static void cc_tap(NSString *label) {
+    NSMutableArray *seen = [NSMutableArray array];
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)s).windows) {
+            id e = cc_find_ax(w, label, 0, seen);
+            if (!e) continue;
+            BOOL ok = NO; @try { ok = [e accessibilityActivate]; } @catch (id x) {}
+            if (!ok && [e isKindOfClass:UIControl.class]) { [(UIControl *)e sendActionsForControlEvents:UIControlEventTouchUpInside]; ok = YES; }
+            NSLog(@"[GPTCompat16][tap] '%@' -> %@ activated=%d", label, NSStringFromClass([e class]), ok);
+            return;
+        }
+    }
+    NSLog(@"[GPTCompat16][tap] '%@' not found; labels: %@", label, [seen componentsJoinedByString:@" | "]);
+}
+
+static void cc_schedule_taps(void) {
+    const char *t = getenv("CC_TAPS"); if (!t || !*t) return;
+    for (NSString *item in [@(t) componentsSeparatedByString:@";"]) {
+        NSRange r = [item rangeOfString:@":"]; if (r.location == NSNotFound) continue;
+        double sec = [[item substringToIndex:r.location] doubleValue];
+        NSString *label = [item substringFromIndex:r.location + 1];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sec * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ cc_tap(label); });
+    }
+}
+
 __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
     if (getenv("SIMULATOR_DEVICE_NAME")) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ cc_dump_ui(); });
+        double d = getenv("CC_DUMP_AT") ? atof(getenv("CC_DUMP_AT")) : 15;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ cc_dump_ui(); });
+        cc_schedule_taps();
     }
 }

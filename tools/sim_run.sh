@@ -58,8 +58,12 @@ UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iO
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID "$APP" 2>&1 | tee $R/install.txt
 START=$(date +%s)
-SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
-sleep ${WAIT:-45}
+SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" \
+  xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
+for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
+  sleep 10; xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
+done
+sleep $(( ${WAIT:-45} % 10 ))
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
 if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree

@@ -2,7 +2,9 @@ name: sim-run
 on:
   workflow_dispatch:
     inputs:
-      wait: { description: 'seconds to let the app run', default: '45' }
+      wait: { description: 'seconds to let the app run', default: '60' }
+      taps: { description: 'CC_TAPS sec:label;...', default: '20:Skip' }
+      dump_at: { description: 'UI dump time (s)', default: '50' }
   push:
     paths: ['shim/**', 'vendor/**', 'tools/**', 'data/**', '.github/workflows/sim.yml']
 concurrency: { group: sim-run, cancel-in-progress: true }
@@ -12,7 +14,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
-      WAIT: ${{ github.event.inputs.wait || '45' }}
+      WAIT: ${{ github.event.inputs.wait || '60' }}
+      CC_TAPS: ${{ github.event.inputs.taps || '20:Skip' }}
+      CC_DUMP_AT: ${{ github.event.inputs.dump_at || '50' }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_16.4.app
