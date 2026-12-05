@@ -16,38 +16,44 @@ private let ccLazyEndFn: (@convention(c) () -> Void)? = dlsym(UnsafeMutableRawPo
     .map { unsafeBitCast($0, to: (@convention(c) () -> Void).self) }
 func _ccObsLazyBegin(_ t: UInt32) { ccLazyBeginFn?(t) }
 func _ccObsLazyEnd() { ccLazyEndFn?() }
-private let ccSceneCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
-    .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self) }
-private let ccSceneInvalWeakFn: (@convention(c) (UInt64) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_invalidate_weak")
-    .map { unsafeBitCast($0, to: (@convention(c) (UInt64) -> Void).self) }
 
-final class CCLazyWindowContent {
+final class CCLazyWindowContent: ObservableObject {
     static var all: [UInt32: CCLazyWindowContent] = [:]
     static var next: UInt32 = 1
+    static var timer: Timer?
     let token: UInt32
     let make: () -> AnyView
     let typeName: String
-    // the scene-graph attribute evaluating App.body (WindowGroup.init runs inside it). Invalidating it makes
-    // SwiftUI re-run App.body -> a fresh WindowGroup with current state -> native window update.
-    let sceneAttr: UInt64 = ccSceneCurWeakFn?() ?? 0
+    var live = false                     // set once the content changed after init: window shows CCLazyHost
+    @Published var generation = 0
     init<C: View>(_ content: @escaping () -> C) {
         token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
-        make = { let v = content(); CCLazyWindowContent.logBranch(v, "refresh"); return AnyView(v) }
+        make = { AnyView(content()) }
         typeName = String(describing: C.self)
         CCLazyWindowContent.all[token] = self
     }
     func evaluate<C>(_ content: () -> C) -> C {
         _ccObsLazyBegin(token); defer { _ccObsLazyEnd() }
-        let r = content()
-        if !(r is AnyView) { CCLazyWindowContent.logBranch(r, "init") }
-        return r
+        return content()
     }
-    static func logBranch<V>(_ v: V, _ tag: String) {
-        #if targetEnvironment(simulator)
-        let branch = Mirror(reflecting: v).children.first.map { c in Mirror(reflecting: c.value).children.first?.label ?? "?" } ?? "-"
-        NSLog("[GPTCompat16] lazy eval (%@) branch=%@ type=%@", tag, branch, String(String(describing: V.self).prefix(160)))
-        #endif
+    // Put CCLazyHost into every window still showing the init-time content. SwiftUI re-pushes the scene's
+    // stored (init-time) content now and then, so this is re-checked by a timer.
+    func install() {
+        var n = 0
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows {
+                if let r = w.rootViewController as? CCRootViewReplacing,
+                   r.ccReplaceRootAnyView(AnyView(CCLazyHost(box: self)), ifStorageContains: typeName) { n += 1 }
+            }
+        }
+        if n > 0 { NSLog("[GPTCompat16] lazy window content %u: host installed in %d windows", token, n) }
     }
+}
+
+struct CCLazyHost: View {
+    @ObservedObject var box: CCLazyWindowContent
+    var body: some View { box.evaluate(box.make) }
 }
 
 protocol CCRootViewReplacing { func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool }
@@ -71,18 +77,16 @@ extension UIHostingController: CCRootViewReplacing {
 @_cdecl("cc_lazy_refresh")
 public func ccLazyRefresh(_ token: UInt32) {
     guard let box = CCLazyWindowContent.all[token] else { return }
-    NSLog("[GPTCompat16] lazy refresh token %u sceneAttr=%llx", token, box.sceneAttr)
-    if box.sceneAttr != 0 { ccSceneInvalWeakFn?(box.sceneAttr) }
-    let view: AnyView = box.evaluate(box.make)
-    var n = 0
-    for scene in UIApplication.shared.connectedScenes {
-        guard let ws = scene as? UIWindowScene else { continue }
-        for w in ws.windows {
-            if let r = w.rootViewController as? CCRootViewReplacing,
-               r.ccReplaceRootAnyView(view, ifStorageContains: box.typeName) { n += 1 }
+    box.generation += 1
+    if !box.live {
+        box.live = true
+        box.install()
+        if CCLazyWindowContent.timer == nil {
+            CCLazyWindowContent.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+                for b in CCLazyWindowContent.all.values where b.live { b.install() }
+            }
         }
     }
-    NSLog("[GPTCompat16] lazy window content %u refreshed (%d windows)", token, n)
 }
 
 extension WindowGroup {
