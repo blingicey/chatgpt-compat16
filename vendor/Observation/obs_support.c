@@ -26,6 +26,8 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 #include <dispatch/dispatch.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
+#include <execinfo.h>
+#include <stdio.h>
 
 typedef uint32_t ag_attr;
 typedef uint64_t ag_weak;                     // AGWeakAttribute {uint32 attribute, uint32 subgraph seed}
@@ -65,7 +67,23 @@ int _cc_obs_active(void) {
     stat_main++;
     if (!ag_resolve()) return 0;
     ag_attr a = ag_current();
-    if (AG_NIL(a)) { stat_nil++; stat_last_nil = a; return 0; }
+    if (AG_NIL(a)) {
+        stat_nil++; stat_last_nil = a;
+        if (stat_nil <= 12 && getenv("SIMULATOR_DEVICE_NAME")) {   // sim diagnostic: who reads observables outside a rule
+            void *bt[14]; int n = backtrace(bt, 14);
+            char line[1024]; int k = snprintf(line, sizeof line, "[GPTCompat16][obsbt] #%lu", stat_nil);
+            for (int i = 2; i < n && k < 1000; i++) {
+                Dl_info di;
+                if (dladdr(bt[i], &di) && di.dli_fname) {
+                    const char *s = strrchr(di.dli_fname, '/');
+                    k += snprintf(line + k, sizeof line - k, " %s+0x%lx", s ? s + 1 : di.dli_fname,
+                                  (unsigned long)((char *)bt[i] - (char *)di.dli_fbase));
+                }
+            }
+            fprintf(stderr, "%s\n", line);
+        }
+        return 0;
+    }
     return 1;
 }
 
