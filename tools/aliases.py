@@ -45,6 +45,9 @@ SUBS = [
     ('SwiftUI.Color.Resolved', 'GPTCompat16.CCColorResolved'),
     ('SwiftUI.Text.Layout', 'GPTCompat16.CCTextLayout'),
     ('SwiftUI.Image.DynamicRange', 'GPTCompat16.CCImageDynamicRange'),
+    ('SwiftUI.Gradient.ColorSpace', 'GPTCompat16.CCGradientColorSpace'),
+    ('Accessibility._AccessibilityNotifications', 'GPTCompat16.CC_AccessibilityNotifications'),
+    ('Accessibility.AccessibilityNotification.Announcement', 'GPTCompat16.CCAnnouncement'),
     ('SwiftUI.UnitCurve', 'GPTCompat16.CCUnitCurve'),
     ('SwiftUI.StrokeShapeView', 'GPTCompat16.CCStrokeShapeView'),
     ('SwiftUI.StrokeBorderShapeView', 'GPTCompat16.CCStrokeBorderShapeView'),
@@ -58,7 +61,7 @@ SUBS = [
     ('DeveloperToolsSupport.ColorResource', 'GPTCompat16.CCColorResource'),
     ('DeveloperToolsSupport.ImageResource', 'GPTCompat16.CCImageResource'),
 ]
-MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16Conf|GPTCompat16)'
+MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|Accessibility|GPTCompat16Conf|GPTCompat16)'
 
 AUTO = {}   # filled below: SwiftUI type missing on iOS 16 -> our GPTCompat16.CC<name>, found by name
 
@@ -67,6 +70,7 @@ def norm(d, is_target):
         for l in ('requestDisambiguationDialog', 'supportedValues', 'supportedContentTypes', 'shortTitle'):
             d = d.replace('cc_' + l + ':', l + ':')
     if not is_target:   # our top-level stand-ins for stdlib free functions
+        d = re.sub(r'(^|to )GPTCompat16\.withAnimation<', r'\1SwiftUI.withAnimation<', d)
         d = re.sub(r'(^|to )GPTCompat16\.(with[A-Za-z]+)<', r'\1Swift.\2<', d)
     if is_target:
         for a, b in SUBS: d = d.replace(a, b)
