@@ -86,7 +86,7 @@ public func ccRootRebuild() {
     DispatchQueue.main.async {
         ccRootRebuildPending = false
         ccRootRebuilds += 1
-        if ccRootRebuilds <= 200 { NSLog("[GPTCompat16] root rebuild #%d", ccRootRebuilds) }
+        if ccRootRebuilds <= 200 { NSLog("[GPTCompat16] root rebuild #%d", ccRootRebuilds); ccStateTrace() }
         for b in CCLazyWindowContent.all.values where b.live { b.rebuild += 1 }
     }
 }
@@ -98,6 +98,18 @@ public func ccLazyDump() {
         var s = ""; dump(box.raw(), to: &s, maxDepth: 12, maxItems: 600)
         for line in s.split(separator: "\n") where !line.contains("pointerValue") && !line.contains("lock: 0x") {
             NSLog("[GPTCompat16][lazydump] %@", String(line.prefix(300)))
+        }
+    }
+    #endif
+}
+
+// sim diagnostic: one line with the root view model state (first "_state:" in the content dump)
+func ccStateTrace() {
+    #if targetEnvironment(simulator)
+    for box in CCLazyWindowContent.all.values {
+        var s = ""; dump(box.raw(), to: &s, maxDepth: 12, maxItems: 600)
+        if let l = s.split(separator: "\n").first(where: { $0.contains("_state:") }) {
+            NSLog("[GPTCompat16][state] %@", String(l.trimmingCharacters(in: .whitespaces).prefix(300)))
         }
     }
     #endif
