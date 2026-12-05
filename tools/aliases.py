@@ -49,6 +49,7 @@ def norm(d, is_target):
         d = re.sub(r'(^|to )GPTCompat16\.(with[A-Za-z]+)<', r'\1Swift.\2<', d)
     if is_target:
         for a, b in SUBS: d = d.replace(a, b)
+    d = d.replace('_const ', '')   # compile-time-constant parameter marker (Yt) is not spelled in our sources
     d = re.sub(r'\(extension in [^)]*\):', '', d)
     d = re.sub(r' in ' + MODS + r'$', ' in GPTCompat16', d)
     return d.strip()
