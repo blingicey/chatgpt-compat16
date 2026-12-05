@@ -4,13 +4,73 @@ import UIKit
 
 // MARK: - WindowGroup.init(id:title:lazyContent:)  (@usableFromInline, iOS 18 inlined convenience inits call it)
 
+// iOS 16's WindowGroup evaluates its content once, inside init. iOS 18 evaluates `lazyContent` inside the
+// scene graph, so @Observable reads there are tracked and the window updates when they change. We emulate
+// that: the closure is kept, evaluated with a lazy token active (the Observation bridge records the reads
+// against the token), and on change cc_lazy_refresh re-evaluates it and swaps it into the root hosting view.
+@_silgen_name("_cc_obs_lazy_begin") func _ccObsLazyBegin(_ t: UInt32)
+@_silgen_name("_cc_obs_lazy_end") func _ccObsLazyEnd()
+
+final class CCLazyWindowContent {
+    static var all: [UInt32: CCLazyWindowContent] = [:]
+    static var next: UInt32 = 1
+    let token: UInt32
+    let make: () -> AnyView
+    let typeName: String
+    init<C: View>(_ content: @escaping () -> C) {
+        token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
+        make = { AnyView(content()) }
+        typeName = String(describing: C.self)
+        CCLazyWindowContent.all[token] = self
+    }
+    func evaluate<C>(_ content: () -> C) -> C {
+        _ccObsLazyBegin(token); defer { _ccObsLazyEnd() }
+        return content()
+    }
+}
+
+protocol CCRootViewReplacing { func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool }
+
+extension UIHostingController: CCRootViewReplacing {
+    func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool {
+        guard String(describing: Content.self).hasPrefix("ModifiedContent<AnyView, RootModifier") else { return false }
+        var root = rootView
+        let replaced: Bool = withUnsafeMutableBytes(of: &root) { raw in
+            let slot = raw.baseAddress!.assumingMemoryBound(to: AnyView.self)
+            let storage: AnyObject = unsafeBitCast(slot.pointee, to: AnyObject.self)
+            guard String(describing: type(of: storage)).contains(name) else { return false }
+            slot.pointee = v
+            return true
+        }
+        if replaced { rootView = root }
+        return replaced
+    }
+}
+
+@_cdecl("cc_lazy_refresh")
+public func ccLazyRefresh(_ token: UInt32) {
+    guard let box = CCLazyWindowContent.all[token] else { return }
+    let view: AnyView = box.evaluate(box.make)
+    var n = 0
+    for scene in UIApplication.shared.connectedScenes {
+        guard let ws = scene as? UIWindowScene else { continue }
+        for w in ws.windows {
+            if let r = w.rootViewController as? CCRootViewReplacing,
+               r.ccReplaceRootAnyView(view, ifStorageContains: box.typeName) { n += 1 }
+        }
+    }
+    NSLog("[GPTCompat16] lazy window content %u refreshed (%d windows)", token, n)
+}
+
 extension WindowGroup {
     public init(id: String? = nil, title: Text? = nil, lazyContent: @escaping () -> Content) {
+        let box = CCLazyWindowContent(lazyContent)
+        let content = { box.evaluate(lazyContent) }
         switch (id, title) {
-        case let (i?, t?): self.init(t, id: i, content: lazyContent)
-        case let (i?, nil): self.init(id: i, content: lazyContent)
-        case let (nil, t?): self.init(t, content: lazyContent)
-        case (nil, nil): self.init(content: lazyContent)
+        case let (i?, t?): self.init(t, id: i, content: content)
+        case let (i?, nil): self.init(id: i, content: content)
+        case let (nil, t?): self.init(t, content: content)
+        case (nil, nil): self.init(content: content)
         }
     }
 }

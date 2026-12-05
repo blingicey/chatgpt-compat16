@@ -60,12 +60,19 @@ static inline size_t bidx(uintptr_t c, intptr_t k) { return (size_t)((c >> 4) * 
 
 // 1 if the caller should report this access (main thread, inside an AttributeGraph rule evaluation)
 static unsigned long stat_calls, stat_main, stat_nil;
+// WindowGroup lazy content (GPTCompat16 shim): reads while a token is active are recorded against the token,
+// a later change calls back into the shim (cc_lazy_refresh) to re-evaluate the content.
+static _Thread_local uint32_t lazy_token;
+#define LAZY_TAG (1ull << 63)
+void _cc_obs_lazy_begin(uint32_t t) { lazy_token = t; }
+void _cc_obs_lazy_end(void) { lazy_token = 0; }
 static ag_attr stat_last_nil;
 int _cc_obs_active(void) {
     stat_calls++;
     if (!pthread_main_np()) return 0;
     stat_main++;
     if (!ag_resolve()) return 0;
+    if (lazy_token) return 1;
     ag_attr a = ag_current();
     if (AG_NIL(a)) {
         stat_nil++; stat_last_nil = a;
@@ -92,9 +99,13 @@ void _cc_obs_stats2(unsigned long *calls, unsigned long *mainc, unsigned long *n
 }
 
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
-    ag_attr a = ag_current();
-    if (AG_NIL(a)) return;
-    ag_weak w = ag_make_weak(a);
+    ag_weak w;
+    if (lazy_token) w = LAZY_TAG | lazy_token;
+    else {
+        ag_attr a = ag_current();
+        if (AG_NIL(a)) return;
+        w = ag_make_weak(a);
+    }
     size_t b = bidx(ctx, kp);
     os_unfair_lock_lock(&reg_lock);
     for (struct ent *e = buckets[b]; e; e = e->next)
@@ -135,6 +146,12 @@ static void request_render(void) {
 static void invalidate_list(struct ent *list) {
     for (struct ent *e = list, *n; e; e = n) {
         n = e->next;
+        if (e->w & LAZY_TAG) {
+            static void (*refresh)(uint32_t);
+            if (!refresh) refresh = (void (*)(uint32_t))dlsym(RTLD_DEFAULT, "cc_lazy_refresh");
+            if (refresh) refresh((uint32_t)e->w);
+            free(e); continue;
+        }
         ag_attr a = ag_weak_get(e->w);
         if (!AG_NIL(a)) { ag_invalidate(a); stat_inval++; }
         free(e);
