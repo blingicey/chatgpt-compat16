@@ -97,7 +97,6 @@ extension View {
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
     public func scrollTargetLayout(isEnabled: Bool = true) -> some View { self }
     public func onScrollVisibilityChange(threshold: Double = 0.5, _ action: @escaping (Bool) -> Void) -> some View { self }
-    public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View { self }
 
     public func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
         var v = AnyView(self)
@@ -147,4 +146,19 @@ extension CCCustomHoverEffect where Self == CCAutomaticHoverEffect {
 }
 extension View {
     public func hoverEffect<E: CCCustomHoverEffect>(_ effect: E, isEnabled: Bool = true) -> some View { self }
+}
+
+// ModifiedContent<_, AccessibilityAttachmentModifier> has its own copies of the isEnabled: overloads (iOS 17).
+extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
+    @_disfavoredOverload
+    public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
+        accessibilityLabel(Text(label))
+    }
+    public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
+        accessibilityValue(valueDescription)
+    }
+    @_disfavoredOverload
+    public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
+        accessibilityValue(Text(value))
+    }
 }
