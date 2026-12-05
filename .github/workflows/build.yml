@@ -16,3 +16,5 @@ jobs:
             build/iphoneos/*.dylib
             build/iphoneos/missing_exports.txt
             build/iphoneos/stubs.s
+            build/iphoneos/exported.txt
+            build/iphoneos/missing_data.txt

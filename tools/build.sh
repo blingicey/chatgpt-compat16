@@ -53,6 +53,8 @@ echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt
 grep -hE '^[FA]	' data/report_*.txt | cut -f2 | sort -u > $B/want.txt
 comm -23 $B/want.txt $B/exported.txt > $B/missing_exports.txt || true
+grep -hE '^D	' data/report_*.txt | cut -f2 | sort -u | comm -23 - $B/exported.txt > $B/missing_data.txt || true
+echo "data targets still NULL: $(wc -l < $B/missing_data.txt)"
 echo "missing exports: $(wc -l < $B/missing_exports.txt)"; head -20 $B/missing_exports.txt
 test ! -s $B/missing_exports.txt
 for f in $B/libswiftObservation.dylib $B/libswiftSynchronization.dylib $B/libGPTCompat16.dylib; do
