@@ -41,3 +41,17 @@ _swift_getExtendedFunctionTypeMetadata:
 "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu":
     .long "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj" - "_$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu"
     .long 0x200
+
+// cc_call_swiftself(fn, self): call a Swift method whose `self` goes in x20 (sim diagnostic helper)
+	.text
+	.globl _cc_call_swiftself
+	.p2align 2
+_cc_call_swiftself:
+	stp x29, x30, [sp, #-32]!
+	mov x29, sp
+	str x20, [sp, #16]
+	mov x20, x1
+	blr x0
+	ldr x20, [sp, #16]
+	ldp x29, x30, [sp], #32
+	ret

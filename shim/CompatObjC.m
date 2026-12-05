@@ -50,8 +50,9 @@ NSString *const CCAAMuteKey __asm__("_AVAudioApplicationMuteStateKey") = @"AVAud
 #import <mach-o/loader.h>
 #import <mach-o/nlist.h>
 typedef struct { uintptr_t a, b; } cc_pair;
-typedef void *(*cc_vdd_fn)(void *self __attribute__((swift_self))) __attribute__((swiftcall));
-typedef cc_pair (*cc_ser_fn)(void *arr) __attribute__((swiftcall));
+typedef void *cc_vdd_fn;
+extern void *cc_call_swiftself(void *fn, void *self);
+typedef cc_pair (*cc_ser_fn)(void *arr);
 extern NSData *cc_swift_data_to_nsdata(uintptr_t a, uintptr_t b);
 
 static void *cc_find_swiftui_sym(const char *must1, const char *must2, const char *suffix) {
@@ -97,7 +98,7 @@ static void cc_dump_swiftui(UIView *host) {
     if (!ser) ser = (cc_ser_fn)dlsym(RTLD_DEFAULT, "$s7SwiftUI10_ViewDebugO14serializedDatay10Foundation0F0VSgSayAcFVGFZ");
     NSLog(@"[GPTCompat16][ui] viewdebug fns %p %p", vdd, ser);
     if (!vdd || !ser) return;
-    void *arr = vdd(host);
+    void *arr = cc_call_swiftself(vdd, host);
     cc_pair d = ser(arr);
     NSData *data = cc_swift_data_to_nsdata(d.a, d.b);
     NSLog(@"[GPTCompat16][ui] viewdebug bytes=%lu", (unsigned long)data.length);
