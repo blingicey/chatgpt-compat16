@@ -31,7 +31,17 @@ done
 find "$APP" -type f | while read -r f; do python3 tools/replatform.py "$f"; done > $R/replatform.txt
 find "$APP/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3
 for fw in "$APP"/Frameworks/*.framework; do codesign -f -s - "$fw" 2>&1 | tail -1; done
-codesign -f -s - "$APP" 2>&1 | tail -2
+# keep only the app-group entitlement: the app keeps shared state in group.com.openai.chat
+cat > $W/sim_ent.plist <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>com.apple.security.application-groups</key><array><string>group.com.openai.chat</string></array>
+</dict></plist>
+EOF
+/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups' $W/ent.plist > $R/orig_appgroups.txt 2>&1
+codesign -f -s - --entitlements $W/sim_ent.plist "$APP" 2>&1 | tail -2
+codesign -d --entitlements :- "$APP" > $R/signed_ent.txt 2>&1
 
 UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
