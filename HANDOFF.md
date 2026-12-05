@@ -45,7 +45,13 @@
     视图树诊断（CompatObjC.m，仅模拟器，启动 15s 后打 `[GPTCompat16][ui]`）：UIHostingController<ModifiedContent<AnyView,RootModifier>> 下只有一块白底 _UIGraphicsView，即 SwiftUI body 渲染为空。
     切深色/切回强制刷新环境 → 仍白（不能排除 Observation，但未证实）。
 
-## 白屏排查方向（下一步）
+## 12/05 白屏排查进展
+- **Observation→SwiftUI 桥已写好**（vendor/Observation/obs_support.c + ObservationRegistrar.swift）：access() 在 body 求值时用 AGGraphGetCurrentAttribute 记下属性（AGCreateWeakAttribute 弱引用），didSet() 用 AGGraphInvalidateValue 作废并让所有 _UIHostingView setNeedsLayout。AG 符号 iOS16 能解析（agstate=1）。效果尚未验证。
+- 计数显示整次运行只有 7 次 @Observable 读取、全不在 body 内 → 白屏**不是** Observation 引起，根视图在更早处就短路成空。
+- 下一步：SwiftUI 视图树 JSON（CompatObjC.m 的 cc_dump_swiftui，已改为 dlsym 准确名 `$s7SwiftUI14_UIHostingViewC14_viewDebugDataSayAA01_dF0O0G0VGyF` / `$s7SwiftUI10_ViewDebugO14serializedDatay10Foundation0F0VSgSayAcFVGFZ`；sim_run.sh 会把 tmp/viewdebug.json 收进 sim-result），看根 AnyView 里到底是什么视图，再对症补。
+- **12/05 卡住原因**：GitHub Actions 报 “recent account payments have failed or your spending limit needs to be increased”，macOS 任务不启动（commit ec8260d 未构建）。需用户在 GitHub Billing 处理后，`gh run rerun` 或再 push 即可继续。
+
+## 白屏排查方向（备选）
 - A. Observation 桥：iOS16 SwiftUI 不跟踪 @Observable，根状态从“加载中”变“就绪”后不重绘。方案：重定向 ObservationRegistrar.access/withMutation（同 mangled.c 手法），body 求值期间记录读取，变更时让对应宿主重算（需找 SwiftUI/AttributeGraph 失效入口，如 AGGraphInvalidateAllValues）。
 - B. 先定位根视图逻辑：IDA 找 RootModifier / App.body 对应 CGF 函数，看首屏是哪个分支、依赖哪个状态；确认是 A 还是某个恒等修饰符/弱导入 NULL 造成空视图。
 - C. 补 SwiftUI 调试：调 _UIHostingView 内部 makeViewDebugData 拿 SwiftUI 视图树 JSON。
