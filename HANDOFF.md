@@ -50,6 +50,9 @@
 - 计数显示整次运行只有 7 次 @Observable 读取、全不在 body 内 → 白屏**不是** Observation 引起，根视图在更早处就短路成空。
 - 下一步：SwiftUI 视图树 JSON（CompatObjC.m 的 cc_dump_swiftui，已改为 dlsym 准确名 `$s7SwiftUI14_UIHostingViewC14_viewDebugDataSayAA01_dF0O0G0VGyF` / `$s7SwiftUI10_ViewDebugO14serializedDatay10Foundation0F0VSgSayAcFVGFZ`；sim_run.sh 会把 tmp/viewdebug.json 收进 sim-result），看根 AnyView 里到底是什么视图，再对症补。
 - 12/05：旧号 Actions 额度用完 → 已迁到 blingicey 公开仓库（见“位置”）。
+- **白屏根因已解**：iOS16 WindowGroup 在 init 时就求值 content（读取不被跟踪）。shim/SwiftUIScene.swift 的 CCLazyWindowContent 保存闭包、用 lazy token 求值；变更时 obs_support.c 调 dlsym `cc_lazy_refresh(token)` 重算并替换根 UIHostingController 的 rootView（存储类型名匹配才换）。
+- 之后连续回填：SwiftUI.LazyState（CCLazyState，布局须同 Apple：storage{value, initially} + location，否则 vwt size 检查 brk）、AppIntents IntentParameter iOS18 初始化器（本方 `cc_` 标签防自递归，aliases.py 映回；`_const` 在 norm 里去掉）、AppShortcut(shortTitle:)、AppShortcutsBuilder、IntentParameterDependency/IntentProjection（恒 nil）。
+- 注意：主程序（MAIN）里也有 swift_getTypeByMangledNameInContext 调用，缺的 iOS17/18 类型描述符 → GOT 为 NULL → ResolveAsSymbolicReference 段错误。用 scratchpad 的 mname2.py 解出名字再补替身。
 
 ## 白屏排查方向（备选）
 - A. Observation 桥：iOS16 SwiftUI 不跟踪 @Observable，根状态从“加载中”变“就绪”后不重绘。方案：重定向 ObservationRegistrar.access/withMutation（同 mangled.c 手法），body 求值期间记录读取，变更时让对应宿主重算（需找 SwiftUI/AttributeGraph 失效入口，如 AGGraphInvalidateAllValues）。
