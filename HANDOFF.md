@@ -52,6 +52,11 @@
 - 12/05：旧号 Actions 额度用完 → 已迁到 blingicey 公开仓库（见“位置”）。
 - **白屏根因已解**：iOS16 WindowGroup 在 init 时就求值 content（读取不被跟踪）。shim/SwiftUIScene.swift 的 CCLazyWindowContent 保存闭包、用 lazy token 求值；变更时 obs_support.c 调 dlsym `cc_lazy_refresh(token)` 重算并替换根 UIHostingController 的 rootView（存储类型名匹配才换）。
 - 之后连续回填：SwiftUI.LazyState（CCLazyState，布局须同 Apple：storage{value, initially} + location，否则 vwt size 检查 brk）、AppIntents IntentParameter iOS18 初始化器（本方 `cc_` 标签防自递归，aliases.py 映回；`_const` 在 norm 里去掉）、AppShortcut(shortTitle:)、AppShortcutsBuilder、IntentParameterDependency/IntentProjection（恒 nil）。
+- **12/05 晚 当前状态**：不再崩溃（补了 IndexedEntity）。根内容已换成 shim/SwiftUIScene.swift 的 CCLazyHost（ObservableObject 驱动重算；SwiftUI 会把 init 时的旧内容推回一次，0.5s 定时器检测后重装），falseContent 分支正常显示、opacity=1。
+  但画面仍白：RootViewModel（15s 时由 cc_lazy_dump 打 `[lazydump]`）`_state = .authRecovery`、`didSetUpAppState = true`、`registeredUserRuntime = nil` → 卡在首次启动的会话恢复。
+  怀疑钥匙串：原 entitlements 有 keychain-access-groups `2DC432GLL2.com.openai.shared` / `2DC432GLL2.group.com.openai.chat`。sim_run.sh 用 SIM_ENT_KEYS 选择签入哪些键（默认只 keychain-access-groups + app group）。已知：签全套原 entitlements、或带 application-identifier+team-identifier → 模拟器拒绝启动（No such process）。只签 keychain 组的那轮结果待看。
+- 诊断工具（模拟器）：sim-result 里 concurrency.txt（swift-inspect dump-concurrency，任务挂在哪个 CGF 偏移）、sample.txt（线程栈）、images.txt（各模块加载基址，换算 CGF 偏移用）、viewdebug.json（scratchpad 的 vd.py/vd3.py/vdtypes.py 解析）。主线程正常空转，非死锁。
+- 并行新路线：网页版封装 App 见 `D:\AI\chatgpt\web16\HANDOFF.md`。
 - 注意：主程序（MAIN）里也有 swift_getTypeByMangledNameInContext 调用，缺的 iOS17/18 类型描述符 → GOT 为 NULL → ResolveAsSymbolicReference 段错误。用 scratchpad 的 mname2.py 解出名字再补替身。
 
 ## 白屏排查方向（备选）
