@@ -36,6 +36,8 @@ SUBS = [
     ('StoreKit.Transaction.Reason', 'GPTCompat16.CCTransactionReason'),
     ('SwiftUI.LazyState', 'GPTCompat16.CCLazyState'),
     ('SwiftUI.UnitCurve', 'GPTCompat16.CCUnitCurve'),
+    ('SwiftUI.StrokeShapeView', 'GPTCompat16.CCStrokeShapeView'),
+    ('SwiftUI.StrokeBorderShapeView', 'GPTCompat16.CCStrokeBorderShapeView'),
     ('AppIntents.IntentParameterDependency', 'GPTCompat16.CCIntentParameterDependency'),
     ('AppIntents.IntentProjection', 'GPTCompat16.CCIntentProjection'),
     ('AppIntents.IndexedEntity', 'GPTCompat16.CCIndexedEntity'),
