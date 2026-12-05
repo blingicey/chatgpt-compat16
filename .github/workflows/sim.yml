@@ -5,11 +5,13 @@ on:
       wait: { description: 'seconds to let the app run', default: '45' }
   push:
     paths: ['shim/**', 'vendor/**', 'tools/**', 'data/**', '.github/workflows/sim.yml']
+concurrency: { group: sim-run, cancel-in-progress: true }
 jobs:
   sim:
     runs-on: macos-15
     env:
       GH_TOKEN: ${{ github.token }}
+      ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
       WAIT: ${{ github.event.inputs.wait || '45' }}
     steps:
       - uses: actions/checkout@v4

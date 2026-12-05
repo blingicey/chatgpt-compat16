@@ -8,7 +8,7 @@
 
 ## 位置
 - 工作目录 `D:\AI\chatgpt\`：`new\x\Payload\ChatGPT.app`（解包的新版，各 Mach-O 旁有 `*.imports.txt`）、`old325`/`old200`（旧版对照）、`ifaces\`（Xcode 16.4 SDK 的 .swiftinterface + `targets_demangled.tsv` = 全部缺失符号的 demangle 表）、`simres\`（上次模拟器结果）。
-- 仓库 `D:\AI\chatgpt\compat16` = 私有 GitHub `jackiejtr/chatgpt-compat16`（gh CLI 已登录）。release `orig` 附件 = 原始解密 IPA（CI 输入）。
+- 仓库 `D:\AI\chatgpt\compat16` = **公开** GitHub `blingicey/chatgpt-compat16`（12/05 从 jackiejtr 迁来，旧号 Actions 额度用完；公开仓库 macOS 运行器免费）。原始解密 IPA 只放**私有** `blingicey/chatgpt-compat16-assets` 的 release `orig`，sim_run.sh 用仓库 secret `ASSETS_TOKEN`（只读该私有仓库的 fine-grained token）下载。**解密 IPA / 打补丁后的二进制绝不能进公开仓库或 artifact。**`n- build-compat（设备版 dylib）改为只手动触发：`gh workflow run build-compat`；sim-run 推送即跑、自带模拟器版构建。
 - 原始 IPA：`G:\내 드라이브\com.openai.chat-1.2026.328-Decrypted.ipa`；`D:\AI\chatgpt\orig.ipa`。
 - iOS 16.5 SDK tbd 缓存：`D:\AI\clovanote\sdk16.5`（theos/sdks；WebKit/JSC/AuthenticationServices 在 `System/Cryptexes/OS/` 下）。
 
@@ -49,7 +49,7 @@
 - **Observation→SwiftUI 桥已写好**（vendor/Observation/obs_support.c + ObservationRegistrar.swift）：access() 在 body 求值时用 AGGraphGetCurrentAttribute 记下属性（AGCreateWeakAttribute 弱引用），didSet() 用 AGGraphInvalidateValue 作废并让所有 _UIHostingView setNeedsLayout。AG 符号 iOS16 能解析（agstate=1）。效果尚未验证。
 - 计数显示整次运行只有 7 次 @Observable 读取、全不在 body 内 → 白屏**不是** Observation 引起，根视图在更早处就短路成空。
 - 下一步：SwiftUI 视图树 JSON（CompatObjC.m 的 cc_dump_swiftui，已改为 dlsym 准确名 `$s7SwiftUI14_UIHostingViewC14_viewDebugDataSayAA01_dF0O0G0VGyF` / `$s7SwiftUI10_ViewDebugO14serializedDatay10Foundation0F0VSgSayAcFVGFZ`；sim_run.sh 会把 tmp/viewdebug.json 收进 sim-result），看根 AnyView 里到底是什么视图，再对症补。
-- **12/05 卡住原因**：GitHub Actions 报 “recent account payments have failed or your spending limit needs to be increased”，macOS 任务不启动（commit ec8260d 未构建）。需用户在 GitHub Billing 处理后，`gh run rerun` 或再 push 即可继续。
+- 12/05：旧号 Actions 额度用完 → 已迁到 blingicey 公开仓库（见“位置”）。
 
 ## 白屏排查方向（备选）
 - A. Observation 桥：iOS16 SwiftUI 不跟踪 @Observable，根状态从“加载中”变“就绪”后不重绘。方案：重定向 ObservationRegistrar.access/withMutation（同 mangled.c 手法），body 求值期间记录读取，变更时让对应宿主重算（需找 SwiftUI/AttributeGraph 失效入口，如 AGGraphInvalidateAllValues）。

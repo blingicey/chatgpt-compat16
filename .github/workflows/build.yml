@@ -1,8 +1,6 @@
 name: build-compat
 on:
-  workflow_dispatch:
-  push:
-    paths: ['shim/**', 'vendor/**', 'tools/**', 'data/report_*.txt', '.github/workflows/build.yml']
+  workflow_dispatch:   # device build only when needed (sim-run builds the simulator variant itself)
 jobs:
   build:
     runs-on: macos-15

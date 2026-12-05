@@ -5,7 +5,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 W=work; R=$W/result; rm -rf $W; mkdir -p $R
-gh release download orig -p orig.ipa -D $W || exit 1
+# test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
+GH_TOKEN="${ASSETS_TOKEN:-${GH_TOKEN:-}}" gh release download orig -R "${ASSETS_REPO:-blingicey/chatgpt-compat16-assets}" \
+  -p orig.ipa -D $W || { echo "cannot fetch orig.ipa (ASSETS_TOKEN secret missing?)"; exit 1; }
 unzip -q $W/orig.ipa -d $W/x
 APP=$W/x/Payload/ChatGPT.app
 rm -rf "$APP/PlugIns" "$APP/Extensions"
