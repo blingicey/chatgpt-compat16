@@ -23,22 +23,14 @@ final class CCLazyWindowContent: ObservableObject {
     static var timer: Timer?
     let token: UInt32
     let make: () -> AnyView
+    let raw: () -> Any
     let typeName: String
     var live = false                     // set once the content changed after init: window shows CCLazyHost
     @Published var generation = 0
     init<C: View>(_ content: @escaping () -> C) {
         token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
-        make = {
-            let v = content()
-            #if targetEnvironment(simulator)
-            var s = ""; dump(v, to: &s, maxDepth: 14, maxItems: 400)
-            for chunk in stride(from: 0, to: min(s.count, 24000), by: 900) {
-                let a = s.index(s.startIndex, offsetBy: chunk), b = s.index(a, offsetBy: min(900, s.count - chunk))
-                NSLog("[GPTCompat16][lazydump] %@", String(s[a..<b]))
-            }
-            #endif
-            return AnyView(v)
-        }
+        make = { AnyView(content()) }
+        raw = { content() }
         typeName = String(describing: C.self)
         CCLazyWindowContent.all[token] = self
     }
@@ -82,6 +74,18 @@ extension UIHostingController: CCRootViewReplacing {
         if replaced { rootView = root }
         return replaced
     }
+}
+
+@_cdecl("cc_lazy_dump")
+public func ccLazyDump() {
+    #if targetEnvironment(simulator)
+    for box in CCLazyWindowContent.all.values {
+        var s = ""; dump(box.raw(), to: &s, maxDepth: 12, maxItems: 600)
+        for line in s.split(separator: "\n") where !line.contains("pointerValue") && !line.contains("lock: 0x") {
+            NSLog("[GPTCompat16][lazydump] %@", String(line.prefix(300)))
+        }
+    }
+    #endif
 }
 
 @_cdecl("cc_lazy_refresh")

@@ -50,6 +50,13 @@ START=$(date +%s)
 SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 sleep ${WAIT:-45}
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
+APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
+if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree
+  sample $APID 2 -file $R/sample.txt > /dev/null 2>&1
+  SI=$(xcrun --find swift-inspect 2>/dev/null); echo "swift-inspect: ${SI:-none}" > $R/concurrency.txt
+  [ -n "$SI" ] && sudo "$SI" dump-concurrency $APID >> $R/concurrency.txt 2>&1
+  vmmap $APID 2>/dev/null | grep -E '^__TEXT .*(ChatGPT|OpenAIXPlat|libGPTCompat16)' > $R/images.txt
+fi
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
 cp "$DATA/tmp/viewdebug.json" $R/ 2>/dev/null

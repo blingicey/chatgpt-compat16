@@ -142,6 +142,8 @@ static void cc_dump_ui(void) {
             }
         }
     }
+    void (*ld)(void) = dlsym(RTLD_DEFAULT, "cc_lazy_dump");
+    if (ld) ld();
 }
 
 __attribute__((constructor)) static void cc_loaded(void) {
