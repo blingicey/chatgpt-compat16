@@ -12,7 +12,7 @@ jobs:
           wc -l out/targets_demangled.tsv
           sudo xcode-select -s /Applications/Xcode_16.4.app
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          for n in SwiftUI UIKit Foundation Observation DeveloperToolsSupport Charts StoreKit AuthenticationServices \
+          for n in SwiftUICore SwiftUI UIKit Foundation Observation DeveloperToolsSupport Charts StoreKit AuthenticationServices \
                    AppIntents WidgetKit CoreTransferable Symbols _MapKit_SwiftUI MapKit _PhotosUI_SwiftUI PhotosUI \
                    _AuthenticationServices_SwiftUI _StoreKit_SwiftUI CoreGraphics Accessibility Network MarketplaceKit; do
             f=$SDK/System/Library/Frameworks/$n.framework/Modules/$n.swiftmodule/arm64e-apple-ios.swiftinterface
