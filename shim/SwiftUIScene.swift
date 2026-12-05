@@ -1,6 +1,7 @@
 // Scene-level back-fills + Xcode 15 asset-symbol resources (DeveloperToolsSupport.ColorResource/ImageResource).
 import SwiftUI
 import UIKit
+import Darwin
 
 // MARK: - WindowGroup.init(id:title:lazyContent:)  (@usableFromInline, iOS 18 inlined convenience inits call it)
 
@@ -8,8 +9,13 @@ import UIKit
 // scene graph, so @Observable reads there are tracked and the window updates when they change. We emulate
 // that: the closure is kept, evaluated with a lazy token active (the Observation bridge records the reads
 // against the token), and on change cc_lazy_refresh re-evaluates it and swaps it into the root hosting view.
-@_silgen_name("_cc_obs_lazy_begin") func _ccObsLazyBegin(_ t: UInt32)
-@_silgen_name("_cc_obs_lazy_end") func _ccObsLazyEnd()
+// resolved at run time: they live in our bundled libswiftObservation (obs_support.c), not in the SDK's
+private let ccLazyBeginFn: (@convention(c) (UInt32) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_lazy_begin")
+    .map { unsafeBitCast($0, to: (@convention(c) (UInt32) -> Void).self) }
+private let ccLazyEndFn: (@convention(c) () -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_lazy_end")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> Void).self) }
+func _ccObsLazyBegin(_ t: UInt32) { ccLazyBeginFn?(t) }
+func _ccObsLazyEnd() { ccLazyEndFn?() }
 
 final class CCLazyWindowContent {
     static var all: [UInt32: CCLazyWindowContent] = [:]
