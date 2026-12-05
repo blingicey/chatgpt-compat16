@@ -53,7 +53,7 @@ extension IntentParameter where Value.ValueType == IntentFile {
                             default defaultValue: Value.UnwrappedType? = nil,
                             cc_supportedContentTypes: [UTType] = [UTType.item], requestValueDialog: IntentDialog? = nil,
                             inputConnectionBehavior: InputConnectionBehavior = .default) {
-        self.init(title: title, description: description, default: nil, supportedTypeIdentifiers: [],
+        self.init(title: title, description: description, default: nil, supportedTypeIdentifiers: ["public.item"],
                   requestValueDialog: requestValueDialog, inputConnectionBehavior: .default)
     }
 }
