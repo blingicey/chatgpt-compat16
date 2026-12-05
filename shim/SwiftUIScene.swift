@@ -25,13 +25,21 @@ final class CCLazyWindowContent {
     let typeName: String
     init<C: View>(_ content: @escaping () -> C) {
         token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
-        make = { AnyView(content()) }
+        make = { let v = content(); CCLazyWindowContent.logBranch(v, "refresh"); return AnyView(v) }
         typeName = String(describing: C.self)
         CCLazyWindowContent.all[token] = self
     }
     func evaluate<C>(_ content: () -> C) -> C {
         _ccObsLazyBegin(token); defer { _ccObsLazyEnd() }
-        return content()
+        let r = content()
+        if !(r is AnyView) { CCLazyWindowContent.logBranch(r, "init") }
+        return r
+    }
+    static func logBranch<V>(_ v: V, _ tag: String) {
+        #if targetEnvironment(simulator)
+        let branch = Mirror(reflecting: v).children.first.map { c in Mirror(reflecting: c.value).children.first?.label ?? "?" } ?? "-"
+        NSLog("[GPTCompat16] lazy eval (%@) branch=%@ type=%@", tag, branch, String(String(describing: V.self).prefix(160)))
+        #endif
     }
 }
 
@@ -71,6 +79,7 @@ public func ccLazyRefresh(_ token: UInt32) {
 extension WindowGroup {
     public init(id: String? = nil, title: Text? = nil, lazyContent: @escaping () -> Content) {
         let box = CCLazyWindowContent(lazyContent)
+        NSLog("[GPTCompat16] WindowGroup.init lazy token %u", box.token)
         let content = { box.evaluate(lazyContent) }
         switch (id, title) {
         case let (i?, t?): self.init(t, id: i, content: content)
