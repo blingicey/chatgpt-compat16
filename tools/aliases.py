@@ -35,6 +35,8 @@ SUBS = [
     ('MarketplaceKit.AppDistributor', 'GPTCompat16.CCAppDistributor'),
     ('StoreKit.Transaction.Reason', 'GPTCompat16.CCTransactionReason'),
     ('SwiftUI.LazyState', 'GPTCompat16.CCLazyState'),
+    ('SwiftUI.CustomHoverEffect','GPTCompat16.CCCustomHoverEffect'),
+    ('SwiftUI.AutomaticHoverEffect','GPTCompat16.CCAutomaticHoverEffect'),
     ('SwiftUI.UnitCurve', 'GPTCompat16.CCUnitCurve'),
     ('SwiftUI.StrokeShapeView', 'GPTCompat16.CCStrokeShapeView'),
     ('SwiftUI.StrokeBorderShapeView', 'GPTCompat16.CCStrokeBorderShapeView'),

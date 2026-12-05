@@ -139,3 +139,13 @@ extension ToolbarItemPlacement {
     public static var topBarLeading: ToolbarItemPlacement { .navigationBarLeading }
     public static var topBarTrailing: ToolbarItemPlacement { .navigationBarTrailing }
 }
+
+// iOS 18 CustomHoverEffect / View.hoverEffect(_:isEnabled:) (aliased to CC*). Hover is iPad-pointer only; no-op here.
+public protocol CCCustomHoverEffect {}
+public struct CCAutomaticHoverEffect: CCCustomHoverEffect { public init() {} }
+extension CCCustomHoverEffect where Self == CCAutomaticHoverEffect {
+    public static var automatic: CCAutomaticHoverEffect { CCAutomaticHoverEffect() }
+}
+extension View {
+    public func hoverEffect<E: CCCustomHoverEffect>(_ effect: E, isEnabled: Bool = true) -> some View { self }
+}
