@@ -91,7 +91,6 @@ extension View {
                                        _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View { self }
     public func containerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
                                        alignment: Alignment = .center) -> some View { self }
-    public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { self }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
     public func labelsVisibility(_ visibility: Visibility) -> some View { self }
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }

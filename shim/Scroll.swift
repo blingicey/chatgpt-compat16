@@ -56,7 +56,7 @@ public struct CCScrollPosition: Sendable, Equatable {
     var userPositioned = false
     var serial = 0                       // bumped on every programmatic scrollTo, so repeats still apply
 
-    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { target = .id(AnyHashable(id), anchor) }
+    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { target = .id(AnyHashable(id), anchor); rawID = id }
     public init(idType: (some Hashable & Sendable).Type = Never.self) {}
     public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { target = .edge(edge) }
     public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { target = .point(point) }
@@ -65,13 +65,14 @@ public struct CCScrollPosition: Sendable, Equatable {
     public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { target = .y(y) }
 
     mutating func set(_ t: Target) { target = t; userPositioned = false; serial &+= 1 }
-    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { set(.id(AnyHashable(id), anchor)) }
+    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { set(.id(AnyHashable(id), anchor)); rawID = id }
     public mutating func scrollTo(edge: Edge) { set(.edge(edge)) }
     public mutating func scrollTo(point: CGPoint) { set(.point(point)) }
     public mutating func scrollTo(x: CGFloat, y: CGFloat) { set(.point(CGPoint(x: x, y: y))) }
     public mutating func scrollTo(x: CGFloat) { set(.x(x)) }
     public mutating func scrollTo(y: CGFloat) { set(.y(y)) }
 
+    var rawID: (any Hashable & Sendable)?
     public var isPositionedByUser: Bool {
         get { userPositioned }
         set { userPositioned = newValue }
@@ -79,7 +80,7 @@ public struct CCScrollPosition: Sendable, Equatable {
     public var edge: Edge? { if case .edge(let e) = target { return e }; return nil }
     public var point: CGPoint? { if case .point(let p) = target { return p }; return nil }
     public var viewID: (any Hashable & Sendable)? {
-        if case .id(let h, _) = target { return h.base as? any Hashable & Sendable }
+        if case .id = target { return rawID }
         return nil
     }
     public func viewID<T>(type: T.Type) -> T? where T: Hashable, T: Sendable {
