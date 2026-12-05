@@ -98,10 +98,30 @@ for s, d in zip(need, need_dem):
     if len(cand) == 1: pairs.append((cand[0], s))
     elif len(cand) > 1: amb.append((s, cand))
 
+# Witness tables (WP) of conformances to SwiftUI protocols: the app references SwiftUI's static WP directly, but our
+# conformance to a protocol from another (resilient) module only has a runtime-instantiated table. wp.s exports a
+# buffer under the target name and lists (buffer, our Mc); shim/WitnessFill.c copies the runtime table in at load.
+paired = {t for _, t in pairs}
+wp = []
+for s, d in zip(need, need_dem):
+    if s in paired or not s.endswith('WP') or not d.startswith('protocol witness table for '): continue
+    cand = ours_by_norm.get(norm('protocol conformance descriptor for ' + d[len('protocol witness table for '):], True), [])
+    cand = [c for c in cand if c.endswith('Mc')]
+    if len(cand) == 1: wp.append((s, cand[0]))
+import os
+with open(os.path.join(os.path.dirname(out_alias), 'wp.s'), 'w') as f:
+    f.write('    .section __DATA,__data\n    .p2align 3\n')
+    for s, _ in wp: f.write(f'    .globl "{s}"\n"{s}":\n    .space 512\n')
+    f.write('    .globl _gptc_wp_table\n_gptc_wp_table:\n')
+    for s, c in wp: f.write(f'    .quad "{s}"\n    .quad "{c}"\n')
+    f.write('    .quad 0\n    .quad 0\n')
+print(f'witness tables filled at load: {len(wp)}')
+for s, c in wp: print('  wp', s, '<-', c)
+
 with open(out_alias, 'w') as f:
     for ours, tgt in pairs: f.write(f'{ours} {tgt}\n')
 with open(out_defined, 'w') as f:
-    for s in sorted(set(t for t in targets if t in exported_set) | {t for _, t in pairs}): f.write(s + '\n')
+    for s in sorted(set(t for t in targets if t in exported_set) | {t for _, t in pairs} | {t for t, _ in wp}): f.write(s + '\n')
 print(f'targets {len(targets)}: exported {sum(1 for t in targets if t in exported_set)}, aliased {len(pairs)}, ambiguous {len(amb)}')
 for s, c in amb: print('  AMBIGUOUS', s, c)
 for o, t in pairs: print('  alias', o, '->', t)

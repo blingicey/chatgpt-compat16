@@ -454,3 +454,27 @@ extension View {
                      defaultFilename: defaultFilename, onCompletion: onCompletion)
     }
 }
+
+// MARK: - toolbar `if #available` content (iOS 17.5) and `.transaction(value:)` (iOS 17)
+
+/// SwiftUI.LimitedAvailabilityToolbarContent: what ToolbarContentBuilder.buildLimitedAvailability wraps an
+/// `if #available(...)` branch in. The app's minimum is iOS 18, so such branches are iOS 26-only and never
+/// taken here; the content is dropped and an empty item stands in.
+@frozen public struct CCLimitedAvailabilityToolbarContent: ToolbarContent, CustomizableToolbarContent {
+    @usableFromInline let storage: AnyObject
+    public init<C: ToolbarContent>(erasing content: C) { storage = CCToolbarBox() }
+    @MainActor @preconcurrency public var body: some CustomizableToolbarContent {
+        ToolbarItem(id: "gptc.limitedAvailability", placement: .automatic) { EmptyView() }
+    }
+}
+final class CCToolbarBox {}
+
+@frozen public struct CC_ValueTransactionModifier<Value: Equatable>: ViewModifier {
+    public var value: Value
+    public var transform: (inout Transaction) -> Void
+    @inlinable public init(value: Value, transform: @escaping (inout Transaction) -> Void) {
+        self.value = value
+        self.transform = transform
+    }
+    public func body(content: Content) -> some View { content.transaction(transform) }
+}
