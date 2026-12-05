@@ -72,3 +72,18 @@ extension AppShortcutsBuilder {
     public static func buildExpression(_ expression: AppShortcut) -> [AppShortcut] { [expression] }
     public static func buildBlock(_ components: [AppShortcut]...) -> [AppShortcut] { components.flatMap { $0 } }
 }
+
+// iOS 18 IntentParameterDependency / IntentProjection. Only used by Shortcuts to resolve option lists
+// that depend on another parameter; on iOS 16 there is no such query, so the projection is always nil.
+@dynamicMemberLookup
+public final class CCIntentProjection<Intent: AppIntent> {
+    public subscript<V: _IntentValue>(dynamicMember keyPath: KeyPath<Intent, V>) -> V.UnwrappedType {
+        fatalError("GPTCompat16: IntentProjection unavailable on iOS 16")
+    }
+}
+
+@propertyWrapper
+public final class CCIntentParameterDependency<Intent: AppIntent> {
+    public init<V, P>(_ keyPath: KeyPath<Intent, P>) where V: _IntentValue, V: Sendable, P: IntentParameter<V> {}
+    public var wrappedValue: CCIntentProjection<Intent>? { nil }
+}
