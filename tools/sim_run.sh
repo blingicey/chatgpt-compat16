@@ -37,7 +37,7 @@ UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iO
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID "$APP" 2>&1 | tee $R/install.txt
 START=$(date +%s)
-xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
+SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 sleep ${WAIT:-45}
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
