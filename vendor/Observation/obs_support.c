@@ -28,6 +28,7 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 #include <objc/message.h>
 #include <execinfo.h>
 #include <stdio.h>
+#include <time.h>
 
 typedef uint32_t ag_attr;
 typedef uint64_t ag_weak;                     // AGWeakAttribute {uint32 attribute, uint32 subgraph seed}
@@ -134,10 +135,36 @@ void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
     if (!kp_first(kp)) return;
     fprintf(stderr, "[GPTCompat16][kp] root-read kp=%lx %s\n", (unsigned long)kp, name);
 }
+// Loop breaker for ROOT dependencies. A key path that keeps triggering root rebuilds (3 within 3 s) is
+// read+written by code that runs again after each rebuild (task/onAppear actions, which iOS 17 does not
+// track either): it is dropped from ROOT tracking for good.
+#define LOOPN 64
+static struct { intptr_t kp; int n; double t0; int banned; } loopt[LOOPN];
+static int nloop;
+static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
+static int root_banned(intptr_t kp) {
+    for (int i = 0; i < nloop; i++) if (loopt[i].kp == kp) return loopt[i].banned;
+    return 0;
+}
+static int root_rebuild_allowed(intptr_t kp) {
+    int i = 0;
+    for (; i < nloop; i++) if (loopt[i].kp == kp) break;
+    if (i == nloop) { if (nloop == LOOPN) return 1; loopt[nloop++].kp = kp; loopt[i].n = 0; loopt[i].t0 = 0; }
+    if (loopt[i].banned) return 0;
+    double t = now_s();
+    if (t - loopt[i].t0 > 3.0) { loopt[i].t0 = t; loopt[i].n = 0; }
+    if (++loopt[i].n >= 3) {
+        loopt[i].banned = 1;
+        if (sim()) fprintf(stderr, "[GPTCompat16][kp] root loop -> ban kp=%lx\n", (unsigned long)kp);
+        return 0;
+    }
+    return 1;
+}
+
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     if (lazy_token) w = LAZY_TAG | lazy_token;
-    else if (root_read) { root_read = 0; w = ROOT_TAG; }
+    else if (root_read) { root_read = 0; if (root_banned(kp)) return; w = ROOT_TAG; }
     else {
         ag_attr a = ag_current();
         if (AG_NIL(a)) return;
@@ -194,7 +221,7 @@ static void invalidate_list(struct ent *list) {
             log_kp("root-mutated", e->ctx, e->kp);
             static void (*rebuild)(void);
             if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
-            if (rebuild) rebuild();
+            if (rebuild && root_rebuild_allowed(e->kp)) rebuild();
             free(e); continue;
         }
         ag_attr a = ag_weak_get(e->w);

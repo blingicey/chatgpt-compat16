@@ -86,7 +86,7 @@ public func ccRootRebuild() {
     DispatchQueue.main.async {
         ccRootRebuildPending = false
         ccRootRebuilds += 1
-        if ccRootRebuilds <= 30 { NSLog("[GPTCompat16] root rebuild #%d", ccRootRebuilds) }
+        if ccRootRebuilds <= 200 { NSLog("[GPTCompat16] root rebuild #%d", ccRootRebuilds) }
         for b in CCLazyWindowContent.all.values where b.live { b.rebuild += 1 }
     }
 }
