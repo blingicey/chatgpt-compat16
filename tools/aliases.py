@@ -35,6 +35,7 @@ SUBS = [
     ('MarketplaceKit.AppDistributor', 'GPTCompat16.CCAppDistributor'),
     ('StoreKit.Transaction.Reason', 'GPTCompat16.CCTransactionReason'),
     ('SwiftUI.LazyState', 'GPTCompat16.CCLazyState'),
+    ('SwiftUI.UIGestureRecognizerRepresentable','GPTCompat16.CCUIGestureRecognizerRepresentable'),  # also ...Context / ...CoordinateSpaceConverter
     ('SwiftUI.CoordinateSpaceProtocol','GPTCompat16.CCCoordinateSpaceProtocol'),
     ('SwiftUI.NamedCoordinateSpace','GPTCompat16.CCNamedCoordinateSpace'),
     ('SwiftUI.LocalCoordinateSpace','GPTCompat16.CCLocalCoordinateSpace'),
@@ -56,6 +57,8 @@ SUBS = [
 ]
 MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|GPTCompat16)'
 
+AUTO = {}   # filled below: SwiftUI type missing on iOS 16 -> our GPTCompat16.CC<name>, found by name
+
 def norm(d, is_target):
     if not is_target:   # labels we spell differently to keep our overloads out of the way (see AppIntentsCompat.swift)
         for l in ('requestDisambiguationDialog', 'supportedValues', 'supportedContentTypes', 'shortTitle'):
@@ -64,19 +67,29 @@ def norm(d, is_target):
         d = re.sub(r'(^|to )GPTCompat16\.(with[A-Za-z]+)<', r'\1Swift.\2<', d)
     if is_target:
         for a, b in SUBS: d = d.replace(a, b)
+        if AUTO: d = re.sub(r'\bSwiftUI\.(\w+)', lambda m: AUTO.get(m.group(1), m.group(0)), d)
     d = d.replace('_const ', '')   # compile-time-constant parameter marker (Yt) is not spelled in our sources
     d = re.sub(r'\(extension in [^)]*\):', '', d)
     d = re.sub(r' in ' + MODS + r'$', ' in GPTCompat16', d)
     return d.strip()
 
 swift_ours = [s for s in exported if s.startswith('_$s')]
+ours_dem = demangle([s[1:] for s in swift_ours])
+need = [s for s in targets if s not in exported_set and s.startswith('_$s')]
+need_dem = demangle([s[1:] for s in need])
+
+ours_types = set(re.findall(r'GPTCompat16\.CC(\w+)', '\n'.join(ours_dem)))
+# Rule: a GPTCompat16.CC<Name> type is only ever written for a SwiftUI type iOS 16 does not have, so the name
+# alone is enough (also covers helper types that only appear inside other signatures).
+for n in ours_types: AUTO[n] = 'GPTCompat16.CC' + n
+print('CC types (auto-mapped from SwiftUI.<Name>):', len(AUTO))
+
 ours_by_norm = {}
-for s, d in zip(swift_ours, demangle([s[1:] for s in swift_ours])):
+for s, d in zip(swift_ours, ours_dem):
     ours_by_norm.setdefault(norm(d, False), []).append(s)
 
-need = [s for s in targets if s not in exported_set and s.startswith('_$s')]
 pairs, amb = [], []
-for s, d in zip(need, demangle([s[1:] for s in need])):
+for s, d in zip(need, need_dem):
     cand = ours_by_norm.get(norm(d, True), [])
     if len(cand) == 1: pairs.append((cand[0], s))
     elif len(cand) > 1: amb.append((s, cand))

@@ -1,0 +1,125 @@
+// iOS 18 UIGestureRecognizerRepresentable (aliased to CC*). The app's conformances build witness tables
+// against this protocol, so the requirements are declared exactly as in the SDK (same order, same actor
+// isolation). View.gesture(_:) attaches the recognizer to the enclosing hosting view and only lets it see
+// touches that start inside the modified view.
+import SwiftUI
+import UIKit
+
+@preconcurrency @MainActor public protocol CCUIGestureRecognizerRepresentable {
+    associatedtype UIGestureRecognizerType: UIGestureRecognizer
+    associatedtype Coordinator = Void
+    typealias Context = CCUIGestureRecognizerRepresentableContext<Self>
+    typealias CoordinateSpaceConverter = CCUIGestureRecognizerRepresentableCoordinateSpaceConverter
+    @MainActor @preconcurrency func makeCoordinator(converter: Self.CoordinateSpaceConverter) -> Self.Coordinator
+    @MainActor @preconcurrency func makeUIGestureRecognizer(context: Self.Context) -> Self.UIGestureRecognizerType
+    @MainActor @preconcurrency func updateUIGestureRecognizer(_ recognizer: Self.UIGestureRecognizerType, context: Self.Context)
+    @MainActor @preconcurrency func handleUIGestureRecognizerAction(_ recognizer: Self.UIGestureRecognizerType, context: Self.Context)
+}
+
+extension CCUIGestureRecognizerRepresentable {
+    @MainActor @preconcurrency public func updateUIGestureRecognizer(_ recognizer: Self.UIGestureRecognizerType, context: Self.Context) {}
+    @MainActor @preconcurrency public func handleUIGestureRecognizerAction(_ recognizer: Self.UIGestureRecognizerType, context: Self.Context) {}
+}
+
+extension CCUIGestureRecognizerRepresentable where Self.Coordinator == () {
+    @MainActor @preconcurrency public func makeCoordinator(converter: Self.CoordinateSpaceConverter) {}
+}
+
+public struct CCUIGestureRecognizerRepresentableContext<Representable: CCUIGestureRecognizerRepresentable> {
+    public let coordinator: Representable.Coordinator
+    public let converter: CCUIGestureRecognizerRepresentableCoordinateSpaceConverter
+}
+
+public struct CCUIGestureRecognizerRepresentableCoordinateSpaceConverter {
+    weak var recognizer: UIGestureRecognizer?
+    weak var anchor: UIView?
+
+    func view(for space: CoordinateSpace) -> UIView? {
+        switch space {
+        case .global: return anchor?.window
+        default: return anchor   // .local; named spaces are not resolvable from UIKit, use the view itself
+        }
+    }
+    public func convert<S: CCCoordinateSpaceProtocol>(globalPoint: CGPoint, to coordinateSpace: S = .local) -> CGPoint {
+        guard let a = anchor, let target = view(for: coordinateSpace.coordinateSpace) else { return globalPoint }
+        return a.window.map { target.convert(globalPoint, from: $0) } ?? globalPoint
+    }
+    public func location<S: CCCoordinateSpaceProtocol>(in coordinateSpace: S) -> CGPoint {
+        recognizer?.location(in: view(for: coordinateSpace.coordinateSpace)) ?? .zero
+    }
+    public func velocity<S: CCCoordinateSpaceProtocol>(in coordinateSpace: S) -> CGPoint? {
+        (recognizer as? UIPanGestureRecognizer)?.velocity(in: view(for: coordinateSpace.coordinateSpace))
+    }
+    public func translation<S: CCCoordinateSpaceProtocol>(in coordinateSpace: S) -> CGPoint? {
+        (recognizer as? UIPanGestureRecognizer)?.translation(in: view(for: coordinateSpace.coordinateSpace))
+    }
+}
+
+// Invisible anchor sized like the modified view; it owns the recognizer and installs it on the hosting view.
+final class CCGestureAnchorView: UIView, UIGestureRecognizerDelegate {
+    var recognizer: UIGestureRecognizer?
+    weak var host: UIView?
+    override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; backgroundColor = .clear }
+    required init?(coder: NSCoder) { nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let r = recognizer else { return }
+        if window == nil { host?.removeGestureRecognizer(r); host = nil; return }
+        var v: UIView? = superview
+        while let c = v, !String(describing: type(of: c)).contains("HostingView") { v = c.superview }
+        let target = v ?? window
+        if target !== host { host?.removeGestureRecognizer(r); target?.addGestureRecognizer(r); host = target }
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        bounds.contains(touch.location(in: self))
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+struct CCGestureHost<R: CCUIGestureRecognizerRepresentable>: UIViewRepresentable {
+    let representable: R
+
+    final class Box: NSObject {
+        var representable: R
+        var coordinator: R.Coordinator?
+        var converter = CCUIGestureRecognizerRepresentableCoordinateSpaceConverter()
+        init(_ r: R) { representable = r }
+        @MainActor func context() -> R.Context {
+            CCUIGestureRecognizerRepresentableContext(coordinator: coordinator!, converter: converter)
+        }
+        @MainActor @objc func fire(_ g: UIGestureRecognizer) {
+            guard let typed = g as? R.UIGestureRecognizerType else { return }
+            representable.handleUIGestureRecognizerAction(typed, context: context())
+        }
+    }
+
+    func makeCoordinator() -> Box { Box(representable) }
+
+    func makeUIView(context: Context) -> CCGestureAnchorView {
+        let box = context.coordinator
+        let anchor = CCGestureAnchorView(frame: .zero)
+        box.converter.anchor = anchor
+        box.coordinator = representable.makeCoordinator(converter: box.converter)
+        let r = representable.makeUIGestureRecognizer(context: box.context())
+        box.converter.recognizer = r
+        r.addTarget(box, action: #selector(Box.fire(_:)))
+        if r.delegate == nil { r.delegate = anchor }
+        anchor.recognizer = r
+        return anchor
+    }
+
+    func updateUIView(_ anchor: CCGestureAnchorView, context: Context) {
+        let box = context.coordinator
+        box.representable = representable
+        if let r = anchor.recognizer as? R.UIGestureRecognizerType {
+            representable.updateUIGestureRecognizer(r, context: box.context())
+        }
+    }
+}
+
+extension View {
+    public func gesture<R: CCUIGestureRecognizerRepresentable>(_ representable: R) -> some View {
+        background(CCGestureHost(representable: representable))
+    }
+}
