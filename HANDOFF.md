@@ -89,3 +89,10 @@
   - 首屏 root rebuild 30 次（ROOT 兜底在动画/状态变化时整树重建，状态会丢）→ 需要把 nil-attribute 读取映射回真实属性。
   - logo 动画只显示一角（可能是动画中间帧或 Canvas/路径相关 API），待查。
   - 登录流程（Apple/Google/邮箱）、对话页、设置等后续页面会继续碰到 iOS 17/18 API。
+
+## 2026-12-05 晚：阶段 2 开工
+- 模拟器自动化：`CC_TAPS="秒:标签;…"`（无障碍激活，启动时开 AX）、每 10 秒截图 shot_NN.png、`CC_DUMP_AT`、`CC_FAKE_DC`（实验用，默认 0）。sim.yml 有对应 inputs，默认点 20:Skip。
+- 诊断：`[kp]` 行（ROOT 读取的属性名 / 触发重建的属性）、`[state]` 行（每次 root rebuild 时 RootViewModel._state）。
+- ROOT 重建死循环已断：同一属性 3 秒内触发 3 次重建就拉黑（LoginViewModel.deviceAccountLookup 就是这种：task 里读写）。首屏重建 30+ → 6 次。
+- Skip（免登录）在模拟器：healthCheck → loggedOut，不发网络请求；不是 DeviceCheck/AppAttest（伪造 isSupported 无变化）。原因未明，模拟器里无账号无法继续 → 转真机测试。
+- 真机包 s2：本地 patch_bin（out\*.patched）+ build-compat 设备版 dylib（dl\）+ make_ipa -Tag s2 → `D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s2.ipa`（170 MB，G 盘根也有）。App 本体只在本地打包，不传公开仓库。
