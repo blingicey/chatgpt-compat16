@@ -5,7 +5,7 @@ on:
       wait: { description: 'seconds to let the app run', default: '60' }
       taps: { description: 'CC_TAPS sec:label;...', default: '20:Skip' }
       dump_at: { description: 'UI dump time (s)', default: '50' }
-      fake_dc: { description: 'fake DeviceCheck/AppAttest support (1/0)', default: '1' }
+      fake_dc: { description: 'fake DeviceCheck/AppAttest support (1/0)', default: '0' }
   push:
     paths: ['shim/**', 'vendor/**', 'tools/**', 'data/**', '.github/workflows/sim.yml']
 concurrency: { group: sim-run, cancel-in-progress: true }
@@ -18,7 +18,7 @@ jobs:
       WAIT: ${{ github.event.inputs.wait || '60' }}
       CC_TAPS: ${{ github.event.inputs.taps || '20:Skip' }}
       CC_DUMP_AT: ${{ github.event.inputs.dump_at || '50' }}
-      CC_FAKE_DC: ${{ github.event.inputs.fake_dc || '1' }}
+      CC_FAKE_DC: ${{ github.event.inputs.fake_dc || '0' }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_16.4.app
