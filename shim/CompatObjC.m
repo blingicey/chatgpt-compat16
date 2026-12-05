@@ -93,8 +93,9 @@ static void *cc_find_swiftui_sym(const char *must1, const char *must2, const cha
 
 static void cc_dump_swiftui(UIView *host) {
     static cc_vdd_fn vdd; static cc_ser_fn ser;
-    if (!vdd) vdd = (cc_vdd_fn)cc_find_swiftui_sym("14_UIHostingView", "_viewDebugData", "yF");
-    if (!ser) ser = (cc_ser_fn)cc_find_swiftui_sym("10_ViewDebug", "serializedData", "FZ");
+    if (!vdd) vdd = (cc_vdd_fn)dlsym(RTLD_DEFAULT, "$s7SwiftUI14_UIHostingViewC14_viewDebugDataSayAA01_dF0O0G0VGyF");
+    if (!ser) ser = (cc_ser_fn)dlsym(RTLD_DEFAULT, "$s7SwiftUI10_ViewDebugO14serializedDatay10Foundation0F0VSgSayAcFVGFZ");
+    NSLog(@"[GPTCompat16][ui] viewdebug fns %p %p", vdd, ser);
     if (!vdd || !ser) return;
     void *arr = vdd(host);
     cc_pair d = ser(arr);
