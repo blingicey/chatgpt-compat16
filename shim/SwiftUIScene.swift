@@ -16,6 +16,10 @@ private let ccLazyEndFn: (@convention(c) () -> Void)? = dlsym(UnsafeMutableRawPo
     .map { unsafeBitCast($0, to: (@convention(c) () -> Void).self) }
 func _ccObsLazyBegin(_ t: UInt32) { ccLazyBeginFn?(t) }
 func _ccObsLazyEnd() { ccLazyEndFn?() }
+private let ccSceneCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self) }
+private let ccSceneInvalWeakFn: (@convention(c) (UInt64) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_invalidate_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) (UInt64) -> Void).self) }
 
 final class CCLazyWindowContent {
     static var all: [UInt32: CCLazyWindowContent] = [:]
@@ -23,6 +27,9 @@ final class CCLazyWindowContent {
     let token: UInt32
     let make: () -> AnyView
     let typeName: String
+    // the scene-graph attribute evaluating App.body (WindowGroup.init runs inside it). Invalidating it makes
+    // SwiftUI re-run App.body -> a fresh WindowGroup with current state -> native window update.
+    let sceneAttr: UInt64 = ccSceneCurWeakFn?() ?? 0
     init<C: View>(_ content: @escaping () -> C) {
         token = CCLazyWindowContent.next; CCLazyWindowContent.next += 1
         make = { let v = content(); CCLazyWindowContent.logBranch(v, "refresh"); return AnyView(v) }
@@ -64,6 +71,8 @@ extension UIHostingController: CCRootViewReplacing {
 @_cdecl("cc_lazy_refresh")
 public func ccLazyRefresh(_ token: UInt32) {
     guard let box = CCLazyWindowContent.all[token] else { return }
+    NSLog("[GPTCompat16] lazy refresh token %u sceneAttr=%llx", token, box.sceneAttr)
+    if box.sceneAttr != 0 { ccSceneInvalWeakFn?(box.sceneAttr) }
     let view: AnyView = box.evaluate(box.make)
     var n = 0
     for scene in UIApplication.shared.connectedScenes {
