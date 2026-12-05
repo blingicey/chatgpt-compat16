@@ -76,3 +76,16 @@
 - 聊天回复中文、简洁；本机命令用 PowerShell 7；工作目录在 D 盘。
 - 提交信息结尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
 - 长时间/烧钱任务停之前先问用户。到达阶段 1 目标即停并汇报（附截图）。
+
+## 2026-12-05 晚：阶段 1 达成（首屏）
+- sim-run 47497265000：iOS 16.4 模拟器显示登录欢迎页（Continue with Apple / Google / Log in or sign up / Skip），无崩溃。截图 `docs/stage1_first_screen.png`。
+- 本轮新增回填：
+  - `ToolbarItemPlacement.topBarLeading/topBarTrailing`（SwiftUIView.swift）。
+  - `CustomHoverEffect` / `AutomaticHoverEffect` / `View.hoverEffect(_:isEnabled:)`（no-op，SwiftUIView.swift + aliases）。
+  - `StrokeShapeView` / `StrokeBorderShapeView` 按 SDK 真实 @frozen 布局重写：分别是 `{ view }` / `{ shape, view }`，view = `ModifiedContent<_ShapeView<_StrokedShape<…>, Style>, _BackgroundModifier<Background>>`（iOS 16 内部类型布局相同）。之前按公开属性猜字段顺序 → 拷贝时把 Double 当指针崩。
+- 教训：iOS 17+ 的 @frozen 类型必须对照 SDK 接口文件的**存储属性**，公开属性常是 @_alwaysEmitIntoClient 计算属性。
+  `dump-ifaces` 工作流已加 SwiftUICore；接口文件在 `D:\AI\chatgpt\ifaces\SwiftUICore.swiftinterface`。
+- 已知问题（阶段 2）：
+  - 首屏 root rebuild 30 次（ROOT 兜底在动画/状态变化时整树重建，状态会丢）→ 需要把 nil-attribute 读取映射回真实属性。
+  - logo 动画只显示一角（可能是动画中间帧或 Canvas/路径相关 API），待查。
+  - 登录流程（Apple/Google/邮箱）、对话页、设置等后续页面会继续碰到 iOS 17/18 API。
