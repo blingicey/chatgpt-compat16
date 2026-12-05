@@ -45,6 +45,23 @@ cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
 cp "$DATA/tmp/viewdebug.json" $R/ 2>/dev/null
 SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
+if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)
+  grep -ohE 'SwiftUI\+0x[0-9a-f]+' $R/stderr.txt | sort -u | sed 's/SwiftUI+//' > $R/sui_offs.txt
+  nm -n "$SUI" 2>/dev/null | grep -E '^[0-9a-f]+ [tT] ' > $R/sui_nm.txt
+  python3 - $R/sui_offs.txt $R/sui_nm.txt > $R/obsbt_swiftui.txt <<'PY' || true
+import sys, bisect, subprocess
+offs = [int(l, 16) for l in open(sys.argv[1]) if l.strip()]
+syms = [(int(a, 16), n) for a, _, n in (l.split(None, 2) for l in open(sys.argv[2]))]
+addrs = [a for a, _ in syms]
+names = []
+for o in offs:
+    i = bisect.bisect_right(addrs, o) - 1
+    names.append((o, syms[i][1].strip() if i >= 0 else '?', o - addrs[i] if i >= 0 else 0))
+dem = subprocess.run(['xcrun', 'swift-demangle', '--compact'], input='\n'.join(n.lstrip('_') if n.startswith('_$s') else n for _, n, _ in names), capture_output=True, text=True).stdout.split('\n')
+for (o, n, d), dm in zip(names, dem): print(f'SwiftUI+{o:#x}\t+{d:#x}\t{dm[:300]}')
+PY
+  rm -f $R/sui_nm.txt
+fi
 xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/running.txt
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
   --predicate 'process == "ChatGPT" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "openai")' > $R/log.txt 2>&1
