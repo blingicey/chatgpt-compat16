@@ -57,3 +57,12 @@ extension IntentParameter where Value.ValueType == IntentFile {
                   requestValueDialog: requestValueDialog, inputConnectionBehavior: .default)
     }
 }
+
+// iOS 17: AppShortcut(intent:phrases:shortTitle:systemImageName:) with non-optional title/image.
+// iOS 16's overload has the same labels with optionals (`_const` image name) -> forward, image dropped.
+extension AppShortcut {
+    public init<Intent: AppIntent>(intent: Intent, phrases: [AppShortcutPhrase<Intent>],
+                                   cc_shortTitle: LocalizedStringResource, systemImageName: String) {
+        self.init(intent: intent, phrases: phrases, shortTitle: cc_shortTitle, systemImageName: nil)
+    }
+}
