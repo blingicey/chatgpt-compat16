@@ -35,6 +35,7 @@ SUBS = [
     ('MarketplaceKit.AppDistributor', 'GPTCompat16.CCAppDistributor'),
     ('StoreKit.Transaction.Reason', 'GPTCompat16.CCTransactionReason'),
     ('SwiftUI.LazyState', 'GPTCompat16.CCLazyState'),
+    ('SwiftUI.UnitCurve', 'GPTCompat16.CCUnitCurve'),
     ('AppIntents.IntentParameterDependency', 'GPTCompat16.CCIntentParameterDependency'),
     ('AppIntents.IntentProjection', 'GPTCompat16.CCIntentProjection'),
     ('AppIntents.IndexedEntity', 'GPTCompat16.CCIndexedEntity'),
