@@ -133,3 +133,9 @@ extension View {
         }
     }
 }
+
+// iOS 17 names for the navigation bar item placements
+extension ToolbarItemPlacement {
+    public static var topBarLeading: ToolbarItemPlacement { .navigationBarLeading }
+    public static var topBarTrailing: ToolbarItemPlacement { .navigationBarTrailing }
+}
