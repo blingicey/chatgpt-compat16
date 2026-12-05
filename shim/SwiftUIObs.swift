@@ -1,3 +1,4 @@
+import Darwin
 // iOS 17 SwiftUI ⟷ Observation glue: Bindable, Environment(Observable.Type), View.environment(_: Observable?).
 // Declared @available(iOS 17) only so the SDK's Observation module type-checks; the build rewrites the
 // /usr/lib/swift/libswiftObservation.dylib load to @rpath (our own copy), so it all runs on iOS 16.
@@ -102,10 +103,23 @@ extension EnvironmentValues {
 }
 
 // MARK: - SwiftUI.LazyState (iOS 18, SPI)  (aliased: SwiftUI.LazyState -> GPTCompat16.CCLazyState)
-// `@LazyState var model = Model()`: the initial value is created once, on first read, and kept like @State.
+// Layout must match Apple's: (storage: Storage, location: AnyObject?) — the app inlines
+// init(wrappedValue:) as "build that tuple, check sizes, bit-copy". Persistence: SwiftUI calls update()
+// before each body evaluation; we key a box on (current AttributeGraph attribute, field address).
+private let ccCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self) }
+private let ccInvalWeakFn: (@convention(c) (UInt64) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_invalidate_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) (UInt64) -> Void).self) }
+
 final class CCLazyStateBox<Value> {
-    var value: Value?
-    init() {}
+    var value: Value
+    let owner: UInt64
+    init(_ v: Value, owner: UInt64) { value = v; self.owner = owner }
+}
+
+enum CCLazyStateStore {
+    struct Key: Hashable { let attr: UInt64; let addr: UInt }
+    static var boxes: [Key: AnyObject] = [:]
 }
 
 @propertyWrapper
@@ -114,24 +128,41 @@ public struct CCLazyState<Value>: DynamicProperty {
         case value(Value)
         case initially(() -> Value)
     }
-    @State private var box = CCLazyStateBox<Value>()
-    @State private var generation = 0
-    private let make: () -> Value
+    var storage: Storage
+    var location: AnyObject?
 
     public init(wrappedValue: @autoclosure @escaping () -> Value) {
-        make = wrappedValue
+        storage = .initially(wrappedValue)
+        location = nil
+    }
+
+    private var initialValue: Value {
+        switch storage {
+        case .value(let v): return v
+        case .initially(let f): return f()
+        }
+    }
+
+    public mutating func update() {
+        if location is CCLazyStateBox<Value> { return }
+        let attr = ccCurWeakFn?() ?? 0
+        let addr = withUnsafeMutablePointer(to: &self) { UInt(bitPattern: $0) }
+        let key = CCLazyStateStore.Key(attr: attr & 0xffff_ffff, addr: addr)   // attribute id, not its seed
+        if let b = CCLazyStateStore.boxes[key] as? CCLazyStateBox<Value> { location = b; return }
+        let b = CCLazyStateBox(initialValue, owner: attr)
+        CCLazyStateStore.boxes[key] = b
+        location = b
     }
 
     public var wrappedValue: Value {
         get {
-            if let v = box.value { return v }
-            let v = make()
-            box.value = v
-            return v
+            if let b = location as? CCLazyStateBox<Value> { return b.value }
+            return initialValue
         }
         nonmutating set {
-            box.value = newValue
-            generation &+= 1
+            guard let b = location as? CCLazyStateBox<Value> else { return }
+            b.value = newValue
+            ccInvalWeakFn?(b.owner)
         }
     }
 

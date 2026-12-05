@@ -177,3 +177,17 @@ void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
 void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
     *acc = stat_access; *inv = stat_inval; *live = nentries;
 }
+
+// for GPTCompat16's LazyState stand-in: identify the attribute being updated, invalidate it later
+uint64_t _cc_obs_current_weak(void) {
+    if (!ag_resolve()) return 0;
+    ag_attr a = ag_current();
+    return AG_NIL(a) ? 0 : ag_make_weak(a);
+}
+void _cc_obs_invalidate_weak(uint64_t w) {
+    if (!w || !ag_resolve()) return;
+    struct ent *e = malloc(sizeof *e);
+    *e = (struct ent){0, 0, w, NULL};
+    if (pthread_main_np()) invalidate_list(e);
+    else dispatch_async(dispatch_get_main_queue(), ^{ invalidate_list(e); });
+}
