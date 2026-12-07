@@ -487,3 +487,5 @@ S	PhotosUI	/usr/lib/swift/libswiftPhotosUI.dylib	_$s8PhotosUI21PHPickerConfigura
 S	PhotosUI	/usr/lib/swift/libswiftPhotosUI.dylib	_$sSo22PHPickerViewControllerC8PhotosUIE13configurationAC0A13ConfigurationVvg
 S	PhotosUI	/usr/lib/swift/libswiftPhotosUI.dylib	_$sSo22PHPickerViewControllerC8PhotosUIE13configurationAbC0A13ConfigurationV_tcfC
 S	PhotosUI	/usr/lib/swift/libswiftPhotosUI.dylib	_$sSo22PHPickerViewControllerC8PhotosUIE8delegateAC0abC8Delegate_pSgvs
+S	libswift_errno.dylib	/usr/lib/swift/libswiftDarwin.dylib	_$s6Darwin14POSIXErrorCodeO8rawValueACSgs5Int32V_tcfC
+S	libswift_errno.dylib	/usr/lib/swift/libswiftDarwin.dylib	_$s6Darwin14POSIXErrorCodeO8rawValues5Int32Vvg

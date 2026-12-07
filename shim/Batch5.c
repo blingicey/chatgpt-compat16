@@ -28,3 +28,8 @@ void gptc_phpicker_set1(void) {}
 // Accessibility.AccessibilitySettings.prefersNonBlinkingTextInsertionIndicator (iOS 18)
 _Bool gptc_ax_nonblinking(void) __asm__("_$sSo21AccessibilitySettingsV0A0E40prefersNonBlinkingTextInsertionIndicatorSbvgZ");
 _Bool gptc_ax_nonblinking(void) { return 0; }
+
+// PhotosUI.PHPickerConfiguration.Selection iOS 17 cases: resilient enum case tags (WC). iOS 16 only knows
+// default (0) / ordered (1), so continuous -> default and continuousAndOrdered -> ordered.
+const int32_t gptc_sel_continuous __asm__("_$s8PhotosUI21PHPickerConfigurationV9SelectionO10continuousyA2EmFWC") = 0;
+const int32_t gptc_sel_continuous_ordered __asm__("_$s8PhotosUI21PHPickerConfigurationV9SelectionO20continuousAndOrderedyA2EmFWC") = 1;

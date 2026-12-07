@@ -81,6 +81,8 @@ public struct CCSpring: Hashable, Sendable {
         return (a - b).scaled(by: 1 / (time + h - max(time - h, 0)))
     }
     public func update<V>(value: inout V, velocity: inout V, target: V, deltaTime: TimeInterval) where V: VectorArithmetic {
+        guard deltaTime.isFinite, deltaTime > 0 else { return }
+        if deltaTime > 10 { value = target; velocity = .zero; return }     // long gap: settled, do not loop
         let steps = max(1, Int((deltaTime / (1.0 / 240)).rounded(.up)))
         let dt = deltaTime / Double(steps)
         for _ in 0..<steps {

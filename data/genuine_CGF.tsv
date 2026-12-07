@@ -1731,8 +1731,6 @@ W	libswift_Concurrency.dylib		_swift_task_immediate
 W	libswift_Concurrency.dylib		_swift_task_isCancelledWithFlags
 W	libswift_Concurrency.dylib		_swift_task_isCurrentExecutorWithFlags
 S	libswift_StringProcessing.dylib		_$s17_StringProcessing13_RegexFactoryV27ignoreCapturesInTypedOutputyAA0C0VySsGxAA0C9ComponentRzlF
-S	libswift_errno.dylib		_$s6Darwin14POSIXErrorCodeO8rawValueACSgs5Int32V_tcfC
-S	libswift_errno.dylib		_$s6Darwin14POSIXErrorCodeO8rawValues5Int32Vvg
 S	libswift_errno.dylib		_$s6Darwin5errnos5Int32Vvg
 S	libswift_errno.dylib		_$s6Darwin5errnos5Int32Vvs
 S	libswift_stdio.dylib		_$s6Darwin6stderrSpySo7__sFILEVGvg
@@ -1740,3 +1738,9 @@ S	libswiftCore.dylib		_swift_getTypeByMangledNameInContext
 S	libswiftCore.dylib		_swift_getTypeByMangledNameInContextInMetadataState
 S	libswiftCore.dylib		_swift_getAssociatedTypeWitness
 S	libswiftCore.dylib		_swift_getAssociatedConformanceWitness
+S	SwiftUI		_$s7SwiftUI3TabVMa
+S	SwiftUI		_$s7SwiftUI3TabVMn
+S	SwiftUI		_$s7SwiftUI18ListSectionSpacingVMa
+S	SwiftUI		_$s7SwiftUI18ListSectionSpacingVMn
+S	SwiftUI		_$s7SwiftUI18ListSectionSpacingV7defaultACvgZ
+S	SwiftUI		_$s7SwiftUI18ListSectionSpacingV7compactACvgZ

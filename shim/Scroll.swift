@@ -242,12 +242,13 @@ final class CCScrollHook: NSObject {
                 setPhase(.decelerating, velocity: CGVector(dx: -v.x, dy: -v.y))
                 link?.invalidate()
                 let l = CADisplayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l
-            } else { setPhase(.idle) }
+            } else { link?.invalidate(); link = nil; setPhase(.idle) }
         default: break
         }
     }
     @objc private func tick() {
-        guard let s = scrollView, !s.isDecelerating else { link?.invalidate(); link = nil; setPhase(.idle); return }
+        if let s = scrollView, s.isDecelerating || s.isDragging { return }
+        link?.invalidate(); link = nil; setPhase(.idle)
     }
 
     /// Scroll to a target position (programmatic scroll).
@@ -279,30 +280,42 @@ final class CCScrollProbeView: UIView {
     let hook: CCScrollHook
     init(hook: CCScrollHook) { self.hook = hook; super.init(frame: .zero); isUserInteractionEnabled = false; isHidden = true }
     required init?(coder: NSCoder) { nil }
-    override func didMoveToWindow() { super.didMoveToWindow(); setNeedsLayout() }
+    private var tries = 0
+    override func didMoveToWindow() { super.didMoveToWindow(); tries = 0; setNeedsLayout() }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let w = window else { return }
-        if let s = hook.scrollView, s.window === w,
-           ccRectDistance(s.convert(s.bounds, to: w), convert(bounds, to: w)) < 2 { return }
-        if let s = find(in: w) { hook.attach(s) } else { DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() } }
+        if let s = hook.scrollView, s.window === w { return }      // attached: keep it (frames differ by safe area / keyboard)
+        if let s = find(in: w) { tries = 0; hook.attach(s); return }
+        guard tries < 20 else { return }                            // bounded retries with backoff, never spin the runloop
+        tries += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(tries)) { [weak self] in self?.setNeedsLayout() }
     }
+    // Nearest ancestor first; candidate = scroll view we are not inside, best intersection-over-union with us.
     private func find(in w: UIWindow) -> UIScrollView? {
         let me = convert(bounds, to: w)
         guard me.width > 0, me.height > 0 else { return nil }
         var best: (UIScrollView, CGFloat)?
-        var root: UIView? = superview
-        for _ in 0..<12 { if let p = root?.superview { root = p } else { break } }
         func walk(_ v: UIView, _ depth: Int) {
-            if let s = v as? UIScrollView, !(s is UITextView) {
+            if let s = v as? UIScrollView, !(s is UITextView), !isDescendant(of: s) {
                 let f = s.superview?.convert(s.frame, to: w) ?? .zero   // frame, not bounds: ignore content offset
-                let dd = ccRectDistance(f, me)
-                if best == nil || dd < best!.1 { best = (s, dd) }
+                let i = f.intersection(me)
+                if !i.isNull, i.width > 0, i.height > 0 {
+                    let iou = i.width * i.height / (f.width * f.height + me.width * me.height - i.width * i.height)
+                    if best == nil || iou > best!.1 { best = (s, iou) }
+                }
+                return                                              // scroll views inside a candidate are its content
             }
             if depth < 40 { for c in v.subviews { walk(c, depth + 1) } }
         }
-        if let r = root { walk(r, 0) }
-        if let b = best, b.1 < 40 { return b.0 }
+        var root = superview
+        for _ in 0..<12 {
+            guard let r = root else { break }
+            best = nil
+            walk(r, 0)
+            if let b = best, b.1 > 0.25 { return b.0 }
+            root = r.superview
+        }
         return nil
     }
 }

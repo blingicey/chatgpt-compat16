@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 489, 'func': 695, 'asyncfp': 19, 'data': 624, 'null': 1, 'weakfunc': 385}
+#imports retargeted: {'reloc': 491, 'func': 701, 'asyncfp': 19, 'data': 626, 'null': 1, 'weakfunc': 385}
 #executor witnesses patched: 8
-#compat targets: F=695 A=19 D=624
+#compat targets: F=701 A=19 D=626
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -247,8 +247,6 @@ F	_$s6Charts28AnnotationOverflowResolutionV8StrategyV3fit2toAeC8BoundaryV_tFZ
 F	_$s6Charts28AnnotationOverflowResolutionV8StrategyV8disabledAEvgZ
 F	_$s6Charts28AnnotationOverflowResolutionV8StrategyVMa
 F	_$s6Charts28AnnotationOverflowResolutionVMa
-F	_$s6Darwin14POSIXErrorCodeO8rawValueACSgs5Int32V_tcfC
-F	_$s6Darwin14POSIXErrorCodeO8rawValues5Int32Vvg
 F	_$s6Darwin5errnos5Int32Vvg
 F	_$s6Darwin5errnos5Int32Vvs
 F	_$s6Darwin6stderrSpySo7__sFILEVGvg
@@ -533,6 +531,10 @@ D	_$s7SwiftUI18IdentityTransitionVAA0D0AAMc
 F	_$s7SwiftUI18IdentityTransitionVACycfC
 F	_$s7SwiftUI18IdentityTransitionVMa
 F	_$s7SwiftUI18ListSectionSpacingV6customyAC12CoreGraphics7CGFloatVFZ
+F	_$s7SwiftUI18ListSectionSpacingV7compactACvgZ
+F	_$s7SwiftUI18ListSectionSpacingV7defaultACvgZ
+F	_$s7SwiftUI18ListSectionSpacingVMa
+D	_$s7SwiftUI18ListSectionSpacingVMn
 D	_$s7SwiftUI18PresentationSizingMp
 D	_$s7SwiftUI18PresentationSizingP12proposedSize3for7contextAA012ProposedViewF0VAA0cD4RootV_AA0cD7ContextVtFTq
 F	_$s7SwiftUI18PresentationSizingPA2A04FormcD0VRszrlE4formAEvgZ
@@ -756,6 +758,8 @@ F	_$s7SwiftUI39UIGestureRecognizerRepresentableContextVMa
 D	_$s7SwiftUI39UIGestureRecognizerRepresentableContextVMn
 F	_$s7SwiftUI3TabVAASHRzAA4ViewR_AaDR0_rlE5value7contentACyxq_AA05EmptyD0VGx_q_yXEtcAHRs0_rlufC
 F	_$s7SwiftUI3TabVAASHRzAA4ViewR_AaDR0_rlE_11systemImage5value7contentACyxq_AA07DefaultC5LabelVGqd___SSxq_yXEtcAIRs0_SyRd__lufC
+F	_$s7SwiftUI3TabVMa
+D	_$s7SwiftUI3TabVMn
 D	_$s7SwiftUI3TabVyxq_q0_GAA0C7ContentAASHRzAA4ViewR_AaFR0_rlMc
 D	_$s7SwiftUI41EmptyMatchedTransitionSourceConfigurationVAA0defG0AAWP
 F	_$s7SwiftUI41EmptyMatchedTransitionSourceConfigurationVMa
@@ -1348,14 +1352,14 @@ D	_UITextContentTypeCreditCardName
 D	_UITextContentTypeCreditCardSecurityCode
 D	_WKWebsiteDataTypeScreenTime
 F	_swift_conformsToProtocol2
+F	_swift_getAssociatedConformanceWitness
+F	_swift_getAssociatedTypeWitness
 F	_swift_getExtendedFunctionTypeMetadata
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getOpaqueTypeMetadata2
+F	_swift_getTypeByMangledNameInContext
 F	_swift_getTypeByMangledNameInContext2
+F	_swift_getTypeByMangledNameInContextInMetadataState
 F	_swift_getTypeByMangledNameInContextInMetadataState2
 F	_swift_willThrowTypedImpl
 F	_vImageSepConvolve_ARGB8888
-F	_swift_getTypeByMangledNameInContext
-F	_swift_getTypeByMangledNameInContextInMetadataState
-F	_swift_getAssociatedTypeWitness
-F	_swift_getAssociatedConformanceWitness
