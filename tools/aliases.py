@@ -48,6 +48,7 @@ SUBS = [
     ('SwiftUI.Gradient.ColorSpace', 'GPTCompat16.CCGradientColorSpace'),
     ('Accessibility._AccessibilityNotifications', 'GPTCompat16.CC_AccessibilityNotifications'),
     ('Accessibility.AccessibilityNotification.Announcement', 'GPTCompat16.CCAnnouncement'),
+    ('Swift.ThrowingDiscardingTaskGroup', 'GPTCompat16.CCThrowingDiscardingTaskGroup'),
     ('Symbols.SymbolEffectOptions', 'GPTCompat16.CCSymbolEffectOptions'),
     ('Symbols.ReplaceSymbolEffect', 'GPTCompat16.CCReplaceSymbolEffect'),
     ('Symbols.AutomaticSymbolEffect', 'GPTCompat16.CCAutomaticSymbolEffect'),

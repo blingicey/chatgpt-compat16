@@ -169,7 +169,15 @@ public struct CCShader: Equatable, Sendable {
 }
 
 extension View {
-    public func colorEffect(_ shader: CCShader, isEnabled: Bool = true) -> some View { self }
+    // No shaders on iOS 16. "dotBall" (the streaming indicator) draws a ball on a bare Rectangle: clip it to a
+    // circle so it is not a solid square; every other shader leaves the base view as is.
+    @ViewBuilder public func colorEffect(_ shader: CCShader, isEnabled: Bool = true) -> some View {
+        if isEnabled, shader.function.name == "dotBall" {
+            self.mask { Circle() }
+        } else {
+            self
+        }
+    }
     public func distortionEffect(_ shader: CCShader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View { self }
     public func layerEffect(_ shader: CCShader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View { self }
 }
