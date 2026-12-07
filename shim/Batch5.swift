@@ -95,3 +95,13 @@ extension Color {
         })
     }
 }
+
+// MARK: - RegexBuilder (Swift 5.9): _RegexFactory.ignoreCapturesInTypedOutput
+// Builder blocks compiled with a 5.9+ toolchain wrap capture-less components with this. Exported under the
+// target's mangled name (self is an empty struct, so a free function has the same explicit arguments).
+@_silgen_name("$s17_StringProcessing13_RegexFactoryV27ignoreCapturesInTypedOutputyAA0C0VySsGxAA0C9ComponentRzlF")
+public func cc_regex_ignoreCaptures<T: RegexComponent>(_ child: T) -> Regex<Substring> {
+    let r = child.regex
+    if let s = Regex<Substring>(Regex<AnyRegexOutput>(r)) { return s }   // no captures: same tree
+    return unsafeBitCast(r, to: Regex<Substring>.self)                  // has captures: keep them (pre-5.9 behaviour)
+}

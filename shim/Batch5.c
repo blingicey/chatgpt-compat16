@@ -33,3 +33,9 @@ _Bool gptc_ax_nonblinking(void) { return 0; }
 // default (0) / ordered (1), so continuous -> default and continuousAndOrdered -> ordered.
 const int32_t gptc_sel_continuous __asm__("_$s8PhotosUI21PHPickerConfigurationV9SelectionO10continuousyA2EmFWC") = 0;
 const int32_t gptc_sel_continuous_ordered __asm__("_$s8PhotosUI21PHPickerConfigurationV9SelectionO20continuousAndOrderedyA2EmFWC") = 1;
+
+// Resilient enum case tags (WC) for cases added after iOS 16. NULL here means a crash on first use.
+// ControlSize on iOS 16: mini 0, small 1, regular 2, large 3 -> extraLarge falls back to large.
+const uint32_t gptc_wc_controlsize_xl __asm__("_$s7SwiftUI11ControlSizeO10extraLargeyA2CmFWC") = 3;
+// NWPath.UnsatisfiedReason on iOS 16 has tags 0...3; vpnInactive is only compared against, so never matches.
+const uint32_t gptc_wc_nw_vpn __asm__("_$s7Network6NWPathV17UnsatisfiedReasonO11vpnInactiveyA2EmFWC") = 4;

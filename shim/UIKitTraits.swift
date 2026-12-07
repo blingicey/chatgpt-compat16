@@ -284,3 +284,12 @@ extension UIView {
         }
     }
 }
+
+// UIPopoverPresentationControllerSourceItem.frame(in:) (iOS 17)
+extension UIPopoverPresentationControllerSourceItem {
+    public func frame(in referenceView: UIView) -> CGRect? {
+        if let v = self as? UIView { return v.convert(v.bounds, to: referenceView) }
+        if let b = self as? UIBarButtonItem, let v = b.value(forKey: "view") as? UIView { return v.convert(v.bounds, to: referenceView) }
+        return nil
+    }
+}
