@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 // UIKit constants added in iOS 17.
 NSString *const CCMenuAutoFill __asm__("_UIMenuAutoFill") = @"com.apple.menu.autofill";
@@ -116,8 +117,73 @@ static void cc_find_hosts(UIView *v) {
     for (UIView *c in v.subviews) cc_find_hosts(c);
 }
 
+// Diagnostic (simulator): how iOS 16 sees the custom symbol asset that draws only a corner of the logo.
+static void cc_dump_symbol(void) {
+    NSString *name = @"OpenAI/Symbols/openai-logo-regular-lg";
+    NSBundle *fw = nil;
+    for (NSBundle *b in NSBundle.allFrameworks) if ([b.bundlePath hasSuffix:@"ChatGPT.framework"]) fw = b;
+    NSBundle *assets = [NSBundle bundleWithPath:[fw.bundlePath stringByAppendingPathComponent:@"Assets_Assets.bundle"]];
+    UIImage *img = [UIImage imageNamed:name inBundle:assets compatibleWithTraitCollection:nil];
+    NSLog(@"[GPTCompat16][sym] bundle=%@ img=%@ symbol=%d size=%@", assets.bundlePath.lastPathComponent, img, img.isSymbolImage, NSStringFromCGSize(img.size));
+    NSString *tmp = NSTemporaryDirectory();
+    if (img) {
+        UIImage *big = [img imageWithConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:120]];
+        UIGraphicsImageRenderer *r = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(200, 200)] autorelease];
+        NSData *png = [r PNGDataWithActions:^(UIGraphicsImageRendererContext *c) {
+            [UIColor.whiteColor setFill]; UIRectFill(CGRectMake(0, 0, 200, 200));
+            [[big imageWithTintColor:UIColor.blackColor] drawInRect:CGRectMake(20, 20, 160, 160)];
+        }];
+        [png writeToFile:[tmp stringByAppendingPathComponent:@"logo_uikit.png"] atomically:YES];
+    }
+    Class cat = NSClassFromString(@"CUICatalog");
+    SEL initSel = NSSelectorFromString(@"initWithName:fromBundle:error:");
+    SEL glyphSel = NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:");
+    if (!cat || !assets) { NSLog(@"[GPTCompat16][sym] no CUICatalog / bundle"); return; }
+    NSError *err = nil;
+    id c = ((id (*)(id, SEL, id, id, NSError **))objc_msgSend)([cat alloc], initSel, @"Assets", assets, &err);
+    NSLog(@"[GPTCompat16][sym] catalog=%@ err=%@ responds=%d", c, err, [c respondsToSelector:glyphSel]);
+    if (!c || ![c respondsToSelector:glyphSel]) return;
+    id g = ((id (*)(id, SEL, id, double, long, long, long, long, double, id))objc_msgSend)(c, glyphSel, name, 3.0, 1, 0, 2, 4, 120.0, nil);
+    NSLog(@"[GPTCompat16][sym] glyph=%@", g);
+    if (!g) return;
+    unsigned n = 0; Method *ms = class_copyMethodList(object_getClass(g), &n);
+    NSMutableArray *names = [NSMutableArray array];
+    for (unsigned i = 0; i < n; i++) [names addObject:NSStringFromSelector(method_getName(ms[i]))];
+    free(ms);
+    NSLog(@"[GPTCompat16][sym] %s methods: %@", class_getName(object_getClass(g)), [names componentsJoinedByString:@" "]);
+    for (NSString *k in @[@"templateVersion", @"numberOfTemplateLayers", @"numberOfHierarchyLayers", @"numberOfPaletteLayers", @"numberOfMulticolorLayers",
+                          @"glyphWeight", @"glyphSize", @"pointSize", @"scale", @"baselineOffset", @"capHeight", @"isInterpolatable", @"layerNames", @"renditionName"]) {
+        if ([g respondsToSelector:NSSelectorFromString(k)]) {
+            @try { NSLog(@"[GPTCompat16][sym] %@ = %@", k, [g valueForKey:k]); } @catch (id e) { NSLog(@"[GPTCompat16][sym] %@ threw", k); }
+        }
+    }
+    SEL pathSel = NSSelectorFromString(@"CGPath");
+    if ([g respondsToSelector:pathSel]) {
+        CGPathRef p = ((CGPathRef (*)(id, SEL))objc_msgSend)(g, pathSel);
+        if (p) {
+            __block int moves = 0, lines = 0, curves = 0, closes = 0;
+            CGPathApplyWithBlock(p, ^(const CGPathElement *e) {
+                if (e->type == kCGPathElementMoveToPoint) moves++;
+                else if (e->type == kCGPathElementAddLineToPoint) lines++;
+                else if (e->type == kCGPathElementCloseSubpath) closes++;
+                else curves++;
+            });
+            NSLog(@"[GPTCompat16][sym] CGPath bbox=%@ moves=%d lines=%d curves=%d closes=%d", NSStringFromCGRect(CGPathGetBoundingBox(p)), moves, lines, curves, closes);
+        } else NSLog(@"[GPTCompat16][sym] CGPath = NULL");
+    }
+    SEL imgSel = NSSelectorFromString(@"image");
+    if ([g respondsToSelector:imgSel]) {
+        CGImageRef ci = ((CGImageRef (*)(id, SEL))objc_msgSend)(g, imgSel);
+        if (ci) {
+            NSLog(@"[GPTCompat16][sym] glyph image %zux%zu", CGImageGetWidth(ci), CGImageGetHeight(ci));
+            [UIImagePNGRepresentation([UIImage imageWithCGImage:ci]) writeToFile:[tmp stringByAppendingPathComponent:@"logo_coreui.png"] atomically:YES];
+        }
+    }
+}
+
 // Stage-1 diagnostic (simulator only): dump windows / view tree 15 s after launch.
 static void cc_dump_ui(void) {
+    @try { cc_dump_symbol(); } @catch (id e) { NSLog(@"[GPTCompat16][sym] exception %@", e); }
     void (*st)(unsigned long *, unsigned long *, long *) = dlsym(RTLD_DEFAULT, "_cc_obs_stats");
     if (st) { unsigned long a, i; long l; st(&a, &i, &l); NSLog(@"[GPTCompat16][ui] obs bridge: access=%lu invalidated=%lu live=%ld", a, i, l); }
     else NSLog(@"[GPTCompat16][ui] obs bridge: not found");

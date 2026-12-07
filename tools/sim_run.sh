@@ -11,6 +11,19 @@ GH_TOKEN="${ASSETS_TOKEN:-${GH_TOKEN:-}}" gh release download orig -R "${ASSETS_
 unzip -q $W/orig.ipa -d $W/x
 APP=$W/x/Payload/ChatGPT.app
 rm -rf "$APP/PlugIns" "$APP/Extensions"
+# diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
+CAR="$APP/Frameworks/ChatGPT.framework/Assets_Assets.bundle/Assets.car"
+[ -f "$CAR" ] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
+import json, sys, collections
+d = json.load(sys.stdin)
+print(dict(collections.Counter(x.get("AssetType", "?") for x in d)))
+for x in d:
+    n = str(x.get("Name", ""))
+    if "openai-logo-regular-lg" in n or "WordmarkStandalone" in n: print(json.dumps(x))
+vg = [x for x in d if "lyph" in str(x.get("AssetType", ""))]
+print("vector glyph renditions:", len(vg), "names:", len({x.get("Name") for x in vg}))
+print(collections.Counter(json.dumps({k: x.get(k) for k in ("Glyph Weight", "Glyph Size", "Template Mode", "DeploymentTarget", "Compression", "Scale")}) for x in vg).most_common(12))
+' > $R/assets_logo.txt 2>&1
 codesign -d --entitlements :- "$APP/ChatGPT" > $W/ent.plist 2>/dev/null || true
 # simulator: drop entitlements that need provisioning
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1 || echo '<plist version="1.0"><dict/></plist>' > $W/ent.plist
@@ -75,6 +88,7 @@ fi
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
 cp "$DATA/tmp/viewdebug.json" $R/ 2>/dev/null
+cp "$DATA"/tmp/logo_*.png $R/ 2>/dev/null
 SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
 if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)
