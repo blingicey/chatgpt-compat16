@@ -109,3 +109,24 @@
 - 统计：aliased 885，陷阱桩 161（剩下多为 MapKit/Charts/StoreKit/HealthKit/Int128 Codable/Symbols 动效），NULL data 336。
 - 模拟器：首屏、点“Log in or sign up”出邮箱登录页均无崩溃；Skip 仍回登录页（同前，模拟器无法继续）。
 - 真机包 s5：D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s5.ipa（G 盘封装夹已放）。
+
+## 12/07 s6 / s7（6 代理审计后的修复）
+- 审计原文（本地，不入库）：D:\AI\chatgpt\audit_20261207\audit1.txt（Scroll / Animation17 / Misc17+Batch5 / Keyframes17+Containers）、audit2.txt（Tabs18 / 近似符号+ips 分诊）。每条带证据和修法。
+- 已修（s6）：
+  - **Tab / ListSectionSpacing 类型分裂**：iOS 16.5 的 SwiftUI 已经（以 SPI）导出这两个名字，app 的 Ma/Mn、default/compact 绑到系统类型而 init/Mc 绑到我们的 CC 类型 → 布局不一致。data/genuine_CGF.tsv 加 6 行强制走我们的（AUTO 规则“CC 类型只给 iOS 16 没有的名字”对这两个不成立，以后新增 CC 类型要先查 iOS 16 tbd）。
+  - POSIXErrorCode init(rawValue:)/rawValue：iOS 16 libswiftDarwin 本来就有 → 从 genuine 挪到 relocated_CGF.tsv。
+  - shim/Symbols17.swift：Symbols 模块 11 个目标（SymbolEffect 协议替身、ReplaceSymbolEffect、AutomaticSymbolEffect、SymbolEffectOptions、ContentTransition.symbolEffect → .opacity、UIImageView.setSymbolImage → 交叉淡入）+ Color.init(可解析 ShapeStyle)（@_silgen_name 直接导出，取存储属性里的 Color）。
+  - Spring.update：deltaTime 非有限/≤0 直接返回，>10 s 直接到目标。
+  - Scroll 探针：改 IoU>0.25、由近及远、最多重试 20 次带退避（原来按 frame 距离 <40，贴安全区/键盘弹出时配不上并每圈 runloop 重试）；减速 tick 条件写反已改。
+  - PHPickerConfiguration.Selection 的 continuous / continuousAndOrdered case tag（→ default / ordered）。
+- 已修（s7）：ControlSize.extraLarge case tag（→ large）、NWPath.UnsatisfiedReason.vpnInactive（越界值，永不相等）、_RegexFactory.ignoreCapturesInTypedOutput（23 个调用点原是陷阱桩）、UIPopoverPresentationControllerSourceItem.frame(in:)。
+- **审计里还没做的（按优先级）**：
+  1. withThrowingDiscardingTaskGroup(returning:isolation:body:) + cancelAll 陷阱桩（Concurrency6.swift）。
+  2. AnnouncementPriorityAttribute（WC/Ma/N/Mc 全缺；带优先级的无障碍播报会崩）。
+  3. 图片预览 zoom 转场：2 陷阱桩 + 2 个 NULL ObjC 类。
+  4. OpenAIXPlat：std::make_exception_ptr 依赖的两个 libc++ 新入口（要新建 C++ shim）。
+  5. Date.AnchoredRelativeFormatStyle / Date.FormatStyle.Attributed；RangeSet（7 桩 + 4 NULL）。
+  6. 其余 NULL enum-case：Calendar.Component.isLeapMonth（tag 需对照 iOS 16 Foundation 核对）、StoreKit 几个（带 payload，编号规则不同）。
+  7. Scroll 行为类：contentMargins / defaultScrollAnchor 参数只在 makeUIView 捕获一次；scrollPosition 重新赋值被 serial 判重吞掉、edge 只应用一次、一律 animated；visualEffect 在已施加效果内测几何（反馈环）；可见性回调空实现；scrollTargetBehavior 只有 paging。
+  8. 外观类：View.colorEffect 直接返回 self（登录页背景纯色、指示点成方块）；HierarchicalShapeStyleModifier 忽略 level；phaseAnimator 固定 0.45 s；completion 固定 0.4 s；ContainerValues 按值类型做 key；Transaction 自定义 key 丢弃；_ValueTransactionModifier 每次事务都跑 transform。
+- **Logo 只画出一角（诊断完，未修）**：sim-run 47751730063 的 `[GPTCompat16][sym]`：`OpenAI/Symbols/openai-logo-regular-lg` 是 templateVersion 7 的自定义符号，CUINamedVectorGlyph pointSize=120 时 CGPath bbox 约 2118×2099（没按字号缩放），UIKit 和 CoreUI 两条路径渲出来都只有右上一角 → iOS 16 CoreUI 不认新版符号模板的坐标比例，预计 `OpenAI/Symbols/*` 全部受影响；`OpenAI/Icons/*`（普通矢量图）正常。修法方向：hook CUINamedVectorGlyph 的 CGPath/drawInContext:，按 pointSize/模板单位自己缩放。诊断代码在 CompatObjC.m 的 cc_dump_symbol 和 sim_run.sh 的 assets_logo 段。
