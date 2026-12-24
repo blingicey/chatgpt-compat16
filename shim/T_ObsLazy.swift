@@ -13,6 +13,11 @@ private final class CCLazyMarker {
 }
 
 private final class CCLazyProbe: ObservableObject {
+    // Same outer generic shape as the iOS 16 scene root. It is never
+    // attached to an application window.
+    struct RootModifier: ViewModifier {
+        func body(content: Content) -> some View { content }
+    }
     @Published var showFirst = true
     @Published var revision = 0
     var generations = [0, 0]
@@ -92,6 +97,11 @@ public func cc_selftest_lazy() {
     let image = UIImage(resource: CCImageResource(name: missing, bundle: .main))
     log.check(color.cgColor.alpha == 0 && image.size == .zero, "missing", "clear and empty",
               "alpha=\(color.cgColor.alpha) size=\(image.size)")
+    let host = UIHostingController(rootView: AnyView(Text("first")).modifier(CCLazyProbe.RootModifier()))
+    let other = host.ccReplaceRootAnyView(AnyView(EmptyView()), ifStorageContains: "Rectangle")
+    let first = host.ccReplaceRootAnyView(AnyView(EmptyView()), ifStorageContains: "Text")
+    let second = host.ccReplaceRootAnyView(AnyView(EmptyView()), ifStorageContains: "Text")
+    log.check(!other && first && !second, "replace", "reject, accept, reject", "\(other), \(first), \(second)")
     guard log.host(CCLazyPair(probe: probe)) != nil else { return }
     @MainActor func snapshot(_ id: String, _ values: [String], _ generations: [Int]) {
         log.check(values == probe.values && generations == probe.generations, id,

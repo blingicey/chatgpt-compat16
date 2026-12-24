@@ -1,0 +1,59 @@
+# iOS 16 Objective-C compatibility
+
+## What is measured
+
+The deployment target of the input is iOS 18.0. The last device exception was an unrecognized `-[UITraitCollection imageDynamicRange]` during conversation view loading. The back-fill returns `UIImageDynamicRangeUnspecified` for ordinary iOS 16 trait collections. A runtime name alone does not fix a missing dyld binding. Each replacement class has a linkable `_OBJC_CLASS_$_` definition, and the smoke test compares the result of `dlsym` with the Objective-C runtime lookup.
+
+The inputs have different strengths. `data/objc_app_objc.tsv` stores 14,118 selector hashes from eight images, flags for methods defined by the app and direct code references, and per-image class import strengths. Names in public SDK headers and runtime method lists can be matched to those hashes. A selector match does not determine which receiver the app uses. A missing direct reference is inconclusive for Swift bridging, dynamic dispatch and callbacks. `gpt/missing_classified.tsv` supplies strong and weak binding evidence. The reference counts below count adjacent GOT loads found in the first audit, a lower bound rather than call counts.
+
+## Inventory scope
+
+`001_api` scanned 179 framework headers with no reported parse errors or unparsed declarations. The runtime tool queried 14,982 class/selector pairs on both iOS 18.6 and 16.4. It enumerated 77,696 and 59,915 distinct class names, with 56,569 in common. On common classes it found 3,298 top-level method gains, including 440 on public classes. The SDK could not load AlarmKit and DeclaredAgeRange on either runtime, and additionally FinanceKit, ManagedApp, MarketplaceKit and Symbols on 16.4. The old scanner output was not in the worktree for an exact before/after diff.
+
+`009_inventory` generated the checked-in candidate list from this scan. It contains 277 mandatory pairs including replacements, 11 pairs introduced after iOS 18.0 and 681 informational pairs. Of the latter, 221 concern private methods on public types, 52 concern private classes, four concern unavailable declarations and 404 concern implementation of older protocols. Installing broad fallbacks for optional protocol methods would change UIKit feature checks. See `data/objc_candidates.tsv` for the per-pair rationale and observed method encodings. The row classes represent the scanner's confidence, not an observation that the app sent the message. `shim/ObjCInventoryData.inc` embeds the candidate lists and app-defined method hashes only for simulator builds.
+
+## Strong class gaps
+
+The merged baseline `000_build` had 28 missing Objective-C class targets. The simulator compile `005_simcompile` exported all ten strong ones in the following table. The missing-data count fell from 248 to 238, with the 37 reserved requirement and associated-type descriptors left null. The other three strong replacement classes were already present in the baseline (`AVAudioApplication`, `AVCaptureDeviceRotationCoordinator`, `ASWebAuthenticationSessionCallback`).
+
+| Class | Import and observed GOT loads | Behavior and limitations on iOS 16 |
+| --- | --- | --- |
+| AVCaptureEventInteraction (17.2) | CGF 1 | UIInteraction lifecycle and enabled state. No hardware shutter delivery. |
+| MXSignpostRecord (17.0) | CGF 0 | Metadata available for type checks. The older diagnostic API produces no new records. |
+| UIStandardTextCursorView (17.4) | CGF 1 | Tint-colored, steady cursor. |
+| UITab (18.0) | CGF 0 | Provider-created view controllers mapped to the old tab bar, selection and badge propagation. No sidebar. |
+| UITextItemMenuConfiguration (17.0) | CGF 0 | The Swift allocating entry can return an actual instance. The older text view has no item-preview pipeline. |
+| UITextSelectionDisplayInteraction (17.0) | CGF 0, XPLAT 0 | Weak view/input references, activation and cursor. Standard input controls retain system rendering. Custom selection handles are unsupported. |
+| UIUpdateActionPhase (18.0) | CGF 4 | Ordered singleton phases on the display link. |
+| UIUpdateLink (18.0) | CGF 5 | CADisplayLink and weak anchors. Ordered callbacks share the display timestamp. They do not run at distinct transaction boundaries. |
+| UIViewControllerTransition (18.0) | CGF 0 | Standard presentation without zoom. |
+| UIZoomTransitionOptions (18.0) | CGF 4 | Options accepted, provider contexts never fabricated. |
+
+## Weak class gaps
+
+The scanner reports public introductions at 18.4 for UIConversationEntry, UIInputSuggestion, UIMessageConversationContext, UIMessageConversationEntry and UISmartReplySuggestion. BGContinuedProcessingTask and BGContinuedProcessingTaskRequest also existed in the iOS 18.6 runtime but had no public SDK declaration in the scan. The other eleven classes were missing from both runtimes. The exact release for those thirteen types is unconfirmed.
+
+The 18 remaining class names were weak imports on every referencing image in the original binding tables. No compatibility class is synthesized for these names. The later APIs must remain detectable as unavailable. Weak linkage is not proof that every caller tests availability. The current worktree has no original framework for a fresh per-instruction guard audit.
+
+| Importers | Class names |
+| --- | --- |
+| CGF | AVCaptureDeviceDescriptor, AVCaptureDeviceDirectionCoordinator, MKReverseGeocodingRequest, UIConversationEntry, UIHingeInteraction, UIInputSuggestion, UIMessageConversationContext, UIMessageConversationEntry, UIPhotoSearchSuggestion, UISmartReplySuggestion |
+| XPLAT | UICornerConfiguration, UICornerRadius, UIGlassContainerEffect |
+| CGF and XPLAT | BGContinuedProcessingTask, BGContinuedProcessingTaskRequest, UIGlassEffect, UIScrollEdgeEffectStyle, UIScrollEdgeElementContainerInteraction |
+
+## Reproduction
+
+1. Run the `apiscan.yml` workflow with `runtime=1`. It scans SDK declarations, compiles the simulator-only inventory tool, and compares two installed simulator runtimes without realizing app classes.
+2. Run `build.yml` with the scanner run ID as `api_run`. The generator can also run offline from the root when `rt` names the scanner artifact's runtime subdirectory.
+
+   ```sh
+   python3 tools/objc_gap.py cand rt/api_app.tsv.gz rt data/objc_app_objc.tsv --inc shim/ObjCInventoryData.inc --tsv data/objc_candidates.tsv
+   ```
+
+3. Run `sim.yml` with `CC_SELFTEST=objc CC_OBJC_INV=1 CC_OBJC_INV_AT=32` and enough time after second 32. `selftest_objc.txt` checks class bindings, actual getters and interactions, tab selection, callbacks and the frame clock. `objc_gap.txt` records system, dynamic or shim ownership per pair. Each mandatory pair without a class or method is unresolved. The file reports unavailable inventory inputs as errors. `objc_unimpl.txt` additionally lists unmatched selector references after excluding app-defined methods. These can include optional protocol methods, methods on newer types, dynamically resolved messages and missing frameworks.
+4. Compare the launch screenshots, process status, exceptions and safety log. Workflow completion alone cannot establish that the app stayed alive.
+
+## Device checks
+
+Validate the actual conversation controller, text selection, keyboard dismissal, dark-mode switching and rendering during continuous updates. The simulator does not reproduce real capture hardware, MetricKit payloads, high-refresh-rate timing or all framework availability. The trait bridge listens for UIKit 16 trait changes on registered views and controllers. Subclasses that skip the base implementation, custom trait propagation, and exact transaction timing remain outside this guarantee.
+

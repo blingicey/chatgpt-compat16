@@ -12,6 +12,8 @@ Subcommands
   cand <api_app.tsv.gz> <rt dir> <data.tsv> [--inc shim/ObjCInventoryData.inc] [--tsv data/objc_candidates.tsv]
         candidate table: every (class, selector) the app can send that iOS 16.4 does not answer, with the
         decision M (must be answered) / W (newer than the deployment target) / I (informational)
+  verify <data/objc_candidates.tsv> <sim-result dir>
+        cross-check manifest coverage, missing mandatory pairs and replacement method encodings
 See docs/objc_gap.md for the workflow."""
 import struct, sys, os, json, re, collections
 
@@ -586,7 +588,64 @@ def cmd_cand(argv):
             f.write('};\n')
     return rows, classes
 
+
+def cmd_verify(argv):
+    """Cross-check compiled simulator coverage, including the ABI of replacement methods."""
+    manifest, folder = argv
+    expected = {}
+    classes = {}
+    for line in open(manifest, encoding='utf8'):
+        if line.startswith('#'): continue
+        f = line.rstrip('\n').split('\t')
+        if f[0] == 'K': classes[f[1]] = f[3]
+        else: expected[tuple(f[1:4])] = (f[0], f[7])
+    if not expected or not classes: raise ValueError('empty inventory manifest')
+    seen, seen_classes, issues, gaps = set(), set(), [], []
+    hits = collections.Counter()
+    # Compact strings on class_addMethod omit byte offsets, while method_getTypeEncoding returns
+    # both compact and offset-bearing forms. Keep digits inside array and struct encodings.
+    def compact(types):
+        depth, out = 0, []
+        for c in types:
+            depth += int(c in '[{(') - int(c in ']})')
+            if depth or not c.isdigit(): out.append(c)
+        return ''.join(out)
+
+    for line in open(os.path.join(folder, 'objc_gap.txt'), encoding='utf8'):
+        if line.startswith('#'): continue
+        f = line.rstrip('\n').split('\t')
+        status, name = f[0:2]
+        if status.startswith('CLASS-'):
+            if name not in classes or name in seen_classes or classes[name] != f[5]:
+                issues.append('unexpected class record: ' + name)
+            seen_classes.add(name)
+            if status == 'CLASS-MISSING' and f[5] == 'S':
+                issues.append('missing strong class: ' + name)
+            continue
+        key = tuple(f[1:4])
+        if key not in expected or key in seen or len(f) != 9:
+            issues.append('unexpected method record: ' + str(key))
+            continue
+        seen.add(key)
+        need, abi = expected[key]
+        if f[8] != need:
+            issues.append('classification mismatch: ' + str(key))
+        if need != 'M': continue
+        hits[status] += 1
+        label = '%s[%s %s]' % (f[2], name, f[3])
+        if status not in ('SYS', 'FILL', 'DYN'):
+            gaps.append(status + ' ' + label)
+        elif status == 'FILL' and abi and compact(f[7]) != compact(abi):
+            issues.append('encoding mismatch: %s expected=%s got=%s' % (label, abi, f[7]))
+    for key in sorted(set(expected) - seen): issues.append('method not checked: ' + str(key))
+    for name in sorted(set(classes) - seen_classes): issues.append('class not checked: ' + name)
+    print('checked %d/%d pairs, %d/%d classes, mandatory statuses %s' % (
+        len(seen), len(expected), len(seen_classes), len(classes), dict(hits)))
+    for msg in gaps + issues: print(msg)
+    print('mandatory gaps=%d inventory or ABI errors=%d' % (len(gaps), len(issues)))
+    if gaps or issues: raise SystemExit(1)
+
 if __name__ == '__main__':
-    cmds = {'app': cmd_app, 'ciquery': cmd_ciquery, 'cidiff': cmd_cidiff, 'cand': cmd_cand}
+    cmds = {'app': cmd_app, 'ciquery': cmd_ciquery, 'cidiff': cmd_cidiff, 'cand': cmd_cand, 'verify': cmd_verify}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds: sys.exit(__doc__)
     cmds[sys.argv[1]](sys.argv[2:])

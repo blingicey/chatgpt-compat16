@@ -1,0 +1,241 @@
+// iOS 16 CoreUI imports a newer vector glyph in design units. Never change
+// font metrics, alignment or UIKit symbol configuration. MRC.
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#import <TargetConditionals.h>
+#import "SafetyNet.h"
+
+static CGPathRef (*rawPath)(id, SEL);
+static char correctedKey, nameKey;
+static __thread BOOL measuring;
+static __thread BOOL suppress;
+static id property(id obj, NSString *name) {
+    if (![obj respondsToSelector:NSSelectorFromString(name)]) return nil;
+    @try { return [obj valueForKey:name]; } @catch (id ex) { return nil; }
+}
+
+static BOOL candidate(id g) {
+    if ([property(g,@"templateVersion") integerValue] != 7) return NO;
+    NSString *name = objc_getAssociatedObject(g,&nameKey) ?: property(g,@"name");
+    if (![name isKindOfClass:NSString.class] || ![name hasPrefix:@"OpenAI/Symbols/"]) return NO;
+    return fabs([property(g,@"referencePointSize") doubleValue]-17) < .01;
+}
+
+static CGPathRef correctedPath(id g, SEL sel) {
+    CGPathRef p = rawPath(g,sel);
+    if (!p || measuring || suppress) return p;
+    if (!objc_getAssociatedObject(g,&nameKey) && ![g respondsToSelector:@selector(name)]) return p;
+    measuring = YES;
+    @try {
+        NSArray *cache = objc_getAssociatedObject(g,&correctedKey);
+        if (cache && (CGPathRef)cache[0] == p) return (CGPathRef)cache[1];
+        if (!candidate(g)) return p;
+        double pt = [property(g,@"pointSize") doubleValue];
+        CGRect r = CGPathGetPathBoundingBox(p);
+        CGFloat ratio = MAX(r.size.width,r.size.height)/pt;
+        if (!(pt > 0 && ratio > 4 && ratio < 40)) return p;
+        CGAffineTransform t = CGAffineTransformMakeScale(17.0/300,17.0/300);
+        CGPathRef fixed = CGPathCreateCopyByTransformingPath(p,&t);
+        if (!fixed) return p;
+        NSArray *pair = @[(id)p,(id)fixed];
+        objc_setAssociatedObject(g,&correctedKey,pair,OBJC_ASSOCIATION_RETAIN);
+        CGPathRelease(fixed);
+        return (CGPathRef)pair[1];
+    } @finally { measuring = NO; }
+}
+
+typedef id (*Lookup)(id,SEL,id,double,long,long,long,long,double,id);
+static Lookup rawLookup;
+static id markedLookup(id obj, SEL selector, NSString *name, double scale, long idiom, long direction,
+                       long size, long weight, double pt, id appearance) {
+    id glyph = rawLookup(obj,selector,name,scale,idiom,direction,size,weight,pt,appearance);
+    if (glyph && [name isKindOfClass:NSString.class] && [name hasPrefix:@"OpenAI/Symbols/"])
+        objc_setAssociatedObject(glyph,&nameKey,name,OBJC_ASSOCIATION_COPY);
+    return glyph;
+}
+
+// Keep nil for arbitrary names. Callers use availability probes to choose a
+// completely different control, and a global placeholder would defeat them.
+static NSString *older(NSString *name) {
+    static NSDictionary *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        table = [@{@"microphone":@"mic", @"microphone.fill":@"mic.fill",
+                   @"microphone.slash":@"mic.slash", @"microphone.slash.fill":@"mic.slash.fill",
+                   @"microphone.circle":@"mic.circle", @"microphone.circle.fill":@"mic.circle.fill",
+                   @"waveform.badge.microphone":@"waveform", @"waveform.badge.mic":@"waveform",
+                   @"photo.badge.plus":@"photo", @"photo.on.rectangle.angled":@"photo.on.rectangle",
+                   @"person.crop.circle.badge.checkmark":@"person.crop.circle",
+                   @"bubble.left.and.text.bubble.right":@"bubble.left.and.bubble.right",
+                   @"bubble.left.and.text.bubble.right.fill":@"bubble.left.and.bubble.right.fill",
+                   @"text.bubble.badge.clock":@"text.bubble", @"arrow.up.message":@"arrow.up.circle",
+                   @"arrow.up.message.fill":@"arrow.up.circle.fill", @"sparkle.magnifyingglass":@"magnifyingglass",
+                   @"arrow.uturn.backward.circle.badge.ellipsis":@"arrow.uturn.backward.circle",
+                   @"square.and.arrow.up.badge.clock":@"square.and.arrow.up",
+                   @"character.bubble":@"text.bubble", @"textformat.size.larger":@"textformat.size",
+                   @"rectangle.badge.checkmark":@"checkmark.rectangle",
+                   @"apple.intelligence":@"sparkles", @"wand.and.sparkles.inverse":@"wand.and.stars.inverse",
+                   @"translate":@"globe", @"document":@"doc", @"document.fill":@"doc.fill",
+                   @"arrow.trianglehead.2.clockwise.rotate.90":@"arrow.triangle.2.circlepath",
+                   @"arrow.trianglehead.clockwise":@"arrow.clockwise",
+                   @"arrow.trianglehead.counterclockwise":@"arrow.counterclockwise"} copy];
+    });
+    return name ? table[name] : nil;
+}
+static void installFallback(SEL sel, BOOL configured) {
+    Method method = class_getClassMethod(UIImage.class,sel);
+    if (!method) return;
+    IMP old = method_getImplementation(method);
+    if (configured) {
+        method_setImplementation(method, imp_implementationWithBlock(^id(id cls, NSString *name,id config) {
+            id (*load)(id, SEL, id, id) = (void *)old;
+            id value = load(cls,sel,name,config);
+            if (value) return value;
+            NSString *other = older(name);
+            return other ? load(cls,sel,other,config) : nil;
+        }));
+    } else {
+        method_setImplementation(method, imp_implementationWithBlock(^id(id cls, NSString *name) {
+            id (*load)(id, SEL, id) = (void *)old;
+            id value = load(cls,sel,name);
+            if (value) return value;
+            NSString *other = older(name);
+            return other ? load(cls,sel,other) : nil;
+        }));
+    }
+}
+
+#if TARGET_OS_SIMULATOR
+static void metadata(NSMutableString *log, id g) {
+    for (Class c=object_getClass(g); c && c != NSObject.class; c=class_getSuperclass(c)) {
+        unsigned n=0;
+        Ivar *ivars=class_copyIvarList(c,&n);
+        for (unsigned i=0;i<n;i++) {
+            Ivar iv=ivars[i]; const char *type=ivar_getTypeEncoding(iv);
+            [log appendFormat:@"%s.%s %s",class_getName(c),ivar_getName(iv),type];
+            if (type[0]=='@') {
+                id obj=object_getIvar(g,iv);
+                [log appendFormat:@" %s",obj ? class_getName(object_getClass(obj)) : "-"];
+            } else if (strchr("dqQfiIB",type[0])) {
+                NSString *key=@(ivar_getName(iv));
+                id val=property(g,key);
+                if ([val isKindOfClass:NSNumber.class]) [log appendFormat:@" %@",val];
+            }
+            [log appendString:@"\n"];
+        }
+        free(ivars);
+    }
+    for (NSString *key in @[@"name",@"renditionName",@"referencePointSize",@"referenceCanvasSize",@"capHeight",
+                            @"baselineOffset",@"contentBounds",@"scale",@"_requestedPointSizeRatio",
+                            @"fontMatchingScaleFactor",@"alignmentRect",@"knownAvailableVectorSizes"])
+        [log appendFormat:@"%@=%@\n",key,property(g,key)];
+    for (NSString *sel in @[@"_referencePathsForTemplateMode",@"_referencePathsForHierarchicalMode",
+        @"_referencePathsForMulticolorMode",@"CGPath",@"drawInContext:",@"drawInContext:withPaletteColors:",
+        @"_drawTemplateLayerNamed:inContext:scaleFactor:targetSize:primaryColor:tertiaryColor:",
+        @"_interpolatedPathWithWeight:glyphSize:fromUltralightSmall:regularSmall:blackSmall:",
+        @"rasterizeImageUsingScaleFactor:forTargetSize:withColorResolver:",@"_requestedPointSizeRatio"]) {
+        Method m = class_getInstanceMethod([g class],NSSelectorFromString(sel));
+        if (!m) continue;
+        [log appendFormat:@"%@ %s",sel,method_getTypeEncoding(m)];
+        if ([sel hasPrefix:@"_reference"] && method_getTypeEncoding(m)[0]=='@') {
+            id v=property(g,sel);
+            for (int i=0;i<4 && v;i++) {
+                [log appendFormat:@" %s",class_getName(object_getClass(v))];
+                if ([v isKindOfClass:NSArray.class]) v=[v firstObject];
+                else if ([v isKindOfClass:NSDictionary.class]) v=[[v allValues] firstObject];
+                else break;
+            }
+        }
+        [log appendString:@"\n"];
+    }
+}
+
+static NSData *sheet(NSArray *names, NSBundle *bundle, BOOL system) {
+    NSUInteger rows = (names.count+3)/4;
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat]; fmt.scale=2;
+    UIGraphicsImageRenderer *r = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(416,rows*68) format:fmt] autorelease];
+    return [r PNGDataWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [UIColor.whiteColor setFill]; UIRectFill(CGRectMake(0,0,416,rows*68));
+        for (NSUInteger i=0;i<names.count;i++) {
+            UIImage *symbol = system ? [UIImage systemImageNamed:names[i]] : [UIImage imageNamed:names[i] inBundle:bundle compatibleWithTraitCollection:nil];
+            for (int j=0;j<2;j++) {
+                UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:j ? 34 : 17 weight:UIImageSymbolWeightRegular];
+                UIImage *img=[[symbol imageWithConfiguration:config] imageWithTintColor:UIColor.blackColor];
+                [img drawAtPoint:CGPointMake(i%4*104+(j?69:20)-img.size.width/2,i/4*68+34-img.size.height/2)];
+            }
+        }
+    }];
+}
+
+static void glyphTest(void) {
+    NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *file = [dir stringByAppendingPathComponent:@"glyph.txt"];
+    NSMutableString *log=[NSMutableString string];
+    NSBundle *bundle=nil;
+    for (NSBundle *b in NSBundle.allFrameworks) if ([b.bundlePath hasSuffix:@"ChatGPT.framework"])
+        bundle=[NSBundle bundleWithPath:[b.bundlePath stringByAppendingPathComponent:@"Assets_Assets.bundle"]];
+    if (!bundle || !rawLookup || !rawPath) {
+        [@"FAIL missing glyph hooks" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        return;
+    }
+    NSString *logo=@"OpenAI/Symbols/openai-logo-regular-lg";
+    NSString *list=[NSString stringWithContentsOfFile:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"cc_glyph_names.txt"] encoding:NSUTF8StringEncoding error:NULL];
+    NSMutableArray *names=[NSMutableArray arrayWithObject:logo];
+    NSArray *all=[list componentsSeparatedByString:@"\n"];
+    for (NSUInteger i=0;i<all.count && names.count<24;i+=MAX((NSUInteger)1,all.count/24))
+        if ([all[i] length] && ![all[i] isEqual:logo]) [names addObject:all[i]];
+    NSArray *system=@[@"square.and.arrow.up",@"mic.fill",@"person",@"chevron.left"];
+    suppress=YES; NSData *before=sheet(system,nil,YES); suppress=NO;
+    NSData *after=sheet(system,nil,YES);
+    [after writeToFile:[dir stringByAppendingPathComponent:@"systems.png"] atomically:YES];
+    [log appendFormat:@"system-render-equal=%d samples=%lu\n",[before isEqual:after],(unsigned long)names.count];
+    [sheet(names,bundle,NO) writeToFile:[dir stringByAppendingPathComponent:@"glyphs.png"] atomically:YES];
+    [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    Class cat = NSClassFromString(@"CUICatalog");
+    SEL make = NSSelectorFromString(@"initWithName:fromBundle:error:");
+    if (![cat instancesRespondToSelector:make]) return;
+    id c = ((id (*)(id,SEL,id,id,NSError **))objc_msgSend)([cat alloc],make,@"Assets",bundle,NULL);
+    SEL lookup=NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:");
+    BOOL detailed = NO;
+    for (NSString *name in names) for (NSNumber *pt in @[@17,@32,@120]) for (NSNumber *sc in @[@2,@3]) @autoreleasepool {
+        long weight=pt.intValue==32 ? 7 : 4;
+        id g=((Lookup)objc_msgSend)(c,lookup,name,sc.doubleValue,1,0,2,weight,pt.doubleValue,nil);
+        if (!g) { [log appendFormat:@"missing %@\n",name]; continue; }
+        SEL sel=NSSelectorFromString(@"CGPath");
+        CGPathRef original=rawPath(g,sel), now=correctedPath(g,sel);
+        if (!original || !now) continue;
+        [log appendFormat:@"%@ pt=%@ scale=%@ w=%ld candidate=%d before=%@ now=%@\n",name,pt,sc,weight,candidate(g),
+            NSStringFromCGRect(CGPathGetPathBoundingBox(original)),NSStringFromCGRect(CGPathGetPathBoundingBox(now))];
+        if (!detailed) { detailed=YES; metadata(log,g); [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]; }
+    }
+    [c release];
+    [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+#endif
+
+__attribute__((constructor)) static void install_glyphs(void) {
+    @autoreleasepool {
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        installFallback(@selector(systemImageNamed:),NO);
+        installFallback(@selector(systemImageNamed:withConfiguration:),YES);
+        installFallback(@selector(systemImageNamed:compatibleWithTraitCollection:),YES);
+        Class glyph=NSClassFromString(@"CUINamedVectorGlyph");
+        SEL lookup=NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:");
+        Method method=class_getInstanceMethod(NSClassFromString(@"CUICatalog"),lookup);
+        Method path=class_getInstanceMethod(glyph,NSSelectorFromString(@"CGPath"));
+        if (method && path && method_getNumberOfArguments(method)==10 && method_getTypeEncoding(path)[0]=='^') {
+            rawLookup=(Lookup)method_getImplementation(method);
+            rawPath=(void *)method_getImplementation(path);
+            method_setImplementation(method,(IMP)markedLookup);
+            method_setImplementation(path,(IMP)correctedPath);
+        }
+#if TARGET_OS_SIMULATOR
+        if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_GLYPH") && atoi(getenv("CC_GLYPH")))
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                @try { glyphTest(); } @catch (NSException *e) { gptc_log("glyph test threw %s",e.name.UTF8String); }
+            });
+#endif
+    }
+}
