@@ -196,6 +196,7 @@ static int root_rebuild_allowed(intptr_t kp) {
     return 1;
 }
 
+static long sweep_at = 8192;
 static void sweep_dead(void);
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
@@ -223,7 +224,6 @@ int _cc_obs_has_any(void) { return nentries > 0; }
 // An entry lives until its property changes. Views that went away (scrolled-off rows, closed sheets) leave
 // entries whose weak attribute is dead, for properties that may never change again: sweep them out when the
 // table has doubled since the last sweep. Main thread only (asks AttributeGraph about each attribute).
-static long sweep_at = 8192;
 static unsigned long stat_sweeps, stat_swept;
 static void sweep_dead(void) {
     struct ent *dead = NULL; long kept = 0;
