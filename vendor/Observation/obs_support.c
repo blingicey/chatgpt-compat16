@@ -588,11 +588,22 @@ static void attempt_pump(uint64_t ticket, unsigned attempt) {
     os_unfair_lock_unlock(&reg_lock);
     if (!current) return;
     if (!use_pump) { drain(ticket); return; } // explicit compatibility switch only
+    // Last resort. Six tries (about 0.9 s) and no SwiftUI action has taken the batch: the pump is not being
+    // run. A screen that stops updating is worse than the unlocked delivery this path avoids, so hand this
+    // batch over directly and say so in the device log (at most once a minute; drain_direct counts all).
+    if (attempt >= 6) {
+        static double last_note;
+        double t = now_s();
+        obs_log_fn log = t - last_note > 60 ? obs_log() : NULL;
+        if (log) { last_note = t; log("obs: no SwiftUI action took a refresh after %u tries; delivered directly", attempt); }
+        drain(ticket);
+        return;
+    }
     if (attempt) stat_retries++;
     if (!pump) pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump");
     if (pump) pump();
     // Retry only the original ticket. Never touch graph storage here.
-    int ms = attempt < 6 ? 150 : 750;
+    int ms = 150;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         attempt_pump(ticket, attempt + 1);
     });
