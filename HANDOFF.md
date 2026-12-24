@@ -132,3 +132,21 @@
 - **Logo 只画出一角（诊断完，未修）**：sim-run 47751730063 的 `[GPTCompat16][sym]`：`OpenAI/Symbols/openai-logo-regular-lg` 是 templateVersion 7 的自定义符号，CUINamedVectorGlyph pointSize=120 时 CGPath bbox 约 2118×2099（没按字号缩放），UIKit 和 CoreUI 两条路径渲出来都只有右上一角 → iOS 16 CoreUI 不认新版符号模板的坐标比例，预计 `OpenAI/Symbols/*` 全部受影响；`OpenAI/Icons/*`（普通矢量图）正常。修法方向：hook CUINamedVectorGlyph 的 CGPath/drawInContext:，按 pointSize/模板单位自己缩放。诊断代码在 CompatObjC.m 的 cc_dump_symbol 和 sim_run.sh 的 assets_logo 段。
 - **s7 的模拟器验证**：sim-run 47756951888（对应 s7 的提交）12/07 14:55 停工时还在跑，下次先看它的结果（首屏 + 登录页有没有回归），再让用户真机测 s7；有回归就退回 s6 / s5。
 - **第 7 批（本地分支 `wip/batch7`，没推、没编过）**：withThrowingDiscardingTaskGroup + cancelAll 替身（Concurrency6.swift，SUBS 加 Swift.ThrowingDiscardingTaskGroup）、colorEffect 对 dotBall shader 加圆形 mask（流式指示点原来是实心方块）。下次 `git merge wip/batch7` 后推送（会触发 sim-run）再 `gh workflow run build.yml` 出 s8。
+
+## 12/24–12/25 s8（整类清零 + 云端验证后一次出包）
+- 起因：s7 真机黑屏约 6 秒后闪退。真机上已有登录状态，启动直接进聊天主界面；模拟器没有账号只到登录页，主界面代码从没在云端跑过。之后的做法改为：整类问题清零，云端验证过再出包。
+- 范围：只修兼容问题。不做“在模拟器里离线进入登录后界面”这条线（已放弃，登录后的界面只能在真机上验）。
+- 分工：主导在 `wt_lead`（分支 wip/lead）；协作方在 `wt_gpt`（分支 wip/gpt，`gpt/STATUS.md` 有逐条记录和对应的云端请求名）。审查结论在 `wt_gpt\.ci\handoff\lead_review.md`、`lead_triage.md`（本地，不入库）。
+- s8 = wip/lead `80b2401`，真机库 = build run 51634662646。出包前：缺失导出 0；对 iOS 16.5 SDK 强符号缺失 0；模拟器 5 组回归全过（run 51634666963 / 51634671197 / 51634675656 / 51634679948 / 51634684097）。
+- 本轮主要改动：
+  - **图表闪退**（`shim/ChartGuard.c`、`ChartPlaceholder.swift`）：LabeledSeriesChartView、ScatterChartView、StockWidgetChart、SiteTrafficAnalyticsChart 的 body 类型带参数包，iOS 16 运行时解不了类型名，一出现就闪退。启动后把这 4 个视图的 View 见证表里 Body、Body: View、body getter 三个槽换成占位视图（显示“此图表在 iOS 16 上无法显示”）。槽位下标从 `SwiftUI.View` 协议描述符算出，不写死。
+  - **Observation 刷新桥**（`vendor/Observation/obs_support.c`、`shim/ObsDyn.swift`、`SwiftUIScene.swift`）：属性刷新只在 SwiftUI action 里做（pump）；窗口内容和根重建不碰图存储，直接送；pump 约 0.9 秒没取走就直接送并记日志，连续 3 批后只等 150 ms；后台线程里的读取按线程登记；根冷却期保留订阅并补一次尾刷新；自写回不再循环；根内容被 SwiftUI 推回初始值时，在 run loop 的 -1000 和 CA 提交前（1,999,999）各修一次。
+  - **滚动**（`shim/Scroll.swift`）：贴边请求在内容、视口、边距变化后保持，用户接管即停；普通栈和懒加载栈内的行标识回写。
+  - **ObjC / 安全网**：未知选择器只对标准 UIResponder 转发实现兜底；异常原因脱敏后进日志；WKWebsiteDataStore(forIdentifier:)、ASWebAuthenticationSession HTTPS 回调、Map 新构造器、Storefront 布局检查等。
+  - **私有 UIScrollView 调用**（`shim/Private16.m`）：系统缺才补空实现；模拟器实测 16.4 本来就有。
+- **已知限制**：
+  - 6 个 `default.metallib` 是 Metal 3.2 / iOS 18 编的。iOS 16 上库能加载，但建渲染管线被拒（language version 3.2）。改版本标记无效（之后变成 10–30 秒后的 internal error）。App 自己有容错。`shim/Metal16.m` 只记日志，不改行为：语音背景、orbit 动画、头像特效不显示。
+  - 延迟刷新不带调用方的显式动画事务（withAnimation 包住的 @Observable 改动直接跳到终值）。
+  - Map 的标注、路线、选择、位置跟随不支持；ASWebAuthenticationSession 的 HTTPS 回调不会自动结束。
+- **真机日志**：文件 App → 我的 iPhone → ChatGPT → `GPTCompat16.log`。先看：`chart guard: 4 of 4 chart views replaced`、`obs resolve …`、`obs stats …`（unmask_fail、root、drain_direct 是否增长）、`obs: no SwiftUI action took a refresh …`、`lazy window content N: host installed (k), content appeared m times`（m 跟着 k 增长 = 界面被重置过）、`metal: …`。
+- 自测约定：`cc_selftest_<name>()`，`CC_SELFTEST=a,b`；输出 `<tmp>/cc_out/selftest_<name>.txt`，行首 `PASS ` / `FAIL `，末行 `DONE <name> pass=N fail=M`。全量清单见上面 5 个 run 的输入。
