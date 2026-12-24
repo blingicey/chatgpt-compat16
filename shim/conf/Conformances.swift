@@ -3,6 +3,7 @@
 // tools/aliases.py maps "... in GPTCompat16Conf" onto the "... in SwiftUI" symbols the app imports.
 import SwiftUI
 import CoreFoundation
+import CoreGraphics
 
 extension KeyEquivalent: Hashable {
     public static func == (a: KeyEquivalent, b: KeyEquivalent) -> Bool { a.character == b.character }
@@ -12,11 +13,8 @@ extension KeyEquivalent: Hashable {
 extension Double: Animatable {}
 extension CGFloat: Animatable {}
 
-#if targetEnvironment(simulator) && CC_BORDER_TEST
-import CoreGraphics
-
-@_silgen_name("cc_border_make_path")
-private func ccBorderMakePath(_ rect: CGRect) -> SwiftUI.Path
+@_silgen_name("g16_border_make_path")
+private func g16BorderMakePath(_ rect: CGRect) -> SwiftUI.Path
 
 // A dynamic Shape cast alone does not provide the metadata and private
 // associated-type cache required by SwiftUI's generic animation machinery.
@@ -28,7 +26,16 @@ extension ButtonBorderShape: Shape {
         set {}
     }
     public nonisolated func path(in rect: CGRect) -> SwiftUI.Path {
-        ccBorderMakePath(rect)
+        g16BorderMakePath(rect)
     }
+}
+
+#if targetEnvironment(simulator)
+// Compare the actual minimal module's width/height proposal with the SDK
+// value in T_ABI. The native template is never linked into a device build.
+@_silgen_name("cc_border_proposal_layout")
+public func ccBorderProposalLayout() -> [Int] {
+    [MemoryLayout<ProposedViewSize>.size, MemoryLayout<ProposedViewSize>.stride,
+     MemoryLayout<ProposedViewSize>.alignment]
 }
 #endif

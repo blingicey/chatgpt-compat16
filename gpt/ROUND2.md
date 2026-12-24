@@ -147,6 +147,10 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 
 后续 CC_BORDER_TEST 试验由编译器生成原类型的三个协议一致性。构建时跳过手工汇编描述符，链接时依据既有别名规则匹配描述符。Path 只在真实 SDK 模块构造，View 采用 Shape 的默认实现与 _ShapeView<Self, ForegroundStyle> 关联类型。此路径不再注册自制协议记录，也不复制代理方法槽。lookup 要求运行时查询和应用导入的 Mc 位于本库且同址，同时核对两项继承协议和三个方法槽。另测动态 View、真实 body、默认 ShapeRole.fill、80×44 尺寸、泛型 Shape 红色及直接 View 绿色两种中心像素。普通构建的原有路径保持不动。
 
+052_verify 的独立模拟器编译将 SDK 的真实 Shape 小样例与最小声明生成的 arm64 LLVM IR 做逐项核对。3 个旧版 Shape 方法、4 个 View 入口、4 个 Animatable 入口及路径桥共 12/12 的参数类型序列、swiftself、sret 和返回传递一致。sizeThatFits 对应双 double 返回和 i64、i8、i64、i8 参数。该核对不判断返回缓冲区实际内容或图执行语义。046_checks、048_compile、052_verify 的常规构建按大小写比较全部 1436 项，均为直接导出 81、别名 1112、运行时填充 5、保留为空 238，别名两端和填表来源均未变。052 的试验代码只参与 IR 核对。
+
+编译器生成的外来类型一致性在载入映像时生效。运行中用版本分支跳过函数不能撤销 Swift 的一致性注册。此改动仅适用于目标明确为 iOS 16 的兼容库。不得把同一补丁用在已经提供这类一致性的高版本系统。应复核目标平台的 SDK 声明、入口 ABI、实际导入与动态查表的描述符一致性、图渲染及保留空值。若签名或表不合，应停止交付该构建。旧代理路径无法充分支持动态类型解析，不能据其基础查表曾通过而推定可安全恢复。
+
 ### 异步相关名称的只读跟踪
 
 027 的 104 个 S4 NULLRESULT 分布为 MAIN 1、ChatGPT 71、LinkKit 32。ChatGPT 内有 49 项名称含 Chart，14 项含 ButtonBorderShape，剩余 8 项包括 3 个 Objective-C 协议引用、2 个短字节串、1 个视图后缀和以下 2 个相邻记录。

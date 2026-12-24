@@ -2,14 +2,6 @@
 import SwiftUI
 import UIKit
 
-// The actual SwiftUI.Path is returned indirectly. Keep creation of the
-// frozen value in the real SDK module, forwarding only the output buffer.
-@_silgen_name("cc_border_make_path")
-public func ccBorderMakePath(_ rect: CGRect) -> SwiftUI.Path {
-    RoundedRectangle(cornerRadius: min(8, max(0, min(rect.width, rect.height) / 2)),
-                     style: .continuous).path(in: rect)
-}
-
 @_cdecl("cc_border_original_metadata")
 public func ccBorderOriginalMetadata() -> UnsafeRawPointer {
     unsafeBitCast(ButtonBorderShape.self as Any.Type, to: UnsafeRawPointer.self)

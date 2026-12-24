@@ -1,6 +1,6 @@
 """Read the local SDK only. Emit a bounded protocol/ABI checklist, not SDK text.
 
-Optional: python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake"
+Usage: python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake"
 No source files, runtime libraries or applications are generated or altered.
 """
 from pathlib import Path
@@ -13,6 +13,11 @@ METHODS = {
     "Shape": ("path", "role", "sizeThatFits", "layoutDirectionBehavior"),
     "View": ("_makeView", "_makeViewList", "_viewListCount", "Body", "body"),
     "Animatable": ("AnimatableData", "animatableData", "_makeAnimatable"),
+}
+EXPECTED = {
+    "path-bridge", "path", "role", "sizeThatFits", "_makeAnimatable",
+    "_makeView", "_makeViewList", "_viewListCount", "body",
+    "animatableDatavM", "animatableDatavg", "animatableDatavs",
 }
 SWIFT = """
 import SwiftUI
@@ -58,7 +63,7 @@ def report_interface(text):
 
 
 def requirement(symbol):
-    if symbol in ("cc_check_path", "cc_border_make_path"):
+    if symbol in ("cc_check_path", "g16_border_make_path"):
         return "path-bridge"
     # Exclude the existing CGFloat/Double witnesses in the very same module.
     if not symbol.endswith("TW") or not ("ABIProbe" in symbol or "17ButtonBorderShape" in symbol):
@@ -101,24 +106,19 @@ def report_lowering(sdk, sim, fake):
     proc = subprocess.run(cmd, input=SWIFT, text=True, capture_output=True, timeout=60)
     if proc.returncode:
         print("border-sdk compiler probe unavailable", proc.returncode)
-        return
+        return 2
     actual = signatures(proc.stdout)
-    if not sim or fake is None:
-        for key, values in actual.items():
-            print("border-sdk", key, values)
-        return
     # Compile the actual conformance implementation in isolation. This is an
-    # IR-only simulator check. No probe object enters either linked library.
+    # IR-only check on both arm64 targets. No probe object is linked.
     source = Path(__file__).resolve().parents[1] / "shim/conf/Conformances.swift"
-    flags = ["-I", str(fake), "-module-cache-path", str(fake.parent / "mcache"),
-             "-D", "CC_BORDER_TEST"]
+    flags = ["-I", str(fake), "-module-cache-path", str(fake.parent / "mcache")]
     proc = subprocess.run(cmd[:-1] + flags + [str(source)], text=True, capture_output=True, timeout=60)
     if proc.returncode:
         print("border-sdk minimal interface unavailable", proc.returncode)
-        return
+        return 2
     minimal = signatures(proc.stdout)
     matched = 0
-    for key in sorted(actual.keys() | minimal.keys()):
+    for key in sorted(EXPECTED | actual.keys() | minimal.keys()):
         ok = key in actual and actual[key] == minimal.get(key)
         matched += int(ok)
         print("border-sdk", key, "native=" + actual.get(key, "absent"),
@@ -126,6 +126,13 @@ def report_lowering(sdk, sim, fake):
     # iOS 16 Shape has 3 methods. View and Animatable each have 4 methods
     # including the modify accessor. Also compare the Path return bridge.
     print("border-sdk lowering", matched, "of 12", "native", len(actual), "minimal", len(minimal))
+    if actual.keys() != EXPECTED or minimal.keys() != EXPECTED:
+        print("border-sdk missing or unexpected signature, cannot verify ABI")
+        return 2
+    if matched != len(EXPECTED):
+        print("border-sdk signature mismatch")
+        return 1
+    return 0
 
 
 def run(sdk, triple, fake):
@@ -139,11 +146,12 @@ def run(sdk, triple, fake):
         if interface:
             print("border-sdk interface", module, interface.name)
             report_interface(interface.read_text(encoding="utf-8"))
-    report_lowering(sdk, sim, fake)
+    return report_lowering(sdk, sim, fake)
 
 
 if __name__ == "__main__":
     try:
-        run(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]) if len(sys.argv) > 3 else None)
+        sys.exit(run(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])))
     except (IndexError, OSError, UnicodeError, subprocess.SubprocessError) as error:
-        print("border-sdk optional probe unavailable", type(error).__name__)
+        print("border-sdk probe unavailable", type(error).__name__)
+        sys.exit(2)

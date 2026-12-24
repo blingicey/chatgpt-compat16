@@ -76,6 +76,8 @@ Both `041_all` in the application and `042_fixture` in the standalone host passe
 
 Run `045_webstore` recorded only one primary callback and no secondary callbacks by the original fixed two-second deadline. Six of the eight assertions passed. That run did not measure independent display frames, so it cannot distinguish simulator stalls from a delivery issue. The revised test logs the native CADisplayLink frame count, activation state, queue latency and callback times. It waits for both secondary callbacks and two additional native frames after disable, with a 6.5-second deadline. A timeout or an extra callback fails the test.
 
+Standalone run `050_conform` passed all eight revised lifetime checks. It observed seven native frames, disabled the link at native frame three, and received exactly three primary and two secondary callbacks. The test took 0.218 seconds with no orphan callback. It also repeated all eight WebKit checks and all 16 combined input, streaming and scroll checks. These timings describe one simulator run.
+
 ### Unmatched selector references
 
 In `018_legacy`, the app images contained 17,281 selector references. Of the references absent from the system and shim, the static app definitions accounted for 6,961. The checker deduplicated the remaining references by image and selector, yielding **776 pairs across three images, or 624 distinct selectors**. The following classification matches these names to the SDK scan and the app's static code-reference flags. It is independent of the per-receiver table above.

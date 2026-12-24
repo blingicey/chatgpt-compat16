@@ -1,3 +1,3 @@
 priority	binding	family	symbol	status	evidence
-1	STRONG	SwiftUI	_$s7SwiftUI17ButtonBorderShapeVAA0E0AAMc	simulator registration resolves type lookup but mounting crashes	027_universe S3 CGF 109809 and S4 CGF 114891/114892, 035_types and 036_border
+1	STRONG	SwiftUI	_$s7SwiftUI17ButtonBorderShapeVAA0E0AAMc	compiled conformances pass lookup and rendering	027_universe S3 CGF 109809 and S4 CGF 114891/114892, 050_conform and 051_resolve
 2	STRONG	Charts	_$s6Charts12BuilderTupleVMn	exported, packed generic decoding fails	027_universe S3 CGF 3713/3715/60179 and assoc_context.txt

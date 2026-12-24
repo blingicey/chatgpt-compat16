@@ -3,6 +3,9 @@ import Darwin
 import SwiftUI
 import MapKit
 
+@_silgen_name("cc_border_proposal_layout")
+private func ccBorderProposalLayout() -> [Int]
+
 private struct CCMapEntry: Identifiable {
     let id: Int
 }
@@ -25,7 +28,8 @@ public func cc_selftest_abi() {
     match("map", Map<_DefaultMapContent>.self, Map<CCMKContentView<Int, CCMKTuple<Int>>>.self)
     match("forEach", ForEach<[CCMapEntry], Int, EmptyView>.self, ForEach<[CCMapEntry], Int, CCMKTuple<Int>>.self)
     match("group", ThrowingTaskGroup<Void, any Error>.self, CCThrowingDiscardingTaskGroup<any Error>.self)
-    match("border", ButtonBorderShape.self, G16BorderRenderer.self)
+    let sdk = ccLayout(ProposedViewSize.self), minimal = ccBorderProposalLayout()
+    log.check(sdk == minimal, "border", "ProposedViewSize \(sdk)", "\(minimal)")
 
     // The async function pointer's second word is the required context size.
     let handle = UnsafeMutableRawPointer(bitPattern: -2)

@@ -35,42 +35,21 @@ if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_LEGACY_LAZY=
   SW+=(-D CC_LEGACY_LAZY)
 fi
 # every shim/*.m, *.mm, *.c, *.cpp, *.s is compiled: a new source file needs no change here
-# Keep the experimental conformance out of device and ordinary simulator builds.
-CONF_TEST=()
-if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_BORDER_REGISTER=1 "* ]]; then
-  CONF_TEST=(-D CC_BORDER_TEST)
-fi
 shopt -s nullglob
 COBJS=()
 for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.mm;  do o=$B/mm_$(basename "$f" .mm).o;   xcrun clang++ -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
-for f in shim/*.c; do
-  o=$B/c_$(basename "$f" .c).o
-  flags=()
-  if [[ "$f" == shim/G_ButtonBorder.c && ${#CONF_TEST[@]} -ne 0 ]]; then
-    flags=(-DCC_BORDER_TEST)
-  fi
-  xcrun clang -target "$T" -isysroot "$SDK" ${flags[@]+"${flags[@]}"} -O2 -c "$f" -o "$o"
-  COBJS+=("$o")
-done
+for f in shim/*.c;   do o=$B/c_$(basename "$f" .c).o;     xcrun clang -target $T -isysroot "$SDK" -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.cpp; do o=$B/cpp_$(basename "$f" .cpp).o; xcrun clang++ -target $T -isysroot "$SDK" -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
-for f in shim/*.s; do
-  if [[ "$f" == shim/G_ButtonBorder.s && ${#CONF_TEST[@]} -ne 0 ]]; then continue; fi
-  o=$B/s_$(basename "$f" .s).o
-  xcrun clang -target "$T" -isysroot "$SDK" -c "$f" -o "$o"
-  COBJS+=("$o")
-done
+for f in shim/*.s;   do o=$B/s_$(basename "$f" .s).o;     xcrun clang -target $T -isysroot "$SDK" -c "$f" -o "$o"; COBJS+=("$o"); done
 shopt -u nullglob
 "${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
 # iOS 17 conformances of iOS 16 types: compiled against a minimal fake SwiftUI interface (see shim/fake)
 TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
 rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
 cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftinterface
-if [[ -f tools/border_sdk_probe.py ]]; then
-  python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake" || echo "Border SDK checks inconclusive"
-fi
+python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake"
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
-  ${CONF_TEST[@]+"${CONF_TEST[@]}"} \
   -c shim/conf/Conformances.swift -o $B/conf.o
 OBJS=($B/compat.o $B/conf.o "${COBJS[@]}")
 LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI -lc++)
