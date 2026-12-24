@@ -713,10 +713,9 @@ struct CCDefaultAnchorModifier: ViewModifier {
     }
 }
 
-/// iOS 16 SwiftUI writes its own insets while laying out the ScrollView.
-/// Apply our contribution after that write and only undo it when still present.
+/// Explicit indicator margins are separate from the SwiftUI safe-area region.
+/// Undo a prior contribution only on edges where it is still present.
 private final class CCMarginState {
-    private var content = Share()
     private var vertical = Share()
     private var horizontal = Share()
     private var revision = 0
@@ -724,29 +723,29 @@ private final class CCMarginState {
         var written: UIEdgeInsets?
         var original = UIEdgeInsets.zero
         mutating func resolve(_ current: UIEdgeInsets, _ extra: UIEdgeInsets) -> UIEdgeInsets {
-            if current != written { original = current }
+            if current.top != written?.top { original.top = current.top }
+            if current.bottom != written?.bottom { original.bottom = current.bottom }
+            if current.left != written?.left { original.left = current.left }
+            if current.right != written?.right { original.right = current.right }
             let value = UIEdgeInsets(top: original.top + extra.top, left: original.left + extra.left,
                                      bottom: original.bottom + extra.bottom, right: original.right + extra.right)
             written = extra == .zero ? nil : value
             return value
         }
     }
-    func schedule(_ s: UIScrollView, _ insets: UIEdgeInsets, _ placement: Int) {
+    func schedule(_ s: UIScrollView, _ insets: UIEdgeInsets) {
         revision &+= 1
         let token = revision
         DispatchQueue.main.async { [weak self, weak s] in
             guard let self, let s, self.revision == token else { return }
-            self.apply(s, insets, placement)
+            self.apply(s, insets)
         }
     }
     func clear(_ s: UIScrollView) {
         revision &+= 1
-        apply(s, .zero, 0)
+        apply(s, .zero)
     }
-    private func apply(_ s: UIScrollView, _ insets: UIEdgeInsets, _ placement: Int) {
-        let c = content.resolve(s.contentInset, placement == 2 ? .zero : insets)
-        if c != s.contentInset { s.contentInset = c }
-        let extra = placement == 1 ? UIEdgeInsets.zero : insets
+    private func apply(_ s: UIScrollView, _ extra: UIEdgeInsets) {
         let v = vertical.resolve(s.verticalScrollIndicatorInsets,
                                  .init(top: extra.top, left: 0, bottom: extra.bottom, right: 0))
         if v != s.verticalScrollIndicatorInsets { s.verticalScrollIndicatorInsets = v }
@@ -760,11 +759,29 @@ struct CCContentMarginsModifier: ViewModifier {
     let placement: Int
     @State private var state = CCMarginState()
     func body(content: Content) -> some View {
-        let st = state, insets = insets, placement = placement
-        return content.background(CCScrollProbe { hook in
-            hook.onUpdate.append { s in st.schedule(s, insets, placement) }
-            hook.onDetach.append { s in st.clear(s) }
-        })
+        let st = state, region = placement == 2 ? UIEdgeInsets.zero : insets
+        let indicators = placement == 2 ? insets : UIEdgeInsets.zero
+        // iOS 16 rewrites contentInset from its own region during subsequent
+        // layouts, even after an asynchronous UIKit write. Give the margin to
+        // SwiftUI instead. Keep all four wrappers stable across zero crossings
+        // so changing a margin does not replace the list or its scroll state.
+        return content
+            .safeAreaInset(edge: .top, spacing: min(0, region.top)) {
+                Color.clear.frame(height: max(0, region.top)).allowsHitTesting(false)
+            }
+            .safeAreaInset(edge: .bottom, spacing: min(0, region.bottom)) {
+                Color.clear.frame(height: max(0, region.bottom)).allowsHitTesting(false)
+            }
+            .safeAreaInset(edge: .leading, spacing: min(0, region.left)) {
+                Color.clear.frame(width: max(0, region.left)).allowsHitTesting(false)
+            }
+            .safeAreaInset(edge: .trailing, spacing: min(0, region.right)) {
+                Color.clear.frame(width: max(0, region.right)).allowsHitTesting(false)
+            }
+            .background(CCScrollProbe { hook in
+                hook.onUpdate.append { s in st.schedule(s, indicators) }
+                hook.onDetach.append { s in st.clear(s) }
+            })
     }
 }
 

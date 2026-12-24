@@ -65,7 +65,55 @@ def starts(m):
         off += size
 
 
-def check(words, first, site, versions):
+def version_arguments(words, first, call):
+    """A conservative fingerprint for a statically linked compiler-rt check.
+
+    Only accept adjacent literal arguments (2, major, minor, patch) for iOS
+    or (major, minor, patch) for a Swift OS check. No intervening computation.
+    """
+    args = {}
+    for k in range(call - 1, max(first, call - 5) - 1, -1):
+        word = words[k]
+        reg = word & 31
+        if reg > 3 or reg in args:
+            break
+        if word & 0x7fe00000 == 0x52800000:  # MOVZ w/xN, #value
+            args[reg] = word >> 5 & 65535
+        elif word & 0x7fffffe0 == 0x2a1f03e0:  # MOV w/xN, w/xZR
+            args[reg] = 0
+        else:
+            break
+    offset = int(args.get(0) == 2)
+    major, minor, patch = [args.get(i + offset, -1) for i in range(3)]
+    if 16 <= major <= 26 and 0 <= minor <= 9 and 0 <= patch <= 9:
+        return (offset, '%d.%d.%d' % (major, minor, patch))
+
+
+def repeated_checks(words, heads, sites):
+    """Find repeated argument shapes for the same local call target.
+
+    Require three distinct call sites followed by boolean branches. The target
+    has no symbol identity, so these results stay explicitly heuristic.
+    """
+    evidence = collections.defaultdict(dict)
+    for index in set().union(*sites.values()):
+        k = bisect.bisect_right(heads, index)
+        first = heads[k-1] if k else 0
+        for i in range(max(first, index - 192), index):
+            if words[i] >> 26 != 0x25:
+                continue
+            pattern = version_arguments(words, first, i)
+            if not pattern:
+                continue
+            if not any(b & 0x7e00001f == 0x34000000 or b & 0x7ef8001f == 0x36000000
+                       or b in (0x7100001f, 0xf100001f) for b in words[i+1:i+4]):
+                continue
+            target = i + relative(words[i], 26)
+            evidence[target, pattern[0]][i] = pattern[1]
+    return {i: v for matches in evidence.values() if len(matches) >= 3 for i, v in matches.items()}
+
+
+def check(words, first, site, versions, inferred=None):
     # Examine BL availability followed by CBZ/TBZ, or CMP #0 and B.EQ.
     # Count only forward failure branches that jump over the reference.
     previous = None
@@ -74,10 +122,13 @@ def check(words, first, site, versions):
         if w >> 26 != 0x25:
             continue
         helper = versions.get(i + relative(w, 26))
-        if helper is None:
+        version = (inferred or {}).get(i) if helper is None else None
+        if helper is None and not version:
             continue
-        major = '?'
+        major = 'shape-' + version if version else '?'
         for k in range(i - 1, max(first, i - 9) - 1, -1):
+            if helper is None:
+                break
             a = words[k]
             if a & 0x7fe0001f == 0x52800000 + helper:
                 value = a >> 5 & 65535
@@ -118,7 +169,7 @@ def report(label, path, classes):
         for d in range(0, size-7, 12):
             target = pair(m, va+d, offset+d)
             name = m.binds.get(target, ('',))[0].lower()
-            if 'isplatformversionatleast' in name or 'operatingsystemversionatleast' in name:
+            if 'isplatformversionatleast' in name or 'operatingsystemversionatleast' in name or 'isosversionatleast' in name:
                 versions[(va+d-start)//4] = int('isplatformversionatleast' in name)
     for va, size, offset, _ in m.sects.get('__objc_stubs', []):
         for d in range(0, size-7, 32):
@@ -153,11 +204,13 @@ def report(label, path, classes):
                 redirects[i] = versions[t]
     print(label, 'availability stubs', len(versions), 'function boundaries', len(heads))
     versions.update(redirects)
+    inferred = repeated_checks(words, heads, sites)
+    print(label, 'repeated version-shaped calls with a boolean branch', len(inferred))
     for name in sorted(set(slots.values())):
         totals = collections.Counter()
         for index in sites[name]:
             k = bisect.bisect_right(heads, index)
-            totals[check(words, heads[k-1] if k else 0, index, versions)] += 1
+            totals[check(words, heads[k-1] if k else 0, index, versions, inferred)] += 1
         print(label, name, len(sites[name]), ' '.join('%s=%d' % pair for pair in sorted(totals.items())))
     words.release()
 
@@ -169,6 +222,14 @@ if __name__ == '__main__':
     assert check(sample, 0, 5, {9: 1}) == 'near-26'
     assert check(sample, 2, 3, {9: 1}) == 'unknown'
     assert relative(0x3ffffff, 26) == -1
+    calls = []
+    for pos in (0, 7, 14):
+        calls += [0x52800040, 0x52800341, 0x2a1f03e2, 0x52800003, 0x94000020-pos, 0x34000040, 0xf9400000]
+    assert version_arguments(calls, 0, 4) == (1, '26.0.0')
+    assert version_arguments(calls, 2, 4) is None
+    assert not repeated_checks(calls, [0, 7], {'sample': {6, 13}})
+    inferred = repeated_checks(calls, [0, 7, 14], {'sample': {6, 13, 20}})
+    assert check(calls, 0, 6, {}, inferred) == 'skip-shape-26.0.0'
     with open('data/objc_candidates.tsv', encoding='utf8') as f:
         classes = {r.split('\t')[1] for r in f if r.startswith('K\tUI')}
     for key, path in zip(('CGF', 'XPLAT'), sys.argv[1:]):
