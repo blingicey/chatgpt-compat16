@@ -52,6 +52,13 @@ otool -L "$APP/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.frame
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
 WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
+# CoreSimulator can register a just-downloaded runtime after xcodebuild exits.
+for ((attempt=0; attempt<18; attempt++)); do
+  if xcrun simctl list runtimes | grep -E 'com.apple.CoreSimulator.SimRuntime.iOS-16-4($| )' | grep -vi unavailable; then
+    break
+  fi
+  sleep 5
+done
 UDID=$(xcrun simctl create compat-fixture "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null

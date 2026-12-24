@@ -299,7 +299,7 @@ final class CCScrollHook: NSObject {
                 setPhase(.decelerating, velocity: CGVector(dx: -v.x, dy: -v.y))
                 link?.invalidate()
                 let l = CADisplayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l
-            } else { link?.invalidate(); link = nil; setPhase(.idle) }
+            } else { link?.invalidate(); link = nil; setPhase(.idle, velocity: CGVector(dx: -v.x, dy: -v.y)) }
         default: break
         }
     }
@@ -688,6 +688,7 @@ private struct CCTargetConfiguration {
     let threshold: Double
     let identify: (_VariadicView_Children.Element) -> AnyHashable?
     let deliver: ([AnyHashable]) -> Void
+    var measure: ((ObjectIdentifier, UIScrollView?, CGRect) -> Void)? = nil
 }
 private final class CCTargetListener {
     private var deliver: (([AnyHashable]) -> Void)?
@@ -734,6 +735,7 @@ private struct CCTargetRow {
     let listener: CCTargetListener
     let key: AnyHashable
     let threshold: CGFloat
+    let measure: ((ObjectIdentifier, UIScrollView?, CGRect) -> Void)?
 }
 private struct CCTargetProbe: UIViewRepresentable {
     let rows: [CCTargetRow]
@@ -743,12 +745,15 @@ private struct CCTargetProbe: UIViewRepresentable {
         return v
     }
     func updateUIView(_ view: CCVisibilityView, context: Context) {
+        let token = ObjectIdentifier(view)
         for old in view.targetRows where !rows.contains(where: { $0.listener === old.listener && $0.key == old.key }) {
             old.listener.visibility(old.key, false)
+            old.measure?(token, nil, .zero)
         }
         view.targetRows = rows
-        view.measured = { _, _, fraction in
+        view.measured = { owner, frame, fraction in
             for row in rows {
+                row.measure?(token, owner, frame)
                 row.listener.visibility(row.key, fraction > 0 && fraction >= row.threshold)
             }
         }
@@ -766,7 +771,7 @@ private struct CCTargetRows: _VariadicView_MultiViewRoot {
         return ForEach(children) { child in
             let rows = listeners.compactMap { c -> CCTargetRow? in
                 guard let key = c.identify(child) else { return nil }
-                return CCTargetRow(listener: c.listener, key: key, threshold: CGFloat(min(1, max(0, c.threshold))))
+                return CCTargetRow(listener: c.listener, key: key, threshold: CGFloat(min(1, max(0, c.threshold))), measure: c.measure)
             }
             if let first = rows.first {
                 ccTaggedRow(child.background(CCTargetProbe(rows: rows)), first.key)
@@ -834,6 +839,129 @@ private struct CCTargetVisibility<ID: Hashable>: ViewModifier {
             identify: { child in child.id(as: ID.self).map { AnyHashable($0) } },
             deliver: { keys in report(keys.compactMap { $0.base as? ID }) })
         return content.transformEnvironment(\.ccTargetListeners) { $0.append(target) }
+    }
+}
+
+// iOS 16's SwiftUI scroll view owns its delegate. Don't interpose on it.
+// Refine the settled UIKit offset once per gesture, after deceleration.
+// This preserves the delegate's original drag, zoom and keyboard handling.
+private final class CCTargetMotion {
+    private var rows: [ObjectIdentifier: CGRect] = [:]
+    private weak var owner: UIScrollView?
+    private var start: CCScrollGeometry?
+    private var velocity = CGVector.zero
+    private var generation = 0
+    private var originalPaging: Bool?
+    let listener = CCTargetListener()
+    func attach(_ s: UIScrollView, paging: Bool) {
+        if owner !== s { rows.removeAll(); owner = s }
+        if paging {
+            if originalPaging == nil { originalPaging = s.isPagingEnabled }
+            if !s.isPagingEnabled { s.isPagingEnabled = true }
+        } else if let originalPaging {
+            s.isPagingEnabled = originalPaging
+            self.originalPaging = nil
+        }
+    }
+    func detach(_ s: UIScrollView) {
+        generation &+= 1
+        start = nil
+        if let originalPaging { s.isPagingEnabled = originalPaging }
+        originalPaging = nil
+        owner = nil
+        rows.removeAll()
+    }
+    func measure(_ key: ObjectIdentifier, _ view: UIScrollView?, _ frame: CGRect) {
+        if let view, owner == nil { owner = view }
+        if let view, view === owner, !frame.isEmpty { rows[key] = frame }
+        else { rows[key] = nil }
+    }
+    func phase<B: CCScrollTargetBehavior>(_ phase: CCScrollPhase, _ context: CCScrollPhaseChangeContext,
+                                          _ behavior: B, _ environment: EnvironmentValues) {
+        if phase == .interacting {
+            generation &+= 1
+            start = context.geometry
+            velocity = .zero
+            return
+        }
+        if let v = context.velocity { velocity = v }
+        guard phase == .idle, let first = start else { return }
+        start = nil
+        let token = generation
+        DispatchQueue.main.async { [weak self] in
+            guard let self, token == generation, let s = owner, !s.isDecelerating,
+                  !s.isTracking, !s.isDragging, s.window != nil else { return }
+            var axes: Axis.Set = []
+            let i = s.adjustedContentInset
+            if s.contentSize.width + i.left + i.right > s.bounds.width { axes.insert(.horizontal) }
+            if s.contentSize.height + i.top + i.bottom > s.bounds.height { axes.insert(.vertical) }
+            guard !axes.isEmpty else { return }
+            var point = s.contentOffset
+            if let aligned = behavior as? CCViewAlignedScrollTargetBehavior {
+                // Only realised rows have geometry. Choose the nearest row
+                // on each scrolling axis, using its actual spacing and inset.
+                let kind = aligned.limitBehavior.kind
+                func nearest(_ offsets: [CGFloat], _ old: CGFloat, _ end: CGFloat) -> CGFloat {
+                    guard let index = offsets.indices.min(by: { abs(offsets[$0] - end) < abs(offsets[$1] - end) })
+                        else { return end }
+                    if (1...3).contains(kind),
+                       let origin = offsets.indices.min(by: { abs(offsets[$0] - old) < abs(offsets[$1] - old) }) {
+                        let limit = kind == 3 ? 1 : 3
+                        return offsets[max(origin - limit, min(origin + limit, index))]
+                    }
+                    return offsets[index]
+                }
+                if axes.contains(.horizontal) {
+                    let x = self.rows.values.map { $0.minX - i.left }.sorted()
+                    point.x = nearest(x, first.contentOffset.x, point.x)
+                }
+                if axes.contains(.vertical) {
+                    let y = self.rows.values.map { $0.minY - i.top }.sorted()
+                    point.y = nearest(y, first.contentOffset.y, point.y)
+                }
+            } else {
+                let original = CCScrollTarget(rect: first.visibleRect, anchor: nil)
+                var proposal = CCScrollTarget(rect: s.bounds, anchor: nil)
+                let context = CCScrollTargetBehaviorContext(_original: original, _velocity: self.velocity,
+                    _contentSize: s.contentSize, _containerSize: s.bounds.size, _axes: axes, _env: environment)
+                behavior.updateTarget(&proposal, context: context)
+                let a = proposal.anchor ?? .topLeading
+                if axes.contains(.horizontal) {
+                    point.x = proposal.rect.minX + (proposal.rect.width - s.bounds.width) * a.x
+                }
+                if axes.contains(.vertical) {
+                    point.y = proposal.rect.minY + (proposal.rect.height - s.bounds.height) * a.y
+                }
+            }
+            guard point.x.isFinite, point.y.isFinite, token == generation else { return }
+            point.x = max(-i.left, min(point.x, s.contentSize.width + i.right - s.bounds.width))
+            point.y = max(-i.top, min(point.y, s.contentSize.height + i.bottom - s.bounds.height))
+            if abs(point.x - s.contentOffset.x) > 0.5 || abs(point.y - s.contentOffset.y) > 0.5 {
+                s.setContentOffset(point, animated: true)
+            }
+        }
+    }
+}
+private struct CCTargetBehaviorModifier<B: CCScrollTargetBehavior>: ViewModifier {
+    let behavior: B
+    @State private var motion = CCTargetMotion()
+    @Environment(\.self) private var environment
+    func body(content: Content) -> some View {
+        let state = motion, env = environment, value = behavior
+        let paging = value is CCPagingScrollTargetBehavior
+        return content.transformEnvironment(\.ccTargetListeners) { list in
+            if value is CCViewAlignedScrollTargetBehavior {
+                list.append(CCTargetConfiguration(listener: state.listener, threshold: 0,
+                    identify: { $0.id }, deliver: { _ in },
+                    measure: { [weak state] in state?.measure($0, $1, $2) }))
+            }
+        }.background(CCScrollProbe { hook in
+            hook.onUpdate.append { state.attach($0, paging: paging) }
+            hook.onDetach.append { state.detach($0) }
+            if !paging {
+                hook.onPhase.append { _, phase, context in state.phase(phase, context, value, env) }
+            }
+        })
     }
 }
 
@@ -949,8 +1077,7 @@ extension View {
         modifier(CCScrollIDModifier(id: id, anchor: anchor))
     }
     public func scrollTargetBehavior(_ behavior: some CCScrollTargetBehavior) -> some View {
-        let paging = behavior is CCPagingScrollTargetBehavior
-        return modifier(CCHookModifier { hook in hook.onAttach.append { s in if paging { s.isPagingEnabled = true } } })
+        modifier(CCTargetBehaviorModifier(behavior: behavior))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: CCContentMarginPlacement = .automatic) -> some View {
         modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind))

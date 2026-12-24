@@ -19,6 +19,7 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 // Observation, so we do it here: access() remembers the attribute being evaluated (weakly), didSet()
 // invalidates the attributes that read that property and asks the hosting views to render again.
 #include <stdint.h>
+#include <TargetConditionals.h>
 #include <stdlib.h>
 #include <dlfcn.h>
 #include <pthread.h>
@@ -230,6 +231,17 @@ static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t 
     return 1;
 }
 
+#if TARGET_OS_SIMULATOR
+static unsigned long peak_chain, max_walk_ns, total_walk_ns, walks;
+void _cc_obs_test_metrics(unsigned long *out) {
+    if (out) {
+        out[0] = peak_chain; out[1] = walks; out[2] = total_walk_ns; out[3] = max_walk_ns;
+    } else {
+        peak_chain = walks = total_walk_ns = max_walk_ns = 0;
+    }
+}
+#endif
+
 static long sweep_at = 8192;
 static void sweep_dead(void);
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
@@ -246,8 +258,15 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     }
     size_t b = bidx(ctx);
     os_unfair_lock_lock(&reg_lock);
-    for (struct ent *e = buckets[b]; e; e = e->next)
+#if TARGET_OS_SIMULATOR
+    unsigned long chain = 0;
+#endif
+    for (struct ent *e = buckets[b]; e; e = e->next) {
+#if TARGET_OS_SIMULATOR
+        if (++chain > peak_chain) peak_chain = chain;
+#endif
         if (e->ctx == ctx && e->kp == kp && e->w == w && e->kind == kind) { os_unfair_lock_unlock(&reg_lock); return; }
+    }
     struct ent *e = malloc(sizeof *e);
     if (!e) { os_unfair_lock_unlock(&reg_lock); return; }
     *e = (struct ent){ctx, kp, w, buckets[b], kind};
@@ -313,12 +332,19 @@ static void request_render(void) {
     render_pending = 1;
     dispatch_async(dispatch_get_main_queue(), ^{
         render_pending = 0;
+#if TARGET_OS_SIMULATOR
+        uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
         id app = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("UIApplication"), sel_registerName("sharedApplication"));
         id wins = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"));
         long cnt = ((long (*)(id, SEL))objc_msgSend)(wins, sel_registerName("count"));
         for (long i = 0; i < cnt; i++)
             walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(wins, sel_registerName("objectAtIndex:"), i),
                          sel_registerName("subviews"), sel_registerName("setNeedsLayout"), 0);
+#if TARGET_OS_SIMULATOR
+        unsigned long ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
+        walks++; total_walk_ns += ns; if (ns > max_walk_ns) max_walk_ns = ns;
+#endif
     });
 }
 
@@ -563,6 +589,26 @@ void _cc_obs_log_stats(void) {
             stat_dyn_live, stat_dyn_freed, stat_dyn_checked, stat_dyn_orphans, stat_root_suppressed);
 }
 
+
+#if TARGET_OS_SIMULATOR
+// Issue an actual mutation against a synthetic ROOT subscription. The Swift
+// fixture measures visible rebuild generations, not private timer state.
+void _cc_obs_test_root(int op) {
+    static char slots[2];
+    if (!pthread_main_np() || !sim() || !ag_resolve()) return;
+    if (op < 0) {
+        _cc_obs_forget((uintptr_t)&slots[0]);
+        _cc_obs_forget((uintptr_t)&slots[1]);
+        return;
+    }
+    uintptr_t ctx = (uintptr_t)&slots[op & 1];
+    root_read = 1;
+    _cc_obs_access(ctx, 7);
+    _cc_obs_mutated(ctx, 7);
+}
+#endif
+
+#if TARGET_OS_SIMULATOR
 // Called by the simulator after the test window was removed. No pointer
 // leaves this library and no graph is kept alive by a test probe.
 void _cc_obs_test_stats(unsigned long *values, int sweep) {
@@ -617,3 +663,4 @@ int _cc_obs_test_throttle(void) {
           !root_rebuild_allowed(temp, 1, 7, 4.1) &&
            root_rebuild_allowed(temp, 1, 7, 4.3);
 }
+#endif

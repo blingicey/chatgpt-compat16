@@ -112,4 +112,94 @@ public func cc_selftest_stackids() {
         }
     }
 }
+
+private final class CCTargetMotionReport {
+    var horizontal: [Int] = [], lazy: [Int] = [], vertical: [Int] = []
+    var calls: [(CGFloat, CGFloat, CGFloat)] = []
+}
+private struct CCTrialBehavior: CCScrollTargetBehavior {
+    let report: CCTargetMotionReport
+    func updateTarget(_ target: inout CCScrollTarget, context: TargetContext) {
+        report.calls.append((context.originalTarget.rect.minY, target.rect.minY, context.velocity.dy))
+        target.rect.origin.y = 144
+    }
+}
+private struct CCTargetMotionScreen: View {
+    let report: CCTargetMotionReport
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(0..<12, id: \.self) { _ in Color.gray.frame(width: 44, height: 40) }
+                }.scrollTargetLayout()
+            }.frame(width: 192, height: 40)
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { report.horizontal = $0 }
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 4) {
+                    ForEach(0..<12, id: \.self) { _ in Color.gray.frame(width: 44, height: 40) }
+                }.scrollTargetLayout()
+            }.frame(width: 192, height: 40)
+                .scrollTargetBehavior(CCViewAlignedScrollTargetBehavior())
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { report.lazy = $0 }
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(0..<12, id: \.self) { _ in Color.gray.frame(width: 40, height: 44) }
+                }.scrollTargetLayout()
+            }.frame(width: 40, height: 192)
+                .scrollTargetBehavior(CCTrialBehavior(report: report))
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { report.vertical = $0 }
+        }
+    }
+}
+
+// Drive the attached hook's phase callbacks rather than synthetic UIKit touches.
+// This tests modifier wiring, the real row frames, current geometry and offsets.
+@MainActor @_cdecl("cc_selftest_targetmotion")
+public func cc_selftest_targetmotion() {
+    let log = CCRoundLog("targetmotion", afterHost: true), report = CCTargetMotionReport()
+    _ = log.host(CCTargetMotionScreen(report: report), staged: true) { window in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+            log.afterInitialLayout(in: window) {
+                let first = [0, 1, 2, 3]
+                log.check(report.horizontal == first, "hstack", "\(first)", "\(report.horizontal)")
+                log.check(report.lazy == first, "lazyh", "\(first)", "\(report.lazy)")
+                log.check(report.vertical == first, "vstack", "\(first)", "\(report.vertical)")
+                var hooks = [CCScrollHook]()
+                @MainActor func find(_ v: UIView) {
+                    if let p = v as? CCScrollProbeView, p.hook.scrollView != nil { hooks.append(p.hook) }
+                    for c in v.subviews { find(c) }
+                }
+                find(window)
+                @MainActor func drive(_ new: CCScrollPhase) {
+                    for h in hooks {
+                        guard let s = h.scrollView else { continue }
+                        let vertical = s.contentSize.height > s.bounds.height
+                        let velocity = vertical ? CGVector(dx: 0, dy: 110) : CGVector(dx: 110, dy: 0)
+                        let context = CCScrollPhaseChangeContext(_geometry: CCScrollGeometry(s), _velocity: velocity)
+                        let old: CCScrollPhase = new == .idle ? .interacting : .idle
+                        h.onPhase.forEach { $0(old, new, context) }
+                        if new == .interacting {
+                            s.setContentOffset(vertical ? CGPoint(x: 0, y: 62) : CGPoint(x: 62, y: 0), animated: false)
+                        }
+                    }
+                }
+                drive(.interacting)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    drive(.idle)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        let views = hooks.compactMap { $0.scrollView }
+                        let x = views.first { $0.contentSize.width > $0.bounds.width }?.contentOffset.x ?? -1
+                        let y = views.first { $0.contentSize.height > $0.bounds.height }?.contentOffset.y ?? -1
+                        log.check(abs(x - 48) < 3, "aligned", "48", "\(x)")
+                        let call = report.calls.first
+                        log.check(report.calls.count == 1 && abs(call?.0 ?? 999) < 3 &&
+                                  abs((call?.1 ?? 0) - 62) < 3 && call?.2 == 110 && abs(y - 144) < 3,
+                                  "custom", "0 -> 62 -> 144", "y=\(y) calls=\(report.calls)")
+                        log.done()
+                    }
+                }
+            }
+        }
+    }
+}
 #endif
