@@ -38,3 +38,9 @@
 ```text
 CC_ROUTE=1 CC_ROUTE_SCRIPT=wait:Skip@26;shot:welcome;labels:welcome;tap:Skip;sleep:3;shot:afterSkip;labels:afterSkip;vcs CC_CRAWL=1 CC_CRAWL_AFTER=32 CC_CRAWL_MAX=22 CC_QUICK=1
 ```
+
+## 转场期间的截图
+
+058_final 的遍历记录与旧运行一样包含 7 个欢迎页元素、11 个邮箱页元素，关闭并点击 Skip 后回到欢迎页。逐图比对发现 screen_1.png 和 screen_2.png 字节相同。第二张图未证明邮箱表单实际显示。该次已通过的 75 项状态检查和 4,545 项图标配置与截图独立。053_app 留有正常的两张不同截图。
+
+修改后，转场期间或新签名仍与上一帧完全相同时，不点下一项，最多额外等待 3 次，每次 1.5 秒。仍有重复帧时记为 stale-frame。结果核验独立比较连续新页面的文件内容，重复时流程报告失败。
