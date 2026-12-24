@@ -107,6 +107,15 @@ SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAP
   xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   sleep 10
+  if [[ "${SIMCTL_CHILD_CC_SCENE_CYCLE:-0}" == 1 && "$t" == 20 ]]; then
+    # Keep the old process and its log descriptors. A new process is a failure.
+    pid_before=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
+    xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null || exit 1
+    sleep 4
+    xcrun simctl launch "$UDID" com.openai.chat >/dev/null || exit 1
+    pid_after=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
+    [[ -n "$pid_before" && "$pid_before" == "$pid_after" ]] || exit 1
+  fi
   if ! pgrep -f 'ChatGPT.app/ChatGPT$' >/dev/null; then break; fi
   xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
 done

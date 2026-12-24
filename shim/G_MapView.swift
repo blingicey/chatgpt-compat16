@@ -9,6 +9,16 @@ public struct CCMKContentView<SelectionValue: Hashable, Content: CCMKContent>: V
     private let original: _DefaultMapContent
     public var body: some View { EmptyView() }
 }
+
+@MainActor private struct CCMapInput {
+    let region: Binding<MKCoordinateRegion>?
+    let modes: MapInteractionModes
+    init(_ position: Binding<CCMKCameraPosition>, _ modes: MapInteractionModes) {
+        self.region = nil
+        self.modes = []
+    }
+}
+
 extension Map {
     @MainActor @preconcurrency
     public init<S: Hashable, C: CCMKContent>(position: Binding<CCMKCameraPosition>,
@@ -16,11 +26,45 @@ extension Map {
         selection: Binding<S?>, scope: Namespace.ID?, content: () -> C)
         where Content == CCMKContentView<S, C> {
         // Do not request location access, or evaluate map-only builders.
-        let original = Map<_DefaultMapContent>(mapRect: .constant(.world),
-            interactionModes: [], showsUserLocation: false, userTrackingMode: nil)
+        let input = CCMapInput(position, interactionModes)
+        let original: Map<_DefaultMapContent>
+        if let region = input.region {
+            original = Map(coordinateRegion: region, interactionModes: input.modes,
+                           showsUserLocation: false, userTrackingMode: nil)
+        } else {
+            original = Map(mapRect: .constant(.world), interactionModes: input.modes,
+                           showsUserLocation: false, userTrackingMode: nil)
+        }
         self = unsafeBitCast(original, to: Self.self)
     }
 }
+
+#if targetEnvironment(simulator)
+// Inspect the exact inputs handed to the iOS 16 initializer. No map tiles
+// are loaded and no user location is requested.
+@MainActor @_cdecl("cc_selftest_map")
+public func cc_selftest_map() {
+    let log = CCRoundLog("map")
+    let a = MKCoordinateRegion(center: .init(latitude: 1, longitude: 2),
+                               span: .init(latitudeDelta: 3, longitudeDelta: 4))
+    let b = MKCoordinateRegion(center: .init(latitude: 5, longitude: 6),
+                               span: .init(latitudeDelta: 7, longitudeDelta: 8))
+    var position = CCMKCameraPosition.region(a)
+    let binding = Binding(get: { position }, set: { position = $0 })
+    let input = CCMapInput(binding, [.pan, .zoom])
+    log.check(input.modes == [.pan, .zoom], "modes", "pan and zoom", "flags=\(input.modes.rawValue)")
+    log.check(input.region?.wrappedValue.center.latitude == 1, "center", "initial latitude", "region=\(input.region != nil)")
+    position = .region(b)
+    log.check(input.region?.wrappedValue.span.longitudeDelta == 8, "update", "new span", "region=\(input.region != nil)")
+    input.region?.wrappedValue = a
+    log.check(position == .region(a), "writeback", "position restored", "restored=\(position == .region(a))")
+    position = .automatic
+    let automatic = CCMapInput(binding, [.zoom])
+    log.check(automatic.region == nil && automatic.modes == [.zoom], "automatic",
+              "world with zoom", "flags=\(automatic.modes.rawValue)")
+    log.done()
+}
+#endif
 
 extension ForEach where Content: CCMKContent {
     @MainActor

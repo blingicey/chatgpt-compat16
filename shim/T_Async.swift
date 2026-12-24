@@ -23,12 +23,20 @@ private final class CCGroupEvents: @unchecked Sendable {
     }
 }
 
-// The app's addTask is inlined. Use the existing iOS 16 group ABI for the
-// test submissions as well. An unresponsive sibling has its own hard timeout.
+// Exercise the SDK's inlined submission path, including its discarding flag.
+@available(iOS 17, *)
 private func ccSubmit(_ d: inout CCThrowingDiscardingTaskGroup<any Error>,
                       _ operation: @escaping @Sendable () async throws -> Void) {
-    var g = unsafeBitCast(d, to: ThrowingTaskGroup<Void, any Error>.self)
+    var g = unsafeBitCast(d, to: ThrowingDiscardingTaskGroup<any Error>.self)
     g.addTask(operation: operation)
+}
+
+// The group retains a failed child's error until the result is removed.
+private final class CCLateError: Error, @unchecked Sendable {
+    let events: CCGroupEvents
+    let id: Int
+    init(_ events: CCGroupEvents, _ id: Int) { self.events = events; self.id = id }
+    deinit { events.mark("released-\(id)") }
 }
 
 @available(iOS 18, *)
@@ -70,6 +78,39 @@ public func cc_selftest_async() {
             let ms = events.delay(key)
             log.check((0...200).contains(ms), "cancel-\(key)", "0...200 ms", "\(ms) ms")
         }
+
+        var early = 0, retainedFirst = false, rejected = false
+        do {
+            try await withThrowingDiscardingTaskGroup(returning: Void.self, isolation: nil) {
+                (d: inout CCThrowingDiscardingTaskGroup<any Error>) in
+                var sdk = unsafeBitCast(d, to: ThrowingDiscardingTaskGroup<any Error>.self)
+                sdk.addTask {
+                    do { try await Task.sleep(nanoseconds: 1_200_000_000) }
+                    catch { events.mark("cancelled") }
+                }
+                sdk.addTask { throw CCChildError.sample }
+                for _ in 0..<100 {
+                    if events.seen("cancelled") { break }
+                    try await Task.sleep(nanoseconds: 5_000_000)
+                }
+                rejected = !sdk.addTaskUnlessCancelled { events.mark("unexpected") }
+                // Allow the cancelled keep-alive child to finish before the
+                // next batch. Results must drain even across this idle gap.
+                try await Task.sleep(nanoseconds: 80_000_000)
+                for i in 0..<16 {
+                    sdk.addTask { throw CCLateError(events, i) }
+                }
+                for _ in 0..<100 {
+                    early = (0..<16).filter { events.seen("released-\($0)") }.count
+                    if early == 16 { break }
+                    try await Task.sleep(nanoseconds: 5_000_000)
+                }
+            }
+        } catch CCChildError.sample { retainedFirst = true }
+        catch {}
+        log.check(rejected && !events.seen("unexpected"), "sdkReject", "cancelled", "rejected=\(rejected)")
+        log.check(early == 16 && retainedFirst, "sdkDrain", "16 releases before body exit, original error",
+                  "released=\(early) first=\(retainedFirst)")
 
         do {
             let v = try await withThrowingDiscardingTaskGroup(returning: Int.self, isolation: nil) {
