@@ -214,6 +214,9 @@ public func cc_selftest_rowidentity() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     log.afterInitialLayout(in: window) {
                         let after = report.appearances
+                        if let list = scrolls.first(where: { $0.bounds.height == 80 }) {
+                            log.trace(ccRowIdentityProbe(list))
+                        }
                         log.check(before.count == 1 && after == before, "state", "one mount, same state",
                                   "mounts=\(before.count)->\(after.count) states=\(Set(after).count)")
                         for (name, height, y) in [("typed", 80, 288), ("innerID", 84, 224),

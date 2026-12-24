@@ -87,13 +87,16 @@ public func cc_selftest_scrollintent() {
     let log = CCRoundLog("scrollintent", afterHost: true), m = CCIntentModel()
     _ = log.host(CCIntentScreen(m: m), staged: true) { w in
         DispatchQueue.main.asyncAfter(deadline: .now()+0.85) {
+            log.afterInitialLayout(in: w) { inspect(w) }
+        }
+        @MainActor func inspect(_ w: UIWindow) {
             var lists: [UIScrollView] = []
             @MainActor func collect(_ v: UIView) {
                 if let s = v as? UIScrollView { lists.append(s); return }
                 v.subviews.forEach { collect($0) }
             }
             collect(w)
-            lists.sort { $0.bounds.height > $1.bounds.height }
+            lists.sort { $0.convert($0.bounds, to: w).minY < $1.convert($1.bounds, to: w).minY }
             guard lists.count == 4, let root = w.rootViewController else {
                 log.check(false,"views","four lists","\(lists.count)"); log.done(); return
             }
@@ -103,6 +106,7 @@ public func cc_selftest_scrollintent() {
             }
             let steps: [@MainActor () -> Void] = [
                 {
+                    log.trace("heights=\(lists.map { $0.bounds.height }) positions=\(lists.map { $0.contentOffset.y })")
                     log.check(m.selected == nil && m.position.viewID == nil && m.ids.isEmpty,
                               "quiet","no initial writes","ids=\(m.ids) position=\(String(describing:m.position.viewID))")
                     log.check(m.initial.isEmpty && m.preset == 12 && abs(b.contentOffset.y-428) < 3,
@@ -118,6 +122,7 @@ public func cc_selftest_scrollintent() {
                     ccBeginScrollTest(w,a); ccBeginScrollTest(w,b)
                     move(a, 291); move(b, 282)
                 }, {
+                    log.trace("settled heights=\(lists.map { $0.bounds.height }) y=\(lists.map { $0.contentOffset.y })")
                     // (291 + 156 - 36) / 40 -> 10. (282 + 36 + 54) / 40 -> 9.
                     log.check(m.selected == 10 && m.position.viewID(type: Int.self) == 10,
                               "bottom","10","ids=\(m.ids) position=\(String(describing:m.position.viewID)) inset=\(a.adjustedContentInset.bottom)")
@@ -152,7 +157,7 @@ public func cc_selftest_scrollintent() {
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.54) { run(i+1) }
                 }
             }
-            log.afterInitialLayout(in: w) { run(0) }
+            run(0)
         }
     }
 }

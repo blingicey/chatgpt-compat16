@@ -611,7 +611,19 @@ struct CCScrollPositionModifier: ViewModifier {
                                 if animate { withAnimation { proxy.scrollTo(key, anchor: a ?? fallback) } }
                                 else { proxy.scrollTo(key, anchor: a ?? fallback) }
                             }
-                            if let key = request.viewID { move(key) } else { move(id) }
+                            if let anchor = a ?? fallback, let rect = b.reader.listener.frame(for: id, in: s) {
+                                // The app supplied a concrete anchor and the row already
+                                // exists. Resolve both points in the same content space.
+                                let box = s.bounds.inset(by: s.adjustedContentInset)
+                                var p = s.contentOffset
+                                if s.contentSize.height > box.height {
+                                    p.y += rect.minY - box.minY + (rect.height - box.height) * anchor.y
+                                }
+                                if s.contentSize.width > box.width {
+                                    p.x += rect.minX - box.minX + (rect.width - box.width) * anchor.x
+                                }
+                                if p.x.isFinite, p.y.isFinite { hook.scroll(to: .point(p), animated: animate) }
+                            } else if let key = request.viewID { move(key) } else { move(id) }
                             b.reader.listener.afterProxyScroll()
                         } else {
                             hook.scroll(to: request.target, animated: animate)
@@ -841,6 +853,21 @@ private final class CCTargetListener {
     // another KVO event afterwards. Recheck the realised probes once; never
     // guess the visible IDs from the requested destination.
     let probes = NSHashTable<CCVisibilityView>.weakObjects()
+    @MainActor private func belongs(_ probe: CCVisibilityView, to s: UIScrollView) -> Bool {
+        var parent = probe.superview
+        while let v = parent, !(v is UIScrollView) { parent = v.superview }
+        return parent === s
+    }
+    @MainActor func frame(for key: AnyHashable, in s: UIScrollView) -> CGRect? {
+        var found: CGRect?
+        for probe in probes.allObjects where probe.window != nil && !probe.bounds.isEmpty {
+            guard probe.targetRows.contains(where: { $0.listener === self && $0.key == key }),
+                  belongs(probe, to: s) else { continue }
+            if found != nil { return nil }
+            found = probe.convert(probe.bounds, to: s)
+        }
+        return found
+    }
     // Read live frames, not the order or visibility set from a previous
     // layout. A row wholly beneath a bar cannot own the viewport anchor.
     @MainActor func key(in s: UIScrollView, at anchor: UnitPoint?) -> AnyHashable? {
@@ -854,9 +881,7 @@ private final class CCTargetListener {
         var best: (CGFloat, CGFloat, AnyHashable)?
         for probe in probes.allObjects where probe.window != nil {
             guard let row = probe.targetRows.first(where: { $0.listener === self }) else { continue }
-            var parent = probe.superview
-            while let v = parent, !(v is UIScrollView) { parent = v.superview }
-            guard parent === s else { continue }
+            guard belongs(probe, to: s) else { continue }
             let visible = probe.convert(probe.bounds, to: s).intersection(box)
             guard !visible.isEmpty else { continue }
             let lo = horizontal ? visible.minX : visible.minY
@@ -960,6 +985,26 @@ private struct CCTargetProbe: UIViewRepresentable {
     }
     static func dismantleUIView(_ view: CCVisibilityView, coordinator: ()) { view.stop() }
 }
+
+#if targetEnvironment(simulator)
+// The synthetic row-identity fixture owns the entire supplied scroll view.
+@MainActor func ccRowIdentityProbe(_ root: UIScrollView) -> String {
+    var probes = 0, typed = 0
+    var y: CGFloat = -1
+    func walk(_ v: UIView) {
+        if let p = v as? CCVisibilityView {
+            probes += 1
+            if !p.targetRows.isEmpty { typed += 1 }
+            if p.targetRows.contains(where: { $0.key == AnyHashable(9) }) {
+                y = p.convert(p.bounds, to: root).minY
+            }
+        }
+        v.subviews.forEach { walk($0) }
+    }
+    walk(root)
+    return "probes=\(probes) typed=\(typed) targetY=\(y)"
+}
+#endif
 
 private struct CCTargetRows: _VariadicView_MultiViewRoot {
     let listeners: [CCTargetConfiguration]
