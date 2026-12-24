@@ -1,14 +1,18 @@
 // Chart views of the app that cannot be built on iOS 16.
 //
-// Three SwiftUI views in ChatGPT.framework (LabeledSeriesChartView and ScatterChartView in module
-// ChatGPTADAVisualization, StockWidgetChart in ChatGPTMessageWidgets) have a Body type written with
-// parameter packs (Charts.BuilderTuple<each ...>). The Swift runtime of iOS 16 cannot decode such a type
-// name: the first time SwiftUI asks the conformance "X : View" for its Body, the runtime stops the process
-// (fatalError in swift_getAssociatedTypeWitness, "Node kind 205"). That happens whenever a message with a
-// data-analysis chart or a stock chart comes on screen.
+// Four SwiftUI views in ChatGPT.framework build a chart whose type is written with parameter packs
+// (Charts.BuilderTuple<each ...>): LabeledSeriesChartView and ScatterChartView in module
+// ChatGPTADAVisualization, StockWidgetChart in ChatGPTMessageWidgets and SiteTrafficAnalyticsChart in
+// ChatGPTSites. The Swift runtime of iOS 16 cannot decode such a type name. For the first three, the first
+// time SwiftUI asks the conformance "X : View" for its Body the runtime stops the process (fatalError in
+// swift_getAssociatedTypeWitness, "Node kind 205"); the fourth gets a null type from a lookup by name inside
+// its body. That happens whenever a message with a data-analysis chart or a stock chart comes on screen, or
+// the traffic page of a published site is opened.
+// The list is complete for this build of the app: a search from every failing lookup back through all direct
+// calls and function addresses ends at these four body getters and at no other of the 5,790 views.
 //
 // A witness table of a conformance to SwiftUI.View is created by the runtime at first use (View is a
-// resilient protocol) in ordinary writable memory. Right after launch we create the three tables and replace
+// resilient protocol) in ordinary writable memory. Right after launch we create the four tables and replace
 // three slots in each, before SwiftUI can read them:
 //   associated type Body          -> CCChartUnavailable (ChartPlaceholder.swift, an empty struct)
 //   associated conformance        -> the witness table of CCChartUnavailable : View
@@ -39,6 +43,7 @@ static const struct { const char *module, *name; } kViews[] = {
     {"ChatGPTADAVisualization", "LabeledSeriesChartView"},
     {"ChatGPTADAVisualization", "ScatterChartView"},
     {"ChatGPTMessageWidgets", "StockWidgetChart"},
+    {"ChatGPTSites", "SiteTrafficAnalyticsChart"},      // file-private: sits in an anonymous context
 };
 enum { kViewCount = sizeof kViews / sizeof *kViews };
 
@@ -118,7 +123,8 @@ static void guard_all(void) {
         if (!desc || ((uint32_t)desc[0] & 0x9f) != 17) continue;           // a non-generic struct
         const char *name = rel(&desc[2]);
         const int32_t *parent = relind(&desc[1]);
-        if (!name || !parent || ((uint32_t)parent[0] & 0x1f) != 0) continue;   // declared directly in a module
+        while (parent && ((uint32_t)parent[0] & 0x1f) == 2) parent = relind(&parent[1]);   // skip anonymous contexts
+        if (!name || !parent || ((uint32_t)parent[0] & 0x1f) != 0) continue;   // otherwise declared in a module
         const char *module = rel(&parent[2]);
         for (int k = 0; k < kViewCount; k++) {
             if (gState[k].wt || strcmp(name, kViews[k].name) || !module || strcmp(module, kViews[k].module)) continue;
@@ -136,7 +142,7 @@ __attribute__((constructor)) static void cc_chart_guard(void) {
 }
 
 #if TARGET_OS_SIMULATOR
-// CC_SELFTEST=chart: ask the Swift runtime for Body and Body : View of the three views, exactly as SwiftUI does
+// CC_SELFTEST=chart: ask the Swift runtime for Body and Body : View of the guarded views, exactly as SwiftUI does
 // when it first renders them. Without the guard the first call ends the process.
 extern MetadataResponse swift_getAssociatedTypeWitness(uintptr_t request, const void *wt, const void *type, const void *reqBase, const void *assocType);
 extern const void *swift_getAssociatedConformanceWitness(const void *wt, const void *type, const void *assocType, const void *reqBase, const void *assocConf);
