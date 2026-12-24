@@ -1,0 +1,432 @@
+"""Objective-C API gap between what the app uses (minimum OS 18) and what iOS 16 has.
+
+Subcommands
+  app <ChatGPT.app> --data data/objc_app_objc.tsv [--json x.json]
+        (offline, needs the unpacked app) static ObjC metadata of every Mach-O: selector references, methods the
+        app's own classes / categories define, imported classes, linked system libraries. The data file holds
+        no app-internal names: selectors only as FNV-1a hashes (flag d = an app class defines it), plus the
+        names of the system libraries and of the imported classes.
+  ciquery <api_all.tsv> <data.tsv>                         (CI) query file for the objc_inv tool
+  cidiff <api_all.tsv> <data.tsv> <dump new> <dump old> <outdir>
+        (CI) what the iOS 18 runtime has and iOS 16.4 lacks, for the selectors the app references
+  cand <app.json> <api_app.tsv> <rt dir> --inc shim/ObjCInventoryData.inc [--tsv x.tsv]
+        (offline) candidate table for the in-app check
+See docs/objc_gap.md for the workflow."""
+import struct, sys, os, json, re, collections
+
+# ---------------------------------------------------------------- static ObjC metadata of a Mach-O
+class MachO:
+    """arm64 Mach-O, chained fixups (pointer formats 2 / 6) or classic LC_DYLD_INFO."""
+    def __init__(self, path):
+        self.path = path; self.b = b = open(path, 'rb').read()
+        assert struct.unpack_from('<I', b, 0)[0] == 0xfeedfacf, 'thin 64-bit Mach-O expected'
+        self.segs = []; self.sects = {}; self.dylibs = []; fix = None; self.minos = self.sdk = None; dyldinfo = None
+        off = 32
+        for _ in range(self.u32(16)):
+            c, s = struct.unpack_from('<II', b, off)
+            if c == 0x19:
+                seg = b[off+8:off+24].split(b'\0')[0].decode()
+                va, vs, fo, fs = struct.unpack_from('<QQQQ', b, off+24); self.segs.append((seg, va, vs, fo, fs))
+                for i in range(self.u32(off+64)):
+                    so = off + 72 + i*80
+                    sn = b[so:so+16].split(b'\0')[0].decode()
+                    a, sz = struct.unpack_from('<QQ', b, so+32)
+                    self.sects.setdefault(sn, []).append((a, sz, self.u32(so+48), seg))
+            elif c in (0xc, 0x80000018, 0x8000001f, 0x80000023):
+                self.dylibs.append((b[off+self.u32(off+8):off+s].split(b'\0')[0].decode(), c == 0x80000018))
+            elif c == 0x32: self.minos, self.sdk = struct.unpack_from('<II', b, off+12)
+            elif c == 0x80000034: fix = struct.unpack_from('<II', b, off+8)
+            elif c in (0x22, 0x80000022): dyldinfo = struct.unpack_from('<10I', b, off+8)
+            off += s
+        self.base = min(va for seg, va, vs, fo, fs in self.segs if seg == '__TEXT')
+        self.binds = {}      # vmaddr of a pointer slot -> (import name, weak, lib ordinal)
+        self.imports = []
+        self.chained = fix is not None; self.ptrfmt = None
+        if fix: self._chained(fix[0])
+        elif dyldinfo: self._dyldinfo(dyldinfo)
+
+    def u32(self, o): return struct.unpack_from('<I', self.b, o)[0]
+    def u64(self, o): return struct.unpack_from('<Q', self.b, o)[0]
+    def v2o(self, va):
+        for seg, v, vs, fo, fs in self.segs:
+            if v <= va < v + fs: return fo + va - v
+        return None
+    def cstr(self, va):
+        o = self.v2o(va)
+        if o is None: return None
+        return self.b[o:self.b.index(b'\0', o)].decode('utf8', 'replace')
+    def ptr(self, va):
+        """pointer stored at vmaddr va -> ('bind', name) | ('ptr', target vmaddr) | None"""
+        if va in self.binds: return ('bind', self.binds[va][0])
+        o = self.v2o(va)
+        if o is None: return None
+        raw = self.u64(o)
+        if raw == 0: return None
+        if self.chained:
+            t = raw & 0xfffffffff
+            if self.ptrfmt == 6: t += self.base
+            return ('ptr', t)
+        return ('ptr', raw & 0x0000ffffffffffff)
+    def tgt(self, va):
+        p = self.ptr(va); return p[1] if p and p[0] == 'ptr' else None
+
+    def _chained(self, fo):
+        b = self.b
+        _, starts_off, imp_off, sym_off, imp_cnt, imp_fmt, _ = struct.unpack_from('<IIIIIII', b, fo)
+        names = []
+        for i in range(imp_cnt):
+            if imp_fmt == 1:
+                v = self.u32(fo + imp_off + i*4); lib = v & 0xff; weak = (v >> 8) & 1; no = v >> 9
+            elif imp_fmt == 2:
+                v = self.u32(fo + imp_off + i*8); lib = v & 0xff; weak = (v >> 8) & 1; no = v >> 9
+            else:
+                v = self.u64(fo + imp_off + i*16); lib = v & 0xffff; weak = (v >> 16) & 1; no = v >> 32
+            names.append((b[fo+sym_off+no:b.index(b'\0', fo+sym_off+no)].decode('utf8', 'replace'), weak, lib))
+        self.imports = names
+        for si in range(self.u32(fo + starts_off)):
+            so = self.u32(fo + starts_off + 4 + si*4)
+            if not so: continue
+            base = fo + starts_off + so
+            _, page_size, pfmt = struct.unpack_from('<IHH', b, base)
+            seg_off = self.u64(base+8); pc = struct.unpack_from('<H', b, base+20)[0]
+            self.ptrfmt = pfmt
+            segva = next(s[1] for s in self.segs if s[3] == seg_off and s[4])
+            for p in range(pc):
+                ps = struct.unpack_from('<H', b, base+22+p*2)[0]
+                if ps == 0xffff: continue
+                o = seg_off + p*page_size + ps
+                while True:
+                    raw = self.u64(o)
+                    if raw >> 63: self.binds[segva + (o - seg_off)] = names[raw & 0xffffff]
+                    nxt = (raw >> 51) & 0xfff
+                    if not nxt: break
+                    o += nxt * 4
+
+    def _dyldinfo(self, di):
+        b = self.b
+        _, _, bind_off, bind_sz, _, _, lazy_off, lazy_sz, _, _ = di
+        def uleb(o):
+            r = sh = 0
+            while True:
+                x = b[o]; o += 1; r |= (x & 0x7f) << sh; sh += 7
+                if not x & 0x80: return r, o
+        for start, size, lazy in ((bind_off, bind_sz, False), (lazy_off, lazy_sz, True)):
+            o = start; end = start + size; seg = 0; addr = 0; name = None; weak = 0; lib = 0
+            def bind(): self.binds[self.segs[seg][1] + addr] = (name, weak, lib)
+            while o < end:
+                op = b[o] & 0xf0; imm = b[o] & 0x0f; o += 1
+                if op == 0x00:
+                    if not lazy: break
+                elif op == 0x10: lib = imm
+                elif op == 0x20: lib, o = uleb(o)
+                elif op == 0x30: lib = imm - 16 if imm else 0
+                elif op == 0x40:
+                    e = b.index(b'\0', o); name = b[o:e].decode('utf8', 'replace'); weak = imm & 1; o = e + 1
+                elif op == 0x60: _, o = uleb(o)
+                elif op == 0x70: seg = imm; addr, o = uleb(o)
+                elif op == 0x80: v, o = uleb(o); addr = (addr + v) & 0xffffffffffffffff
+                elif op == 0x90: bind(); addr += 8
+                elif op == 0xa0: bind(); v, o = uleb(o); addr = (addr + 8 + v) & 0xffffffffffffffff
+                elif op == 0xb0: bind(); addr += 8 + imm*8
+                elif op == 0xc0:
+                    cnt, o = uleb(o); skip, o = uleb(o)
+                    for _ in range(cnt): bind(); addr += 8 + skip
+                elif op == 0xd0: break
+        self.imports = sorted(set(self.binds.values()))
+
+    def sect_ptrs(self, name):
+        for a, sz, fo, seg in self.sects.get(name, []):
+            for va in range(a, a + sz, 8): yield va
+    def selrefs(self):
+        """{selector: vmaddr of its __objc_selrefs slot}"""
+        out = {}
+        for va in self.sect_ptrs('__objc_selrefs'):
+            t = self.tgt(va)
+            if t: out[self.cstr(t)] = va
+        return out
+    def method_list(self, va):
+        if not va: return []
+        o = self.v2o(va)
+        if o is None: return []
+        ent, cnt = struct.unpack_from('<II', self.b, o); out = []
+        size = ent & 0xffff
+        if ent & 0x80000000:                                   # relative method list
+            for i in range(cnt):
+                e = va + 8 + i*12
+                n, t, _ = struct.unpack_from('<iii', self.b, o + 8 + i*12)
+                if ent & 0x40000000: sel = self.cstr(e + n)
+                else:
+                    s = self.tgt(e + n); sel = self.cstr(s) if s else None
+                out.append((sel, self.cstr(e + 4 + t)))
+        else:
+            for i in range(cnt):
+                e = va + 8 + i*size
+                s = self.tgt(e); t = self.tgt(e + 8)
+                out.append((self.cstr(s) if s else None, self.cstr(t) if t else None))
+        return out
+    def proto_list(self, va):
+        if not va: return []
+        o = self.v2o(va); out = []
+        for i in range(self.u64(o)):
+            p = self.tgt(va + 8 + i*8)
+            if p:
+                n = self.tgt(p + 8); out.append(self.cstr(n) if n else '?')
+        return out
+    def class_ro(self, cls):
+        d = self.tgt(cls + 32)
+        return (d & ~7) if d else None
+    def class_name(self, cls):
+        ro = self.class_ro(cls); n = self.tgt(ro + 24) if ro else None
+        return self.cstr(n) if n else hex(cls)
+    def class_info(self, cls):
+        ro = self.class_ro(cls)
+        if ro is None: return None
+        sup = self.ptr(cls + 8)
+        supn = None if not sup else ('import', sup[1]) if sup[0] == 'bind' else ('local', self.class_name(sup[1]))
+        meths = [('-', s, t) for s, t in self.method_list(self.tgt(ro + 32))]
+        meta = self.ptr(cls)
+        if meta and meta[0] == 'ptr':
+            mro = self.class_ro(meta[1])
+            if mro: meths += [('+', s, t) for s, t in self.method_list(self.tgt(mro + 32))]
+        return dict(name=self.class_name(cls), super=supn, methods=meths, protocols=self.proto_list(self.tgt(ro + 40)),
+                    swift=bool(self.tgt(cls + 32) & 3))
+    def classes(self):
+        for va in list(self.sect_ptrs('__objc_classlist')):
+            c = self.tgt(va)
+            if c:
+                i = self.class_info(c)
+                if i: yield i
+    def categories(self):
+        for va in list(self.sect_ptrs('__objc_catlist')):
+            c = self.tgt(va)
+            if not c: continue
+            n = self.tgt(c); cls = self.ptr(c + 8)
+            cn = None if not cls else ('import', cls[1]) if cls[0] == 'bind' else ('local', self.class_name(cls[1]))
+            meths = [('-', s, t) for s, t in self.method_list(self.tgt(c + 16))] + [('+', s, t) for s, t in self.method_list(self.tgt(c + 24))]
+            yield dict(name=self.cstr(n) if n else '?', cls=cn, methods=meths, protocols=self.proto_list(self.tgt(c + 32)))
+    def protocols(self):
+        for va in list(self.sect_ptrs('__objc_protolist')):
+            p = self.tgt(va)
+            if not p: continue
+            n = self.tgt(p + 8); ms = []
+            for k, o in (('-', 24), ('+', 32), ('-?', 40), ('+?', 48)):
+                ms += [(k, s, t) for s, t in self.method_list(self.tgt(p + o))]
+            yield dict(name=self.cstr(n) if n else '?', protocols=self.proto_list(self.tgt(p + 16)), methods=ms)
+    def class_imports(self):
+        """{class: weak} for every _OBJC_CLASS_$_ import (weak only if every import of it is weak)"""
+        out = {}
+        for n, w, lib in self.imports:
+            if n.startswith('_OBJC_CLASS_$_'): out[n[14:]] = bool(w) and out.get(n[14:], True)
+        return out
+
+BINS = collections.OrderedDict([
+    ('MAIN', 'ChatGPT'), ('CGF', 'Frameworks/ChatGPT.framework/ChatGPT'), ('XPLAT', 'Frameworks/OpenAIXPlat.framework/OpenAIXPlat'),
+    ('EXP', 'Frameworks/ExperianIDVerifySDK.framework/ExperianIDVerifySDK'),
+    ('FIN', 'Frameworks/ChatGPTFinanceExperianImplementation.framework/ChatGPTFinanceExperianImplementation'),
+    ('LinkKit', 'Frameworks/LinkKit.framework/LinkKit'), ('LiveKitWebRTC', 'Frameworks/LiveKitWebRTC.framework/LiveKitWebRTC'),
+    ('Lottie', 'Frameworks/Lottie.framework/Lottie')])
+
+def fnv(s):
+    h = 0xcbf29ce484222325
+    for c in s.encode('utf8'): h = ((h ^ c) * 0x100000001b3) & 0xffffffffffffffff
+    return h
+
+def cmd_app(argv):
+    app = argv[0]; data = argv[argv.index('--data') + 1]
+    js = argv[argv.index('--json') + 1] if '--json' in argv else None
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = {}; refs = collections.defaultdict(set); defined = set(); libs = collections.defaultdict(set); klass = {}
+    for k, rel in BINS.items():
+        m = MachO(os.path.join(app, rel))
+        cl = list(m.classes()); ca = list(m.categories()); pr = list(m.protocols()); sr = m.selrefs()
+        out[k] = dict(minos=m.minos, sdk=m.sdk, selrefs=sr, classes=cl, categories=ca, protocols=pr,
+                      class_imports=m.class_imports(), dylibs=m.dylibs)
+        for s in sr: refs[s].add(k)
+        for c in cl + ca:
+            for _, s, _ in c['methods']: defined.add(s)
+        for p, weak in m.dylibs:
+            if p.startswith(('/System/', '/usr/lib/')): libs[p].add(k)
+        for c, w in m.class_imports().items():
+            klass.setdefault(c, {})[k] = 'W' if w else 'S'
+        print(k, 'minos %x' % (m.minos or 0), 'selrefs', len(sr), 'classes', len(cl), 'categories', len(ca), file=sys.stderr)
+    local = {c['name'] for v in out.values() for c in v['classes']}
+    # classes the build could not find on iOS 16 (data/genuine_*.tsv): ask the runtime for their details
+    detail = set()
+    for f in sorted(os.listdir(os.path.join(here, '..', 'data'))):
+        if f.startswith('genuine_'):
+            for l in open(os.path.join(here, '..', 'data', f), encoding='utf-8-sig'):
+                mm = re.search(r'_OBJC_CLASS_\$_(\w+)', l)
+                if mm: detail.add(mm.group(1))
+    with open(data, 'w', encoding='utf8', newline='\n') as f:
+        f.write('# generated by tools/objc_gap.py app (static ObjC metadata of the app; selectors as FNV-1a 64 hashes)\n')
+        f.write('# L system library <TAB> binaries | K imported class <TAB> S strong / W weak per binary | X class: detail wanted\n')
+        f.write('# H selector hash <TAB> d = also defined by an app class or category, - = only referenced\n')
+        for p in sorted(libs): f.write('L\t%s\t%s\n' % (p, ','.join(sorted(libs[p]))))
+        for c in sorted(klass):
+            if c in local: continue
+            f.write('K\t%s\t%s\n' % (c, ','.join('%s:%s' % kv for kv in sorted(klass[c].items()))))
+        for c in sorted(detail): f.write('X\t%s\n' % c)
+        for s in sorted(refs, key=fnv): f.write('H\t%016x\t%s\n' % (fnv(s), 'd' if s in defined else '-'))
+    print('selrefs', len(refs), 'app-defined', sum(1 for s in refs if s in defined), 'system libs', len(libs),
+          'imported classes', sum(1 for c in klass if c not in local), 'detail', len(detail), file=sys.stderr)
+    if js:
+        json.dump(dict(bins=out, refs={s: sorted(v) for s, v in refs.items()}, defined=sorted(defined)), open(js, 'w'))
+
+# ---------------------------------------------------------------- CI side
+def read_data(path):
+    libs = []; klass = {}; detail = []; hashes = {}
+    for l in open(path, encoding='utf8'):
+        f = l.rstrip('\n').split('\t')
+        if f[0] == 'L': libs.append(f[1])
+        elif f[0] == 'K': klass[f[1]] = f[2]
+        elif f[0] == 'X': detail.append(f[1])
+        elif f[0] == 'H': hashes[int(f[1], 16)] = f[2]
+    return libs, klass, detail, hashes
+
+def read_api(path):
+    """-> members [(kind, ver, vsrc, ckind, container, category, selector, type, flags)], classes {name: (super, ver, [protos])},
+          adopts {class: set(protos)}, protos {name: (ver, [parents])}"""
+    M = []; I = {}; A = collections.defaultdict(set); P = {}
+    op = __import__('gzip').open if path.endswith('.gz') else open
+    for l in op(path, 'rt', encoding='utf8'):
+        f = l.rstrip('\n').split('\t')
+        if f[0] == 'M': M.append(tuple(f[1:10]))
+        elif f[0] == 'I':
+            I[f[1]] = (f[2], f[3], [x for x in f[4].split(',') if x]); A[f[1]].update(x for x in f[4].split(',') if x)
+        elif f[0] == 'A': A[f[1]].update(x for x in f[4].split(',') if x)
+        elif f[0] == 'P': P[f[1]] = (f[2], [x for x in f[3].split(',') if x])
+    return M, I, A, P
+
+def cmd_ciquery(argv):
+    M, I, A, P = read_api(argv[0]); libs, klass, detail, hashes = read_data(argv[1])
+    w = sys.stdout.write
+    for p in libs:
+        if p.startswith('/System/Library/Frameworks/') or p.startswith('/System/Library/PrivateFrameworks/'): w('L\t%s\n' % p)
+    for h in sorted(hashes): w('H\t%016x\n' % h)
+    q = set()
+    for kind, ver, vsrc, ckind, cont, cat, sel, typ, fl in M:
+        if ckind in ('I', 'C') and fnv(sel) in hashes: q.add((cont, kind, sel))
+    for c, k, s in sorted(q): w('Q\t%s\t%s\t%s\n' % (c, k, s))
+    for c in sorted(klass): w('K\t%s\n' % c)
+    for c in detail: w('D\t%s\n' % c)
+    sys.stderr.write('query: %d libs, %d hashes, %d member queries, %d classes, %d details\n' % (len(libs), len(hashes), len(q), len(klass), len(detail)))
+
+def read_dump(path):
+    d = dict(C={}, A=collections.defaultdict(set), M=collections.defaultdict(dict), R={}, K={}, D=[], V='', L=[], Z='')
+    for l in open(path, encoding='utf8', errors='replace'):
+        f = l.rstrip('\n').split('\t')
+        t = f[0]
+        if t == 'C' and len(f) >= 4: d['C'][f[1]] = (f[2], f[3])
+        elif t == 'A' and len(f) >= 3: d['A'][f[1]].update(f[2].split(','))
+        elif t == 'M' and len(f) >= 5: d['M'][(f[2], f[3])][f[1]] = f[4]
+        elif t == 'R' and len(f) >= 8: d['R'][(f[1], f[2], f[3])] = (f[4] == '1', f[5] == '1', f[6], f[7])
+        elif t == 'K' and len(f) >= 5: d['K'][f[1]] = (f[2] == '1', f[3], f[4])
+        elif t.startswith('D'): d['D'].append(l)
+        elif t == 'V': d['V'] = f[1]
+        elif t == 'L': d['L'].append((f[1], f[2]))
+        elif t == 'Z': d['Z'] = l.strip()
+    return d
+
+def cmd_cidiff(argv):
+    M, I, A, P = read_api(argv[0]); libs, klass, detail, hashes = read_data(argv[1])
+    new, old = read_dump(argv[2]), read_dump(argv[3]); outdir = argv[4]
+    os.makedirs(outdir, exist_ok=True)
+    C18, C16 = new['C'], old['C']
+    def chain(C, c):
+        seen = []
+        while c and c in C and c not in seen:
+            seen.append(c); c = C[c][0]
+        return seen
+    root_inst = lambda d, sel: any(r in d['M'].get(('-', sel), {}) for r in ('NSObject', 'NSProxy'))
+    def responds(d, C, c, kind, sel):
+        impl = d['M'].get((kind, sel), {})
+        for x in chain(C, c):
+            if x in impl: return x
+        if kind == '+' and root_inst(d, sel): return 'NSObject(-)'
+        return None
+    kids = collections.defaultdict(list)
+    for c, (s, _) in C18.items(): kids[s].append(c)
+    hdr = collections.defaultdict(list)       # (class, kind, sel) -> [(ver, vsrc, ckind, category, flags)]
+    pm = collections.defaultdict(list)        # (kind, sel) -> [(protocol, ver)]
+    for kind, ver, vsrc, ckind, cont, cat, sel, typ, fl in M:
+        if ckind == 'P': pm[(kind, sel)].append((cont, ver))
+        else: hdr[(cont, kind, sel)].append((ver, vsrc, ckind, cat, fl))
+    def proto_closure(ps):
+        out = set(); todo = list(ps)
+        while todo:
+            p = todo.pop()
+            if p in out: continue
+            out.add(p); todo += P.get(p, ('', []))[1]
+        return out
+    def conforms18(c):
+        ps = set()
+        for x in chain(C18, c): ps |= new['A'].get(x, set()) | A.get(x, set())
+        return proto_closure(ps)
+    rows = {}
+    for (kind, sel), impl in new['M'].items():
+        for c, types in impl.items():
+            if c in C16:
+                if not responds(old, C16, c, kind, sel): rows[(c, kind, sel)] = (types, '')
+            else:                                   # class new in iOS 18: its subclasses that iOS 16 has
+                todo = list(kids.get(c, []))
+                while todo:
+                    x = todo.pop()
+                    if x in C16:
+                        if not responds(old, C16, x, kind, sel) and responds(new, C18, x, kind, sel) == c: rows.setdefault((x, kind, sel), (types, c))
+                    else: todo += kids.get(x, [])
+    # keep the topmost class only
+    keep = {}
+    for (c, kind, sel), v in rows.items():
+        if any((a, kind, sel) in rows for a in chain(C16, c)[1:]): continue
+        keep[(c, kind, sel)] = v
+    with open(os.path.join(outdir, 'rt_gained.tsv'), 'w', encoding='utf8', newline='\n') as f:
+        f.write('# methods that exist on %s and not on %s, on classes both have (selectors the app references)\n' % (new['V'], old['V']))
+        f.write('# class\tkind\tselector\ttypes(new)\tvia new superclass\tpublic class\theader availability\tpublic protocols declaring it\timage\tapp defines selector\n')
+        for (c, kind, sel), (types, via) in sorted(keep.items()):
+            h = ';'.join('%s/%s/%s%s%s' % (v, s, ck, ':' + cat if cat else '', '/' + fl if fl else '') for v, s, ck, cat, fl in hdr.get((c, kind, sel), []))
+            conf = conforms18(c)
+            pr = ';'.join('%s/%s' % (p, v) for p, v in pm.get((kind, sel), []) if p in conf)
+            f.write('\t'.join([c, kind, sel, types, via, '1' if c in I else '0', h, pr, C18[c][1], hashes.get(fnv(sel), '?')]) + '\n')
+    # header-declared members: declared for a class that iOS 16.4 has, not answered there
+    with open(os.path.join(outdir, 'hdr_gap.tsv'), 'w', encoding='utf8', newline='\n') as f, \
+         open(os.path.join(outdir, 'hdr_noclass.tsv'), 'w', encoding='utf8', newline='\n') as g:
+        f.write('# header-declared members (selector referenced by the app) that the class does not answer on %s\n' % old['V'])
+        f.write('# class\tkind\tselector\theader availability\tanswers on new\towner on new\ttypes on new\n')
+        nocls = collections.defaultdict(set)
+        for (c, kind, sel), (ex, resp, owner, types) in sorted(old['R'].items()):
+            nx, nresp, nowner, ntypes = new['R'].get((c, kind, sel), (False, False, '', ''))
+            h = ';'.join('%s/%s/%s%s%s' % (v, s, ck, ':' + cat if cat else '', '/' + fl if fl else '') for v, s, ck, cat, fl in hdr.get((c, kind, sel), []))
+            if not ex: nocls[(c, nx)].add(kind + sel); continue
+            if not resp: f.write('\t'.join([c, kind, sel, h, '1' if nresp else '0', nowner, ntypes]) + '\n')
+        g.write('# classes with header-declared members the app references by selector, missing on %s\n# class\ton new\tclass availability\tmembers\n' % old['V'])
+        for (c, nx), ms in sorted(nocls.items()): g.write('%s\t%d\t%s\t%s\n' % (c, nx, I.get(c, ('', '-'))[1], ' '.join(sorted(ms)[:40])))
+    with open(os.path.join(outdir, 'classes.tsv'), 'w', encoding='utf8', newline='\n') as f:
+        f.write('# classes the app imports\n# class\timport per binary\ton new\ton old\tsuper(new)\timage(new)\theader availability\n')
+        for c in sorted(klass):
+            n = new['K'].get(c, (False, '', '')); o = old['K'].get(c, (False, '', ''))
+            f.write('\t'.join([c, klass[c], '1' if n[0] else '0', '1' if o[0] else '0', n[1], n[2], I.get(c, ('', '?'))[1]]) + '\n')
+    open(os.path.join(outdir, 'detail_new.txt'), 'w', encoding='utf8', newline='\n').write(''.join(new['D']))
+    open(os.path.join(outdir, 'detail_old.txt'), 'w', encoding='utf8', newline='\n').write(''.join(old['D']))
+    # header rows the app can reach: selector referenced by the app, or introduced in 16.0+
+    with __import__('gzip').open(os.path.join(outdir, 'api_app.tsv.gz'), 'wt', encoding='utf8', newline='\n') as f:
+        for l in (__import__('gzip').open if argv[0].endswith('.gz') else open)(argv[0], 'rt', encoding='utf8'):
+            t = l.split('\t')
+            if t[0] == 'M':
+                v = t[2]
+                if fnv(t[7]) in hashes or (v != '-' and float(v) >= 16.0): f.write(l)
+            elif t[0] == 'Y':
+                if t[1] != '-' and float(t[1]) >= 16.0: f.write(l)
+            else: f.write(l)
+    with open(os.path.join(outdir, 'summary.txt'), 'w', encoding='utf8', newline='\n') as f:
+        f.write('new: %s  %s\nold: %s  %s\n' % (new['V'], new['Z'], old['V'], old['Z']))
+        f.write('libraries not loadable: new %s | old %s\n' % ([os.path.basename(p) for p, ok in new['L'] if ok != '1'], [os.path.basename(p) for p, ok in old['L'] if ok != '1']))
+        f.write('classes: new %d old %d common %d\n' % (len(C18), len(C16), len(set(C18) & set(C16))))
+        f.write('runtime-gained methods on common classes (topmost): %d, on public classes: %d\n' % (len(keep), sum(1 for k in keep if k[0] in I)))
+        f.write('imported classes missing on old: %s\n' % ' '.join(sorted(c for c in klass if c in old['K'] and not old['K'][c][0])))
+        f.write('imported classes missing on new: %s\n' % ' '.join(sorted(c for c in klass if c in new['K'] and not new['K'][c][0])))
+    sys.stdout.write(open(os.path.join(outdir, 'summary.txt'), encoding='utf8').read())
+
+if __name__ == '__main__':
+    cmds = {'app': cmd_app, 'ciquery': cmd_ciquery, 'cidiff': cmd_cidiff}
+    if len(sys.argv) < 2 or sys.argv[1] not in cmds: sys.exit(__doc__)
+    cmds[sys.argv[1]](sys.argv[2:])
