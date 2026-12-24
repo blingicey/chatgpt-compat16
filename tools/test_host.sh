@@ -118,10 +118,12 @@ for mode in env('OBSTEST'):
         bad += int(not ok)
         print('PASS' if ok else 'FAIL', 'observation', mode)
 if env('OBJC_INV') == '1':
-    inv, smoke = read('objc_gap.txt'), read('objc_smoke.txt')
+    inv, smoke, verification = read('objc_gap.txt'), read('objc_smoke.txt'), read('objc_verify.txt')
     ok = bool(re.search(r'unresolved pairs: \d+ of [1-9]\d* mandatory', inv)
               and 'STRONG-MISSING=0' in inv and 'PASS ' in smoke
-              and 'FAIL ' not in smoke and 'EXCEPTION' not in smoke)
+              and 'FAIL ' not in smoke and 'EXCEPTION' not in smoke
+              and re.search(r'unreviewed gaps=0$', verification, re.M)
+              and re.search(r'inventory or ABI errors=0$', verification, re.M))
     bad += int(not ok)
     print('PASS' if ok else 'FAIL', 'inventory completion and smoke. Review objc_verify.txt separately.')
 sys.exit(bool(bad))

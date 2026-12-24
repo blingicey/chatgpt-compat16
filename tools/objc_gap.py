@@ -641,6 +641,30 @@ def cmd_unmatched(argv):
     for call in public_calls: print('SDK direct ' + call)
 
 
+# Exact receiver/selector exceptions reviewed in docs/objc_gap.md. This does not
+# change the inventory or the verifier's strict nonzero exit for any missing API.
+# A missing receiver, changed import or newly absent method still needs review.
+REVIEWED_MISSING_METHODS = {
+    (owner, '-', name)
+    for owner, names in {
+        'ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest': 'setExcludedCredentials:',
+        'AVContentKey': 'revoke',
+        'CKSyncEngine': 'state',
+        'CKSyncEngineConfiguration': 'delegate setDelegate:',
+        'GCController': 'input',
+        'GCGearShifterElement': 'sources',
+        'GCSteeringWheelElement': 'sources',
+        'MTLCompileOptions': 'maxTotalThreadsPerThreadgroup',
+        'MTLComputePipelineDescriptor': 'shaderValidation',
+        'MTLMeshRenderPipelineDescriptor': 'shaderValidation',
+        'MTLRenderPipelineDescriptor': 'shaderValidation',
+        'MTLTileRenderPipelineDescriptor': 'shaderValidation',
+        'NSURLProtocol': 'task',
+        'PKDisbursementRequest': 'merchantIdentifier setMerchantCapabilities: setMerchantIdentifier: setSupportedNetworks: supportedNetworks',
+    }.items() for name in names.split()
+}
+
+
 def cmd_verify(argv):
     """Cross-check compiled simulator coverage, including the ABI of replacement methods."""
     manifest, folder = argv
@@ -649,11 +673,18 @@ def cmd_verify(argv):
     for line in open(manifest, encoding='utf8'):
         if line.startswith('#'): continue
         f = line.rstrip('\n').split('\t')
-        if f[0] == 'K': classes[f[1]] = f[3]
-        else: expected[tuple(f[1:4])] = (f[0], f[7])
+        if f[0] == 'K':
+            if len(f) != 8 or f[3] not in ('S', 'W') or f[1] in classes:
+                raise ValueError('invalid inventory class entry')
+            classes[f[1]] = f[3]
+        else:
+            if len(f) != 9 or f[0] not in ('M', 'W', 'I') or tuple(f[1:4]) in expected:
+                raise ValueError('invalid inventory method entry')
+            expected[tuple(f[1:4])] = (f[0], f[7])
     if not expected or not classes: raise ValueError('empty inventory manifest')
     seen, seen_classes, issues, gaps = set(), set(), [], []
     hits = collections.Counter()
+    compared = reviewed = 0
     # Compact strings on class_addMethod omit byte offsets, while method_getTypeEncoding returns
     # both compact and offset-bearing forms. Keep digits inside array and struct encodings.
     def compact(types):
@@ -664,12 +695,18 @@ def cmd_verify(argv):
         return ''.join(out)
 
     for line in open(os.path.join(folder, 'objc_gap.txt'), encoding='utf8'):
+        if line.startswith('# ERROR'): issues.append('inventory reported an error')
         if line.startswith('#'): continue
         f = line.rstrip('\n').split('\t')
+        if len(f) < 2:
+            issues.append('incomplete record')
+            continue
         status, name = f[0:2]
         if status.startswith('CLASS-'):
-            if name not in classes or name in seen_classes or classes[name] != f[5]:
+            if (len(f) != 8 or name not in classes or name in seen_classes or classes[name] != f[5]
+                    or status not in ('CLASS-MISSING', 'CLASS-SYS', 'CLASS-FILL')):
                 issues.append('unexpected class record: ' + name)
+                continue
             seen_classes.add(name)
             if status == 'CLASS-MISSING' and f[5] == 'S':
                 issues.append('missing strong class: ' + name)
@@ -687,13 +724,18 @@ def cmd_verify(argv):
         label = '%s[%s %s]' % (f[2], name, f[3])
         if status not in ('SYS', 'FILL', 'DYN'):
             gaps.append(status + ' ' + label)
-        elif status == 'FILL' and abi and compact(f[7]) != compact(abi):
-            issues.append('encoding mismatch: %s expected=%s got=%s' % (label, abi, f[7]))
+            if status == 'GAP' and key in REVIEWED_MISSING_METHODS: reviewed += 1
+        elif status == 'FILL' and abi:
+            compared += 1
+            if compact(f[7]) != compact(abi):
+                issues.append('encoding mismatch: %s expected=%s got=%s' % (label, abi, f[7]))
     for key in sorted(set(expected) - seen): issues.append('method not checked: ' + str(key))
     for name in sorted(set(classes) - seen_classes): issues.append('class not checked: ' + name)
     print('checked %d/%d pairs, %d/%d classes, mandatory statuses %s' % (
         len(seen), len(expected), len(seen_classes), len(classes), dict(hits)))
     for msg in gaps + issues: print(msg)
+    print('compared replacement encodings=%d/%d reviewed gaps=%d unreviewed gaps=%d' % (
+        compared, hits['FILL'], reviewed, len(gaps) - reviewed))
     print('mandatory gaps=%d inventory or ABI errors=%d' % (len(gaps), len(issues)))
     if gaps or issues: raise SystemExit(1)
 
