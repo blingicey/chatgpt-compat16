@@ -289,6 +289,10 @@ static void cc_fake_devicecheck(void) {
 __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
     if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_FAKE_DC") && atoi(getenv("CC_FAKE_DC"))) cc_fake_devicecheck();
+    if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_OBSTEST")) {      // Observation bridge self-test (shim/ObsDyn.swift)
+        extern void cc_obs_selftest(const char *);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ cc_obs_selftest(getenv("CC_OBSTEST")); });
+    }
     if (getenv("SIMULATOR_DEVICE_NAME")) {
         double d = getenv("CC_DUMP_AT") ? atof(getenv("CC_DUMP_AT")) : 15;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ cc_dump_ui(); });

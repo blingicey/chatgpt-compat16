@@ -37,6 +37,18 @@ static ag_attr (*ag_current)(void);
 static ag_weak (*ag_make_weak)(ag_attr);
 static ag_attr (*ag_weak_get)(ag_weak);
 static void (*ag_invalidate)(ag_attr);
+// DynamicBody forcing (see force_body)
+typedef struct { const void *type; void *body; } ag_info_t;          // AGAttributeInfo
+typedef struct { const void *value; long changed; } ag_value_t;      // AGValue {const void *, bool}
+static ag_info_t (*ag_get_info)(ag_attr);                            // AGGraphGetAttributeInfo
+static ag_attr (*ag_create_indirect)(ag_attr);                       // AGGraphCreateIndirectAttribute
+static void (*ag_set_indirect)(ag_attr, ag_attr);                    // AGGraphSetIndirectAttribute
+static void *(*ag_attr_subgraph)(ag_attr);                           // AGGraphGetAttributeSubgraph
+static void *(*ag_sub_current)(void);                                // AGSubgraphGetCurrent
+static void (*ag_sub_set_current)(void *);                           // AGSubgraphSetCurrent
+static ag_value_t (*ag_get_value)(ag_attr, uint32_t, const void *);  // AGGraphGetValue
+static int dyn_mode;                          // 0 = plain invalidation, 1 = retarget an indirect container
+void _cc_obs_set_dyn_mode(int m) { dyn_mode = m; }
 static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the thread's update pointer, tags a live one "cleared"
 static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
@@ -47,6 +59,20 @@ static int ag_resolve(void) {
     ag_make_weak = (ag_weak (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGCreateWeakAttribute");
     ag_weak_get = (ag_attr (*)(ag_weak))dlsym(RTLD_DEFAULT, "AGWeakAttributeGetAttribute");
     ag_invalidate = (void (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphInvalidateValue");
+    ag_get_info = (ag_info_t (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphGetAttributeInfo");
+    ag_create_indirect = (ag_attr (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphCreateIndirectAttribute");
+    ag_set_indirect = (void (*)(ag_attr, ag_attr))dlsym(RTLD_DEFAULT, "AGGraphSetIndirectAttribute");
+    ag_attr_subgraph = (void *(*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphGetAttributeSubgraph");
+    ag_sub_current = (void *(*)(void))dlsym(RTLD_DEFAULT, "AGSubgraphGetCurrent");
+    ag_sub_set_current = (void (*)(void *))dlsym(RTLD_DEFAULT, "AGSubgraphSetCurrent");
+    ag_get_value = (ag_value_t (*)(ag_attr, uint32_t, const void *))dlsym(RTLD_DEFAULT, "AGGraphGetValue");
+    if (getenv("CC_OBS_DYN")) dyn_mode = atoi(getenv("CC_OBS_DYN"));
+    if (getenv("SIMULATOR_DEVICE_NAME"))
+        fprintf(stderr, "[GPTCompat16][obs] AG: info=%d indirect=%d setind=%d subgraph=%d cur=%d setcur=%d getvalue=%d wasmod=%d addinput=%d mutate=%d setdep=%d update=%d dyn_mode=%d\n",
+                !!ag_get_info, !!ag_create_indirect, !!ag_set_indirect, !!ag_attr_subgraph, !!ag_sub_current, !!ag_sub_set_current,
+                !!ag_get_value, !!dlsym(RTLD_DEFAULT, "AGGraphCurrentAttributeWasModified"), !!dlsym(RTLD_DEFAULT, "AGGraphAddInput"),
+                !!dlsym(RTLD_DEFAULT, "AGGraphMutateAttribute"), !!dlsym(RTLD_DEFAULT, "AGGraphSetIndirectDependency"),
+                !!dlsym(RTLD_DEFAULT, "AGGraphUpdateValue"), dyn_mode);
     ag_clear_update = (const void *(*)(void))dlsym(RTLD_DEFAULT, "AGGraphClearUpdate");
     ag_set_update = (void (*)(const void *))dlsym(RTLD_DEFAULT, "AGGraphSetUpdate");
     if (getenv("CC_OBS_UNMASK") && !atoi(getenv("CC_OBS_UNMASK"))) ag_clear_update = NULL;   // kill switch
@@ -265,6 +291,57 @@ static void request_render(void) {
     });
 }
 
+// iOS 16 SwiftUI re-evaluates a view's `body` only when the DynamicBody rule sees its container (the view value)
+// or one of its dynamic properties change; a bare AGGraphInvalidateValue runs the rule and stops there. The
+// rule reads the container through one Attribute<Container> field. We point that field at an indirect
+// attribute of the same value and retarget the indirect (between the real container and a second indirect of
+// it) whenever an observed property changes: AttributeGraph then reports the container as changed and the
+// body runs, with the view's identity and state untouched.
+struct dynrec { struct dynrec *next; ag_weak owner; ag_attr orig, ind, alt; int flip; };
+#define DNB 1024
+static struct dynrec *dynb[DNB];
+static unsigned long stat_dyn_new, stat_dyn_flip, stat_dyn_log;
+static long (*dyn_off_fn)(const void *);      // GPTCompat16: cc_dynbody_container_offset(rule metadata), -1 = not a DynamicBody
+static struct dynrec *dyn_get(ag_weak w) {
+    size_t b = (size_t)((w * 0x9E3779B97F4A7C15ull) >> 54) % DNB;
+    for (struct dynrec *r = dynb[b]; r; r = r->next) if (r->owner == w) return r;
+    struct dynrec *r = calloc(1, sizeof *r);
+    r->owner = w; r->next = dynb[b]; dynb[b] = r;
+    return r;
+}
+static void force_body(ag_attr a, ag_weak w) {
+    if (dyn_mode == 1 && ag_get_info && ag_create_indirect && ag_set_indirect && ag_attr_subgraph && ag_sub_current
+        && ag_sub_set_current && ag_get_value) {
+        if (!dyn_off_fn) dyn_off_fn = (long (*)(const void *))dlsym(RTLD_DEFAULT, "cc_dynbody_container_offset");
+        ag_info_t info = ag_get_info(a);
+        const void *meta = info.type ? *(const void *const *)info.type : NULL;      // AGAttributeType.selfType
+        long off = (meta && dyn_off_fn) ? dyn_off_fn(meta) : -1;
+        if (off >= 0 && info.body) {
+            ag_attr *slot = (ag_attr *)((char *)info.body + off);
+            struct dynrec *r = dyn_get(w);
+            int fresh = 0;
+            if (!r->ind || *slot != r->ind) {
+                ag_attr c = *slot;
+                void *sub = ag_attr_subgraph(a), *prev = ag_sub_current();
+                ag_sub_set_current(sub);
+                r->orig = c; r->ind = ag_create_indirect(c); r->alt = ag_create_indirect(c); r->flip = 0;
+                ag_sub_set_current(prev);
+                *slot = r->ind;
+                ag_invalidate(a);
+                ag_get_value(a, 0, ((const void *const *)info.type)[1]);   // update once: the rule now has r->ind as an input
+                stat_dyn_new++; fresh = 1;
+            }
+            r->flip ^= 1;
+            ag_set_indirect(r->ind, r->flip ? r->alt : r->orig);
+            stat_dyn_flip++;
+            if (stat_dyn_log++ < 12 && getenv("SIMULATOR_DEVICE_NAME"))
+                fprintf(stderr, "[GPTCompat16][obs] force body attr=%u off=%ld container=%u ind=%u alt=%u flip=%d fresh=%d\n",
+                        a, off, r->orig, r->ind, r->alt, r->flip, fresh);
+        }
+    }
+    ag_invalidate(a);
+}
+
 static void invalidate_list(struct ent *list) {
     for (struct ent *e = list, *n; e; e = n) {
         n = e->next;
@@ -282,7 +359,7 @@ static void invalidate_list(struct ent *list) {
             free(e); continue;
         }
         ag_attr a = ag_weak_get(e->w);
-        if (!AG_NIL(a)) { ag_invalidate(a); stat_inval++; }
+        if (!AG_NIL(a)) { force_body(a, e->w); stat_inval++; }
         free(e);
     }
     request_render();
