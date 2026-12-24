@@ -1,3 +1,14 @@
 out/
 build/
 dl/
+
+# Local relay results, working copies and signing material stay out of commits.
+.ci/
+__pycache__/
+*.pyc
+*.app/
+*.ipa
+*.dylib
+*.patched
+*.p12
+*.mobileprovision
