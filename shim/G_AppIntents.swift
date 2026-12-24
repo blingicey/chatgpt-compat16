@@ -57,7 +57,9 @@ extension IntentFile {
 
     public func g16_withFile<Result>(contentType: UTType, allowOpenInPlace: Bool,
         fileHandler: @escaping (URL, Bool) async throws -> Result) async throws -> Result {
-        guard (type ?? .data).conforms(to: contentType) else { throw IntentFileError.failedToLoadFile }
+        // The 16.5 tbd has IntentFile.data/type/fileURL but no exported
+        // IntentFileError case tags. Avoid introducing a new dependency.
+        guard (type ?? .data).conforms(to: contentType) else { throw CocoaError(.fileReadUnknown) }
         if allowOpenInPlace, let source = fileURL {
             return try await fileHandler(source, true)
         }
