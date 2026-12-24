@@ -254,7 +254,7 @@ void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
 // key path. Keep the subscription while cooling down, so a later write
 // can still refresh the UI without needing a prior re-read.
 #define LOOPN 64
-struct throttle { uintptr_t ctx; intptr_t kp; int n; double t0, until; };
+struct throttle { uintptr_t ctx; intptr_t kp; int n, pending; double t0, until; };
 static struct throttle loopt[LOOPN];
 static _Atomic int has_roots;
 static _Atomic unsigned long stat_root_suppressed;
@@ -262,28 +262,42 @@ static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC
 // One outstanding timer covers all windows. No registrar, key path or
 // graph object is retained by the timer. Protected by reg_lock.
 static double trailing_due;
+static uint64_t trailing_id;
 static unsigned long stat_trailing;
 static void rebuild_windows(void) {
     static void (*rebuild)(void);
     if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
-    if (rebuild) rebuild();
+    if (!rebuild) return;
+    // Every root rebuild covers all writes suppressed up to this point.
+    // Leave each cooldown in place: a later write can arm a fresh timer.
+    os_unfair_lock_lock(&reg_lock);
+    if (trailing_due) {
+        for (int i = 0; i < LOOPN; i++) loopt[i].pending = 0;
+        trailing_due = 0;
+    }
+    os_unfair_lock_unlock(&reg_lock);
+    rebuild();
 }
-static void schedule_trailing(double delay) {
+static void schedule_trailing(double delay, uint64_t ticket) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         os_unfair_lock_lock(&reg_lock);
+        if (!trailing_due || ticket != trailing_id) {
+            os_unfair_lock_unlock(&reg_lock);
+            return;
+        }
         double remaining = trailing_due - now_s();
-        if (remaining <= 0) trailing_due = 0;
         os_unfair_lock_unlock(&reg_lock);
-        if (remaining > 0) { schedule_trailing(remaining); return; }
+        if (remaining > 0) { schedule_trailing(remaining, ticket); return; }
         stat_trailing++;
         rebuild_windows();
     });
 }
-static void suppress_root(double until) {
+static void suppress_root(struct throttle *slot) {
     stat_root_suppressed++;
+    slot->pending = 1;
     int armed = trailing_due != 0;
-    if (until > trailing_due) trailing_due = until;
-    if (!armed) schedule_trailing(until - now_s());
+    if (slot->until > trailing_due) trailing_due = slot->until;
+    if (!armed) schedule_trailing(trailing_due - now_s(), ++trailing_id);
 }
 static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t kp, double t) {
     int i = 0, oldest = 0;
@@ -293,16 +307,16 @@ static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t 
     }
     if (i == LOOPN) {
         i = oldest;
-        table[i] = (struct throttle){ctx, kp, 0, t, 0};
+        table[i] = (struct throttle){.ctx = ctx, .kp = kp, .t0 = t};
     }
     if (t < table[i].until) {
-        if (table == loopt) suppress_root(table[i].until);
+        if (table == loopt) suppress_root(&table[i]);
         return 0;
     }
     if (t - table[i].t0 >= 3.0) { table[i].t0 = t; table[i].n = 0; }
     if (++table[i].n >= 3) {
         table[i].until = t + 3.0;
-        if (table == loopt) suppress_root(table[i].until);
+        if (table == loopt) suppress_root(&table[i]);
         return 0;
     }
     return 1;
@@ -371,12 +385,14 @@ void _cc_obs_forget(uintptr_t ctx) {          // registrar deinit, any thread
         else pp = &e->next;
     }
     if (has_roots) {
-        int remaining = 0;
+        int remaining = 0, pending = 0;
         for (int i = 0; i < LOOPN; i++) {
             if (loopt[i].ctx == ctx) loopt[i] = (struct throttle){0};
             remaining |= loopt[i].ctx != 0;
+            pending |= loopt[i].pending;
         }
         has_roots = remaining;
+        if (!pending) trailing_due = 0;
     }
     os_unfair_lock_unlock(&reg_lock);
 }
@@ -741,7 +757,7 @@ void _cc_obs_test_root(int op) {
     if (!pthread_main_np() || !sim() || !ag_resolve()) return;
     if (op < 0) {
         _cc_obs_forget((uintptr_t)&slots[0]);
-        _cc_obs_forget((uintptr_t)&slots[1]);
+        if (op != -2) _cc_obs_forget((uintptr_t)&slots[1]);
         return;
     }
     uintptr_t ctx = (uintptr_t)&slots[op & 1];

@@ -270,6 +270,7 @@ final class CCScrollHook: NSObject {
         observations.forEach { $0.invalidate() }; observations = []
         scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
         link?.invalidate(); link = nil
+        setPhase(.idle)
         if let s = scrollView { for f in onDetach { f(s) } }
         scrollView = nil
         phase = .idle
@@ -287,6 +288,9 @@ final class CCScrollHook: NSObject {
         let ctx = CCScrollPhaseChangeContext(_geometry: CCScrollGeometry(s), _velocity: velocity)
         for f in onPhase { f(old, p, ctx) }
     }
+    #if targetEnvironment(simulator)
+    func testBeginDrag() { setPhase(.interacting) }
+    #endif
     @objc private func pan(_ g: UIPanGestureRecognizer) {
         guard let s = scrollView else { return }
         switch g.state {
@@ -338,15 +342,28 @@ final class CCScrollProbeView: UIView {
     init(hook: CCScrollHook) { self.hook = hook; super.init(frame: .zero); isUserInteractionEnabled = false; isHidden = true }
     required init?(coder: NSCoder) { nil }
     private var tries = 0
+    private var retryScheduled = false
+    func refreshAttachment() {
+        guard let window, hook.scrollView?.window !== window else { return }
+        // Stop callbacks on the retired view before publishing new closures.
+        hook.detach()
+        tries = 0
+        setNeedsLayout()
+    }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { hook.detach() }; tries = 0; setNeedsLayout() }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let w = window else { return }
         if let s = hook.scrollView, s.window === w { hook.changed(s); return }      // attached: keep it (frames differ by safe area / keyboard)
         if let s = find(in: w) { tries = 0; hook.attach(s); return }
-        guard tries < 20 else { return }                            // bounded retries with backoff, never spin the runloop
+        guard tries < 20, !retryScheduled else { return }
         tries += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(tries)) { [weak self] in self?.setNeedsLayout() }
+        retryScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(tries)) { [weak self] in
+            guard let self else { return }
+            self.retryScheduled = false
+            if let w = self.window, self.hook.scrollView?.window !== w { self.setNeedsLayout() }
+        }
     }
     // Nearest ancestor first; candidate = scroll view we are not inside, best intersection-over-union with us.
     private func find(in w: UIWindow) -> UIScrollView? {
@@ -385,7 +402,11 @@ struct CCScrollProbe: UIViewRepresentable {
     }
     func updateUIView(_ v: CCScrollProbeView, context: Context) {
         let t = context.transaction
-        v.hook.refresh(configure, animated: t.animation != nil && !t.disablesAnimations)
+        updateProbe(v, animated: t.animation != nil && !t.disablesAnimations)
+    }
+    func updateProbe(_ v: CCScrollProbeView, animated: Bool) {
+        v.refreshAttachment()
+        v.hook.refresh(configure, animated: animated)
     }
     static func dismantleUIView(_ v: CCScrollProbeView, coordinator: CCScrollHook) { coordinator.detach() }
 }
@@ -435,21 +456,104 @@ struct CCScrollPhaseModifier: ViewModifier {
     }
 }
 
+// A visibility notification is not a request to change a position. Sample
+// only a moving user gesture, including its deceleration, after UIKit layout.
+// No pending sample can cross a detach or a new application command.
+private final class CCPositionReader {
+    let listener = CCTargetListener()
+    private var generation = 0
+    private var last: CGPoint?
+    private var queued = false
+    private var finishing = false
+
+    func cancel() {
+        generation &+= 1
+        last = nil
+        queued = false
+        finishing = false
+    }
+
+    func install(_ hook: CCScrollHook, anchor: UnitPoint?, begin: @escaping () -> Void,
+                 report: @escaping (AnyHashable) -> Void) {
+        hook.onUserScroll.append { [weak hook] in
+            guard let s = hook?.scrollView else { return }
+            self.cancel()
+            self.last = s.contentOffset
+            begin()
+        }
+        hook.onDetach.append { _ in self.cancel() }
+        let sample: (UIScrollView) -> Void = { [weak hook] s in
+            guard let old = self.last, !self.queued,
+                  self.finishing || old != s.contentOffset else { return }
+            self.queued = true
+            let token = self.generation
+            DispatchQueue.main.async { [weak s, weak hook] in
+                guard token == self.generation else { return }
+                self.queued = false
+                guard let s, hook?.scrollView === s, s.window != nil else { self.cancel(); return }
+                let moved = old != s.contentOffset
+                self.last = s.contentOffset
+                if self.finishing { self.cancel() }
+                guard moved else { return }
+                if let key = self.listener.key(in: s, at: anchor) {
+                    report(key)
+                } else {
+                    // A jump can precede realization of the lazy rows. Sample
+                    // once more after layout only for this exact movement.
+                    let offset = s.contentOffset, revision = self.generation
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak s, weak hook] in
+                        guard revision == self.generation, let s, s.window != nil,
+                              hook?.scrollView === s, s.contentOffset == offset,
+                              let key = self.listener.key(in: s, at: anchor) else { return }
+                        report(key)
+                    }
+                }
+            }
+        }
+        hook.onGeometry.append(sample)
+        hook.onPhase.append { [weak hook] _, next, _ in
+            guard next == .idle, self.last != nil, let s = hook?.scrollView else { return }
+            self.finishing = true
+            sample(s)
+        }
+    }
+}
+
 struct CCScrollPositionModifier: ViewModifier {
     @Binding var position: CCScrollPosition
     let anchor: UnitPoint?
     final class Box {
         var applied: Int?
         var pending: Int?
-        fileprivate let listener = CCTargetListener()
+        fileprivate let reader = CCPositionReader()
         var edgeLayout: CCScrollGeometry?
-        // Offset changes alone are not layout corrections. In particular,
-        // don't fight an external scroll or restart an animation on each frame.
-        func needsLayoutCorrection(_ s: UIScrollView) -> Bool {
-            guard let old = edgeLayout else { return true }
+        var userSerial: Int?
+        // A moved viewport with unchanged dimensions is an independent
+        // scroll (reader, accessibility, scroll-to-top, etc.). A resize
+        // may leave it at the old edge until our next layout correction.
+        func correct(_ s: UIScrollView, edge: Edge) -> Bool {
+            guard let old = edgeLayout else { return false }
             let g = CCScrollGeometry(s)
-            return g.contentSize != old.contentSize || g.containerSize != old.containerSize
-                || g.contentInsets != old.contentInsets
+            let vertical = edge == .top || edge == .bottom
+            func endpoint(_ layout: CCScrollGeometry) -> CGFloat {
+                let i = layout.contentInsets
+                switch edge {
+                case .top: return -i.top
+                case .bottom: return max(-i.top, layout.contentSize.height + i.bottom - layout.containerSize.height)
+                case .leading: return -i.leading
+                case .trailing: return max(-i.leading, layout.contentSize.width + i.trailing - layout.containerSize.width)
+                }
+            }
+            let offset = vertical ? g.contentOffset.y : g.contentOffset.x
+            if abs(offset - endpoint(g)) <= 2 {
+                edgeLayout = g
+                return false
+            }
+            if abs(offset - endpoint(old)) > 2 {
+                edgeLayout = nil
+                return false
+            }
+            return true
         }
     }
     @State private var box = Box()
@@ -457,25 +561,33 @@ struct CCScrollPositionModifier: ViewModifier {
         let b = box, request = position, binding = $position, fallback = anchor
         return ScrollViewReader { proxy in
             content.background(CCScrollProbe { hook in
-                hook.onAttach.append { _ in b.applied = nil; b.pending = nil; b.edgeLayout = nil }
-                hook.onDetach.append { _ in b.pending = nil; b.edgeLayout = nil }
-                hook.onUserScroll.append {
+                hook.onDetach.append { _ in b.pending = nil }
+                b.reader.install(hook, anchor: fallback, begin: {
                     b.pending = nil; b.edgeLayout = nil
                     var p = binding.wrappedValue
+                    b.applied = p.serial
+                    b.userSerial = p.serial
                     if !p.userPositioned {
-                        b.applied = p.serial
                         p.userPositioned = true
                         p.target = .none
                         p.rawID = p.source?.reading(nil)
                         binding.wrappedValue = p
                     }
-                }
+                }, report: { key in
+                    var current = binding.wrappedValue
+                    guard current.userPositioned, current.serial == b.userSerial,
+                          case .none = current.target, let source = current.source,
+                          source.key != key else { return }
+                    current.rawID = source.reading(key)
+                    binding.wrappedValue = current
+                })
                 let apply: (UIScrollView) -> Void = { [weak hook] s in
                     guard let hook else { return }
                     if case .none = request.target { b.pending = nil; b.applied = nil; return }
                     let repeatEdge = b.applied == request.serial
                     if repeatEdge {
-                        guard case .edge = request.target, b.needsLayoutCorrection(s) else { return }
+                        guard case .edge = request.target, let old = b.edgeLayout,
+                              CCScrollGeometry(s) != old else { return }
                     }
                     guard !request.userPositioned, b.pending != request.serial,
                           s.bounds.width > 0, s.bounds.height > 0, s.contentSize != .zero else { return }
@@ -487,8 +599,10 @@ struct CCScrollPositionModifier: ViewModifier {
                         s.layoutIfNeeded()
                         guard b.pending == request.serial else { return }
                         b.pending = nil
-                        guard !s.isTracking, !s.isDragging, binding.wrappedValue == request,
-                              !repeatEdge || b.needsLayoutCorrection(s) else { return }
+                        guard !s.isTracking, !s.isDragging, binding.wrappedValue == request else { return }
+                        if repeatEdge {
+                            guard case let .edge(edge) = request.target, b.correct(s, edge: edge) else { return }
+                        }
                         b.applied = request.serial
                         if case .edge = request.target { b.edgeLayout = CCScrollGeometry(s) }
                         else { b.edgeLayout = nil }
@@ -498,7 +612,7 @@ struct CCScrollPositionModifier: ViewModifier {
                                 else { proxy.scrollTo(key, anchor: a ?? fallback) }
                             }
                             if let key = request.viewID { move(key) } else { move(id) }
-                            b.listener.afterProxyScroll()
+                            b.reader.listener.afterProxyScroll()
                         } else {
                             hook.scroll(to: request.target, animated: animate)
                         }
@@ -508,14 +622,8 @@ struct CCScrollPositionModifier: ViewModifier {
                 hook.onGeometry.append(apply)
             }).transformEnvironment(\.ccTargetListeners) { list in
                 guard let source = request.source else { return }
-                list.append(CCTargetConfiguration(listener: b.listener, threshold: 0,
-                    identify: { source.identify($0) }, deliver: { keys in
-                        var latest = binding.wrappedValue
-                        guard case .none = latest.target, latest.serial == request.serial,
-                              let type = latest.source, let first = keys.first, type.key != first else { return }
-                        latest.rawID = type.reading(first)
-                        binding.wrappedValue = latest
-                    }))
+                list.append(CCTargetConfiguration(listener: b.reader.listener, threshold: 0,
+                    identify: { source.identify($0) }))
             }
         }
     }
@@ -525,39 +633,52 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
     @Binding var id: ID?
     let anchor: UnitPoint?
     final class Box {
-        fileprivate let listener = CCTargetListener()
+        fileprivate let reader = CCPositionReader()
+        var appeared = false
         var reported: ID?
+        var expected: ID?
+        var command = 0
     }
     @State private var box = Box()
     func body(content: Content) -> some View {
         let b = box, binding = $id
         return ScrollViewReader { proxy in
-            content.onAppear {
-                if let id {
-                    DispatchQueue.main.async {
-                        guard binding.wrappedValue == id else { return }
-                        proxy.scrollTo(id, anchor: anchor)
-                        b.listener.afterProxyScroll()
-                    }
+            let issue: (ID?) -> Void = { value in
+                b.reader.cancel()
+                b.command &+= 1
+                guard let value else { return }
+                let token = b.command
+                DispatchQueue.main.async {
+                    guard token == b.command, binding.wrappedValue == value else { return }
+                    proxy.scrollTo(value, anchor: anchor)
+                    b.reader.listener.afterProxyScroll()
                 }
+            }
+            content.onAppear {
+                guard !b.appeared else { return }
+                b.appeared = true
+                issue(id)
+            }.onDisappear {
+                b.command &+= 1
+                b.reader.cancel()
             }.onChange(of: id) { new in
                 let echo = b.reported
                 b.reported = nil
-                guard let new, new != echo else { return }
-                // Move outside the binding's update transaction. Geometry
-                // reported during that update can still describe the old rows.
-                DispatchQueue.main.async {
-                    guard binding.wrappedValue == new else { return }
-                    proxy.scrollTo(new, anchor: anchor)
-                    b.listener.afterProxyScroll()
-                }
-            }.transformEnvironment(\.ccTargetListeners) { list in
-                list.append(CCTargetConfiguration(listener: b.listener, threshold: 0,
-                    identify: { $0.id(as: ID.self).map(AnyHashable.init) }, deliver: { [weak b] keys in
-                        guard let b, let first = keys.first?.base as? ID, first != binding.wrappedValue else { return }
-                        b.reported = first
-                        binding.wrappedValue = first
-                    }))
+                if new == nil || new != echo { issue(new) }
+            }.background(CCScrollProbe { hook in
+                b.reader.install(hook, anchor: anchor, begin: {
+                    b.command &+= 1
+                    b.expected = binding.wrappedValue
+                }, report: { key in
+                    guard let value = key.base as? ID, binding.wrappedValue == b.expected,
+                          value != b.expected else { return }
+                    b.expected = value
+                    b.reported = value
+                    binding.wrappedValue = value
+                })
+            }).transformEnvironment(\.ccTargetListeners) { list in
+                list.append(CCTargetConfiguration(listener: b.reader.listener, threshold: 0,
+                    identify: { $0.id(as: ID.self).map(AnyHashable.init) }))
             }
         }
     }
@@ -571,7 +692,19 @@ struct CCHookModifier: ViewModifier {
 // Remember the offset relative to the *old* scrollable extent. An offset-only
 // notification also matters (accessibility, proxy, deceleration or a manual jump).
 private final class CCAnchorState {
+    private weak var owner: UIScrollView?
     var previous: CCScrollGeometry?
+    func attach(_ s: UIScrollView, anchor: UnitPoint?) {
+        if owner === s, previous != nil {
+            // The controller returned to the same scroll view. Its current
+            // offset, not the initial default, is now authoritative.
+            previous = nil; pinnedX = false; pinnedY = false
+            update(s, anchor, [])
+            if previous == nil { previous = CCScrollGeometry(s) }
+        } else {
+            owner = s; previous = nil; pinnedX = false; pinnedY = false
+        }
+    }
     var pinnedX = false
     var pinnedY = false
     var adjusting = false
@@ -701,7 +834,6 @@ private struct CCTargetConfiguration {
     let listener: CCTargetListener
     let threshold: Double
     let identify: (_VariadicView_Children.Element) -> AnyHashable?
-    let deliver: ([AnyHashable]) -> Void
     var measure: ((ObjectIdentifier, UIScrollView?, CGRect) -> Void)? = nil
 }
 private final class CCTargetListener {
@@ -709,39 +841,81 @@ private final class CCTargetListener {
     // another KVO event afterwards. Recheck the realised probes once; never
     // guess the visible IDs from the requested destination.
     let probes = NSHashTable<CCVisibilityView>.weakObjects()
+    // Read live frames, not the order or visibility set from a previous
+    // layout. A row wholly beneath a bar cannot own the viewport anchor.
+    @MainActor func key(in s: UIScrollView, at anchor: UnitPoint?) -> AnyHashable? {
+        let box = s.bounds.inset(by: s.adjustedContentInset)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let horizontal = s.contentSize.width > box.width + 1 && s.contentSize.height <= box.height + 1
+        let a = horizontal ? anchor?.x : anchor?.y
+        let length = horizontal ? box.width : box.height
+        let start = horizontal ? box.minX : box.minY
+        let p = start + min(length - 0.01, max(0.01, length * (a ?? 0)))
+        var best: (CGFloat, CGFloat, AnyHashable)?
+        for probe in probes.allObjects where probe.window != nil {
+            guard let row = probe.targetRows.first(where: { $0.listener === self }) else { continue }
+            var parent = probe.superview
+            while let v = parent, !(v is UIScrollView) { parent = v.superview }
+            guard parent === s else { continue }
+            let visible = probe.convert(probe.bounds, to: s).intersection(box)
+            guard !visible.isEmpty else { continue }
+            let lo = horizontal ? visible.minX : visible.minY
+            let hi = horizontal ? visible.maxX : visible.maxY
+            let distance = max(0, max(lo - p, p - hi))
+            if best == nil || distance < best!.0 || (distance == best!.0 && lo > best!.1) {
+                best = (distance, lo, row.key)
+            }
+        }
+        return best?.2
+    }
     func afterProxyScroll() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             self?.probes.allObjects.forEach { $0.schedule() }
         }
     }
+    // Variadic children can carry environment values captured before
+    // re-rooting. Only the nearest UIKit scroll view can own a measurement.
+    // Merge actual visible frames from all stacks in that scroll view.
+    private weak var owner: UIScrollView?
     private var deliver: (([AnyHashable]) -> Void)?
-    private var order: [AnyHashable] = []
-    private var active: Set<AnyHashable> = []
+    private var visible: [ObjectIdentifier: (AnyHashable, CGRect)] = [:]
     private var last: [AnyHashable]?
     private var queued = false
-    func arranged(_ keys: [AnyHashable], deliver: @escaping ([AnyHashable]) -> Void) {
-        // Keep the mutable ID sets on the same queue as row visibility.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.deliver = deliver
-            guard keys != self.order else { return }
-            self.order = keys
-            self.active.formIntersection(keys)
-            self.enqueue()
-        }
+    func attach(_ s: UIScrollView, deliver: @escaping ([AnyHashable]) -> Void) {
+        self.deliver = deliver
+        guard owner !== s else { return }
+        owner = s
+        visible.removeAll()
+        last = nil
+        probes.allObjects.forEach { $0.schedule() }
     }
-    func visibility(_ key: AnyHashable, _ shown: Bool) {
-        let changed = shown ? active.insert(key).inserted : active.remove(key) != nil
-        if changed { enqueue() }
+    func detach() {
+        deliver = nil
+        owner = nil
+        visible.removeAll()
     }
-    private func enqueue() {
+    func visibility(_ token: ObjectIdentifier, _ key: AnyHashable, _ view: UIScrollView?, _ frame: CGRect) {
+        guard deliver != nil else { return }
+        if let view, view === owner, !frame.isEmpty {
+            if let old = visible[token], old.0 == key, old.1 == frame { return }
+            visible[token] = (key, frame)
+        } else if visible.removeValue(forKey: token) == nil { return }
         guard !queued else { return }
         queued = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             queued = false
-            let ids = order.filter { self.active.contains($0) }
-            if ids != last { last = ids; deliver?(ids) }
+            guard let s = owner, let deliver else { return }
+            let horizontal = s.contentSize.width > s.bounds.width && s.contentSize.height <= s.bounds.height
+            let rtl = s.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let ordered = visible.values.sorted { a, b in
+                let x = rtl ? a.1.maxX > b.1.maxX : a.1.minX < b.1.minX
+                if horizontal { return x }
+                return a.1.minY == b.1.minY ? x : a.1.minY < b.1.minY
+            }
+            var unique: Set<AnyHashable> = []
+            let ids = ordered.compactMap { unique.insert($0.0).inserted ? $0.0 : nil }
+            if ids != last { last = ids; deliver(ids) }
         }
     }
 }
@@ -770,7 +944,8 @@ private struct CCTargetProbe: UIViewRepresentable {
     func updateUIView(_ view: CCVisibilityView, context: Context) {
         let token = ObjectIdentifier(view)
         for old in view.targetRows where !rows.contains(where: { $0.listener === old.listener && $0.key == old.key }) {
-            old.listener.visibility(old.key, false)
+            old.listener.probes.remove(view)
+            old.listener.visibility(token, old.key, nil, .zero)
             old.measure?(token, nil, .zero)
         }
         view.targetRows = rows
@@ -778,7 +953,7 @@ private struct CCTargetProbe: UIViewRepresentable {
         view.measured = { owner, frame, fraction in
             for row in rows {
                 row.measure?(token, owner, frame)
-                row.listener.visibility(row.key, fraction > 0 && fraction >= row.threshold)
+                row.listener.visibility(token, row.key, fraction > 0 && fraction >= row.threshold ? owner : nil, frame)
             }
         }
         view.schedule()
@@ -786,36 +961,98 @@ private struct CCTargetProbe: UIViewRepresentable {
     static func dismantleUIView(_ view: CCVisibilityView, coordinator: ()) { view.stop() }
 }
 
+#if targetEnvironment(simulator)
+// The synthetic row-identity fixture owns the entire supplied scroll view.
+@MainActor func ccRowIdentityProbe(_ root: UIScrollView) -> String {
+    var probes = 0, typed = 0
+    var y: CGFloat = -1
+    func walk(_ v: UIView) {
+        if let p = v as? CCVisibilityView {
+            probes += 1
+            if !p.targetRows.isEmpty { typed += 1 }
+            if p.targetRows.contains(where: { $0.key == AnyHashable(9) }) {
+                y = p.convert(p.bounds, to: root).minY
+            }
+        }
+        v.subviews.forEach { walk($0) }
+    }
+    walk(root)
+    return "probes=\(probes) typed=\(typed) targetY=\(y)"
+}
+#endif
+
 private struct CCTargetRows: _VariadicView_MultiViewRoot {
     let listeners: [CCTargetConfiguration]
     func body(children: _VariadicView.Children) -> some View {
-        for c in listeners {
-            c.listener.arranged(children.compactMap(c.identify), deliver: c.deliver)
-        }
         return ForEach(children) { child in
             let rows = listeners.compactMap { c -> CCTargetRow? in
                 guard let key = c.identify(child) else { return nil }
                 return CCTargetRow(listener: c.listener, key: key, threshold: CGFloat(min(1, max(0, c.threshold))), measure: c.measure)
             }
-            if let first = rows.first {
-                ccTaggedRow(child.background(CCTargetProbe(rows: rows)), first.key)
-            } else { child }
+            // Keep the row's type and identity stable across listener changes.
+            // An inner scroll's own modifiers install their own listeners.
+            ccTargetRow(child, rows: rows)
         }
     }
 }
 
-// Preserve the concrete ID for ScrollViewReader. The outer ForEach uses
-// AnyHashable, which is not the type in the app's scrollTo call.
-@MainActor private func ccTaggedRow<V: View>(_ row: V, _ key: AnyHashable) -> AnyView {
-    func identified<ID: Hashable>(_ id: ID) -> AnyView { AnyView(row.id(id)) }
+// ForEach(children) erases the concrete ID type used by ScrollViewReader.
+// Re-apply the child's own ID, even if no current listener accepts that type.
+@MainActor private func ccTargetRow(_ child: _VariadicView_Children.Element, rows: [CCTargetRow]) -> AnyView {
+    let view = child.environment(\.ccTargetListeners, []).background(CCTargetProbe(rows: rows))
+    func identified<ID: Hashable>(_ id: ID) -> AnyView { AnyView(view.id(id)) }
+    let key = child.id(as: AnyHashable.self) ?? child.id
     if let id = key.base as? any Hashable { return identified(id) }
-    return AnyView(row)
+    return AnyView(view)
 }
 
 // A stack used as the root of another variadic tree is a *single* child.
 // Put the row transform inside its original layout tree. Reuse the exact
 // root value, including alignment, spacing and pinned views, without reading
 // raw offsets. Keep unknown stacks and SDK layouts intact.
+// iOS 16 can erase the identifier when flattening a conditional ForEach
+// through a variadic tree. Reuse its actual ID key path, never a position
+// or a guess based on the element type. Keep the original stack layout.
+private protocol CCConditionalChild {}
+extension _ConditionalContent: CCConditionalChild {}
+private protocol CCConditionalList {
+    @MainActor func observedRows<Layout: _VariadicView_ViewRoot>(
+        _ layout: Layout, _ rows: CCTargetRows
+    ) -> AnyView?
+}
+extension ForEach: CCConditionalList where Content: View {
+    @MainActor fileprivate func observedRows<Layout: _VariadicView_ViewRoot>(
+        _ layout: Layout, _ rows: CCTargetRows
+    ) -> AnyView? {
+        guard Content.self is any CCConditionalChild.Type else { return nil }
+        typealias Path = KeyPath<Data.Element, ID>
+        var identity: Path?
+        for field in Mirror(reflecting: self).children {
+            if let id = field.value as? Path { identity = id; break }
+            let value = Mirror(reflecting: field.value)
+            guard value.displayStyle == .enum else { continue }
+            if let path = value.children.first(where: {
+                $0.label == "keyPath" && $0.value is Path
+            })?.value as? Path { identity = path; break }
+        }
+        guard let identity else { return nil }
+        let make = content
+        return AnyView(_VariadicView.Tree(layout) {
+            SwiftUI.ForEach(data, id: identity) { value in
+                let id = value[keyPath: identity]
+                let targets = rows.listeners.map {
+                    CCTargetRow(listener: $0.listener, key: AnyHashable(id),
+                                threshold: CGFloat(min(1, max(0, $0.threshold))), measure: $0.measure)
+                }
+                make(value).id(id).environment(\.ccTargetListeners, [])
+                    .background(CCTargetProbe(rows: targets))
+            }
+        })
+    }
+}
+
+private protocol CCTargetSection {}
+extension Section: CCTargetSection {}
 private protocol CCTargetStack {}
 extension VStack: CCTargetStack {}
 extension HStack: CCTargetStack {}
@@ -829,8 +1066,20 @@ extension _VariadicView.Tree: CCTargetTree where Root: _VariadicView_ViewRoot, C
         let fields = Mirror(reflecting: self).children
         guard let layout = fields.first(where: { $0.label == "root" })?.value as? Root,
               let base = fields.first(where: { $0.label == "content" })?.value as? Content else { return nil }
+        // Flattening a Section into rows loses its grouping and pinning.
+        // Keep the native section intact, including its header and footer.
+        if base is any CCTargetSection || Mirror(reflecting: layout).children.contains(where: {
+            if let pinned = $0.value as? PinnedScrollableViews { return !pinned.isEmpty }
+            return false
+        }) { return AnyView(self) }
+        if let list = base as? any CCConditionalList, let tagged = list.observedRows(layout, rows) {
+            return tagged
+        }
         return AnyView(_VariadicView.Tree(layout) { _VariadicView.Tree(rows) { base } })
     }
+}
+private enum CCTargetFallback {
+    static let warn: Void = ccCompatLog("scroll stack layout unavailable, using original container")
 }
 struct CCScrollTargets<Base: View>: View {
     let base: Base
@@ -843,10 +1092,11 @@ struct CCScrollTargets<Base: View>: View {
                 return rebuilt
             }
         }
+        _ = CCTargetFallback.warn
         return nil
     }
     var body: some View {
-        if enabled, !listeners.isEmpty {
+        if enabled {
             let rows = CCTargetRows(listeners: listeners)
             if let stack = rewrapped(rows) { stack }
             else { _VariadicView.Tree(rows) { base } }
@@ -858,11 +1108,16 @@ private struct CCTargetVisibility<ID: Hashable>: ViewModifier {
     let action: ([ID]) -> Void
     @State private var listener = CCTargetListener()
     func body(content: Content) -> some View {
-        let report = action
-        let target = CCTargetConfiguration(listener: listener, threshold: threshold,
-            identify: { child in child.id(as: ID.self).map { AnyHashable($0) } },
-            deliver: { keys in report(keys.compactMap { $0.base as? ID }) })
+        let report = action, state = listener
+        let target = CCTargetConfiguration(listener: state, threshold: threshold,
+            identify: { child in child.id(as: ID.self).map { AnyHashable($0) } })
         return content.transformEnvironment(\.ccTargetListeners) { $0.append(target) }
+            .background(CCScrollProbe { hook in
+                hook.onUpdate.append { s in
+                    state.attach(s) { keys in report(keys.compactMap { $0.base as? ID }) }
+                }
+                hook.onDetach.append { _ in state.detach() }
+            })
     }
 }
 
@@ -912,8 +1167,10 @@ private final class CCTargetMotion {
         guard phase == .idle, let first = start else { return }
         start = nil
         let token = generation
+        let settled = context.geometry.contentOffset
+        guard settled != first.contentOffset else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, token == generation, let s = owner, !s.isDecelerating,
+            guard let self, token == generation, let s = owner, s.contentOffset == settled, !s.isDecelerating,
                   !s.isTracking, !s.isDragging, s.window != nil else { return }
             var axes: Axis.Set = []
             let i = s.adjustedContentInset
@@ -924,8 +1181,26 @@ private final class CCTargetMotion {
             if let aligned = behavior as? CCViewAlignedScrollTargetBehavior {
                 // Only realised rows have geometry. Choose the nearest row
                 // on each scrolling axis, using its actual spacing and inset.
+                // A modified stack or unknown container may be exposed as
+                // a single child. Its origin is not an alignment target.
+                guard self.rows.count >= 2 else { return }
                 let kind = aligned.limitBehavior.kind
-                func nearest(_ offsets: [CGFloat], _ old: CGFloat, _ end: CGFloat) -> CGFloat {
+                func nearest(_ axis: Axis, _ old: CGFloat, _ end: CGFloat) -> CGFloat {
+                    let x = axis == .horizontal
+                    let start = x ? -i.left : -i.top
+                    let length = x ? s.bounds.width - i.left - i.right : s.bounds.height - i.top - i.bottom
+                    let maximum = start + (x ? s.contentSize.width : s.contentSize.height) - length
+                    guard length > 0, maximum > start, end > start + 0.5, end < maximum - 0.5 else { return end }
+                    var targets: Set<CGFloat> = [start, maximum]
+                    for row in self.rows.values {
+                        let origin = (x ? row.minX : row.minY) + start
+                        let span = x ? row.width : row.height
+                        // There is no better origin while reading the middle
+                        // of a card that spans the entire viewport.
+                        if span > length, end >= origin, end + length <= origin + span { return end }
+                        if origin > start && origin < maximum { targets.insert(origin) }
+                    }
+                    let offsets = targets.sorted()
                     guard let index = offsets.indices.min(by: { abs(offsets[$0] - end) < abs(offsets[$1] - end) })
                         else { return end }
                     if (1...3).contains(kind),
@@ -935,14 +1210,8 @@ private final class CCTargetMotion {
                     }
                     return offsets[index]
                 }
-                if axes.contains(.horizontal) {
-                    let x = self.rows.values.map { $0.minX - i.left }.sorted()
-                    point.x = nearest(x, first.contentOffset.x, point.x)
-                }
-                if axes.contains(.vertical) {
-                    let y = self.rows.values.map { $0.minY - i.top }.sorted()
-                    point.y = nearest(y, first.contentOffset.y, point.y)
-                }
+                if axes.contains(.horizontal) { point.x = nearest(.horizontal, first.contentOffset.x, point.x) }
+                if axes.contains(.vertical) { point.y = nearest(.vertical, first.contentOffset.y, point.y) }
             } else {
                 let original = CCScrollTarget(rect: first.visibleRect, anchor: nil)
                 var proposal = CCScrollTarget(rect: s.bounds, anchor: nil)
@@ -957,7 +1226,7 @@ private final class CCTargetMotion {
                     point.y = proposal.rect.minY + (proposal.rect.height - s.bounds.height) * a.y
                 }
             }
-            guard point.x.isFinite, point.y.isFinite, token == generation else { return }
+            guard point.x.isFinite, point.y.isFinite, token == generation, s.contentOffset == settled else { return }
             point.x = max(-i.left, min(point.x, s.contentSize.width + i.right - s.bounds.width))
             point.y = max(-i.top, min(point.y, s.contentSize.height + i.bottom - s.bounds.height))
             if abs(point.x - s.contentOffset.x) > 0.5 || abs(point.y - s.contentOffset.y) > 0.5 {
@@ -976,7 +1245,7 @@ private struct CCTargetBehaviorModifier<B: CCScrollTargetBehavior>: ViewModifier
         return content.transformEnvironment(\.ccTargetListeners) { list in
             if value is CCViewAlignedScrollTargetBehavior {
                 list.append(CCTargetConfiguration(listener: state.listener, threshold: 0,
-                    identify: { $0.id }, deliver: { _ in },
+                    identify: { $0.id },
                     measure: { [weak state] in state?.measure($0, $1, $2) }))
             }
         }.background(CCScrollProbe { hook in
@@ -996,7 +1265,7 @@ struct CCDefaultAnchorModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, anchor = anchor, roles = roles
         return content.background(CCScrollProbe { hook in
-            hook.onAttach.append { _ in st.previous = nil; st.pinnedX = false; st.pinnedY = false }
+            hook.onAttach.append { s in st.attach(s, anchor: anchor) }
             hook.onGeometry.append { s in st.schedule(s, anchor, roles) }
             hook.onDetach.append { _ in st.scheduled = nil }
         })
