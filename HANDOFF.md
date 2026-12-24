@@ -167,3 +167,24 @@
   - Observation：根重建的尾刷新在订阅释放或被另一次全窗重建覆盖后取消；后台线程新建 WebKit 存储被拒时只记一行日志。
 - 没做 / 没验证：R2-SCR-11（长列表上的开销优化，只做了一部分）、R2-SCR-13（没有原生对照）；真实的滚动条拖动、点状态栏回顶、VoiceOver、iOS 16.6.1 真机行为都没验过。条件分支 `ForEach` 的路径依赖 iOS 16 的 `ForEach` 内部字段名，读不到就走原来的通用路径（不记日志）。栈本身的 `root` / `content` 字段读不到时才整个交还原容器，并在日志记一行 `scroll stack layout unavailable, using original container`。
 - 真机日志多看两行：`[webstore] refused new off-main store`、`scroll stack layout unavailable, using original container`。
+
+### 12/25 07:29 s8 第三版（覆盖了云盘里的第二版）
+- 第三次审查（3 个读者 + 每部分 1 个反驳者，看 `0804f32..73c5e85`）：没有崩溃、没有卡死、没有自激循环。确认 1 个要修的滚动问题和几处小回退。清单在 `wt_gpt\.ci\handoff\lead_review3.md`，全部结果在 `D:\AI\chatgpt\scratch_p\review3_all.json`（本地，不入库）。
+- s8 第三版 = wip/lead `b1cf719`，真机库 = build run 51675772625。缺失导出 0；对 iOS 16.5 SDK 强符号缺失 0。回归：`42692d8` 上 51672126161（22 组）/ 51672129838（21 组）/ 51672136941（7 组）/ 51672140810（启动）全过；`b1cf719`（只比 `42692d8` 多改一个模拟器测试文件）上 51675776218（独立宿主 8 组）/ 51675780037（启动）全过。51672133340 里 obs、rootloop 两个超时是那台机器卡顿（平时 0.3 秒的初始化用了 14 秒），重跑通过。
+- 与第二版相比，包里仍只有 `libGPTCompat16.dylib`、`libswiftObservation.dylib` 不同。留底：`D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s8_second_73c5e85.ipa`、`dl_s8_second\`（第一版留底见上一节）。
+- 这一版改了什么：
+  - **带动画的 `scrollTo(edge:)` 不再丢掉贴边保持**（`Scroll.swift` 的 `Box.correct`）：原来动画第一帧就被当成“别人滚走了”，之后回复变长不再跟随。现在只有已经贴在边上的列表被滚离时才放手。
+  - **同一个修饰符下换了新的 UIScrollView**：新视图会拿到当前位置（edge / id 都是）；回到同一个视图仍然什么都不重放。
+  - **没人监听的 `scrollTargetLayout()` 栈原样不动**（`CCScrollTargets.body` 恢复 `!listeners.isEmpty`）。`ScrollPosition(edge:)` 实际是 `idType: Never`，没有监听器；这种列表和只带 paging / 自定义 behavior 的轮播，不再被套一层 AnyView 和逐行探针。代价：没带 id 类型的 position 第一次收到带 id 的请求时，列表会重建一次（R2-SCR-9，记为已知限制）。
+  - 找不到滚动视图的探针不再每次刷新都把重试次数清零。
+  - 行没有 App 自己的 id 时，按类型记一行日志：`scroll row has no app id (<类型>), jump by id unavailable`。
+  - **整窗重建不再自己喂自己**（`obs_support.c`）：重建会让内容里的 onAppear / task 重跑，如果它们又写了触发重建的那个键，延迟重建会无限循环（每 3 秒 3 次）。现在紧跟着自己那次延迟重建开始的一波写入，不再挂下一次延迟重建。另加总闸：5 秒内最多 20 次整窗重建，超过的跳过并记日志 `obs: 20 whole-window rebuilds in N s, the next ones are skipped`。修前/修后对比：run 51671779840（修前：armed=1、400 次）/ 51671783847（修后：5 次后停、20 次封顶）。自测 `rootloop`、`rootstorm`。
+- 第三次审查里没修、记为已知限制的：
+  - 条件分支的行（`if/else`、body 是条件的行结构体）放在 TupleView 里时，iOS 16 会抹掉行 id，`scrollTo(id:)` 跳不过去（ROW-4，旧问题；这版只加了上面那行日志，真机日志里出现再处理）。
+  - 有监听器的列表，每个元素一个 AnyView，SwiftUI 可能要逐个访问元素（ROW-1，没在长列表上量过）；每个已加载行有 3 个 KVO 观察，每帧量一次（ROW-2）。
+  - `defaultScrollAnchor(.bottom)`：手指按在列表上不动时来了新内容会脱钩（POS-5）；离开窗口期间几何变了，回来后不再贴底（POS-3）。
+  - viewAligned 对齐后，scrollPosition 绑定可能差一行（ROW-3）。
+  - iOS 16 的 Map 挂上去时会自己写一次 position 绑定（MISC-1）；automatic / userLocation 位置给的是世界地图（MISC-4）。
+  - 上面那个“不再挂下一次延迟重建”的规则，对根层读的、连续写入的键，最后一个值可能要等下一次写入才显示（只有 `obs stats` 的 root > 0 时才相关；模拟器所有记录里 root 都是 0）。
+- 真机日志再多看两行：`scroll row has no app id`、`obs: 20 whole-window rebuilds`。
+- main 还是 `0559091`，等真机反馈后再把 wip/lead 合进去。
