@@ -89,6 +89,7 @@ DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
 cp "$DATA/tmp/viewdebug.json" $R/ 2>/dev/null
 cp "$DATA"/tmp/logo_*.png $R/ 2>/dev/null
+cp "$DATA"/tmp/unimplemented_sels.txt $R/ 2>/dev/null
 SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
 if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)

@@ -31,6 +31,7 @@ echo '== Synchronization'
 
 echo '== GPTCompat16 objects'
 xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c shim/CompatObjC.m -o $B/objc.o
+xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c shim/ObjC17.m -o $B/objc17.o
 xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/missing.c -o $B/missing.o
 xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/mangled.c -o $B/mangled.o
 xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/KeychainCompat.c -o $B/keychain.o
@@ -46,7 +47,7 @@ rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
 cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftinterface
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
   -c shim/conf/Conformances.swift -o $B/conf.o
-OBJS=($B/compat.o $B/conf.o $B/objc.o $B/missing.o $B/mangled.o $B/keychain.o $B/conc.o $B/wfill.o $B/b5c.o $B/runtime.o $B/runtime2.o)
+OBJS=($B/compat.o $B/conf.o $B/objc.o $B/objc17.o $B/missing.o $B/mangled.o $B/keychain.o $B/conc.o $B/wfill.o $B/b5c.o $B/runtime.o $B/runtime2.o)
 LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI)
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
