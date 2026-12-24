@@ -1,10 +1,60 @@
 import Foundation
 import StoreKit
 
-private func ccStorefrontValue(_ record: (String, String), size: Int, stride: Int, alignment: Int,
-                               fallback: () -> Storefront?) -> Storefront? {
-    unsafeBitCast(record, to: Storefront.self)
+@_silgen_name("gptc_logc")
+private func ccLogStorefront(_ line: UnsafePointer<CChar>)
+
+private typealias CCStorefrontPair = (String, String)
+
+private func ccStorefrontCompatible(size: Int, stride: Int, alignment: Int) -> Bool {
+    size == MemoryLayout<CCStorefrontPair>.size &&
+        stride == MemoryLayout<CCStorefrontPair>.stride &&
+        alignment == MemoryLayout<CCStorefrontPair>.alignment
 }
+
+private func ccStorefrontValue(_ record: CCStorefrontPair, size: Int, stride: Int, alignment: Int,
+                               fallback: () -> Storefront?) -> Storefront? {
+    guard ccStorefrontCompatible(size: size, stride: stride, alignment: alignment) else {
+        return fallback()
+    }
+    return unsafeBitCast(record, to: Storefront.self)
+}
+
+private final class CCStorefrontCache: @unchecked Sendable {
+    static let shared = CCStorefrontCache()
+    private let lock = NSLock()
+    private var value: Storefront?
+
+    func save(_ current: Storefront?) {
+        lock.lock()
+        value = current
+        lock.unlock()
+    }
+
+    func read() -> Storefront? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
+#if !targetEnvironment(simulator)
+// Keep StoreKit completely idle on the normal 16.x layout. Only a runtime
+// incompatible with the transaction tuple requires a native fallback value.
+@_cdecl("cc_prime_storefront")
+public func ccPrimeStorefront() {
+    if #available(iOS 17, *) { return }
+    guard !ccStorefrontCompatible(size: MemoryLayout<Storefront>.size,
+                                 stride: MemoryLayout<Storefront>.stride,
+                                 alignment: MemoryLayout<Storefront>.alignment) else { return }
+    ccLogStorefront("Storefront layout incompatible; prefetching current storefront")
+    Task.detached {
+        let current = await Storefront.current
+        CCStorefrontCache.shared.save(current)
+        if current == nil { ccLogStorefront("Storefront.current unavailable") }
+    }
+}
+#endif
 
 #if targetEnvironment(simulator)
 // Keep StoreKit and SwiftUI imports in separate files. Their SDK overlay
@@ -23,15 +73,15 @@ private func ccStorefrontValue(_ record: (String, String), size: Int, stride: In
         let pair = ("XXX", String(repeating: "9", count: 64))
         let ok = ccStorefrontValue(pair, size: 32, stride: 32, alignment: 8) { nil }
         log.check(ok?.countryCode == pair.0 && ok?.id == pair.1, "storeValue", "both strings", "value=\(ok != nil)")
-        var called = 0
+        var called = 0, matched = true
         for (size, stride, alignment) in [(40, 40, 8), (32, 40, 8), (32, 32, 16)] {
             let recovered = ccStorefrontValue(("YYY", ""), size: size, stride: stride, alignment: alignment) {
                 called += 1
                 return ok
             }
-            if recovered?.id != pair.1 { break }
+            if recovered?.id != pair.1 { matched = false }
         }
-        log.check(called == 3, "storeFallback", "three checked fallbacks", "calls=\(called)")
+        log.check(called == 3 && matched, "storeFallback", "three checked fallbacks", "calls=\(called)")
         let unavailable = ccStorefrontValue(pair, size: 24, stride: 24, alignment: 8) { nil }
         log.check(unavailable == nil, "storeUnavailable", "no invalid cast", "nil=\(unavailable == nil)")
     }
@@ -52,8 +102,20 @@ extension StoreKit.Transaction {
         // The shape assumption here is specifically for StoreKit 16.x.
         // Preserve ownership of both Strings, including out-of-line values.
         let record = (country, code)
-        return ccStorefrontValue(record, size: MemoryLayout<Storefront>.size,
-                                 stride: MemoryLayout<Storefront>.stride,
-                                 alignment: MemoryLayout<Storefront>.alignment) { nil }!
+        let value = ccStorefrontValue(record, size: MemoryLayout<Storefront>.size,
+                                      stride: MemoryLayout<Storefront>.stride,
+                                      alignment: MemoryLayout<Storefront>.alignment) {
+            let cached = CCStorefrontCache.shared.read()
+            if cached != nil { ccLogStorefront("Storefront layout mismatch; using current storefront") }
+            return cached
+        }
+        guard let value else {
+            // This ABI requires an initialized, nonoptional Storefront. There
+            // is no public constructor. Never return uninitialized metadata
+            // or block this caller indefinitely waiting for StoreKit.
+            ccLogStorefront("Storefront layout mismatch and no valid fallback")
+            preconditionFailure("No compatible Storefront value")
+        }
+        return value
     }
 }

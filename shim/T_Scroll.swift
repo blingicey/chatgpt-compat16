@@ -216,6 +216,22 @@ public func cc_selftest_edgehold() {
                     model.keyboard = 60
                 }, {
                     log.check(abs(s.contentOffset.y - 360) < 3, "oneShot", "360", "\(s.contentOffset.y)")
+                    model.position.scrollTo(edge: .bottom)
+                }, {
+                    check("rearm", true)
+                    @MainActor func beginScroll(_ view: UIView) {
+                        if let probe = view as? CCScrollProbeView, probe.hook.scrollView === s {
+                            probe.hook.onUserScroll.forEach { $0() }
+                        }
+                        for child in view.subviews { beginScroll(child) }
+                    }
+                    beginScroll(window)
+                    s.setContentOffset(CGPoint(x: 0, y: 328), animated: false)
+                    model.keyboard = 0
+                }, {
+                    log.check(model.position.isPositionedByUser && model.position.edge == nil &&
+                              abs(s.contentOffset.y - 328) < 3, "release", "328 after user scroll",
+                              "user=\(model.position.isPositionedByUser) y=\(s.contentOffset.y)")
                     log.done()
                 }
             ]

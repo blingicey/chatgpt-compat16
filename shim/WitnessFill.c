@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <dlfcn.h>
 #include <TargetConditionals.h>
+#include "SafetyNet.h"
 
 typedef struct { void *wp; const int32_t *mc; } WPEntry;
 extern WPEntry gptc_wp_table[];
@@ -57,8 +58,9 @@ static void fill_entry(WPEntry *e, ptrdiff_t index) {
     if (problem) {
         Dl_info info = {0};
         dladdr(e->wp, &info);
-        fprintf(stderr, "[GPTCompat16][witness] #%td %s slots=%u: %s\n",
-                index, info.dli_sname ?: "unknown", slots, problem);
+        // Also mirrored to stderr by the consolidated log.
+        gptc_log("[witness] #%td %s slots=%u: %s",
+                 index, info.dli_sname ?: "unknown", slots, problem);
     }
 }
 

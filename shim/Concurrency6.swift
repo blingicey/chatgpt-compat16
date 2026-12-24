@@ -111,18 +111,41 @@ extension GlobalActor {
     public func cancelAll() { unsafeBitCast(self, to: ThrowingTaskGroup<Void, any Error>.self).cancelAll() }
 }
 
+// The group may be cancelled while the body is still submitting children.
+// AsyncStream.next() would end on cancellation, letting next() observe an
+// empty group between submissions. A continuation stays suspended until the
+// body returns, even for a cancelled task. The actor also covers finish
+// arriving before the initial wait.
+private actor CCGroupGate {
+    private var open = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    func wait() async {
+        guard !open else { return }
+        await withCheckedContinuation { waiting = $0 }
+    }
+    func finish() {
+        open = true
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
 // Only one consumer may call next(). The body owns task submission and runs
 // on its original task. The consumer is always joined before group teardown.
 private struct CCGroupDrain: @unchecked Sendable {
     let handle: CCThrowingDiscardingTaskGroup<any Error>
     func run() async -> (any Error)? {
         var group = unsafeBitCast(handle, to: ThrowingTaskGroup<Void, any Error>.self)
-        do {
-            while let _ = try await group.next() {}
-            return nil
-        } catch {
-            group.cancelAll()
-            return error
+        var first: (any Error)?
+        while true {
+            do {
+                guard let _ = try await group.next() else { return first }
+            } catch {
+                if first == nil {
+                    first = error
+                    group.cancelAll()
+                }
+            }
         }
     }
 }
@@ -133,24 +156,20 @@ public func withThrowingDiscardingTaskGroup<GroupResult>(
     body: (inout CCThrowingDiscardingTaskGroup<any Error>) async throws -> GroupResult) async throws -> GroupResult {
     try await _unsafeInheritExecutor_withThrowingTaskGroup(of: Void.self, returning: returnType) { g in
         var d = unsafeBitCast(g, to: CCThrowingDiscardingTaskGroup<any Error>.self)
-        var gate: AsyncStream<Void>.Continuation?
-        let keepAlive = AsyncStream<Void> { gate = $0 }
-        g.addTask {
-            var iterator = keepAlive.makeAsyncIterator()
-            _ = await iterator.next()
-        }
+        let gate = CCGroupGate()
+        g.addTask { await gate.wait() }
         let consumer = CCGroupDrain(handle: d)
         let drain = Task.detached { await consumer.run() }
         let result: GroupResult
         do { result = try await body(&d) }
         catch {
             g.cancelAll()
-            gate?.finish()
+            await gate.finish()
             let childError = await drain.value
             if error is CancellationError, let childError { throw childError }
             throw error
         }
-        gate?.finish()
+        await gate.finish()
         if let childError = await drain.value { throw childError }
         return result
     }

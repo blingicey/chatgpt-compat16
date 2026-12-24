@@ -14,8 +14,18 @@ public struct CCMKContentView<SelectionValue: Hashable, Content: CCMKContent>: V
     let region: Binding<MKCoordinateRegion>?
     let modes: MapInteractionModes
     init(_ position: Binding<CCMKCameraPosition>, _ modes: MapInteractionModes) {
-        self.region = nil
-        self.modes = []
+        self.modes = modes
+        guard let initial = position.wrappedValue.region else {
+            self.region = nil
+            return
+        }
+        // Retain the initial region while SwiftUI switches
+        // from a region to automatic or user-location mode. A stale gesture
+        // must not replace a newer non-region request.
+        self.region = Binding(get: { position.wrappedValue.region ?? initial }, set: { next, transaction in
+            guard position.wrappedValue.region != nil else { return }
+            position.transaction(transaction).wrappedValue = .region(next)
+        })
     }
 }
 

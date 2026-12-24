@@ -37,6 +37,19 @@ func ccObservedFields(_ type: Any.Type) -> [(String, Int, Any.Type)] {
 private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil
 
+private var ccReportedLayout = false
+@_silgen_name("gptc_logc") private func ccLogLayout(_ message: UnsafePointer<CChar>)
+private func ccCheckDynLayout(_ dynamic: Bool, _ offset: Int) {
+    if dynamic && offset < 0 && !ccReportedLayout {
+        ccReportedLayout = true
+        ccLogLayout("obs layout dynamic=1 supported=0")
+    }
+}
+#if targetEnvironment(simulator)
+@_cdecl("cc_obs_test_layout_warning")
+public func ccTestLayoutWarning() { ccCheckDynLayout(true, -1) }
+#endif
+
 /// Offset of a rule's primary Attribute input. Unknown layouts and rules
 /// needing no additional change signal receive only ordinary invalidation.
 @_cdecl("cc_dynbody_container_offset")
@@ -57,7 +70,7 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     if !(t is AnyClass) && (dynamic || canvas || representable || timeline || sheet) {
         let n = ccFieldCount(t)
         var desc: [String] = []
-        guard n > 0 && n <= 32 else { ccDynOffsets[metadata] = -1; return -1 }
+        guard n > 0 && n <= 32 else { ccCheckDynLayout(dynamic, -1); ccDynOffsets[metadata] = -1; return -1 }
         for i in 0..<n {
             let (fname, o, ft) = ccField(t, index: i)
             let input = _typeName(ft, qualified: true)
@@ -84,6 +97,7 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     } else if ccIsSim && ccDynOffsets.count < 40 {
         fputs("[GPTCompat16][obs] rule \(name.prefix(150)) (not forced)\n", stderr)
     }
+    ccCheckDynLayout(dynamic, off)
     ccDynOffsets[metadata] = off
     return off
 }
@@ -114,6 +128,26 @@ struct CCObsPumpView: View {
     }
 }
 
+// A separate root stays mounted when a presentation covers the app's
+// root controller. The view is transparent and cannot intercept input.
+private var ccPumpHost: UIHostingController<CCObsPumpView>?
+private func ccEnsurePump() {
+    if let w = ccPumpHost?.viewIfLoaded?.window, !w.isHidden,
+       w.windowScene?.activationState == .foregroundActive { return }
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .filter { $0.activationState == .foregroundActive }
+        .flatMap { $0.windows }.filter { !$0.isHidden && $0.rootViewController != nil }
+    guard let w = windows.first(where: { $0.isKeyWindow }) ?? windows.first(where:{ $0.windowLevel == .normal }) else { return }
+    ccPumpHost?.viewIfLoaded?.removeFromSuperview()
+    let host = UIHostingController(rootView: CCObsPumpView())
+    host.view.frame = CGRect(x:0,y:0,width:1,height:1)
+    host.view.isUserInteractionEnabled = false
+    host.view.accessibilityElementsHidden = true
+    host.view.backgroundColor = .clear
+    w.addSubview(host.view)
+    ccPumpHost = host
+}
+
 /// 1 when a pump view is on screen and will call _cc_obs_drain; 0 when the caller has to drain by itself.
 @_cdecl("cc_obs_pump")
 public func cc_obs_pump() -> Int32 {
@@ -121,6 +155,7 @@ public func cc_obs_pump() -> Int32 {
     #if targetEnvironment(simulator)
     if p.testOffscreen { return 0 }
     #endif
+    ccEnsurePump()
     guard p.views > 0, ccObsDrainFn != nil else { return 0 }
     p.tick &+= 1
     return 1
@@ -174,8 +209,9 @@ struct CCTState: View {                  // @State: DynamicBody
     let m: CCTModel; let tag: String
     @State private var s = 0
     var body: some View {
-        CCTLog.bump(tag + ".state", "x\(m.x) s\(s)")
+        _ = m.x // subscribe before the in-body write
         if let mutate = CCTLog.inBody { CCTLog.inBody = nil; mutate() }
+        CCTLog.bump(tag + ".state", "x\(m.x) s\(s)")
         CCTLog.setS[tag] = { s += 1 }
         return Text("d\(m.x) \(s)")
     }
@@ -273,7 +309,11 @@ enum CCTDriver {
             ("background", { DispatchQueue.global().async { m.x = 6 } }),
             // Two simultaneous dependency writes must not cancel out
             // the container change for the view reading both models.
-            ("offscreen", { CCObsPump.shared.testOffscreen = true; m.x = 7; m2.x = 2 }),
+            ("offscreen", {
+                CCObsPump.shared.testOffscreen = true
+                m.x = 7; m2.x = 2
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.08) { CCObsPump.shared.testOffscreen = false }
+            }),
             ("body", {
                 CCObsPump.shared.testOffscreen = false
                 CCTLog.inBody = { m.x = 8 }
@@ -294,7 +334,7 @@ enum CCTDriver {
             _ = setMode?(previousMode)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 let delta = zip(ccObsTestStats(sweep: true), before).map { Int($0.0) - Int($0.1) }
-                let delivered = delta[0] > 0 && delta[1] > 0
+                let delivered = delta[0] > 0 && delta[1] == 0
                 let ok = stale.isEmpty && delivered && delta[2] >= 4 && delta[3] == 0
                 // The negative control must still deliver static updates.
                 let control = delivered && !stale.contains { $0.hasSuffix(".static") }

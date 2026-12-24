@@ -20,6 +20,7 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 // invalidates the attributes that read that property and asks the hosting views to render again.
 #include <stdint.h>
 #include <TargetConditionals.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <stdlib.h>
 #include <dlfcn.h>
 #include <pthread.h>
@@ -58,6 +59,23 @@ static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the
 static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
 
+static int use_pump = 1;
+static int obs_option(CFStringRef key, const char *name) {
+    const char *override = getenv(name);
+    if (override) return atoi(override) != 0;
+    CFBundleRef app = CFBundleGetMainBundle();
+    CFTypeRef raw = app ? CFBundleGetValueForInfoDictionaryKey(app, key) : NULL;
+    if (raw && CFGetTypeID(raw) == CFBooleanGetTypeID()) return CFBooleanGetValue(raw);
+    int value;
+    if (raw && CFGetTypeID(raw) == CFNumberGetTypeID() &&
+        CFNumberGetValue(raw, kCFNumberIntType, &value)) return value != 0;
+    return 1;
+}
+typedef void (*obs_log_fn)(const char *, ...);
+static obs_log_fn obs_log(void) {
+    return (obs_log_fn)dlsym(RTLD_DEFAULT, "gptc_log");
+}
+
 static int ag_resolve(void) {
     if (ag_state) return ag_state > 0;
     ag_current = (ag_attr (*)(void))dlsym(RTLD_DEFAULT, "AGGraphGetCurrentAttribute");
@@ -71,7 +89,7 @@ static int ag_resolve(void) {
     ag_sub_current = (void *(*)(void))dlsym(RTLD_DEFAULT, "AGSubgraphGetCurrent");
     ag_sub_set_current = (void (*)(void *))dlsym(RTLD_DEFAULT, "AGSubgraphSetCurrent");
     ag_get_value = (ag_value_t (*)(ag_attr, uint32_t, const void *))dlsym(RTLD_DEFAULT, "AGGraphGetValue");
-    if (getenv("CC_OBS_DYN")) dyn_mode = atoi(getenv("CC_OBS_DYN"));
+    dyn_mode = obs_option(CFSTR("GPTCompat16ObsDyn"), "CC_OBS_DYN");
     if (getenv("SIMULATOR_DEVICE_NAME"))
         fprintf(stderr, "[GPTCompat16][obs] AG: info=%d indirect=%d setind=%d subgraph=%d cur=%d setcur=%d getvalue=%d wasmod=%d addinput=%d mutate=%d setdep=%d update=%d dyn_mode=%d\n",
                 !!ag_get_info, !!ag_create_indirect, !!ag_set_indirect, !!ag_attr_subgraph, !!ag_sub_current, !!ag_sub_set_current,
@@ -80,7 +98,14 @@ static int ag_resolve(void) {
                 !!dlsym(RTLD_DEFAULT, "AGGraphUpdateValue"), dyn_mode);
     ag_clear_update = (const void *(*)(void))dlsym(RTLD_DEFAULT, "AGGraphClearUpdate");
     ag_set_update = (void (*)(const void *))dlsym(RTLD_DEFAULT, "AGGraphSetUpdate");
-    if (getenv("CC_OBS_UNMASK") && !atoi(getenv("CC_OBS_UNMASK"))) ag_clear_update = NULL;   // kill switch
+    int unmask = obs_option(CFSTR("GPTCompat16ObsUnmask"), "CC_OBS_UNMASK");
+    use_pump = obs_option(CFSTR("GPTCompat16ObsPump"), "CC_OBS_PUMP");
+    obs_log_fn log = obs_log();
+    if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d",
+        !!ag_current, !!ag_make_weak, !!ag_weak_get, !!ag_invalidate, !!ag_clear_update, !!ag_set_update,
+        !!ag_get_info, !!ag_create_indirect, !!ag_set_indirect, !!ag_attr_subgraph, !!ag_sub_current,
+        !!ag_sub_set_current, !!ag_get_value, dyn_mode, unmask, use_pump);
+    if (!unmask) ag_clear_update = NULL;
     ag_state = (ag_current && ag_make_weak && ag_weak_get && ag_invalidate) ? 1 : -1;
     return ag_state > 0;
 }
@@ -212,6 +237,32 @@ static struct throttle loopt[LOOPN];
 static _Atomic int has_roots;
 static _Atomic unsigned long stat_root_suppressed;
 static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
+// One outstanding timer covers all windows. No registrar, key path or
+// graph object is retained by the timer. Protected by reg_lock.
+static double trailing_due;
+static unsigned long stat_trailing;
+static void rebuild_windows(void) {
+    static void (*rebuild)(void);
+    if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
+    if (rebuild) rebuild();
+}
+static void schedule_trailing(double delay) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        os_unfair_lock_lock(&reg_lock);
+        double remaining = trailing_due - now_s();
+        if (remaining <= 0) trailing_due = 0;
+        os_unfair_lock_unlock(&reg_lock);
+        if (remaining > 0) { schedule_trailing(remaining); return; }
+        stat_trailing++;
+        rebuild_windows();
+    });
+}
+static void suppress_root(double until) {
+    stat_root_suppressed++;
+    int armed = trailing_due != 0;
+    if (until > trailing_due) trailing_due = until;
+    if (!armed) schedule_trailing(until - now_s());
+}
 static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t kp, double t) {
     int i = 0, oldest = 0;
     for (; i < LOOPN; i++) {
@@ -222,10 +273,14 @@ static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t 
         i = oldest;
         table[i] = (struct throttle){ctx, kp, 0, t, 0};
     }
-    if (t < table[i].until) return 0;
+    if (t < table[i].until) {
+        if (table == loopt) suppress_root(table[i].until);
+        return 0;
+    }
     if (t - table[i].t0 >= 3.0) { table[i].t0 = t; table[i].n = 0; }
     if (++table[i].n >= 3) {
         table[i].until = t + 3.0;
+        if (table == loopt) suppress_root(table[i].until);
         return 0;
     }
     return 1;
@@ -453,9 +508,7 @@ static void invalidate_list(struct ent *list) {
         }
         if (e->kind == OBS_ROOT) {
             log_kp("root-mutated", e->ctx, e->kp);
-            static void (*rebuild)(void);
-            if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
-            if (rebuild) rebuild();
+            rebuild_windows();
             free(e); continue;
         }
         if (size) {
@@ -475,12 +528,12 @@ static void invalidate_list(struct ent *list) {
 // Delivery. AttributeGraph is not thread safe; SwiftUI serialises every access with its own (private) update
 // lock, also against its render thread. So the attributes to refresh are queued and handled where SwiftUI itself
 // would do it: in an action it runs on the main thread with that lock held. The shim's pump (cc_obs_pump, a tiny
-// view observing a counter) calls _cc_obs_drain from such an action; without a pump on screen the queue is
-// drained directly on the main queue.
+// view observing a counter) calls _cc_obs_drain from such an action. When
+// unavailable keep the batch queued and request another action.
 static struct ent *pend_head;                 // under reg_lock
 static uint64_t drain_id, next_id;           // under reg_lock; 0 = idle
 static unsigned long stat_drain_pump, stat_drain_direct;
-static int use_pump = 1;
+static unsigned long stat_retries, stat_self;
 static void drain(uint64_t ticket) {         // main thread
     os_unfair_lock_lock(&reg_lock);
     if (ticket && drain_id != ticket) { os_unfair_lock_unlock(&reg_lock); return; }
@@ -495,20 +548,24 @@ static void drain(uint64_t ticket) {         // main thread
     }
 }
 void _cc_obs_drain(void) { drain(0); }
-static void request_drain(uint64_t ticket) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        static int (*pump)(void); static int looked;
-        os_unfair_lock_lock(&reg_lock);
-        int current = drain_id == ticket;
-        os_unfair_lock_unlock(&reg_lock);
-        if (!current) return;
-        if (!looked) { looked = 1; pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump"); if (getenv("CC_OBS_PUMP")) use_pump = atoi(getenv("CC_OBS_PUMP")); }
-        if (use_pump && pump && pump()) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                drain(ticket);
-            });
-        } else drain(ticket);
+static void attempt_pump(uint64_t ticket, unsigned attempt) {
+    static int (*pump)(void);
+    os_unfair_lock_lock(&reg_lock);
+    int current = drain_id == ticket;
+    os_unfair_lock_unlock(&reg_lock);
+    if (!current) return;
+    if (!use_pump) { drain(ticket); return; } // explicit compatibility switch only
+    if (attempt) stat_retries++;
+    if (!pump) pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump");
+    if (pump) pump();
+    // Retry only the original ticket. Never touch graph storage here.
+    int ms = attempt < 6 ? 150 : 750;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        attempt_pump(ticket, attempt + 1);
     });
+}
+static void request_drain(uint64_t ticket) {
+    dispatch_async(dispatch_get_main_queue(), ^{ attempt_pump(ticket, 0); });
 }
 static void enqueue(struct ent *list) {       // any thread; takes ownership of the list
     struct ent *last = list; while (last->next) last = last->next;
@@ -523,14 +580,21 @@ static void enqueue(struct ent *list) {       // any thread; takes ownership of 
 void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
     size_t b = bidx(ctx);
     struct ent *hit = NULL;
+    ag_attr evaluating = pthread_main_np() && ag_state > 0 ? cc_current(NULL) : 0;
     os_unfair_lock_lock(&reg_lock);
     for (struct ent **pp = &buckets[b]; *pp;) {
         struct ent *e = *pp;
         if (e->ctx == ctx && e->kp == kp) {
+            if (!AG_NIL(evaluating) && e->kind == OBS_ATTRIBUTE && ag_weak_get(e->w) == evaluating) {
+                // Retain this subscription for the next external write. Other
+                // views that read the same model still get this mutation.
+                stat_self++;
+                pp = &e->next;
+                continue;
+            }
             if (e->kind == OBS_ROOT) {
                 has_roots = 1;
                 if (!root_rebuild_allowed(loopt, ctx, kp, now_s())) {
-                    stat_root_suppressed++;
                     pp = &e->next;
                     continue;
                 }
@@ -579,6 +643,19 @@ void _cc_obs_invalidate_weak(uint64_t w) {
     if (!e) return;
     *e = (struct ent){0, 0, w, NULL, OBS_ATTRIBUTE};
     enqueue(e);
+}
+
+// Only main-queue callbacks read the graph counters. No object or key names.
+void _cc_obs_report(int background) {
+    if (!pthread_main_np()) return;
+    ag_resolve();
+    obs_log_fn log = obs_log();
+    if (log) log("obs stats %s unmask=%lu unmask_fail=%lu root=%lu suppressed=%lu trailing=%lu self=%lu "
+                 "dyn_new=%lu dyn_flip=%lu plain=%lu drain_pump=%lu drain_direct=%lu retries=%lu",
+                 background ? "background" : "launch", stat_unmask, stat_unmask_fail, stat_root,
+                 (unsigned long)stat_root_suppressed, stat_trailing, stat_self, stat_dyn_new, stat_dyn_flip,
+                 stat_inval >= stat_dyn_flip ? stat_inval - stat_dyn_flip : 0,
+                 stat_drain_pump, stat_drain_direct, stat_retries);
 }
 
 void _cc_obs_log_stats(void) {

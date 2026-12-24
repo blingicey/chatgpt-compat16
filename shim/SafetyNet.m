@@ -383,8 +383,26 @@ static void install_net(void) {
 
 #pragma mark - crash evidence
 
+// Only the canonical "+[Class method:]" or "-[Module.Class method:]"
+// prefix survives. Reject oversized and malformed text instead of logging
+// a substring of an arbitrary exception, including any value or address.
 static NSString *gptc_exception_reason(NSString *reason) {
-    return [reason containsString:@"unrecognized selector"] ? @"unrecognized-selector" : @"redacted";
+    NSUInteger length = reason.length;
+    if (length < 6 || (![reason hasPrefix:@"-["] && ![reason hasPrefix:@"+["])) return @"redacted";
+    NSString *marker = @"]: unrecognized selector";
+    NSRange end = [reason rangeOfString:marker options:NSLiteralSearch
+                                 range:NSMakeRange(0,MIN(length,200 + marker.length))];
+    if (end.location == NSNotFound || end.location >= 200) return @"redacted";
+    BOOL selector = NO, first = YES;
+    for (NSUInteger i = 2; i < end.location; ++i) {
+        unichar ch = [reason characterAtIndex:i];
+        if (ch == ' ' && !selector && !first) { selector = first = YES; continue; }
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' || ch == '$' ||
+            (!first && ((ch >= '0' && ch <= '9') || ch == (selector ? ':' : '.')))) {
+            first = NO;
+        } else return @"redacted";
+    }
+    return selector && !first ? [reason substringToIndex:end.location + 1] : @"redacted";
 }
 #if TARGET_OS_SIMULATOR
 NSString *gptc_test_exception_reason(NSString *reason) { return gptc_exception_reason(reason); }
@@ -399,8 +417,7 @@ static void record_exception(NSException *exception) {
             sb_c(&b,' '); sb_addr(&b, addr.unsignedLongLongValue);
         }
         *b.p = 0;
-        // Exception reasons often include account data or text. Only record a
-        // fixed classification, the exception kind and symbolizable frames.
+        // Pass only the validated message signature, never the reason text.
         gptc_log("uncaught %s reason=%s frames%s", exception.name.UTF8String,
                  gptc_exception_reason(exception.reason).UTF8String, detail);
     } @finally { if (previousException) previousException(exception); }

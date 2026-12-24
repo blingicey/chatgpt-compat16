@@ -12,6 +12,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <ctype.h>
+#import "SafetyNet.h"
 
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -753,9 +754,30 @@ static void ccBoolProperty(const char *cls, const char *getter, const char *sett
     });
 }
 
+// Match only simple callback routes. Never emit the request URL, userinfo,
+// encoded components, query values, fragments or free-form text to the log.
+static NSString *ccCallbackComponent(NSString *input, BOOL path) {
+    if (![input isKindOfClass:NSString.class] || !input.length) return @"redacted";
+    if (path && ![input hasPrefix:@"/"]) return @"redacted";
+    NSUInteger i=0;
+    for (; i<input.length; i++) {
+        unichar ch = [input characterAtIndex:i];
+        if (path && (ch == '?' || ch == '#' || ch == ';')) break;
+        if (i >= 253) return @"redacted";
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+            (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' ||
+            (path && (ch == '/' || ch == '_' || ch == '~'))) continue;
+        return @"redacted";
+    }
+    return [input substringToIndex:i];
+}
 static NSString *ccCallbackScheme(id cb) {
     NSString *scheme = cb ? objc_getAssociatedObject(cb, &kScheme) : nil;
-    if (!scheme) NSLog(@"[GPTCompat16] ASWebAuthenticationSession: https callback is not supported on iOS 16");
+    if (cb && !scheme) {
+        NSString *host = ccCallbackComponent(objc_getAssociatedObject(cb, &kHost), NO);
+        NSString *path = ccCallbackComponent(objc_getAssociatedObject(cb, &kCallbackPath), YES);
+        gptc_log("[callback] unsupported https host=%s path=%s", host.UTF8String, path.UTF8String);
+    }
     return scheme;
 }
 #if TARGET_OS_SIMULATOR
@@ -790,11 +812,15 @@ static WKWebsiteDataStore *ccStoreForIdentifier(Class cls, SEL command, NSUUID *
     objc_setAssociatedObject(store, &ccStoreIdentifierKey, identifier, OBJC_ASSOCIATION_COPY);
     // The same UUID must keep its identity for the lifetime of this process.
     // No WebKit method is called with the cache lock held.
+    NSUInteger ordinal;
     @synchronized(stores) {
         WKWebsiteDataStore *known = stores[identifier];
         if (known) return known;
         stores[identifier] = store;
+        ordinal = stores.count;
     }
+    // No persistent or shared profile is touched. Never log the identifier.
+    gptc_log("[webstore] volatile store=%lu main=%d", (unsigned long)ordinal, (int)NSThread.isMainThread);
     return store;
 }
 static void ccRejectStoreRemoval(Class cls, SEL command, NSUUID *identifier, void (^completion)(NSError *)) {
