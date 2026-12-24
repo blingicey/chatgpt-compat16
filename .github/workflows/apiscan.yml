@@ -22,6 +22,12 @@ jobs:
             SafariServices LocalAuthentication LinkPresentation MetricKit MediaPlayer MediaAccessibility MessageUI Messages Metal MetalKit MetalPerformanceShaders NaturalLanguage Network NetworkExtension PencilKit QuartzCore ReplayKit Speech SoundAnalysis \
             SpriteKit SceneKit GameController GameKit ScreenTime DeviceCheck BackgroundTasks AppTrackingTransparency AdServices ActivityKit CarPlay CoreBluetooth CoreData CoreHaptics CoreML CoreNFC CryptoTokenKit ExternalAccessory UniformTypeIdentifiers WatchConnectivity OSLog Accessibility PushKit CloudKit Security SensitiveContentAnalysis Translation SharedWithYou AVRouting ShazamKit AudioToolbox \
             | xargs -P 4 -I{} bash -c 'one {}'
+          printf '#import <AVFoundation/AVFoundation.h>\n#import <UIKit/UIKit.h>\n#import <AuthenticationServices/AuthenticationServices.h>\n' > d.m
+          xcrun clang -fsyntax-only -x objective-c -fobjc-arc -target arm64-apple-ios18.0 -isysroot "$SDK" -w -Xclang -ast-dump -fno-color-diagnostics d.m 2>/dev/null > d.ast
+          for k in isVideoRotationAngleSupported: callbackWithCustomScheme: traitCollectionWithTraits: registerForTraitChanges:; do grep -m2 -B3 -A8 -F "$k" d.ast; echo ----; done > dbg.txt
+          grep -hE "imageDynamicRange|UISceneCaptureState|UIListEnvironment" -r "$SDK/System/Library/Frameworks/UIKit.framework/Headers/" | grep -E '=|Unspecified' >> dbg.txt; grep -hE 'UIImageDynamicRange[A-Z][A-Za-z]* *(=|,|NS)|UISceneCaptureState[A-Z]\w+ *(=|,)|UIListEnvironment[A-Z]\w+' -r "$SDK/System/Library/Frameworks/UIKit.framework/Headers/" >> dbg.txt || true
           sort -u out/*.tsv > api.tsv; wc -l api.tsv; grep -c imageDynamicRange api.tsv
       - uses: actions/upload-artifact@v4
-        with: { name: api, path: api.tsv }
+        with: { name: api, path: |
+            api.tsv
+            dbg.txt }
