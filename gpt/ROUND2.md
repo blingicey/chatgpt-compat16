@@ -11,7 +11,7 @@
 5. T_Backfill.swift、G_JavaScriptCore.m、G_vImage.m。使用不含 Int128 存储的 Codable 封装测试 64 位有符号边界、符号扩展和超范围拒绝。卷积在 8×8 四通道输入上比较两个不同长度滤波核和两次 Accelerate 浮点卷积，逐通道检查 256 个字节。JavaScriptCore 覆盖 5 组 64 位值、溢出回绕、非法字符串。
 6. 本轮未改变已有公开 frozen 结构体的存储顺序或原有重定向符号名。只读取本库的 Mach-O 异步指针二号字段，000_build 的 cc_next_isolation_implTu 为 80 字节，005_simcompile 为 144 字节。两者的 runtime2.s 跳板均预留 512 字节。未修改汇编或关联查找。
 7. Misc17.swift 中的 _ValueTransactionModifier 保留两字段布局，另设视图状态保存上一次值。仅在之前已记录且值发生变化时调用 transform。LimitedAvailabilityToolbarContent 保留一个对象引用，在可见分支保存原始内容，按类型读取 ToolbarItem、ToolbarItemGroup 的视图和 placement。其他不透明 ToolbarContent 无法无损擦除，保留空项降级。Containers17.swift 按 Key 生成 SwiftUI trait，两个同为 Bool 的不同键互不覆盖。_TagTraitWritingModifier 在基线属于弱导入，未找到对 ContainerValues.tag 或 hasTag 的直接重定向，也没有足以把视图身份解读为显式标签的依据，因此仍不支持读取用户自定义 tag。动态 ForEach(subviews:) 和分节拆分仍有旧版限制。
-8. T_ABI.swift 和 G_Storefront.swift 在模拟器核对真实 Storefront 的字段顺序与偏移，并比较 Map、ForEach、ThrowingTaskGroup 和 ButtonBorderShape 特化的内存大小、步幅、对齐。通过布局核查仍不能证明跨类型销毁、绑定和图求值正确。未创建交易、执行购买、发起定位或载入地图。
+8. T_ABI.swift 和 G_Storefront.swift 在模拟器核对真实 Storefront 的字段顺序与偏移，并比较 Map、ForEach、ThrowingTaskGroup 及两个模块使用的 ProposedViewSize 的内存大小、步幅、对齐。早期的 border 项比较过 ButtonBorderShape 与代理结构，移除代理后改为核对实际传参类型。通过布局核查仍不能证明跨类型销毁、绑定和图求值正确。未创建交易、执行购买、发起定位或载入地图。
 9. 目标可见性只处理 SwiftUI 16 能提供明确 ID 的直接子视图。在显式注册监听器时，按子视图顺序合并一次回调。外层只有单个不透明堆栈时，无法据此恢复堆栈内的所有消息 ID。VisualEffect 的备用图入口经 EmptyModifier 透传图输入。017_compile 暴露的显式 self 捕获已修复，019_device 编译通过，设备库没有 cc_selftest_ 或 cc_round_ 测试入口。
 
 ## 验收记录
@@ -30,7 +30,7 @@
 | modifiers | traits、initial、change、unrelated、changeAgain | DONE modifiers pass=5 fail=0 |
 | toolbar | toolbar、action | DONE toolbar pass=2 fail=0 |
 | targets | first、second | DONE targets pass=2 fail=0 |
-| border | 显式开启 CC_BORDER_REGISTER=1，lookup、cast、animation、role、size、path、castView、body、render、renderView | DONE border pass=10 fail=0 |
+| border | lookup、cast、animation、role、size、path、castView、body、render、renderView | DONE border pass=10 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
 
@@ -87,6 +87,8 @@ Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免�
 041_all 在应用内的 tabrows 4、targets 2、tabs 6、async 10、backfill 7、abi 7、modifiers 5、toolbar 2、witness 3 项均通过。scroll 13/14，首次边缘命令检查时仍在 ID 15 的偏移 673，内容高 3344。第二次边缘命令检查时内容高 3380，偏移达到 2606。两次命令之间缺少时序记录，尚不能确定是调度延迟还是布局丢失。改为每步操作返回后再等待 0.32 秒，记录每个检查和该测试列表实际偏移、内容尺寸的 KVO 时间。未放宽偏移判据或增加重试。
 
 042_fixture 的旧版 scroll 在 8670 ms 才完成 UIWindow 初始化，9191 ms 完成空宿主，9333 ms 可见，9743 ms 超时结束。未进入内容赋值，无法检验任何滚动行为。改动后把宿主开销与内容预算分开，保留总耗时跟踪。即使内容在 7.7 秒内通过，宿主开销仍可能让整个测试超过 8 秒，或使后续测试交叠。该项限制不能据内容通过抹去。
+
+050_conform 独立宿主 scroll 14/14，daily 16/16。1074 ms 开始赋内容，1850 ms 找到列表，再过 4366 ms 到达最后一步。首次边缘请求后 21 ms 内容高 3344，28 ms 偏移变为 2570，30 ms 高度修正为 3380，35 ms 偏移到达 2606。第二次请求对应高度和偏移为 3232、2458、3380、2606，末次 geometry 偏移 2606，共 17 次回调。041 的 3344 与偏移 673 能对应首次高度变化但偏移未写入的短暂状态，缺少当时时序，无法断言该解释是唯一原因。
 
 ## 013_survey 关联类型失败
 
@@ -148,6 +150,10 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 后续 CC_BORDER_TEST 试验由编译器生成原类型的三个协议一致性。构建时跳过手工汇编描述符，链接时依据既有别名规则匹配描述符。Path 只在真实 SDK 模块构造，View 采用 Shape 的默认实现与 _ShapeView<Self, ForegroundStyle> 关联类型。此路径不再注册自制协议记录，也不复制代理方法槽。lookup 要求运行时查询和应用导入的 Mc 位于本库且同址，同时核对两项继承协议和三个方法槽。另测动态 View、真实 body、默认 ShapeRole.fill、80×44 尺寸、泛型 Shape 红色及直接 View 绿色两种中心像素。普通构建的原有路径保持不动。
 
 052_verify 的独立模拟器编译将 SDK 的真实 Shape 小样例与最小声明生成的 arm64 LLVM IR 做逐项核对。3 个旧版 Shape 方法、4 个 View 入口、4 个 Animatable 入口及路径桥共 12/12 的参数类型序列、swiftself、sret 和返回传递一致。sizeThatFits 对应双 double 返回和 i64、i8、i64、i8 参数。该核对不判断返回缓冲区实际内容或图执行语义。046_checks、048_compile、052_verify 的常规构建按大小写比较全部 1436 项，均为直接导出 81、别名 1112、运行时填充 5、保留为空 238，别名两端和填表来源均未变。052 的试验代码只参与 IR 核对。
+
+050_conform 的完整试验分支通过 border 10/10 与 witness 3/3，五张生成表共 20 槽、原类型 Shape 一张 5 槽、72 项公开 WP 共 379 槽均无无效项。原先 1112 条别名无变更，唯一新增的别名将 _$s7SwiftUI17ButtonBorderShapeVAA0E0AAMc 指向 _$s7SwiftUI17ButtonBorderShapeVAA0E015GPTCompat16ConfMc。故 1436 项为直接导出 80、别名 1113、填表 5、空值 238。051_resolve 的 S3 共 13 条失败，未再出现 109809。相关 S4 中 14 条 NULLRESULT 全部消失，仍有 6 条独立 NULLREF。
+
+据此移除手工注册、见证槽复制、代理类型与试验开关，汇编文件仅留迁移说明。当前模拟器用 CC_SELFTEST=scroll,witness,abi,border 即可。body 还改用仅要求 View 的泛型入口，避免直接调用 Shape 的扩展实现。编译过程在两平台检查 12 项入口，形态不合退出 1，缺失或无法核对退出 2。
 
 编译器生成的外来类型一致性在载入映像时生效。运行中用版本分支跳过函数不能撤销 Swift 的一致性注册。此改动仅适用于目标明确为 iOS 16 的兼容库。不得把同一补丁用在已经提供这类一致性的高版本系统。应复核目标平台的 SDK 声明、入口 ABI、实际导入与动态查表的描述符一致性、图渲染及保留空值。若签名或表不合，应停止交付该构建。旧代理路径无法充分支持动态类型解析，不能据其基础查表曾通过而推定可安全恢复。
 

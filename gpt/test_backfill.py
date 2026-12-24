@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from .check_exports import inventory, plan, scope, check
 
 ROOT = Path(__file__).resolve().parents[1]
+BORDER_IMPORT = '_$s7SwiftUI17ButtonBorderShapeVAA0E0AAMc'
+BORDER_SOURCE = '_$s7SwiftUI17ButtonBorderShapeVAA0E015GPTCompat16ConfMc'
 
 
 class InventoryTests(unittest.TestCase):
@@ -53,7 +55,10 @@ class InventoryTests(unittest.TestCase):
                     self.assertEqual(targets.get(target), src.stem, target)
                     self.assertNotIn(target, direct)
                     direct.add(target)
-        self.assertEqual(len(direct), 17)
+        # The Shape descriptor moved from a hand-written direct export to
+        # the compiler-generated conformance in GPTCompat16Conf.
+        self.assertNotIn(BORDER_IMPORT, direct)
+        self.assertEqual(len(direct), 16)
 
     def test_traps_are_not_coverage(self):
         files = {'exported.txt': '_test\n_$s7FailureSciTl\n', 'missing_data.txt': '',
@@ -66,6 +71,20 @@ class InventoryTests(unittest.TestCase):
 
 
 class AliasTests(unittest.TestCase):
+    def test_built_border_alias(self):
+        # build.yml executes this suite after linking. In an offline source
+        # checkout the synthetic test below exercises the same exact pair.
+        builds = list((ROOT / 'build').glob('iphone*/aliases.txt'))
+        if not builds:
+            self.skipTest('no local linker alias list')
+        for path in builds:
+            with self.subTest(platform=path.parent.name):
+                pairs = [line.split() for line in path.read_text(encoding='utf8').splitlines()]
+                self.assertEqual([p for p in pairs if p and p[-1] == BORDER_IMPORT],
+                                 [[BORDER_SOURCE, BORDER_IMPORT]])
+                exports = set(path.with_name('exported.txt').read_text(encoding='utf8').split())
+                self.assertTrue({BORDER_IMPORT, BORDER_SOURCE} <= exports)
+
     def test_append_only_pairing_and_wp(self):
         # Synthetic pass-0 names exercise the actual Python pairing script.
         # This is a logic test, not evidence of swiftc emitting the symbols.
@@ -88,7 +107,7 @@ class AliasTests(unittest.TestCase):
             ('_$ss28SingleValueEncodingContainerPsE6encodeyys6Int128VKF',
              '(extension in GPTCompat16):Swift.SingleValueEncodingContainer.g16_encode(Swift.Int128) throws -> ()'),
         ]
-        targets = {s for s, _ in examples}
+        targets = {s for s, _ in examples} | {BORDER_IMPORT}
         # Include a previously-matched SwiftUI alias and an existing WP.
         previous = {'_$sExistingMa': 'type metadata accessor for SwiftUI.Bindable',
                     '_$sExistingWP': 'protocol witness table for SwiftUI.Bindable : SwiftUI.View in SwiftUI'}
@@ -96,6 +115,8 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(set(names), targets)
         names.update(previous)
         exports = {f'_$sMock{i}Mc': d for i, (_, d) in enumerate(examples)}
+        exports[BORDER_SOURCE] = ('protocol conformance descriptor for SwiftUI.ButtonBorderShape '
+                                  ': SwiftUI.Shape in GPTCompat16Conf')
         exports.update({'_$sOldMa': 'type metadata accessor for GPTCompat16.CCBindable',
                         '_$sOldMc': 'protocol conformance descriptor for GPTCompat16.CCBindable : SwiftUI.View in GPTCompat16'})
         vfs = {'report': ''.join(f'D\t{s}\n' for s in names)}
@@ -122,6 +143,8 @@ class AliasTests(unittest.TestCase):
             exec(compile(script, 'aliases.py', 'exec'), {'open': lambda n, m='r', **kw: File(n, m)})
         self.assertCountEqual(vfs['defined'].splitlines(), list(names))
         self.assertIn('_$sOldMa _$sExistingMa', vfs['aliases'])
+        self.assertEqual(vfs['aliases'].splitlines().count(f'{BORDER_SOURCE} {BORDER_IMPORT}'), 1)
+        self.assertNotIn(BORDER_IMPORT, vfs['wp.s'])
         self.assertEqual(len(vfs['aliases'].splitlines()), len(names) - 2)
         self.assertEqual(vfs['wp.s'].count('.space 512'), 2)
         self.assertEqual(vfs['wp.s'].count('    .quad 0\n    .quad 0\n'), 1)
