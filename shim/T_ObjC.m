@@ -306,6 +306,31 @@ void cc_selftest_objclife(void) {
 }
 
 
+@interface CCTextReply : NSObject @end
+@implementation CCTextReply
+- (NSInteger)cc_missingSafetyScalar { return 83; }
+@end
+@interface CCTextFast : UITextField @end
+@implementation CCTextFast
+- (id)forwardingTargetForSelector:(SEL)s {
+    id target = [super forwardingTargetForSelector:s];
+    if (!target && s == @selector(cc_missingSafetyScalar)) return [[[CCTextReply alloc] init] autorelease];
+    return target;
+}
+@end
+@interface CCTextFull : UITextView @end
+@implementation CCTextFull
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+    if (s == @selector(cc_missingSafetyScalar)) return [CCTextReply instanceMethodSignatureForSelector:s];
+    return [super methodSignatureForSelector:s];
+}
+- (void)forwardInvocation:(NSInvocation *)inv {
+    if (inv.selector == @selector(cc_missingSafetyScalar)) {
+        [inv invokeWithTarget:[[[CCTextReply alloc] init] autorelease]];
+    } else [super forwardInvocation:inv];
+}
+@end
+
 // Standalone fixture only. No requests, shared website store or real session.
 extern NSString *gptc_test_exception_reason(NSString *);
 extern NSString *gptc_test_callback_scheme(NSString *, NSString *, NSString *);
@@ -392,6 +417,14 @@ void cc_selftest_diagnostics(void) {
     ccProbeReceiver(@"web",web,missing,output,check);
     ccProbeReceiver(@"layer",[CALayer layer],missing,output,check);
     ccProbeReceiver(@"application",UIApplication.sharedApplication,missing,output,check);
+    for (Class c in @[CCTextFast.class, CCTextFull.class]) {
+        BOOL ok = NO;
+        @try {
+            id receiver = [[[c alloc] initWithFrame:CGRectZero] autorelease];
+            ok = ((NSInteger(*)(id,SEL))objc_msgSend)(receiver,missing) == 83;
+        } @catch (NSException *exc) { ok = NO; }
+        check(c == CCTextFast.class ? @"customFast" : @"customFull",ok);
+    }
     ccObjCReport(@"diagnostics",[NSString stringWithFormat:@"DONE diagnostics pass=%u fail=%u",pass,fail],output);
 }
 

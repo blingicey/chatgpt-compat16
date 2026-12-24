@@ -280,8 +280,8 @@ __attribute__((visibility("default"))) void cc_selftest_rotation(void) {
 @end
 
 typedef id (*Forward)(id, SEL, SEL);
-static Forward previousForward[2], previousView;
-static IMP viewInvocation, viewDNR;
+static Forward previousForward[2], previousView, previousResponder, previousField, previousText;
+static IMP viewInvocation, viewDNR, responderInvocation, responderDNR;
 static IMP defaultInvocation[2], defaultDNR[2];
 static GPTCSink *sink;
 static __thread int handling;
@@ -327,10 +327,18 @@ static id fallback(id obj, SEL sel, int meta, uintptr_t from, id actual) {
     IMP inv = class_getMethodImplementation(cls, @selector(forwardInvocation:));
     IMP dnr = class_getMethodImplementation(cls, @selector(doesNotRecognizeSelector:));
     if (inv != defaultInvocation[meta] || dnr != defaultDNR[meta]) {
-        if (meta || inv != viewInvocation || dnr != viewDNR) return nil;
-        Class ancestor = cls;
-        while (ancestor && ancestor != UIView.class) ancestor = class_getSuperclass(ancestor);
-        if (!ancestor) return nil;
+        if (meta) return nil;
+        // Compare exact pairs. A subclass with a custom forwardInvocation:
+        // or doesNotRecognizeSelector: still owns the message.
+        BOOL standard = NO;
+        for (Class k=cls; k; k=class_getSuperclass(k)) {
+            if ((k == UIView.class && inv == viewInvocation && dnr == viewDNR) ||
+                (k == UIResponder.class && inv == responderInvocation && dnr == responderDNR)) {
+                standard = YES;
+                break;
+            }
+        }
+        if (!standard) return nil;
     }
     handling++;
     @try {
@@ -350,9 +358,34 @@ static id instance_target(id obj, SEL cmd, SEL sel) {
 static id class_target(id obj, SEL cmd, SEL sel) {
     return fallback(obj, sel, 1, (uintptr_t)__builtin_return_address(0), previousForward[1](obj,cmd,sel));
 }
+static id responder_target(id obj, SEL cmd, SEL sel) {
+    return fallback(obj, sel, 0, (uintptr_t)__builtin_return_address(0), previousResponder(obj,cmd,sel));
+}
 static id view_target(id obj, SEL cmd, SEL sel) {
     return fallback(obj, sel, 0, (uintptr_t)__builtin_return_address(0), previousView(obj,cmd,sel));
 }
+// The text controls override fast forwarding separately. Give their own
+// forwarding targets precedence and only sink messages sent via the runtime.
+// A subclass asking super for a candidate must retain the option to supply
+// its own target, even if the call to super is tail-call optimized.
+static id field_target(id obj, SEL cmd, SEL sel) {
+    id actual = previousField(obj,cmd,sel);
+    if (actual || class_getMethodImplementation(object_getClass(obj),cmd) != (IMP)field_target) return actual;
+    return fallback(obj,sel,0,(uintptr_t)__builtin_return_address(0),nil);
+}
+static id text_target(id obj, SEL cmd, SEL sel) {
+    id actual = previousText(obj,cmd,sel);
+    if (actual || class_getMethodImplementation(object_getClass(obj),cmd) != (IMP)text_target) return actual;
+    return fallback(obj,sel,0,(uintptr_t)__builtin_return_address(0),nil);
+}
+static void wrap_text_target(Class cls, Forward replacement, Forward *original) {
+    SEL sel = @selector(forwardingTargetForSelector:);
+    Method m = class_getInstanceMethod(cls,sel);
+    if (!m || m == class_getInstanceMethod(class_getSuperclass(cls),sel)) return;
+    *original = (Forward)method_getImplementation(m);
+    class_replaceMethod(cls,sel,(IMP)replacement,method_getTypeEncoding(m));
+}
+
 static void install_net(void) {
     sink = [GPTCSink new];
     Class root = [NSObject class];
@@ -370,15 +403,25 @@ static void install_net(void) {
     }
     // On UIKit's distinct forwarding path a call to super originates in
     // UIKitCore. Inspect the original result only at the outermost entry.
+    Class responder = UIResponder.class;
+    responderInvocation = class_getMethodImplementation(responder,@selector(forwardInvocation:));
+    responderDNR = class_getMethodImplementation(responder,@selector(doesNotRecognizeSelector:));
+    SEL selector = @selector(forwardingTargetForSelector:);
+    Method responderMethod = class_getInstanceMethod(responder,selector);
+    if (responderMethod && method_getImplementation(responderMethod) != (IMP)instance_target) {
+        previousResponder = (Forward)method_getImplementation(responderMethod);
+        class_replaceMethod(responder,selector,(IMP)responder_target,method_getTypeEncoding(responderMethod));
+    }
     Class view = UIView.class;
     viewInvocation = class_getMethodImplementation(view,@selector(forwardInvocation:));
     viewDNR = class_getMethodImplementation(view,@selector(doesNotRecognizeSelector:));
-    SEL selector = @selector(forwardingTargetForSelector:);
     Method m = class_getInstanceMethod(view,selector);
-    if (m && method_getImplementation(m) != (IMP)instance_target) {
+    if (m && method_getImplementation(m) != (IMP)instance_target && method_getImplementation(m) != (IMP)responder_target) {
         previousView = (Forward)method_getImplementation(m);
         class_replaceMethod(view,selector,(IMP)view_target,method_getTypeEncoding(m));
     }
+    wrap_text_target(UITextField.class,field_target,&previousField);
+    wrap_text_target(UITextView.class,text_target,&previousText);
 }
 
 #pragma mark - crash evidence
