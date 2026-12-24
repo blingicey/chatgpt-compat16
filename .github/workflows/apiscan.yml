@@ -27,7 +27,7 @@ jobs:
           }
           export -f one; export SDK
           ls "$SDK/System/Library/Frameworks" | sed -n 's/\.framework$//p' | while read fw; do
-            [ -f "$SDK/System/Library/Frameworks/$fw.framework/Headers/$fw.h" ] && echo $fw; done > out/fws.txt
+            if [ -f "$SDK/System/Library/Frameworks/$fw.framework/Headers/$fw.h" ]; then echo $fw; fi; done > out/fws.txt
           wc -l < out/fws.txt
           xargs -P 4 -I{} bash -c 'one {}' < out/fws.txt
           sort -u out/*.tsv > res/api_all.tsv; sort -u out/*.old > res/api.tsv; sort out/log.txt > res/scan_log.txt
