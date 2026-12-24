@@ -6,7 +6,7 @@
 
 ## 验收
 
-单独启动时建议 `wait=35`，`taps=none`，`extra=CC_SELFTEST=composer`。组合运行时为每个排在前面的测试增加 10 秒。检查模拟器结果中的 `selftest_composer.txt` 和进程状态。首轮检查在测试入口后约 0.65 秒，最后一轮在约 5.46 秒。7.7 秒超时由共享记录器计为失败。
+单独启动时建议 `wait=35`，`taps=none`，`extra=CC_TEST_HOST=1 CC_SELFTEST=composer`。组合运行时为每个排在前面的测试增加 10 秒。检查模拟器结果中的 `selftest_composer.txt` 和进程状态。首轮检查在测试入口后约 0.65 秒，最后一轮在约 5.46 秒。7.7 秒超时由共享记录器计为失败。
 
 | 检查项 | 条件 |
 | --- | --- |
@@ -17,3 +17,9 @@
 | secondPreserved、noLateClear、noLateCommit、blur | 第二条草稿仍保留。原任务完成时限后无多余提交，第一条草稿仍在，释放焦点后收到结束编辑回调。 |
 
 全部通过应得到 `DONE composer pass=21 fail=0`。发生控件缺失、超时或提前退出时，不将部分通过计为成功。
+
+## 独立模拟器宿主
+
+`sim.yml` 的 `extra` 含 `CC_TEST_HOST=1` 时，`tools/sim_run.sh` 直接执行 `tools/test_host.sh`。该脚本只使用当轮构建的三个模拟器动态库。它不下载或安装原应用，在 `work` 下创建临时测试包，使用 `tools/test_host.m` 的窗口场景加载兼容层。构造器按既有间隔运行 `CC_SELFTEST` 及 `CC_OBSTEST`，Observation 用例自身承载刷新视图。为避免资源探测干扰，应用专属的界面转储推迟到测试时限之后。
+
+产物 `test_host.txt` 记录场景是否就绪，`fixture_links.txt` 记录链接路径。每个自测的原始结果和日志位于 `work/result`，按需生成 `objc_verify.txt`。独立宿主的已加载框架与真实应用不同，仅能验证其已加载类型及兼容实现，无法验证原应用发送的选择器和实际界面。清单检查须另看 `docs/objc_gap.md` 中的说明。

@@ -75,22 +75,24 @@ APPDIR=$(xcrun simctl get_app_container $UDID com.openai.chat app)
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done
 export SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$APPDIR/Frameworks/libRefAuto.dylib"
 export SIMCTL_CHILD_CC_ROUTE=1 SIMCTL_CHILD_CC_ROUTE_SCRIPT="${REF_SCRIPT:-}" SIMCTL_CHILD_CC_ROUTE_TL="${REF_TL:-}"
+mkdir -p "$W/raw"
 START=$(date +%s)
-xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
+xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 WAIT=${REF_WAIT:-70}
 for ((t = 5; t <= WAIT; t += 5)); do
   sleep 5; xcrun simctl io $UDID screenshot $R/shot_$(printf %03d $t).png > /dev/null 2>&1
 done
 APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
 if [ -n "$APID" ]; then
-  sample $APID 1 -file $R/sample.txt > /dev/null 2>&1
-  vmmap $APID 2>/dev/null | grep -E '^__TEXT .*(ChatGPT|OpenAIXPlat|libRefAuto)' > $R/images.txt
+  sample $APID 1 -file $W/raw/sample.txt > /dev/null 2>&1
+  vmmap $APID 2>/dev/null | grep -E '^__TEXT .*(ChatGPT|OpenAIXPlat|libRefAuto)' > $W/raw/images.txt
 fi
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp -R "$DATA"/tmp/cc_out/. $R/ 2>/dev/null
 xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/running.txt
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
-  --predicate 'process == "ChatGPT"' > $R/log.txt 2>&1
+  --predicate 'process == "ChatGPT"' > $W/raw/log.txt 2>&1
+python3 tools/sim_evidence.py "$W/raw" "$R" || exit 1
 grep -E 'dyld|Symbol not found|Library not loaded|Termination|fault|crash|keychain\]' $R/log.txt | head -80 > $R/log_key.txt
 
 for f in ~/Library/Logs/DiagnosticReports/ChatGPT*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done

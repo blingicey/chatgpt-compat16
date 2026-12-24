@@ -21,5 +21,11 @@ class TestSimReport(TestCase):
             (p/"safety_test.txt").write_text("PASS kvc\n")
             self.assertTrue(verify(p, env)[1])
             (p/"safety_test.txt").write_text("PASS kvc\nDONE safety pass=1 fail=0\n")
+            script = {"CC_ROUTE": "1", "CC_ROUTE_SCRIPT": "wait:Skip@25"}
+            self.assertTrue(verify(p, script)[1])
+            (p/"route.txt").write_text("[wait] 'Skip' TIMEOUT after 25 s\n[script] done\n")
+            self.assertTrue(verify(p, script)[1])
+            (p/"route.txt").write_text("[wait] 'Skip' found after 10 s\n[script] done\n")
+            self.assertEqual(verify(p, script)[1], [])
             (p/"crash_summary.txt").write_text("fatal")
             self.assertTrue(verify(p, env)[1])

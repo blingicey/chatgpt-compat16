@@ -45,8 +45,17 @@ def verify(folder, env):
         log = read("crawl.log")
         if "\tscreen\t" not in log or "\tdone\t" not in log or "\taction\t" not in log:
             errors.append("incomplete traversal")
-    if env.get("CC_OBJC_INV") == "1" and not read("objc_gap.txt"):
-        errors.append("no runtime inventory")
+    if env.get("CC_ROUTE") == "1" and env.get("CC_ROUTE_SCRIPT"):
+        script = read("route.txt")
+        failures = re.findall(r"(?m)\[(?:wait|script|tap|shot)\] [^\n]*(?:TIMEOUT|unknown step|exception in|not found|activated=0|no window)", script)
+        if "[script] done" not in script or failures:
+            errors.append(f"route script incomplete or {len(failures)} unsuccessful steps")
+        else:
+            summary.append("route script completed")
+    if env.get("CC_OBJC_INV") == "1":
+        report, smoke = read("objc_gap.txt"), read("objc_smoke.txt")
+        if "STRONG-MISSING=0" not in report or "PASS " not in smoke or re.search(r"FAIL |EXCEPTION", smoke):
+            errors.append("runtime class or smoke check incomplete")
     if env.get("CC_GLYPH") == "1":
         if "system-render-equal=1 samples=24" not in read("glyph.txt") or not (folder/"glyphs.png").is_file():
             errors.append("missing glyph comparison or system rendering changed")

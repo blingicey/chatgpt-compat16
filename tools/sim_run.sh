@@ -96,9 +96,10 @@ for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches 
 if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
   exec bash tools/survey_run.sh "$UDID" "$R"
 fi
+mkdir -p "$W/raw"
 START=$(date +%s)
 SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
-  xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
+  xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   sleep 10
   if ! pgrep -f 'ChatGPT.app/ChatGPT$' >/dev/null; then break; fi
@@ -108,10 +109,10 @@ if (( t >= ${WAIT:-45} )); then sleep $(( ${WAIT:-45} - t + 10 )); fi
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
 if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree
-  sample $APID 2 -file $R/sample.txt > /dev/null 2>&1
-  SI=$(xcrun --find swift-inspect 2>/dev/null); echo "swift-inspect: ${SI:-none}" > $R/concurrency.txt
-  [ -n "$SI" ] && sudo "$SI" dump-concurrency $APID >> $R/concurrency.txt 2>&1
-  vmmap $APID 2>/dev/null | grep -E '^__TEXT .*(ChatGPT|OpenAIXPlat|libGPTCompat16)' > $R/images.txt
+  sample $APID 2 -file $W/raw/sample.txt > /dev/null 2>&1
+  SI=$(xcrun --find swift-inspect 2>/dev/null); echo "swift-inspect: ${SI:-none}" > $W/raw/concurrency.txt
+  [ -n "$SI" ] && sudo "$SI" dump-concurrency $APID >> $W/raw/concurrency.txt 2>&1
+  vmmap $APID 2>/dev/null | grep -E '^__TEXT .*(ChatGPT|OpenAIXPlat|libGPTCompat16)' > $W/raw/images.txt
 fi
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
@@ -123,10 +124,10 @@ cp "$DATA"/Documents/GPTCompat16*.log $R/ 2>/dev/null
 SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
 if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)
-  grep -ohE 'SwiftUI\+0x[0-9a-f]+' $R/stderr.txt | sort -u | sed 's/SwiftUI+//' > $R/sui_offs.txt
+  grep -ohE 'SwiftUI\+0x[0-9a-f]+' $W/raw/stderr.txt | sort -u | sed 's/SwiftUI+//' > $R/sui_offs.txt
   printf '%s\n' 0x5691a4 0x527b74 0xbe13a0 0x527aa4 0xbe1964 0x383a00 >> $R/sui_offs.txt
-  nm -n "$SUI" 2>/dev/null | grep -E '^[0-9a-f]+ [tT] ' > $R/sui_nm.txt
-  python3 - $R/sui_offs.txt $R/sui_nm.txt > $R/obsbt_swiftui.txt <<'PY' || true
+  nm -n "$SUI" 2>/dev/null | grep -E '^[0-9a-f]+ [tT] ' > $W/raw/sui_nm.txt
+  python3 - $R/sui_offs.txt $W/raw/sui_nm.txt > $R/obsbt_swiftui.txt <<'PY' || true
 import sys, bisect, subprocess
 offs = [int(l, 16) for l in open(sys.argv[1]) if l.strip()]
 syms = [(int(a, 16), n) for a, _, n in (l.split(None, 2) for l in open(sys.argv[2]))]
@@ -138,11 +139,12 @@ for o in offs:
 dem = subprocess.run(['xcrun', 'swift-demangle', '--compact'], input='\n'.join(n.lstrip('_') if n.startswith('_$s') else n for _, n, _ in names), capture_output=True, text=True).stdout.split('\n')
 for (o, n, d), dm in zip(names, dem): print(f'SwiftUI+{o:#x}\t+{d:#x}\t{dm[:300]}')
 PY
-  rm -f $R/sui_nm.txt
+  rm -f $W/raw/sui_nm.txt
 fi
 xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/running.txt
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
-  --predicate 'process == "ChatGPT" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "openai")' > $R/log.txt 2>&1
+  --predicate 'process == "ChatGPT" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "openai")' > $W/raw/log.txt 2>&1
+python3 tools/sim_evidence.py "$W/raw" "$R" || exit 1
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
 
 for f in ~/Library/Logs/DiagnosticReports/ChatGPT*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done

@@ -12,6 +12,7 @@
 6. 本轮未改变已有公开 frozen 结构体的存储顺序或原有重定向符号名。只读取本库的 Mach-O 异步指针二号字段，000_build 的 cc_next_isolation_implTu 为 80 字节，005_simcompile 为 144 字节。两者的 runtime2.s 跳板均预留 512 字节。未修改汇编或关联查找。
 7. Misc17.swift 中的 _ValueTransactionModifier 保留两字段布局，另设视图状态保存上一次值。仅在之前已记录且值发生变化时调用 transform。LimitedAvailabilityToolbarContent 保留一个对象引用，在可见分支保存原始内容，按类型读取 ToolbarItem、ToolbarItemGroup 的视图和 placement。其他不透明 ToolbarContent 无法无损擦除，保留空项降级。Containers17.swift 按 Key 生成 SwiftUI trait，两个同为 Bool 的不同键互不覆盖。_TagTraitWritingModifier 在基线属于弱导入，未找到对 ContainerValues.tag 或 hasTag 的直接重定向，也没有足以把视图身份解读为显式标签的依据，因此仍不支持读取用户自定义 tag。动态 ForEach(subviews:) 和分节拆分仍有旧版限制。
 8. T_ABI.swift 和 G_Storefront.swift 在模拟器核对真实 Storefront 的字段顺序与偏移，并比较 Map、ForEach、ThrowingTaskGroup 和 ButtonBorderShape 特化的内存大小、步幅、对齐。通过布局核查仍不能证明跨类型销毁、绑定和图求值正确。未创建交易、执行购买、发起定位或载入地图。
+9. 目标可见性只处理 SwiftUI 16 能提供明确 ID 的直接子视图。在显式注册监听器时，按子视图顺序合并一次回调。外层只有单个不透明堆栈时，无法据此恢复堆栈内的所有消息 ID。VisualEffect 的备用图入口经 EmptyModifier 透传图输入。017_compile 暴露的显式 self 捕获已修复，019_device 编译通过，设备库没有 cc_selftest_ 或 cc_round_ 测试入口。
 
 ## 验收记录
 
@@ -26,7 +27,29 @@
 | async | rethrow、cancel-a、cancel-b、drain、stream、throwing、generic、streamCancel | DONE async pass=8 fail=0 |
 | abi | storeSize、storeFields、map、forEach、group、border、context | DONE abi pass=7 fail=0 |
 | modifiers | traits、toolbar、action、initial、change、unrelated、changeAgain | DONE modifiers pass=7 fail=0 |
+| targets | first、second | DONE targets pass=2 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
 
 交接中的 Observation 对照实验显示 DynamicBody 在仅使属性失效时未重算，重置间接容器后能重算且保留状态。由此推测容器、环境或动态属性之一的变化参与 changed 判定，置信度中等。没有 SwiftUI 对应源码，不断言内部条件与顺序。
+
+## 首次运行与失败定位
+
+011_welcome 与 012_obs 使用相同快照。两次均在第一项自测开始之前于 swift::RefCounts::incrementSlow 崩溃，上层为 ChatGPT +0x3cfd398、SwiftUI +0x5691a4、ChatGPT +0x3c2c418。两次 stderr 末尾均为连续 4 次读同一个属性，未记录 WitnessFill 失败。011 有路由诊断，012 没有。该快照还不含本轮工具栏、容器键、逐值事务或目标 ID 监听改动。无法把启动失败归因给某个自测，也不能据工作流成功认定任何自测已通过。
+
+## 013_survey 关联类型失败
+
+013_survey 的 survey.tsv、survey_stderr.txt 与 survey_status.txt 只覆盖部分扫描。以下位置为模拟器进程中的独立查询，不能直接认作欢迎页或日常聊天触发的崩溃。
+
+| 查询 | 观测 | 归因及限制 |
+| --- | --- | --- |
+| S3/MAIN/962 | DotCallDestination 对 _IntentValue 的 Specification，cd +0x7b8d8，swift_getAssociatedTypeWitness 中止 | TypeDecoder.h:1312 报 Node kind 205。相同实体在 S4 也有参数包解析失败。 |
+| S4/MAIN/322 | rec +0x7c4d8，mn +0x8cafa，长度 23，解析返回 NULL | 已解析的名称指向 G16Specification，参数含 DotCallDestination、DotCallPersonResolver 和 QPG 后缀。G_Resolver.swift 确实使用 each R。系统解码器对参数包的限制是首要嫌疑。 |
+| S3/ChatGPT/3713 | LabeledSeriesChartView 的 SwiftUI.View.Body，cd +0x967e240 | 查询关联类型时出现相同的 Node kind 205，尚未进入绘图。原始名称含二进制符号引用，stderr 未保留全名。 |
+| S3/ChatGPT/3715 | ScatterChartView 的 SwiftUI.View.Body，cd +0x967e2e0 | 同样在关联类型解码时中止。BuilderTuple 的参数包值得检查，仍缺少从两条 Body 到该具体类型的直接证据。 |
+
+另有两条 DotCallDestination 相关的 NULLPROTO，指向弱导入的 UnionValue、UnionValueCasesProviding。它们不足以解释上述三次相同的解码中止。另行记录的 43 次 SIGSEGV 主要发生在调查程序构造关联一致性主体时，应在修正查询上下文后重新计数。
+
+019_device 的 libGPTCompat16.dylib 经 nlist 核对，BuilderTuple 的类型描述符与 AxisContent、ChartContent、AxisMark 三个一致性描述符均与 CCChartTuple 的对应地址相等，Specification 的类型与一致性描述符也分别等于 G16Specification 的地址。该库自行定义 swift_allocateMetadataPack、swift_allocateWitnessTablePack。因而现有证据指向运行时解码阶段，增补同名导出无法修复该类问题。013 未证明任何一条失败可以安全忽略。
+
+尚不能安全提供通用替代。CCChartTuple 是 frozen 类型，调用方可直接构造包含全部元素的元组。把它替换成空对象或改写 Body 为 EmptyView 会失去值布局、释放操作与见证的一致性。对单解析器 Specification 也必须验证外层泛型上下文、Output、实际解析器、迭代和一致性约束，仅靠名称字符串裁剪不足以证明 ABI 成立。保留现有实现和 37 个空描述符，等待覆盖更多具体实例及关联类型的调查结果。

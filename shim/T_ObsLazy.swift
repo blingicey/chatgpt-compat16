@@ -79,19 +79,33 @@ public func cc_selftest_lazy() {
         typealias New = CCLazyState<T>
         let old = [MemoryLayout<Old>.size, MemoryLayout<Old>.stride, MemoryLayout<Old>.alignment]
         let new = [MemoryLayout<New>.size, MemoryLayout<New>.stride, MemoryLayout<New>.alignment]
-        log.check(old == new, "layout.\(T.self)", "\(old)", "\(new)")
+        let position = MemoryLayout<New>.offset(of: \.location)
+        let expected = MemoryLayout<Old>.offset(of: \.location)
+        log.check(old == new && position != nil && position == expected, "layout.\(T.self)",
+                  "\(old) @\(expected ?? -1)", "\(new) @\(position ?? -1)")
     }
     layout(Int.self)
     layout(CCLazyMarker.self)
     layout(String?.self)
     layout(CGRect.self)
-    let literal = State<CCLazyState<Int>.Storage>(initialValue: .value(2345))
+    var literal = CCLazyState(wrappedValue: 0)
+    literal.storage = .value(2345)
     let bytes = withUnsafeBytes(of: literal) { raw -> Bool in
         guard let offset = MemoryLayout<CCOldLazyLayout<Int>>.offset(of: \.location),
               offset + MemoryLayout<UInt>.size <= raw.count else { return false }
         return raw.loadUnaligned(as: Int.self) == 2345 && raw.loadUnaligned(fromByteOffset: offset, as: UInt.self) == 0
     }
     log.check(bytes, "layout.value", "payload then empty location", "\(bytes)")
+    let stateFields = ccObservedFields(State<Void>.self)
+    let offset = stateFields.first { $0.0 == "_location" }?.1
+    log.check(MemoryLayout<State<Void>>.size == MemoryLayout<AnyObject?>.size && offset == 0,
+              "layout.identity", "location pointer at 0",
+              "size=\(MemoryLayout<State<Void>>.size) offset=\(offset ?? -1)")
+    #if !CC_LEGACY_LAZY
+    literal.update()
+    log.check(literal.location == nil && literal.wrappedValue == 2345, "unmounted", "nil location, original value",
+              "location=\(literal.location != nil) value=\(literal.wrappedValue)")
+    #endif
     let missing = "cc_test_missing_asset"
     let color = UIColor(resource: CCColorResource(name: missing, bundle: .main))
     let image = UIImage(resource: CCImageResource(name: missing, bundle: .main))

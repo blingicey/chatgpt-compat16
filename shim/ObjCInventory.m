@@ -268,7 +268,9 @@ static void inv_run(void) {
         if (!o) { CFRelease(have); if (prog) fclose(prog); return; }
         unsigned long total = 0, appdef = 0, miss = 0;
         NSMutableSet *seen = [NSMutableSet set];
-        for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        BOOL fixture = getenv("CC_TEST_HOST") != NULL;
+        if (fixture) fprintf(o, "# skipped original application selector walk in the standalone fixture\n");
+        for (uint32_t i = 0; !fixture && i < _dyld_image_count(); i++) {
             const char *p = _dyld_get_image_name(i);
             if (!p || !inv_app_image(p) || inv_compat_image(p) || strstr(p, "libswift")) continue;
             const struct mach_header_64 *mh = (const void *)_dyld_get_image_header(i);
@@ -286,7 +288,7 @@ static void inv_run(void) {
             }
         }
         for (NSString *l in [seen.allObjects sortedArrayUsingSelector:@selector(compare:)]) fprintf(o, "%s\n", l.UTF8String);
-        fprintf(o, "# selrefs=%lu not implemented by a system class: app-defined=%lu unexplained=%lu\n", total, appdef, miss);
+        if (!fixture) fprintf(o, "# selrefs=%lu not implemented by a system class: app-defined=%lu unexplained=%lu\n", total, appdef, miss);
         fclose(o);
         CFRelease(have);
         STEP("selrefs=%lu appdefined-only=%lu unexplained=%lu", total, appdef, miss);

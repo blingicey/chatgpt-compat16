@@ -103,6 +103,7 @@ extension EnvironmentValues {
 }
 
 // MARK: - SwiftUI.LazyState (iOS 18, SPI)  (aliased: SwiftUI.LazyState -> GPTCompat16.CCLazyState)
+#if CC_LEGACY_LAZY
 // Keep the app's inlined tuple representation during the launch comparison.
 // The non-ABI cache is only used during DynamicProperty.update().
 private let ccCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
@@ -186,3 +187,92 @@ public struct CCLazyState<Value>: DynamicProperty {
         Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 })
     }
 }
+
+#else
+// The app inlines initialization and copies (Storage, AnyObject?). Leave
+// both stored fields in that order. Register only the location word with
+// SwiftUI, as State<Void>, whose zero-size value means _location alone
+// occupies one pointer on iOS 16. State owns its lifetime per view field.
+import ObjectiveC
+private let ccCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self) }
+private let ccInvalWeakFn: (@convention(c) (UInt64) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_invalidate_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) (UInt64) -> Void).self) }
+
+private var ccLazyBoxKey: UInt8 = 0
+private final class CCLazyStateBox<Value> {
+    private let lock = NSLock()
+    private var storage: Value
+    let owner: UInt64
+    init(_ value: Value) {
+        storage = value
+        owner = ccCurWeakFn?() ?? 0
+    }
+    var value: Value {
+        get { lock.lock(); defer { lock.unlock() }; return storage }
+        set {
+            lock.lock()
+            let previous = storage
+            storage = newValue
+            lock.unlock()
+            withExtendedLifetime(previous) { ccInvalWeakFn?(owner) }
+        }
+    }
+}
+
+@propertyWrapper
+public struct CCLazyState<Value>: DynamicProperty {
+    public enum Storage {
+        case value(Value)
+        case initially(() -> Value)
+    }
+    var storage: Storage
+    var location: AnyObject?
+
+    public init(wrappedValue: @autoclosure @escaping () -> Value) {
+        storage = .initially(wrappedValue)
+        location = nil
+    }
+
+    public static func _makeProperty<V>(in buffer: inout _DynamicPropertyBuffer, container: _GraphValue<V>,
+                                        fieldOffset: Int, inputs: inout _GraphInputs) {
+        guard MemoryLayout<State<Void>>.size == MemoryLayout<AnyObject?>.size,
+              MemoryLayout<State<Void>>.alignment == MemoryLayout<AnyObject?>.alignment,
+              let offset = MemoryLayout<Self>.offset(of: \.location) else { return }
+        State<Void>._makeProperty(in: &buffer, container: container, fieldOffset: fieldOffset + offset, inputs: &inputs)
+    }
+
+    // Only SwiftUI may populate the location word. In particular, a manual
+    // update() before mounting must not put a foreign object into State.
+    public mutating func update() {}
+    private var initialValue: Value {
+        switch storage {
+        case .value(let value): return value
+        case .initially(let make): return make()
+        }
+    }
+
+    private func box() -> CCLazyStateBox<Value>? {
+        guard let token = location else { return nil }
+        objc_sync_enter(token)
+        defer { objc_sync_exit(token) }
+        if let current = objc_getAssociatedObject(token, &ccLazyBoxKey) as? CCLazyStateBox<Value> { return current }
+        let created = CCLazyStateBox(initialValue)
+        objc_setAssociatedObject(token, &ccLazyBoxKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return created
+    }
+
+    public var wrappedValue: Value {
+        get {
+            if let current = box() { return current.value }
+            return initialValue
+        }
+        nonmutating set { box()?.value = newValue }
+    }
+    public var projectedValue: Binding<Value> {
+        guard let current = box() else { return .constant(initialValue) }
+        return Binding(get: { current.value }, set: { current.value = $0 })
+    }
+}
+
+#endif

@@ -1,0 +1,33 @@
+"""Keep simulator automation output limited to test evidence in public CI."""
+import re
+from pathlib import Path
+import sys
+
+
+def evidence(source, name):
+    for line in source:
+        # The app and the system write unrelated telemetry and identities here.
+        if name in ("stderr.txt", "stdout.txt", "log.txt") and not any(
+            key in line for key in ("[GPTCompat16]", "[route]", "Symbol not found:",
+                                    "Library not loaded:", "Missing symbol called:",
+                                    "failed to demangle", "could not demangle",
+                                    "Swift runtime failure", "TypeDecoder", "dyld[")
+        ):
+            continue
+        if "[lazydump]" in line or "[vd]" in line:
+            continue
+        if re.search(r"(?i)(?:bearer\s|set-cookie|authorization:|password[:=]|api[_-]?key[:=]|"
+                     r"access[_-]?token[:=]|refresh[_-]?token[:=]|[?&](?:code|token)=)", line):
+            continue
+        line = re.sub(r"(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "<uuid>", line)
+        line = re.sub(r"\b[\w.+-]+@[\w.-]+\.[\w.-]+\b", "<address>", line)
+        line = re.sub(r"(?i)(https?://[^\s?#]+)[?#][^ \t\n]+", r"\1", line)
+        yield line
+
+
+if __name__ == "__main__":
+    raw, result = map(Path, sys.argv[1:3])
+    for name in ["stdout.txt", "stderr.txt", "log.txt", "sample.txt", "images.txt", "concurrency.txt"]:
+        if (raw/name).is_file():
+            with (raw/name).open(errors="replace") as src, (result/name).open("w") as dst:
+                dst.writelines(evidence(src, name))
