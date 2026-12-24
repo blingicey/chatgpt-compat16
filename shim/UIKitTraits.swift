@@ -198,7 +198,7 @@ extension UITraitCollection {
     public convenience init(mutations: (inout any CCUIMutableTraits) -> Void) {
         var m: any CCUIMutableTraits = CCUITraitOverrides()
         mutations(&m)
-        let built = UITraitCollection.cc_make(base: nil, m as! CCUITraitOverrides)
+        let built = UITraitCollection.cc_make(base: nil, (m as? CCUITraitOverrides) ?? CCUITraitOverrides())
         self.init(traitsFrom: [built])
         if let c = objc_getAssociatedObject(built, &ccCustomKey) { objc_setAssociatedObject(self, &ccCustomKey, c, .OBJC_ASSOCIATION_RETAIN) }
     }
@@ -206,7 +206,8 @@ extension UITraitCollection {
     public func modifyingTraits(_ mutations: (inout any CCUIMutableTraits) -> Void) -> UITraitCollection {
         var m: any CCUIMutableTraits = CCUITraitOverrides()
         mutations(&m)
-        return UITraitCollection.cc_make(base: self, m as! CCUITraitOverrides)
+        guard let overrides = m as? CCUITraitOverrides else { return self }
+        return UITraitCollection.cc_make(base: self, overrides)
     }
 }
 
@@ -404,7 +405,15 @@ extension UIView {
 extension UIPopoverPresentationControllerSourceItem {
     public func frame(in referenceView: UIView) -> CGRect? {
         if let v = self as? UIView { return v.convert(v.bounds, to: referenceView) }
-        if let b = self as? UIBarButtonItem, let v = b.value(forKey: "view") as? UIView { return v.convert(v.bounds, to: referenceView) }
+        if let guide = self as? UILayoutGuide, let view = guide.owningView {
+            return view.convert(guide.layoutFrame, to: referenceView)
+        }
+        if let item = self as? UIBarItem {
+            let selector = NSSelectorFromString("view")
+            let custom = (item as? UIBarButtonItem)?.customView
+            let view = custom ?? (item.responds(to: selector) ? item.perform(selector)?.takeUnretainedValue() as? UIView : nil)
+            if let view { return view.convert(view.bounds, to: referenceView) }
+        }
         return nil
     }
 }

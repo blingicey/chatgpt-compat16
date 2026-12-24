@@ -591,6 +591,86 @@ extension View {
         background(CCVisibilityProbe(threshold: threshold, action: action))
     }
 }
+
+// SwiftUI 16 exposes the IDs of direct variadic children. If the container
+// hides them (for example a single opaque stack), keep the original layout
+// and do not invent IDs from row numbers. A separate listener is installed
+// per scroll view. Coalesce row changes into one ordered notification.
+private final class CCTargetListener {
+    var threshold: Double = 0.5
+    var identify: ((_VariadicView_Children.Element) -> AnyHashable?)?
+    var deliver: (([AnyHashable]) -> Void)?
+    private var order: [AnyHashable] = []
+    private var active: Set<AnyHashable> = []
+    private var last: [AnyHashable]?
+    private var queued = false
+    func arranged(_ keys: [AnyHashable]) {
+        guard keys != order else { return }
+        order = keys
+        active.formIntersection(keys)
+        enqueue()
+    }
+    func visibility(_ key: AnyHashable, _ shown: Bool) {
+        if shown { active.insert(key) } else { active.remove(key) }
+        enqueue()
+    }
+    private func enqueue() {
+        guard !queued else { return }
+        queued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            queued = false
+            let ids = order.filter { active.contains($0) }
+            if ids != last { last = ids; deliver?(ids) }
+        }
+    }
+}
+private struct CCTargetKey: EnvironmentKey {
+    static var defaultValue: CCTargetListener? { nil }
+}
+private extension EnvironmentValues {
+    var ccTargetListener: CCTargetListener? {
+        get { self[CCTargetKey.self] }
+        set { self[CCTargetKey.self] = newValue }
+    }
+}
+private struct CCTargetRows: _VariadicView_MultiViewRoot {
+    let listener: CCTargetListener
+    func body(children: _VariadicView.Children) -> some View {
+        let ids = children.compactMap { listener.identify?($0) }
+        listener.arranged(ids)
+        return ForEach(children) { child in
+            if let id = listener.identify?(child) {
+                child.ccWatchVisibility(listener.threshold) { [weak listener] flag in
+                    listener?.visibility(id, flag)
+                }
+            } else { child }
+        }
+    }
+}
+struct CCScrollTargets<Base: View>: View {
+    let base: Base
+    let enabled: Bool
+    @Environment(\.ccTargetListener) private var listener
+    var body: some View {
+        if enabled, let listener {
+            _VariadicView.Tree(CCTargetRows(listener: listener)) { base }
+        } else { base }
+    }
+}
+private struct CCTargetVisibility<ID: Hashable>: ViewModifier {
+    let threshold: Double
+    let action: ([ID]) -> Void
+    @State private var listener = CCTargetListener()
+    func body(content: Content) -> some View {
+        let target = listener, report = action
+        target.threshold = threshold
+        target.identify = { child in child.id(as: ID.self).map { AnyHashable($0) } }
+        target.deliver = { keys in report(keys.compactMap { $0.base as? ID }) }
+        return content.environment(\.ccTargetListener, target)
+    }
+}
+
 struct CCDefaultAnchorModifier: ViewModifier {
     let anchor: UnitPoint?
     let roles: Set<Int>
@@ -661,9 +741,8 @@ extension View {
     public func onScrollPhaseChange(_ action: @escaping (_ oldPhase: CCScrollPhase, _ newPhase: CCScrollPhase) -> Void) -> some View {
         modifier(CCScrollPhaseModifier(action: { o, n, _ in action(o, n) }))
     }
-    // iOS 16 has no cheap per-child visibility tracking; the callback is never fired.
     public func onScrollTargetVisibilityChange<ID>(idType: ID.Type, threshold: Double = 0.5, _ action: @escaping ([ID]) -> Void) -> some View where ID: Hashable {
-        self
+        modifier(CCTargetVisibility(threshold: threshold, action: action))
     }
     public func scrollPosition(_ position: Binding<CCScrollPosition>, anchor: UnitPoint? = nil) -> some View {
         modifier(CCScrollPositionModifier(position: position, anchor: anchor))
@@ -702,7 +781,10 @@ public protocol CCVisualEffect: Sendable, Animatable {
 extension CCVisualEffect {
     public static func _makeVisualEffect(effect: _GraphValue<Self>, inputs: _ViewInputs,
                                          body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs {
-        fatalError("GPTCompat16: VisualEffect is applied by the stand-in modifiers, not by the view graph")
+        // No iOS 16 visual-effect graph node. Let the native identity
+        // modifier forward the current graph and inputs to the child.
+        EmptyModifier._makeView(modifier: unsafeBitCast(effect, to: _GraphValue<EmptyModifier>.self),
+                                inputs: inputs, body: body)
     }
 }
 

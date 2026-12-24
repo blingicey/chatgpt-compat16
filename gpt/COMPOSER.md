@@ -1,0 +1,19 @@
+# 输入框组件集成自测
+
+`CC_SELFTEST=composer` 只在模拟器编译，通过 `CCRoundLog` 创建位于应用下方的独立窗口。控件由 `UIHostingController` 承载，通过 `UIViewRepresentable` 使用多行 `UITextView`、两个真实的 `UIButton` 和一张本地系统图标。操作作用于本测试创建的控件。测试不读取会话、应用数据、相册或文件，不请求网络。
+
+该测试模拟日常输入、切换会话和停止发送。用 126 pt 底部留白模拟键盘推动布局，输入框设置空的自定义 `inputView`。用持续 850 ms 的本地异步任务模拟发送。预览仅检验本地图片能否随按钮操作出现和关闭。结果不能说明真实键盘、输入法联想、附件上传、远端会话或登录后的实际聊天控制器已经可用。
+
+## 验收
+
+单独启动时建议 `wait=35`，`taps=none`，`extra=CC_SELFTEST=composer`。组合运行时为每个排在前面的测试增加 10 秒。检查模拟器结果中的 `selftest_composer.txt` 和进程状态。首轮检查在测试入口后约 0.65 秒，最后一轮在约 5.46 秒。7.7 秒超时由共享记录器计为失败。
+
+| 检查项 | 条件 |
+| --- | --- |
+| empty、focus、insert、newline、growth | 空草稿禁用发送。获取焦点和编辑回调，插入两行短文本。输入框实际增高，光标停在末尾并保留焦点。 |
+| keyboard、preview、dismissInset | 在原窗口测得 126 pt 上移，偏差小于 2 pt。恢复后通过 iOS 17.4 的 `performPrimaryAction` 在 iOS 16 触发预览，检查图像及真实布局。 |
+| secondEmpty、previewIsolation、secondDraft、firstRestored | 切入另一会话后无残留内容及预览。输入第二条草稿，切回恢复第一条。 |
+| ready、optimisticClear、pending、cancelRestore、cancel | 操作真实按钮后，输入框暂时清空并显示停止按钮。停止触发任务取消，原草稿恢复且可编辑。 |
+| secondPreserved、noLateClear、noLateCommit、blur | 第二条草稿仍保留。原任务完成时限后无多余提交，第一条草稿仍在，释放焦点后收到结束编辑回调。 |
+
+全部通过应得到 `DONE composer pass=21 fail=0`。发生控件缺失、超时或提前退出时，不将部分通过计为成功。

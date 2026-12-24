@@ -53,6 +53,7 @@ for p in "$APP/Info.plist" "$APP"/Frameworks/*.framework/Info.plist; do
   plutil -replace DTPlatformName -string iphonesimulator "$p" 2>/dev/null
 done
 find "$APP" -type f | while read -r f; do python3 tools/replatform.py "$f"; done > $R/replatform.txt
+python3 tools/route_preview.py "$APP/ChatGPT" "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/ui_entrypoints.txt"
 python3 tools/route_refprep.py "$APP" "$RT_ROOT" | tee $R/refprep.txt
 cp $B/libRefAuto.dylib "$APP/Frameworks/"
 find "$APP/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3

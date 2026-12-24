@@ -11,6 +11,9 @@ GH_TOKEN="${ASSETS_TOKEN:-${GH_TOKEN:-}}" gh release download orig -R "${ASSETS_
 unzip -q $W/orig.ipa -d $W/x
 APP=$W/x/Payload/ChatGPT.app
 rm -rf "$APP/PlugIns" "$APP/Extensions"
+if [[ " ${EXTRA_ENV:-} " == *" CC_ROUTE=1 "* ]]; then
+  python3 tools/route_preview.py "$APP/ChatGPT" "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/ui_entrypoints.txt"
+fi
 # diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
 CAR="$APP/Frameworks/ChatGPT.framework/Assets_Assets.bundle/Assets.car"
 [ -f "$CAR" ] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
@@ -141,4 +144,4 @@ if [ -f "$R/objc_gap.txt" ]; then python3 tools/objc_gap.py verify data/objc_can
 if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md"; fi
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
-true
+python3 tools/sim_report.py "$R"

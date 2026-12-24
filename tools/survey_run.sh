@@ -38,6 +38,18 @@ PY
   last=$key
   sleep 0.3
 done
+if [[ "$status" != DONE* && "$status" != BROKEN* ]]; then
+  # Harvest the final fault and ask the image enumerator to account for
+  # unvisited items without running another metadata accessor.
+  SIMCTL_CHILD_CC_SURVEY_REPORT_ONLY=1 python3 - "$UDID" <<'PY'
+import subprocess,sys
+try:
+    subprocess.run(['xcrun','simctl','launch','--console',sys.argv[1],'com.openai.chat'],
+                   timeout=35,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+except subprocess.TimeoutExpired:
+    print('Unable to retrieve final counts')
+PY
+fi
 for f in "$D"/survey*.txt "$D"/survey.tsv; do
   [[ -f "$f" ]] && cp "$f" "$R/"
 done

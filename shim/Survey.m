@@ -94,7 +94,9 @@ typedef struct {
     // record left by a dying worker
     uint32_t f_valid, f_kind, f_sig, f_nbt;
     uint64_t f_pc, f_far, f_lr, f_sp, f_fp, f_bt[MAX_BT], f_x[8];
-    char f_msg[700];
+    // Mapped checkpoint survives ASLR. Store the image and offset for each
+    // fault address before exiting, without invoking dladdr in the handler.
+    struct RecordedAddress { char tag[44]; uint64_t offset; } frames[MAX_BT+2];
     // trap stubs / NULL function pointers the current item ran into
     uint32_t n_miss, miss_len, n_nullcall, pad0;
     char miss[MISS_POOL];
@@ -107,7 +109,7 @@ typedef struct {
     Cnt cnt[MAX_UNITS];
 } State;
 #define ST_MAGIC 0x56525553u
-#define ST_VERSION 5
+#define ST_VERSION 6
 
 typedef struct { uint64_t off; const char *name; } Bind;
 typedef struct { uintptr_t lo, hi; const struct mach_header_64 *mh; int app; char tag[44]; } ImgText;
@@ -139,7 +141,6 @@ static unsigned g_phases = 0x3f, g_chunk = 4000, g_timeout = 30, g_limit, g_budg
 static const char *g_imgfilter;
 static uint64_t g_t0;
 static uintptr_t g_stk_lo, g_stk_hi;
-static const uint64_t *g_ci[64]; static int g_nci;
 typedef struct { char phase; char tag[44]; uint32_t idx; } Pick;
 static Pick *g_pick; static int g_npick;
 static uint32_t *g_upick; static int g_nupick; static int g_upick_unit = -1;
@@ -511,26 +512,6 @@ static void images_scan(int first) {
     }
     for (int i = 0; i < g_nimg; i++)
         for (int k = 0; k < g_napp; k++) if (g_app[k].mh == g_img[i].mh) g_img[i].app = k;
-}
-
-static void crashinfo_scan(void) {
-    g_nci = 0;
-    uint32_t n = _dyld_image_count();
-    for (uint32_t i = 0; i < n && g_nci < 64; i++) {
-        const struct mach_header_64 *mh = (const void *)_dyld_get_image_header(i);
-        if (!mh || mh->magic != MH_MAGIC_64) continue;
-        intptr_t slide = _dyld_get_image_vmaddr_slide(i);
-        const struct load_command *lc = (const void *)(mh + 1);
-        for (uint32_t c = 0; c < mh->ncmds; c++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
-            if (lc->cmd != LC_SEGMENT_64) continue;
-            const struct segment_command_64 *sg = (const void *)lc;
-            if (strncmp(sg->segname, "__DATA", 6)) continue;
-            const struct section_64 *s = (const void *)(sg + 1);
-            for (uint32_t k = 0; k < sg->nsects; k++, s++)
-                if (!strncmp(s->sectname, "__crash_info", 16) && s->size >= 40 && g_nci < 64)
-                    g_ci[g_nci++] = (const uint64_t *)(uintptr_t)(s->addr + slide);
-        }
-    }
 }
 
 // ------------------------------------------------------------------------------------------------ rows
@@ -917,6 +898,28 @@ static const char *signame(int s) {
                  case SIGABRT: return "SIGABRT"; case SIGFPE: return "SIGFPE"; case SIGALRM: return "TIMEOUT"; case SIGSYS: return "SIGSYS"; default: return "SIGNAL"; }
 }
 
+static void save_address(int index, uintptr_t address) {
+    struct RecordedAddress *f = &st->frames[index];
+    int i = img_find(address);
+    f->tag[0] = 0;
+    if (i < 0) return;
+    for (size_t k=0; k<sizeof f->tag; ++k)
+        if (!(f->tag[k]=g_img[i].tag[k])) break;
+    f->offset = address - (uintptr_t)g_img[i].mh;
+}
+static uintptr_t restored_address(int index) {
+    const struct RecordedAddress *f = &st->frames[index];
+    if (!f->tag[0]) return 0;
+    uintptr_t result = 0;
+    for (int i=0;i<g_nimg;++i) {
+        if (strcmp(f->tag,g_img[i].tag)) continue;
+        uintptr_t addr = (uintptr_t)g_img[i].mh + f->offset;
+        if (result || addr < g_img[i].lo || addr >= g_img[i].hi) return 0;
+        result = addr;
+    }
+    return result;
+}
+
 static void on_fatal(int sig, siginfo_t *si, void *uctx) {
     (void)si;
     ucontext_t *uc = uctx;
@@ -929,12 +932,13 @@ static void on_fatal(int sig, siginfo_t *si, void *uctx) {
     st->f_kind = sig == SIGALRM ? K_TIMEOUT : K_SIGNAL; st->f_sig = (uint32_t)sig;
     st->f_pc = pc; st->f_lr = lr; st->f_fp = fp; st->f_sp = sp; st->f_far = far;
     if (uc && uc->uc_mcontext) for (int i = 0; i < 8; i++) st->f_x[i] = uc->uc_mcontext->__ss.__x[i];
-    st->f_nbt = 0; st->f_msg[0] = 0;
+    st->f_nbt = 0;
+    save_address(0,pc); save_address(1,lr);
     st->f_valid = 1;
     uint64_t f = fp; uint32_t n = 0;
-    while (n < MAX_BT && f >= g_stk_lo && f + 16 <= g_stk_hi && !(f & 7)) {
+    while (n < MAX_BT && f >= g_stk_lo && f <= g_stk_hi - 16 && !(f & 7)) {
         uint64_t nf = ((const uint64_t *)(uintptr_t)f)[0], ra = ((const uint64_t *)(uintptr_t)f)[1];
-        st->f_bt[n++] = ra; st->f_nbt = n;
+        save_address(2+n,ra); st->f_bt[n++] = ra; st->f_nbt = n;
         if (nf <= f) break;
         f = nf;
     }
@@ -961,7 +965,7 @@ static int survey_missing(const char *sym, pair2 *ret) {
     size_t n = strlen(sym);
     if (st->miss_len + n + 2 < MISS_POOL) { memcpy(st->miss + st->miss_len, sym, n + 1); st->miss_len += (uint32_t)n + 1; }
     st->n_miss++;
-    st->f_kind = K_MISSING; st->f_sig = 0; st->f_nbt = 0; st->f_msg[0] = 0; st->f_pc = st->f_lr = st->f_far = 0;
+    st->f_kind = K_MISSING; st->f_sig = 0; st->f_nbt = 0; st->f_pc = st->f_lr = st->f_far = 0;
     st->f_valid = 1;
     _exit(EXIT_MISSING);
 }
@@ -1064,6 +1068,8 @@ static void harvest(int have_status, int status, int killed) {
     sb_printf(&d, "stage=%s", st->cur_stage);
     static char nb[1800]; SB nulls; sb_init(&nulls, nb, sizeof nb);
     if (st->f_valid && st->f_kind != K_MISSING) {
+        st->f_pc = restored_address(0); st->f_lr = restored_address(1);
+        for (uint32_t j=0; j<st->f_nbt; j++) st->f_bt[j] = restored_address(2+j);
         sb_puts(&d, ";pc="); fmt_addr(&d, (uintptr_t)st->f_pc, 1);
         sb_printf(&d, ";far=0x%llx;lr=", (unsigned long long)st->f_far); fmt_addr(&d, (uintptr_t)st->f_lr, 1);
         sb_puts(&d, ";bt=");
@@ -1080,7 +1086,6 @@ static void harvest(int have_status, int status, int killed) {
     if (have_status) { if (WIFSIGNALED(status)) sb_printf(&d, ";wsig=%d", WTERMSIG(status)); else sb_printf(&d, ";wexit=%d", WEXITSTATUS(status)); }
     detail_common(&d);
     if (nulls.len) { sb_puts(&d, ";nullgot="); sb_puts(&d, nb); }
-    if (st->f_valid && st->f_msg[0]) { sb_puts(&d, ";msg="); sb_putz(&d, st->f_msg, 690); }
     if (g_errfd >= 0) {
         char eb[700]; ssize_t n = pread(g_errfd, eb, sizeof eb - 1, (off_t)st->cur_err_off);
         if (n > 0) { eb[n] = 0; sb_puts(&d, ";stderr="); sb_puts(&d, eb); }
@@ -1199,7 +1204,6 @@ static void load_extras(void) {
     }
     int before = g_napp;
     images_scan(0);
-    crashinfo_scan();
     add_units(before, g_napp);
     for (int k = before; k < g_napp; k++) slog("extra image %s (%s)", g_app[k].tag, g_app[k].rel);
     st->extras_tries = 0;
@@ -1309,9 +1313,8 @@ static void survey_main(void) {
     if (warm.a != (const void *)&cc_int_metadata) { status_write("BROKEN"); _exit(4); }
 
     images_scan(1);
-    crashinfo_scan();
     note_threads();
-    slog("images: %d loaded, %d in the app bundle (%s); crash_info sections=%d", g_nimg, g_napp, g_bundle, g_nci);
+    slog("images: %d loaded, %d in the app bundle", g_nimg, g_napp);
     if (pick && *pick) pick_load(pick);
 
     g_nunits = 0;
@@ -1336,6 +1339,7 @@ static void survey_main(void) {
     gptc_missing_hook = survey_missing;
     if (!g_fork && g_errfd >= 0) dup2(g_errfd, 2);
     if (st->launches > 1) harvest(0, 0, 0);      // relaunch mode: the previous process died inside an item
+    if (getenv("CC_SURVEY_REPORT_ONLY")) finish("PARTIAL", EXIT_BUDGET);
     status_write("RUNNING");
     run_units(stage1_end);
     if (g_s0_unit >= 0) { load_extras(); run_units(g_nunits); }

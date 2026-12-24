@@ -255,7 +255,7 @@ static os_unfair_lock seenLock = OS_UNFAIR_LOCK_INIT;
 static struct { Class cls; SEL sel; } seen[2048];
 
 static void note_missing(Class cls, SEL sel, BOOL meta) {
-    unsigned slot = ((uintptr_t)cls >> 3 ^ (uintptr_t)sel) % 2048;
+    unsigned slot = ((uintptr_t)cls >> 3 ^ (uintptr_t)sel_getName(sel)) % 2048;
     os_unfair_lock_lock(&seenLock);
     for (int i = 0; i < 2048; ++i, slot = (slot+1) % 2048) {
         if (seen[slot].cls == cls && seen[slot].sel == sel) {
@@ -275,6 +275,9 @@ static void note_missing(Class cls, SEL sel, BOOL meta) {
 static id fallback(id obj, SEL cmd, SEL sel, int meta, uintptr_t from) {
     id actual = previousForward[meta](obj, cmd, sel);
     if (actual || !sel || handling || !sink || obj == sink) return actual;
+    // Do not change explicit private forwarding and memory-management probes.
+    const char *name = sel_getName(sel);
+    if (!name || name[0]=='_' || !strcmp(name,"dealloc") || !strcmp(name,"retain") || !strcmp(name,"release")) return nil;
     if (!gptc_addr_in(from, "CoreFoundation") && !gptc_addr_in(from, "libobjc.A.dylib")) return nil;
     Class cls = object_getClass(obj);
     if (!cls || class_isMetaClass(cls) != meta ||

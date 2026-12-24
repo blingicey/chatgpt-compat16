@@ -8,7 +8,7 @@
 //      <tmp>/cc_out/objc_gap.txt     one line per (class, +/-, selector): SYS | FILL | DYN | GAP | NOCLASS
 //      <tmp>/cc_out/objc_unimpl.txt  selectors in the app's __objc_selrefs that no system class implements
 //                                    and that no app class / category defines
-//      <tmp>/cc_out/objc_smoke.txt   every back-filled getter called once on a real object
+//      <tmp>/cc_out/objc_smoke.txt   representative back-fills invoked on real objects
 //    App classes are never realized (objc_copyClassList / objc_getClass on them runs Swift metadata accessors
 //    that hit trap stubs): classes are enumerated per image, for images outside the app bundle only.
 // 2. Standalone tool (-DGPTC_INV_MAIN, built and run by .github/workflows/apiscan.yml on an iOS 18 and an
@@ -293,12 +293,12 @@ static void inv_run(void) {
         NSLog(@"[GPTCompat16][objcinv] selrefs=%lu, no system implementation: app-defined=%lu unexplained=%lu", total, appdef, miss);
 
         // 4. call the back-fills once
-        void (*smoke)(FILE *) = dlsym(RTLD_DEFAULT, "gptc_objc17_smoke");      // shim/ObjC17.m (simulator builds)
+        void (*smoke)(FILE *) = dlsym(RTLD_DEFAULT, "gptc_objc17_smoke");      // shim/T_ObjC.m
         if (smoke) {
             o = fopen([dir stringByAppendingPathComponent:@"objc_smoke.txt"].fileSystemRepresentation, "w");
             if (!o) { if (prog) fclose(prog); return; }
             STEP("smoke start");
-            @try { smoke(o); } @catch (id e) { fprintf(o, "EXCEPTION %s\n", [[e description] UTF8String]); }
+            @try { smoke(o); } @catch (NSException *e) { fprintf(o, "EXCEPTION %s\n", e.name.UTF8String); }
             fclose(o);
             STEP("smoke done");
         }

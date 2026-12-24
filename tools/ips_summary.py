@@ -5,8 +5,8 @@ head, _, body = txt.partition('\n')
 try:
     d = json.loads(body)
 except Exception:
-    print(txt[:3000]); sys.exit()
-print('==', sys.argv[1])
+    print('No parseable crash record'); sys.exit()
+print('== simulator crash')
 print('exception:', d.get('exception'))
 print('termination:', d.get('termination'))
 if d.get('asi'): print('asi:', d['asi'])

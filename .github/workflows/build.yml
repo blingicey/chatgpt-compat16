@@ -36,7 +36,7 @@ jobs:
             exit 1
           fi
           tail -20 build/compile.txt
-          python3 -m unittest gpt.test_backfill gpt.test_plist
+          python3 -m unittest gpt.test_backfill gpt.test_plist gpt.test_sim_report
           python3 gpt/check_exports.py build/"$PLATFORM"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -51,7 +51,22 @@ The 18 remaining class names were weak imports on every referencing image in the
    ```
 
 3. Run `sim.yml` with `CC_SELFTEST=objc CC_OBJC_INV=1 CC_OBJC_INV_AT=32` and enough time after second 32. `selftest_objc.txt` checks class bindings, actual getters and interactions, tab selection, callbacks and the frame clock. `objc_gap.txt` records system, dynamic or shim ownership per pair. Each mandatory pair without a class or method is unresolved. The file reports unavailable inventory inputs as errors. `objc_unimpl.txt` additionally lists unmatched selector references after excluding app-defined methods. These can include optional protocol methods, methods on newer types, dynamically resolved messages and missing frameworks.
-4. Compare the launch screenshots, process status, exceptions and safety log. Workflow completion alone cannot establish that the app stayed alive.
+4. Run `python3 tools/objc_gap.py verify data/objc_candidates.tsv sim-result`. This checks every table row, the strong class list, mandatory method results and replacement method encodings where a reference exists. It exits nonzero on a missing mandatory method, even if a documented exception applies. A signature match cannot prove ownership conventions, block argument signatures or functional behavior.
+5. Compare the launch screenshots, process status, exceptions and safety log. Workflow completion alone cannot establish that the app stayed alive.
+
+## Selectors that need special handling
+
+The following cases remain in the mandatory table. They need an explicit review when reported by the simulator. The inventory uses class metadata, so a missing implementation on a base class can have a different interpretation from an observed exception on an instance.
+
+| Candidates | Decision |
+| --- | --- |
+| AVSpeechSynthesisVoice (gender, identifier, language, name, quality), NSURLProtocol.task | Public iOS 7–13 API. A base-class method-list difference can reflect a class cluster, forwarding or lazy loading. Preserve system dispatch. A simulator runtime difference does not prove an unavailable feature on real instances. |
+| CKSyncEngine.state, CKSyncEngineConfiguration.delegate and setter, PKDisbursementRequest merchant and network properties | These classes have iOS 17 SDK introductions, no direct class import in the app inventory and only shared selector names as evidence. Avoid registering methods on iOS 16 private implementations of CloudKit and payment classes. |
+| GCController.input, GCGearShifterElement.sources, GCSteeringWheelElement.sources | No class imports and no identified controller usage. A generic input or sources name is insufficient evidence to supply a fake hardware object. |
+| MTLCompileOptions.maxTotalThreadsPerThreadgroup and shaderValidation on four Metal descriptors | No direct selector load in the static scan. Leave system driver behavior intact. |
+| AVContentKey.revoke, ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest.setExcludedCredentials: | These operations have no verified equivalent on iOS 16. A no-op would incorrectly imply that rights were revoked or an exclusion policy was enforced. Both receiver classes lack direct imports but framework-produced instances remain possible. Do not infer support for protected-content or credential registration flows. |
+
+The 11 later-release pairs are separately marked W. They include CarPlay loading indicators, indexing callbacks, a URL-session configuration flag, tab enabled state, input suggestions and conversation context. Only the tab replacement exposes the later enabled property. Weak or later API markers cannot establish which checks the machine code executes.
 
 ## Device checks
 

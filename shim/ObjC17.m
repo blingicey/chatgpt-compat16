@@ -82,7 +82,7 @@ static NSHashTable *ccWeak(id value);
 // _OBJC_METACLASS_$_ definitions without referencing SDK-only protocol descriptors.
 // This compatibility library targets iOS 16 exclusively.
 static NSHashTable *ccWeak(id value) {
-    NSHashTable *result = [NSHashTable weakObjectsHashTable];
+    NSHashTable *result = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
     if (value) [result addObject:value];
     return result;
 }
@@ -146,6 +146,7 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
 @interface CC16Selection : NSObject <UIInteraction> {
     NSHashTable *_weakView, *_weakInput, *_weakDelegate;
     UIView *_cursor;
+    BOOL _updating;
 }
 @property(nonatomic, getter=isActivated) BOOL activated;
 @property(nonatomic, retain) UIView *highlightView;
@@ -183,6 +184,12 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
     [self setNeedsSelectionUpdate];
 }
 - (void)setNeedsSelectionUpdate {
+    if (_updating) return;
+    _updating = YES;
+    @try { [self ccRefreshCursor]; }
+    @finally { _updating = NO; }
+}
+- (void)ccRefreshCursor {
     // UITextView and UITextField already supply an insertion point.
     UIView *view = self.view; id<UITextInput> input = self.textInput;
     if (!_activated || !view || !input || ![input isKindOfClass:[UIView class]] ||
@@ -282,6 +289,7 @@ __attribute__((objc_runtime_name("UITab")))
         @try { _controller = [_provider(self) retain]; }
         @finally { _loading = NO; }
         if (_controller) {
+            [_provider release]; _provider = nil;
             UITabBarItem *item = _controller.tabBarItem;
             item.title = _title; item.image = _image; item.badgeValue = _badgeValue; item.enabled = _enabled;
         }
@@ -376,8 +384,9 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 
 @implementation CC16FrameProxy
 - (void)tick:(CADisplayLink *)sender {
-    CC16UpdateLink *target = [_target anyObject];
-    if (target) [target tick:sender]; else [sender invalidate];
+    CC16UpdateLink *target = [[_target anyObject] retain];
+    @try { if (target) [target tick:sender]; else [sender invalidate]; }
+    @finally { [target release]; }
 }
 - (void)dealloc { [_target release]; [super dealloc]; }
 @end

@@ -95,7 +95,9 @@ extension View {
     public func labelsVisibility(_ visibility: Visibility) -> some View { self }
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
-    public func scrollTargetLayout(isEnabled: Bool = true) -> some View { self }
+    public func scrollTargetLayout(isEnabled: Bool = true) -> some View {
+        CCScrollTargets(base: self, enabled: isEnabled)
+    }
     public func onScrollVisibilityChange(threshold: Double = 0.5, _ action: @escaping (Bool) -> Void) -> some View {
         ccWatchVisibility(threshold, action)
     }

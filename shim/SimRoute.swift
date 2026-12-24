@@ -93,12 +93,25 @@ public func ccRouteDump(_ cls: UnsafePointer<CChar>, _ depth: Int32, _ path: Uns
     let name = String(cString: cls)
     let objs = ccRouteInstances(name, max: 4)
     var out = ""
+    // Diagnostic artifacts are public. Only list field names and types,
+    // never the underlying strings, credentials, URLs or account records.
     for (i, o) in objs.enumerated() {
-        var s = ""
-        _ = dump(o, to: &s, name: "\(name)#\(i)", maxDepth: Int(depth), maxItems: 6000)
-        for line in s.split(separator: "\n") where !line.contains("pointerValue") && !line.contains("lock: 0x") {
-            out += String(line.prefix(400)) + "\n"
+        out += "\(name)#\(i)\n"
+        var remaining = 240
+        func visit(_ value: Any, _ level: Int) {
+            if level >= min(depth, 5) || remaining <= 0 { return }
+            let m = Mirror(reflecting: value)
+            guard m.displayStyle == .class || m.displayStyle == .struct || m.displayStyle == .enum else { return }
+            for field in m.children.prefix(40) where remaining > 0 {
+                remaining -= 1
+                let typeName = String(reflecting: type(of: field.value))
+                out += String(repeating: " ", count: level) + (field.label ?? "-") + " \(typeName.prefix(120))\n"
+                if !typeName.hasPrefix("Swift.") && !typeName.hasPrefix("Foundation.") {
+                    visit(field.value, level+1)
+                }
+            }
         }
+        visit(o, 0)
     }
     try? out.write(toFile: String(cString: path), atomically: true, encoding: .utf8)
     return Int32(objs.count)

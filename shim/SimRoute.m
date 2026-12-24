@@ -127,6 +127,7 @@ static void cc_report_throw(const char *kind, char *desc) {
         cc_log("[throw] %s x%u %s |%s", kind, cnt, desc ? desc : "?", line);
         if (cc_backtrace_async && cnt <= 2) {
             void *abt[24]; uint32_t tid = 0; size_t an = cc_backtrace_async(abt, 24, &tid);
+            if (an > 24) an = 0;
             if (an > 1) {
                 o = 0;
                 for (size_t i = 0; i < an && o < (int)sizeof line - 80; i++) { char a[200]; cc_fmt_addr(a, sizeof a, abt[i], NULL); o += snprintf(line + o, sizeof line - o, " %s", a); }
@@ -138,7 +139,7 @@ static void cc_report_throw(const char *kind, char *desc) {
 }
 
 static void cc_will_throw(void *box) {
-    if (cc_in_throw) return;
+    if (cc_in_throw || !box) return;
     cc_in_throw = 1;
     cc_report_throw("error", cc_route_describe_error(box));
     cc_in_throw = 0;
@@ -146,7 +147,7 @@ static void cc_will_throw(void *box) {
 
 static void (*cc_orig_typed)(void *, void *, void *);
 static void cc_will_throw_typed(void *value, void *type, void *conf) {
-    if (!cc_in_throw) {
+    if (!cc_in_throw && value && type) {
         cc_in_throw = 1;
         cc_report_throw("typed", cc_route_describe_typed(value, type));
         cc_in_throw = 0;
@@ -203,10 +204,12 @@ static unsigned cc_taskseq;
 
 static NSString *cc_req_desc(NSURLRequest *r) {
     NSURL *u = r.URL;
-    NSMutableArray *keys = [NSMutableArray array];
-    for (NSURLQueryItem *q in [NSURLComponents componentsWithURL:u resolvingAgainstBaseURL:NO].queryItems) [keys addObject:q.name ?: @""];
-    return [NSString stringWithFormat:@"%@ %@://%@%@%@", r.HTTPMethod ?: @"GET", u.scheme, u.host, u.path,
-            keys.count ? [@" ?" stringByAppendingString:[keys componentsJoinedByString:@","]] : @""];
+    // Paths may include resource IDs. Keep only known, non-user route categories.
+    NSString *component = @"other";
+    for (NSString *k in @[@"health", @"healthcheck", @"bootstrap", @"preauth", @"auth", @"config", @"settings", @"accounts", @"conversation", @"conversations"]) {
+        if ([u.path.lowercaseString.pathComponents containsObject:k]) { component=k; break; }
+    }
+    return [NSString stringWithFormat:@"%@ %@ /%@",r.HTTPMethod ?: @"GET",u.host ?: @"-",component];
 }
 
 static void cc_task_resumed(NSURLSessionTask *t) {

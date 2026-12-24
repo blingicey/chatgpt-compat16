@@ -1,6 +1,6 @@
 # iOS 16.4 行为自测与兼容性审查
 
-本轮以源码和本工作树 .ci/results 下的构建产物为准。009_inventory 能在模拟器目标编译并导出 scroll、tabs、async、backfill、witness 五个入口。该证据只覆盖编译和链接。010_welcome 在额外 ABI 探针的 Swift SPI 导入处编译失败，未运行任何一项界面自测。
+本轮以源码和本工作树 .ci/results 下的构建产物为准。009_inventory 能在模拟器目标编译并导出 scroll、tabs、async、backfill、witness 五个入口。按大小写逐项复核，224 项第一轮符号与 10 个 ObjC 类均有导出，34 + 3 个描述符和 201 项弱导入没有导出，stubs.s 没有陷阱。另有 72 个以 WP 结尾的 Swift 公开名称和手工填充的 _g16_border_wp。该证据只覆盖编译和链接。010_welcome 的额外 ABI 探针使用了公开 SDK 不提供的 Swift SPI。014_preflight 和 015_explore 进一步定位到同一文件导入 StoreKit 和 SwiftUI 导致的 Never._IdentifiedView 冲突。现复用 Observation 的字段探针，并把 Storefront 测试放回单独的 StoreKit 文件。
 
 ## 变更
 
@@ -10,6 +10,8 @@
 4. Tabs18.swift。三参数 builder 与计数 badge 直接生成旧 TabView 的标签、选项和值，沿用原有的存储布局。tabs 检查 UIKit 选中项和 SwiftUI 实际出现的页面，使用非连续标签 11、33、22、11。测试未覆盖带有自定义协议一致性的跨模块动态 ForEach。客户端导入的是 _identifiedView 分派入口，部分 Never body 仍不可求值。
 5. T_Backfill.swift、G_JavaScriptCore.m、G_vImage.m。使用不含 Int128 存储的 Codable 封装测试 64 位有符号边界、符号扩展和超范围拒绝。卷积在 8×8 四通道输入上比较两个不同长度滤波核和两次 Accelerate 浮点卷积，逐通道检查 256 个字节。JavaScriptCore 覆盖 5 组 64 位值、溢出回绕、非法字符串。
 6. 本轮未改变已有公开 frozen 结构体的存储顺序或原有重定向符号名。只读取本库的 Mach-O 异步指针二号字段，000_build 的 cc_next_isolation_implTu 为 80 字节，005_simcompile 为 144 字节。两者的 runtime2.s 跳板均预留 512 字节。未修改汇编或关联查找。
+7. Misc17.swift 中的 _ValueTransactionModifier 保留两字段布局，另设视图状态保存上一次值。仅在之前已记录且值发生变化时调用 transform。LimitedAvailabilityToolbarContent 保留一个对象引用，在可见分支保存原始内容，按类型读取 ToolbarItem、ToolbarItemGroup 的视图和 placement。其他不透明 ToolbarContent 无法无损擦除，保留空项降级。Containers17.swift 按 Key 生成 SwiftUI trait，两个同为 Bool 的不同键互不覆盖。_TagTraitWritingModifier 在基线属于弱导入，未找到对 ContainerValues.tag 或 hasTag 的直接重定向，也没有足以把视图身份解读为显式标签的依据，因此仍不支持读取用户自定义 tag。动态 ForEach(subviews:) 和分节拆分仍有旧版限制。
+8. T_ABI.swift 和 G_Storefront.swift 在模拟器核对真实 Storefront 的字段顺序与偏移，并比较 Map、ForEach、ThrowingTaskGroup 和 ButtonBorderShape 特化的内存大小、步幅、对齐。通过布局核查仍不能证明跨类型销毁、绑定和图求值正确。未创建交易、执行购买、发起定位或载入地图。
 
 ## 验收记录
 
@@ -22,6 +24,8 @@
 | backfill | insert、intersect、int128、overflow、relative、vImage、bigint | DONE backfill pass=7 fail=0 |
 | witness | generated、buttonBorder、exports | DONE witness pass=3 fail=0 |
 | async | rethrow、cancel-a、cancel-b、drain、stream、throwing、generic、streamCancel | DONE async pass=8 fail=0 |
+| abi | storeSize、storeFields、map、forEach、group、border、context | DONE abi pass=7 fail=0 |
+| modifiers | traits、toolbar、action、initial、change、unrelated、changeAgain | DONE modifiers pass=7 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
 

@@ -53,7 +53,7 @@ private struct CCModifierScreen: View {
                     .containerValue(\.secondFlag, true), transform: inspect)
                 Text("\(observed) \(state.other)")
                     .modifier(CC_ValueTransactionModifier(value: observed) { _ in
-                        state.events.append(observed)
+                        DispatchQueue.main.async { state.events.append(observed) }
                     })
             }
             .toolbar {
