@@ -29,6 +29,18 @@ import UIKit
     log.check(hook.scrollView === original, "attach", "first scroll view", "attached=\(hook.scrollView === original)")
     hook.testBeginDrag()
     original.removeFromSuperview()
+    // Leave the probe unmatched through an update, with the first timer
+    // still pending. Only retiring the old view should reset the back-off.
+    config.updateProbe(probe, animated: false)
+    probe.layoutIfNeeded()
+    func attempts() -> Int? { Mirror(reflecting: probe).descendant("tries") as? Int }
+    let first = attempts()
+    config.updateProbe(probe, animated: false)
+    probe.layoutIfNeeded()
+    let second = attempts()
+    log.check(first == 1 && second == first && hook.scrollView == nil,
+              "backoff", "same pending retry", "\(first ?? -1),\(second ?? -1)")
+    // A new candidate must be found on update, without waiting for a timer.
     let next = UIScrollView(frame: holder.bounds)
     holder.addSubview(next)
     config.updateProbe(probe, animated: false)
@@ -46,6 +58,7 @@ private final class CCIntentModel: ObservableObject {
     @Published var edge = CCScrollPosition(idType: Int.self, edge: .bottom)
     @Published var growth: CGFloat = 0
     @Published var inset: CGFloat = 0
+    @Published var replaced = false
     var ids: [Int] = [], initial: [Int] = []
     var appearances = 0
 }
@@ -65,7 +78,7 @@ private struct CCIntentScreen: View {
         VStack(spacing: 8) {
             // iOS 16 expands the scroll view by the safe-area inset. Keep
             // its measured size fixed to isolate the obscured strip.
-            list.frame(height: 156 - m.inset)
+            list.id(m.replaced).frame(height: 156 - m.inset)
                 .scrollPosition(id: Binding(get: { m.selected }, set: {
                     m.ids.append($0 ?? -1); m.selected = $0
                 }), anchor: .bottom)
@@ -78,7 +91,7 @@ private struct CCIntentScreen: View {
                 }), anchor: .center)
                 .contentMargins(.top, m.inset, for: CCContentMarginPlacement.scrollContent)
             ScrollView { Color.blue.frame(height: 1120 + m.growth) }
-                .frame(height: 132).scrollPosition($m.edge, anchor: nil)
+                .id(m.replaced).frame(height: 132).scrollPosition($m.edge, anchor: nil)
             ScrollView { Color.gray.frame(height: 1120) }
                 .frame(height: 120).defaultScrollAnchor(.bottom, for: CCScrollAnchorRole.initialOffset)
         }
@@ -92,13 +105,16 @@ public func cc_selftest_scrollintent() {
             log.afterInitialLayout(in: w) { inspect(w) }
         }
         @MainActor func inspect(_ w: UIWindow) {
-            var lists: [UIScrollView] = []
-            @MainActor func collect(_ v: UIView) {
-                if let s = v as? UIScrollView { lists.append(s); return }
-                v.subviews.forEach { collect($0) }
+            @MainActor func currentLists() -> [UIScrollView] {
+                var found: [UIScrollView] = []
+                @MainActor func collect(_ v: UIView) {
+                    if let s = v as? UIScrollView { found.append(s); return }
+                    v.subviews.forEach { collect($0) }
+                }
+                collect(w)
+                return found.sorted { $0.convert($0.bounds, to: w).minY < $1.convert($1.bounds, to: w).minY }
             }
-            collect(w)
-            lists.sort { $0.convert($0.bounds, to: w).minY < $1.convert($1.bounds, to: w).minY }
+            let lists = currentLists()
             guard lists.count == 4, let root = w.rootViewController else {
                 log.check(false,"views","four lists","\(lists.count)"); log.done(); return
             }
@@ -150,6 +166,35 @@ public func cc_selftest_scrollintent() {
                 }, {
                     log.check(m.selected == 25 && m.ids.isEmpty && a.contentOffset.y > 850,
                               "command","no stale write, row 25","id=\(m.selected ?? -1) writes=\(m.ids) y=\(a.contentOffset.y)")
+                    // Replace both lists below the modifiers. Neither the
+                    // selected id nor the edge request changes.
+                    m.replaced = true
+                }, {
+                    // An unchanged probe frame need not trigger a layout
+                    // when SwiftUI removes its old sibling. Drive the same
+                    // attachment refresh as a subsequent updateUIView.
+                    @MainActor func refresh(_ v: UIView) {
+                        if let p = v as? CCScrollProbeView {
+                            p.refreshAttachment()
+                            p.layoutIfNeeded()
+                        }
+                        for child in v.subviews { refresh(child) }
+                    }
+                    refresh(w)
+                }, {
+                    let now = currentLists()
+                    guard now.count == 4 else {
+                        log.check(false, "replacement", "four lists", "\(now.count)")
+                        log.done()
+                        return
+                    }
+                    let id = now[0], edge = now[2]
+                    log.check(id !== a && m.selected == 25 && m.ids.isEmpty && abs(id.contentOffset.y-920)<3,
+                              "replaceID","new view at row 25, no writes",
+                              "new=\(id !== a) id=\(m.selected ?? -1) writes=\(m.ids) y=\(id.contentOffset.y)")
+                    log.check(edge !== c && abs(edge.contentOffset.y-1128)<3,
+                              "replaceEdge","new view at bottom",
+                              "new=\(edge !== c) y=\(edge.contentOffset.y)")
                     log.done()
                 }
             ]

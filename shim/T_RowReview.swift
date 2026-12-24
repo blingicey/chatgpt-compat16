@@ -116,17 +116,19 @@ public func cc_selftest_rowalign() {
 
 private final class CCRowIdentityReport: ObservableObject {
     @Published var position = CCScrollPosition(idType: Never.self, edge: .bottom)
+    @Published var extra = CCScrollPosition(idType: Never.self)
     @Published var inner: Int?
     @Published var outer: Int?
     @Published var jump = false
     var appearances = [UUID]()
+    var observed = [UUID]()
 }
 
 private struct CCStatefulRow: View {
-    let report: CCRowIdentityReport
+    let appeared: (UUID) -> Void
     @State private var token = UUID()
     var body: some View {
-        Color.orange.frame(height: 32).onAppear { report.appearances.append(token) }
+        Color.orange.frame(height: 32).onAppear { appeared(token) }
     }
 }
 private final class CCHeaderMarker: UIView {}
@@ -150,7 +152,7 @@ private struct CCIdentityCases: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(0..<12, id: \.self) { i in
-                        if i == 10 { CCStatefulRow(report: report) }
+                        if i == 10 { CCStatefulRow { report.appearances.append($0) } }
                         else { Color.blue.frame(height: 32) }
                     }
                 }.scrollTargetLayout()
@@ -185,7 +187,34 @@ private struct CCIdentityCases: View {
                 }.scrollTargetLayout()
             }.frame(width: 220, height: 96)
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { _ in }
+
+            // A mixed stack takes the generic path. Its untagged rows exercise
+            // the diagnostic repeatedly while the Int listener stays present.
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(0..<2, id: \.self) { i in
+                        if i == 0 { CCStatefulRow { report.observed.append($0) } }
+                        else { Color.blue.frame(height: 32) }
+                    }
+                    Color.gray.frame(height: 16)
+                    Color.gray.frame(height: 16)
+                }.scrollTargetLayout()
+            }.frame(width: 220, height: 100)
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { _ in }
+                .scrollPosition($report.extra)
         }
+    }
+}
+
+// Both simulator runners use a fresh installation. Check the real log sink
+// for one message per type, even if an earlier test met that type first.
+private func ccRowWarnings() -> [String] {
+    let url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/GPTCompat16.log")
+    guard let data = try? Data(contentsOf: url) else { return [] }
+    let prefix = "scroll row has no app id (", suffix = "), jump by id unavailable"
+    return String(decoding: data, as: UTF8.self).components(separatedBy: "\n").compactMap { line in
+        guard let start = line.range(of: prefix)?.upperBound, line.hasSuffix(suffix) else { return nil }
+        return String(line[start...].dropLast(suffix.count))
     }
 }
 
@@ -196,7 +225,7 @@ private struct CCIdentityCases: View {
 public func cc_selftest_rowidentity() {
     let log = CCRoundLog("rowidentity", afterHost: true), report = CCRowIdentityReport()
     let sample = ForEach(0..<2, id: \.self) { i in
-        if i == 0 { CCStatefulRow(report: report) }
+        if i == 0 { CCStatefulRow { report.appearances.append($0) } }
         else { Color.blue.frame(height: 32) }
     }
     for item in Mirror(reflecting: sample).children {
@@ -214,9 +243,13 @@ public func cc_selftest_rowidentity() {
                     return
                 }
                 let before = report.appearances
+                let observed = report.observed
+                let probes = scrolls.first { $0.bounds.height == 80 }.map { ccRowIdentityProbe($0) } ?? "missing"
+                log.check(probes.hasPrefix("probes=0 "), "noListener", "zero row probes", probes)
                 let hadHeader = CCRoundLog.find(CCHeaderMarker.self, in: section) != nil
                 section.setContentOffset(CGPoint(x: 0, y: 192), animated: false)
                 report.position.scrollTo(id: 9, anchor: .top)
+                report.extra = CCScrollPosition(idType: String.self, y: 0)
                 report.inner = 7
                 report.outer = 8
                 report.jump = true
@@ -226,8 +259,19 @@ public func cc_selftest_rowidentity() {
                         if let list = scrolls.first(where: { $0.bounds.height == 80 }) {
                             log.trace(ccRowIdentityProbe(list))
                         }
-                        log.check(before.count == 1 && after == before, "state", "one mount, same state",
+                        // A Never -> Int transition installs the first listener,
+                        // replacing the native stack once. A second listener on
+                        // an already observed stack must preserve the row.
+                        log.check(before.count == 1 && after.count == 2 && Set(after).count == 2,
+                                  "state", "one remount on first typed request",
                                   "mounts=\(before.count)->\(after.count) states=\(Set(after).count)")
+                        log.check(observed.count == 1 && report.observed == observed,
+                                  "observed", "one mount, same state",
+                                  "mounts=\(observed.count)->\(report.observed.count)")
+                        let warnings = ccRowWarnings()
+                        log.check(!warnings.isEmpty && Set(warnings).count == warnings.count,
+                                  "noAppID", "one diagnostic per missing id type",
+                                  "messages=\(warnings.count) types=\(Set(warnings).count)")
                         for (name, height, y) in [("typed", 80, 288), ("innerID", 84, 224),
                                                  ("outerID", 88, 256), ("foreign", 92, 420)] {
                             let actual = scrolls.first { $0.bounds.height == CGFloat(height) }?.contentOffset.y ?? -1

@@ -249,6 +249,7 @@ final class CCScrollHook: NSObject {
         }
     }
     private var observations: [NSKeyValueObservation] = []
+    var isAttached: Bool { !observations.isEmpty }
     private(set) var phase: CCScrollPhase = .idle
     private var link: CADisplayLink?
 
@@ -345,9 +346,12 @@ final class CCScrollProbeView: UIView {
     private var retryScheduled = false
     func refreshAttachment() {
         guard let window, hook.scrollView?.window !== window else { return }
-        // Stop callbacks on the retired view before publishing new closures.
-        hook.detach()
-        tries = 0
+        // Preserve the timer back-off while unmatched. An update still
+        // gets one search even after the last scheduled retry.
+        if hook.isAttached {
+            hook.detach()
+            tries = 0
+        }
         setNeedsLayout()
     }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { hook.detach() }; tries = 0; setNeedsLayout() }
@@ -523,14 +527,15 @@ struct CCScrollPositionModifier: ViewModifier {
     @Binding var position: CCScrollPosition
     let anchor: UnitPoint?
     final class Box {
+        weak var owner: UIScrollView?
         var applied: Int?
         var pending: Int?
         fileprivate let reader = CCPositionReader()
         var edgeLayout: CCScrollGeometry?
         var userSerial: Int?
-        // A moved viewport with unchanged dimensions is an independent
-        // scroll (reader, accessibility, scroll-to-top, etc.). A resize
-        // may leave it at the old edge until our next layout correction.
+        // An animated request starts with the pre-scroll geometry. Only
+        // release an established hold on an independent move. A resize
+        // can leave even an in-flight scroll landing on the old edge.
         func correct(_ s: UIScrollView, edge: Edge) -> Bool {
             guard let old = edgeLayout else { return false }
             let g = CCScrollGeometry(s)
@@ -550,6 +555,8 @@ struct CCScrollPositionModifier: ViewModifier {
                 return false
             }
             if abs(offset - endpoint(old)) > 2 {
+                let was = vertical ? old.contentOffset.y : old.contentOffset.x
+                guard abs(was - endpoint(old)) <= 2 else { return false }
                 edgeLayout = nil
                 return false
             }
@@ -561,6 +568,13 @@ struct CCScrollPositionModifier: ViewModifier {
         let b = box, request = position, binding = $position, fallback = anchor
         return ScrollViewReader { proxy in
             content.background(CCScrollProbe { hook in
+                hook.onAttach.append { s in
+                    guard b.owner !== s else { return }
+                    b.owner = s
+                    b.applied = nil
+                    b.pending = nil
+                    b.edgeLayout = nil
+                }
                 hook.onDetach.append { _ in b.pending = nil }
                 b.reader.install(hook, anchor: fallback, begin: {
                     b.pending = nil; b.edgeLayout = nil
@@ -594,10 +608,11 @@ struct CCScrollPositionModifier: ViewModifier {
                     let animate = hook.animated && !repeatEdge
                     b.pending = request.serial
                     DispatchQueue.main.async { [weak s, weak hook] in
-                        guard b.pending == request.serial else { return }
-                        guard let s, let hook, hook.scrollView === s else { b.pending = nil; return }
+                        // A replacement can be processing the same serial.
+                        guard let s, b.owner === s, b.pending == request.serial else { return }
+                        guard let hook, hook.scrollView === s else { b.pending = nil; return }
                         s.layoutIfNeeded()
-                        guard b.pending == request.serial else { return }
+                        guard b.owner === s, b.pending == request.serial else { return }
                         b.pending = nil
                         guard !s.isTracking, !s.isDragging, binding.wrappedValue == request else { return }
                         if repeatEdge {
@@ -634,6 +649,8 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
     let anchor: UnitPoint?
     final class Box {
         fileprivate let reader = CCPositionReader()
+        weak var owner: UIScrollView?
+        var hadOwner = false
         var appeared = false
         var reported: ID?
         var expected: ID?
@@ -666,6 +683,13 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
                 b.reported = nil
                 if new == nil || new != echo { issue(new) }
             }.background(CCScrollProbe { hook in
+                hook.onAttach.append { s in
+                    guard b.owner !== s else { return }
+                    b.owner = s
+                    // onAppear handles the first view, even if it attaches late.
+                    if b.hadOwner { issue(binding.wrappedValue) }
+                    b.hadOwner = true
+                }
                 b.reader.install(hook, anchor: anchor, begin: {
                     b.command &+= 1
                     b.expected = binding.wrappedValue
@@ -996,12 +1020,31 @@ private struct CCTargetRows: _VariadicView_MultiViewRoot {
     }
 }
 
+// SwiftUI may evaluate row builders off the main thread. Only reflect
+// the type on its first occurrence, and never include a row value.
+private enum CCScrollRowDiagnostics {
+    static let lock = NSLock()
+    static var seen = Set<ObjectIdentifier>()
+
+    static func inspect(_ type: Any.Type, missing: Bool) {
+        lock.lock()
+        let first = seen.insert(ObjectIdentifier(type)).inserted
+        lock.unlock()
+        guard first else { return }
+        let name = String(reflecting: type)
+        guard missing || name.hasPrefix("SwiftUI") else { return }
+        "scroll row has no app id (\(name)), jump by id unavailable".withCString { ccCompatLog($0) }
+    }
+}
+
 // ForEach(children) erases the concrete ID type used by ScrollViewReader.
 // Re-apply the child's own ID, even if no current listener accepts that type.
 @MainActor private func ccTargetRow(_ child: _VariadicView_Children.Element, rows: [CCTargetRow]) -> AnyView {
     let view = child.environment(\.ccTargetListeners, []).background(CCTargetProbe(rows: rows))
     func identified<ID: Hashable>(_ id: ID) -> AnyView { AnyView(view.id(id)) }
-    let key = child.id(as: AnyHashable.self) ?? child.id
+    let appID = child.id(as: AnyHashable.self)
+    let key = appID ?? child.id
+    CCScrollRowDiagnostics.inspect(type(of: key.base), missing: appID == nil)
     if let id = key.base as? any Hashable { return identified(id) }
     return AnyView(view)
 }
@@ -1096,7 +1139,7 @@ struct CCScrollTargets<Base: View>: View {
         return nil
     }
     var body: some View {
-        if enabled {
+        if enabled, !listeners.isEmpty {
             let rows = CCTargetRows(listeners: listeners)
             if let stack = rewrapped(rows) { stack }
             else { _VariadicView.Tree(rows) { base } }

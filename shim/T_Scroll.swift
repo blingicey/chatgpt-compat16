@@ -237,7 +237,7 @@ public func cc_selftest_edgehold() {
                     log.check(model.position.isPositionedByUser && model.position.edge == nil &&
                               abs(s.contentOffset.y - 328) < 3, "release", "328 after user scroll",
                               "user=\(model.position.isPositionedByUser) y=\(s.contentOffset.y)")
-                    log.done()
+                    ccTestEdgeFlights(in: window, log: log)
                 }
             ]
             @MainActor func run(_ index: Int) {
@@ -248,6 +248,90 @@ public func cc_selftest_edgehold() {
                 }
             }
             log.afterInitialLayout(in: window) { run(0) }
+        }
+    }
+}
+
+// Use fixed-height content so lazy estimates and a default anchor cannot
+// move the list for us. Only the second list resizes during UIKit's flight.
+private struct CCFlightList: View {
+    @ObservedObject var model: CCEdgeModel
+    var body: some View {
+        ScrollView { Color.blue.frame(height: 1320 + model.growth) }
+            .scrollPosition($model.position, anchor: nil)
+            .animation(.linear(duration: 0.35), value: model.position)
+    }
+}
+
+@MainActor private func ccTestEdgeFlights(in window: UIWindow, log: CCRoundLog) {
+    let steady = CCEdgeModel(), growing = CCEdgeModel()
+    steady.position = CCScrollPosition(idType: Never.self)
+    growing.position = CCScrollPosition(idType: Never.self)
+    window.rootViewController = UIHostingController(rootView: VStack {
+        CCFlightList(model: steady).frame(height: 180)
+        CCFlightList(model: growing).frame(height: 200)
+    })
+    log.afterInitialLayout(in: window) {
+        @MainActor func list(_ height: CGFloat, in v: UIView) -> UIScrollView? {
+            if let s = v as? UIScrollView, s.bounds.height == height { return s }
+            for child in v.subviews {
+                if let s = list(height, in: child) { return s }
+            }
+            return nil
+        }
+        guard let a = list(180, in: window), let b = list(200, in: window) else {
+            log.check(false, "flights", "two scroll views", "missing")
+            log.done()
+            return
+        }
+        @MainActor func end(_ s: UIScrollView) -> CGFloat {
+            s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height
+        }
+        let startA = a.contentOffset.y, startB = b.contentOffset.y
+        let targetA = end(a), targetB = end(b)
+        var midA: CGFloat?, midB: CGFloat?, resizedAt: CGFloat?
+        let watches = [
+            a.observe(\.contentOffset) { s, _ in
+                let y = s.contentOffset.y
+                if midA == nil, y > startA + 2, y < targetA - 2 { midA = y }
+            },
+            b.observe(\.contentOffset) { s, _ in
+                let y = s.contentOffset.y
+                if midB == nil, y > startB + 2, y < targetB - 2 {
+                    midB = y
+                    DispatchQueue.main.async { growing.growth = 128 }
+                }
+            },
+            b.observe(\.contentSize) { s, _ in
+                if resizedAt == nil, s.contentSize.height > 1440 { resizedAt = s.contentOffset.y }
+            }
+        ]
+        withAnimation(.linear(duration: 0.35)) {
+            steady.position.scrollTo(edge: .bottom)
+            growing.position.scrollTo(edge: .bottom)
+        }
+        @MainActor func atBottom(_ s: UIScrollView, _ name: String, _ expected: CGFloat) {
+            log.check(abs(end(s) - expected) < 2 && abs(s.contentOffset.y - expected) < 2,
+                      name, "\(expected)", "y=\(s.contentOffset.y) end=\(end(s))")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            guard !window.isHidden else { return }
+            watches.forEach { $0.invalidate() }
+            log.check(midA != nil && midB != nil && (resizedAt ?? targetB) < targetB - 2 &&
+                      (resizedAt ?? startB) > startB + 2, "flight",
+                      "two animations, second resized before landing",
+                      "mid=\(midA ?? -1),\(midB ?? -1) resize=\(resizedAt ?? -1) oldEnd=\(targetB)")
+            atBottom(a, "landed", targetA)
+            atBottom(b, "inFlightGrowth", targetB + 128)
+            steady.growth = 96
+            log.afterInitialLayout(in: window) {
+                atBottom(a, "followFirst", targetA + 96)
+                steady.growth += 112
+                log.afterInitialLayout(in: window) {
+                    atBottom(a, "followSecond", targetA + 208)
+                    log.done()
+                }
+            }
         }
     }
 }
