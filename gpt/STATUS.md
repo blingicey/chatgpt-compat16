@@ -1,4 +1,9 @@
-STATE: BLOCKED
+STATE: WORKING
+
+## 本轮兼容性复核
+
+按 lead_review.md 的优先级处理 OBJC-2/S4、S8、S7 和后续项目。仅核对兼容性，不再推进登录后界面。未纳入本分支的图表占位和两个私有滚动选择器由 wip/lead 负责。下方为上一轮记录。
+
 
 ## 12 月 24 日交接
 

@@ -383,6 +383,13 @@ static void install_net(void) {
 
 #pragma mark - crash evidence
 
+static NSString *gptc_exception_reason(NSString *reason) {
+    return [reason containsString:@"unrecognized selector"] ? @"unrecognized-selector" : @"redacted";
+}
+#if TARGET_OS_SIMULATOR
+NSString *gptc_test_exception_reason(NSString *reason) { return gptc_exception_reason(reason); }
+#endif
+
 static NSUncaughtExceptionHandler *previousException;
 static void record_exception(NSException *exception) {
     @try {
@@ -395,7 +402,7 @@ static void record_exception(NSException *exception) {
         // Exception reasons often include account data or text. Only record a
         // fixed classification, the exception kind and symbolizable frames.
         gptc_log("uncaught %s reason=%s frames%s", exception.name.UTF8String,
-                 [exception.reason containsString:@"unrecognized selector"] ? "unrecognized-selector" : "redacted", detail);
+                 gptc_exception_reason(exception.reason).UTF8String, detail);
     } @finally { if (previousException) previousException(exception); }
 }
 

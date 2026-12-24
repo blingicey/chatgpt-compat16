@@ -4,9 +4,11 @@
 // table, so build/wp.s (from tools/aliases.py) exports a 512-byte buffer under the target name and lists
 // { buffer, our conformance descriptor } in gptc_wp_table. We look up the runtime table and copy it in.
 #include <stdint.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdio.h>
 #include <dlfcn.h>
+#include <TargetConditionals.h>
 
 typedef struct { void *wp; const int32_t *mc; } WPEntry;
 extern WPEntry gptc_wp_table[];
@@ -49,15 +51,30 @@ static const char *fill(WPEntry *e, uint32_t *slots) {
     return NULL;
 }
 
+static void fill_entry(WPEntry *e, ptrdiff_t index) {
+    uint32_t slots = 0;
+    const char *problem = fill(e, &slots);
+    if (problem) {
+        Dl_info info = {0};
+        dladdr(e->wp, &info);
+        fprintf(stderr, "[GPTCompat16][witness] #%td %s slots=%u: %s\n",
+                index, info.dli_sname ?: "unknown", slots, problem);
+    }
+}
+
+#if TARGET_OS_SIMULATOR
+// Reject an isolated descriptor without touching any exported table.
+int gptc_test_witness_refusal(void) {
+    uintptr_t scratch[64] = { 0 };
+    WPEntry invalid = { scratch, NULL };
+    fill_entry(&invalid, -1);
+    for (unsigned i=0; i<64; ++i) if (scratch[i] != 0) return 0;
+    return 1;
+}
+#endif
+
 __attribute__((constructor)) static void gptc_fill_witness_tables(void) {
     for (WPEntry *e = gptc_wp_table; e->wp; e++) {
-        uint32_t slots = 0;
-        const char *problem = fill(e, &slots);
-        if (problem) {
-            Dl_info info = {0};
-            dladdr(e->wp, &info);
-            fprintf(stderr, "[GPTCompat16][witness] #%td %s slots=%u: %s\n",
-                    e - gptc_wp_table, info.dli_sname ?: "unknown", slots, problem);
-        }
+        fill_entry(e, e - gptc_wp_table);
     }
 }

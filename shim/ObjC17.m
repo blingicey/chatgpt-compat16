@@ -753,6 +753,22 @@ static void ccBoolProperty(const char *cls, const char *getter, const char *sett
     });
 }
 
+static NSString *ccCallbackScheme(id cb) {
+    NSString *scheme = cb ? objc_getAssociatedObject(cb, &kScheme) : nil;
+    if (!scheme) NSLog(@"[GPTCompat16] ASWebAuthenticationSession: https callback is not supported on iOS 16");
+    return scheme;
+}
+#if TARGET_OS_SIMULATOR
+// Test only the choice of diagnostic. Never construct or start a session.
+NSString *gptc_test_callback_scheme(NSString *host, NSString *path, NSString *scheme) {
+    NSObject *cb = [[[NSObject alloc] init] autorelease];
+    objc_setAssociatedObject(cb, &kScheme, scheme, OBJC_ASSOCIATION_COPY);
+    objc_setAssociatedObject(cb, &kHost, host, OBJC_ASSOCIATION_COPY);
+    objc_setAssociatedObject(cb, &kCallbackPath, path, OBJC_ASSOCIATION_COPY);
+    return ccCallbackScheme(cb);
+}
+#endif
+
 // UIKit-hosted WebKit expects store creation on the main thread. Do not wait
 // synchronously for that thread or substitute a shared persistent profile.
 static char ccStoreIdentifierKey;
@@ -906,8 +922,7 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
         objc_setAssociatedObject(me, @selector(delegate), ccWeak(delegate), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     });
     add("ASWebAuthenticationSession", "initWithURL:callback:completionHandler:", NO, "@@:@@@?", ^id(ASWebAuthenticationSession *me, NSURL *url, id cb, id done) {
-        NSString *scheme = cb ? objc_getAssociatedObject(cb, &kScheme) : nil;
-        if (!scheme) NSLog(@"[GPTCompat16] ASWebAuthenticationSession: https callback is not supported on iOS 16");
+        NSString *scheme = ccCallbackScheme(cb);
         return [me initWithURL:url callbackURLScheme:scheme completionHandler:done];
     });
     add("ASAuthorizationPlatformPublicKeyCredentialProvider", "createCredentialRegistrationRequestWithChallenge:name:userID:requestStyle:", NO, "@@:@@@q",
