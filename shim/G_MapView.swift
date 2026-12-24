@@ -29,10 +29,10 @@ extension Map {
         let input = CCMapInput(position, interactionModes)
         let original: Map<_DefaultMapContent>
         if let region = input.region {
-            original = Map(coordinateRegion: region, interactionModes: input.modes,
+            original = Map<_DefaultMapContent>(coordinateRegion: region, interactionModes: input.modes,
                            showsUserLocation: false, userTrackingMode: nil)
         } else {
-            original = Map(mapRect: .constant(.world), interactionModes: input.modes,
+            original = Map<_DefaultMapContent>(mapRect: .constant(.world), interactionModes: input.modes,
                            showsUserLocation: false, userTrackingMode: nil)
         }
         self = unsafeBitCast(original, to: Self.self)
@@ -59,6 +59,7 @@ public func cc_selftest_map() {
     input.region?.wrappedValue = a
     log.check(position == .region(a), "writeback", "position restored", "restored=\(position == .region(a))")
     position = .automatic
+    input.region?.wrappedValue = b
     let automatic = CCMapInput(binding, [.zoom])
     log.check(automatic.region == nil && automatic.modes == [.zoom], "automatic",
               "world with zoom", "flags=\(automatic.modes.rawValue)")

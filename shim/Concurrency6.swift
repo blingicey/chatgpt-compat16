@@ -113,7 +113,6 @@ extension GlobalActor {
 
 // Only one consumer may call next(). The body owns task submission and runs
 // on its original task. The consumer is always joined before group teardown.
-// A waiting child keeps next() from observing an empty group between adds.
 private struct CCGroupDrain: @unchecked Sendable {
     let handle: CCThrowingDiscardingTaskGroup<any Error>
     func run() async -> (any Error)? {

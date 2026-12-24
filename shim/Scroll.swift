@@ -422,15 +422,25 @@ struct CCScrollPositionModifier: ViewModifier {
     final class Box {
         var applied: Int?
         var pending: Int?
+        var edgeLayout: CCScrollGeometry?
+        // Offset changes alone are not layout corrections. In particular,
+        // don't fight an external scroll or restart an animation on each frame.
+        func needsLayoutCorrection(_ s: UIScrollView) -> Bool {
+            guard let old = edgeLayout else { return true }
+            let g = CCScrollGeometry(s)
+            return g.contentSize != old.contentSize || g.containerSize != old.containerSize
+                || g.contentInsets != old.contentInsets
+        }
     }
     @State private var box = Box()
     func body(content: Content) -> some View {
         let b = box, request = position, binding = $position, fallback = anchor
         return ScrollViewReader { proxy in
             content.background(CCScrollProbe { hook in
-                hook.onAttach.append { _ in b.applied = nil; b.pending = nil }
+                hook.onAttach.append { _ in b.applied = nil; b.pending = nil; b.edgeLayout = nil }
+                hook.onDetach.append { _ in b.pending = nil; b.edgeLayout = nil }
                 hook.onUserScroll.append {
-                    b.pending = nil
+                    b.pending = nil; b.edgeLayout = nil
                     var p = binding.wrappedValue
                     if !p.userPositioned {
                         b.applied = p.serial
@@ -443,17 +453,26 @@ struct CCScrollPositionModifier: ViewModifier {
                 let apply: (UIScrollView) -> Void = { [weak hook] s in
                     guard let hook else { return }
                     if case .none = request.target { b.pending = nil; b.applied = nil; return }
-                    guard b.applied != request.serial, b.pending != request.serial,
+                    let repeatEdge = b.applied == request.serial
+                    if repeatEdge {
+                        guard case .edge = request.target, b.needsLayoutCorrection(s) else { return }
+                    }
+                    guard !request.userPositioned, b.pending != request.serial,
                           s.bounds.width > 0, s.bounds.height > 0, s.contentSize != .zero else { return }
-                    let animate = hook.animated
+                    let animate = hook.animated && !repeatEdge
                     b.pending = request.serial
                     DispatchQueue.main.async { [weak s, weak hook] in
                         guard b.pending == request.serial else { return }
-                        b.pending = nil
-                        guard let s, let hook, hook.scrollView === s,
-                              !s.isTracking, !s.isDragging, binding.wrappedValue == request else { return }
-                        b.applied = request.serial
+                        defer { if b.pending == request.serial { b.pending = nil } }
+                        guard let s, let hook, hook.scrollView === s else { return }
                         s.layoutIfNeeded()
+                        guard !s.isTracking, !s.isDragging, binding.wrappedValue == request,
+                              b.pending == request.serial, !repeatEdge || b.needsLayoutCorrection(s) else { return }
+                        b.applied = request.serial
+                        if case .edge = request.target { b.edgeLayout = CCScrollGeometry(s) }
+                        else { b.edgeLayout = nil }
+                        // A second content size can arrive synchronously from the scroll itself.
+                        b.pending = nil
                         if case let .id(id, a) = request.target {
                             func move<ID: Hashable>(_ key: ID) {
                                 if animate { withAnimation { proxy.scrollTo(key, anchor: a ?? fallback) } }
