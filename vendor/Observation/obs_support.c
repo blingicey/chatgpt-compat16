@@ -29,6 +29,7 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 #include <execinfo.h>
 #include <stdio.h>
 #include <time.h>
+#include <stdatomic.h>
 
 typedef uint32_t ag_attr;
 typedef uint64_t ag_weak;                     // AGWeakAttribute {uint32 attribute, uint32 subgraph seed}
@@ -83,7 +84,7 @@ static ag_attr cc_current(int *in_update) {
 struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; };
 #define NB 4096
 static struct ent *buckets[NB];
-static long nentries;
+static _Atomic long nentries;                 // read without the lock by _cc_obs_has_any (any thread)
 static os_unfair_lock reg_lock = OS_UNFAIR_LOCK_INIT;
 static unsigned long stat_access, stat_inval;
 
@@ -195,6 +196,7 @@ static int root_rebuild_allowed(intptr_t kp) {
     return 1;
 }
 
+static void sweep_dead(void);
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     if (lazy_token) w = LAZY_TAG | lazy_token;
@@ -210,12 +212,33 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
         if (e->ctx == ctx && e->kp == kp && e->w == w) { os_unfair_lock_unlock(&reg_lock); return; }
     struct ent *e = malloc(sizeof *e);
     *e = (struct ent){ctx, kp, w, buckets[b]};
-    buckets[b] = e; nentries++; stat_access++;
+    buckets[b] = e; long live = ++nentries; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
+    if (live > sweep_at) sweep_dead();
     if (w == ROOT_TAG) log_kp("root-read", ctx, kp);
 }
 
 int _cc_obs_has_any(void) { return nentries > 0; }
+
+// An entry lives until its property changes. Views that went away (scrolled-off rows, closed sheets) leave
+// entries whose weak attribute is dead, for properties that may never change again: sweep them out when the
+// table has doubled since the last sweep. Main thread only (asks AttributeGraph about each attribute).
+static long sweep_at = 8192;
+static unsigned long stat_sweeps, stat_swept;
+static void sweep_dead(void) {
+    struct ent *dead = NULL; long kept = 0;
+    os_unfair_lock_lock(&reg_lock);
+    for (size_t b = 0; b < NB; b++)
+        for (struct ent **pp = &buckets[b]; *pp;) {
+            struct ent *e = *pp;
+            if (!(e->w & (LAZY_TAG | ROOT_TAG)) && AG_NIL(ag_weak_get(e->w))) { *pp = e->next; e->next = dead; dead = e; nentries--; }
+            else { pp = &e->next; kept++; }
+        }
+    os_unfair_lock_unlock(&reg_lock);
+    for (struct ent *n; dead; dead = n) { n = dead->next; free(dead); stat_swept++; }
+    stat_sweeps++;
+    sweep_at = kept * 2 > 8192 ? kept * 2 : 8192;
+}
 
 static void walk_hosting(id v, SEL sub, SEL lay, int depth) {
     if (!v || depth > 64) return;
