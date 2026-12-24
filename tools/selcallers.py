@@ -8,6 +8,7 @@ disassembly. Needs numpy + capstone (local analysis tool, not used by CI).
   selcallers.py <macho> --dis <addr>[-<end>] [--max N]
                                                 annotated disassembly of the function containing addr (or a range):
                                                 import names for stubs / GOT loads, selectors, C strings, class names
+  selcallers.py <macho> --to <addr>...          callers of a local function (bl / b, one trampoline level, address taken)
   selcallers.py <macho> --sum <addr>...         the same, reduced to the lines that name an import, selector, string or class
   add --ctx N to the first three to print N instructions around every hit."""
 import sys, struct, bisect, os
@@ -79,8 +80,10 @@ class Bin(MachO):
             for a, sz, fo, seg in lst:
                 if a <= va < a + sz: return sn
         return None
-    def adrp_pairs(self, span=12):
-        """(pc, target) of every ldr/add that uses a page register set by an adrp at most `span` instructions earlier"""
+    def adrp_pairs(self, span=40):
+        """(pc, target) of every ldr/add that uses a page register set by an adrp at most `span` instructions earlier.
+        The register is followed until something overwrites it; calls only kill x0-x17 (a page kept in x19-x28
+        survives them), `ret` ends the scan."""
         if self._adrp is None:
             ins, pcs = self.ins, self.pcs
             idx = np.nonzero(((ins & 0x9F000000) == 0x90000000)[:-span])[0]
@@ -91,16 +94,21 @@ class Bin(MachO):
             P = []; T = []
             alive = np.ones(len(idx), dtype=bool)
             for k in range(1, span + 1):
-                l = ins[idx + k].astype(np.int64); rn = (l >> 5) & 31
+                l = ins[idx + k].astype(np.int64); rn = (l >> 5) & 31; rt = l & 31
                 ldr = alive & ((l & 0xFFC00000) == 0xF9400000) & (rn == rd)
                 add = alive & ((l & 0xFFC00000) == 0x91000000) & (rn == rd)
                 P.append(pcs[idx + k][ldr]); T.append((page + ((l >> 10) & 0xfff) * 8)[ldr])
                 P.append(pcs[idx + k][add]); T.append((page + ((l >> 10) & 0xfff))[add])
-                # the page register dies when something else is written to it (rough: any instruction with Rd == rd
-                # that is not a load/store using it as base), or at a call / return
-                op = l & 0xFC000000
-                wr = ((l & 31) == rd) & ~((l & 0x3B000000) == 0x39000000)
-                alive &= ~(wr | (op == 0x94000000) | ((l & 0xFFFFFC1F) == 0xD65F0000))
+                ls = (l & 0x0A000000) == 0x08000000                       # loads and stores
+                gpr = ((l >> 26) & 1) == 0
+                pair = ls & ((l & 0x3A000000) == 0x28000000)
+                pload = pair & gpr & (((l >> 22) & 1) == 1)
+                l111 = ls & ~pair & ((l & 0x38000000) == 0x38000000) & gpr & (((l >> 22) & 3) != 0)
+                lit = ls & ((l & 0x3B000000) == 0x18000000) & gpr
+                dp = ((l & 0x1C000000) == 0x10000000) | ((l & 0x0E000000) == 0x0A000000)   # data processing imm / reg
+                wr = ((l111 | lit | pload | dp) & (rt == rd)) | (pload & (((l >> 10) & 31) == rd))
+                call = ((l & 0xFC000000) == 0x94000000) | ((l & 0xFFFFFC1F) == 0xD63F0000)
+                alive &= ~(wr | (call & (rd < 18)) | ((l & 0xFFFFFC1F) == 0xD65F0000))
             self._adrp = (np.concatenate(P), np.concatenate(T))
         return self._adrp
     def loads(self, slot):
@@ -186,7 +194,7 @@ if __name__ == '__main__':
         return default
     ctx = int(opt('--ctx', '0')); mx = int(opt('--max', '400'))
     mode = 'sel'
-    for k in ('--class', '--imp', '--dis', '--sum'):
+    for k in ('--class', '--imp', '--dis', '--sum', '--to'):
         if k in av: mode = k[2:]; av.remove(k)
     if len(av) < 2: sys.exit(__doc__)
     B = Bin(av[0])
@@ -197,6 +205,20 @@ if __name__ == '__main__':
                 x = int(r, 16); a = B.func(x); e = min(B.func_end(x), a + mx * 4)
             print('--- %#x-%#x%s' % (a, e, '' if '-' in r or e == B.func_end(int(r, 16)) else ' (truncated, function ends at %#x)' % B.func_end(int(r, 16))))
             (B.dis if mode == 'dis' else B.summary)(a, e, mark=(int(r.split('-')[0], 16),))
+    elif mode == 'to':
+        ins, pcs = B.ins, B.pcs
+        isb = (ins & 0x7C000000) == 0x14000000
+        imm = (ins & 0x03FFFFFF).astype(np.int64); imm = np.where(imm & 0x02000000, imm - 0x04000000, imm)
+        tg = pcs + imm * 4
+        for r in av[1:]:
+            t = int(r, 16)
+            direct = [int(v) for v in pcs[isb & (tg == t)]]
+            # callers that go through a lone `b <t>` trampoline, and code that takes the address (adrp+add)
+            tramp = [h for h in direct if (int(ins[(h - B.text[0]) // 4]) & 0xFC000000) == 0x14000000 and B.func(h) != B.func(t)]
+            hits = set(direct)
+            for h in tramp: hits |= set(int(v) for v in pcs[isb & (tg == h)])
+            hits |= set(B.loads(t))
+            report(B, 'to %#x (direct %d, via trampoline/address %d)' % (t, len(direct), len(hits) - len(direct)), sorted(hits), ctx)
     elif mode == 'sel':
         inv = {}
         for va, s in B.ostub.items(): inv.setdefault(s, []).append(va)
