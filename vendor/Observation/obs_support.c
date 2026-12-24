@@ -36,6 +36,8 @@ static ag_attr (*ag_current)(void);
 static ag_weak (*ag_make_weak)(ag_attr);
 static ag_attr (*ag_weak_get)(ag_weak);
 static void (*ag_invalidate)(ag_attr);
+static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the thread's update pointer, tags a live one "cleared"
+static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
 
 static int ag_resolve(void) {
@@ -44,11 +46,39 @@ static int ag_resolve(void) {
     ag_make_weak = (ag_weak (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGCreateWeakAttribute");
     ag_weak_get = (ag_attr (*)(ag_weak))dlsym(RTLD_DEFAULT, "AGWeakAttributeGetAttribute");
     ag_invalidate = (void (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphInvalidateValue");
+    ag_clear_update = (const void *(*)(void))dlsym(RTLD_DEFAULT, "AGGraphClearUpdate");
+    ag_set_update = (void (*)(const void *))dlsym(RTLD_DEFAULT, "AGGraphSetUpdate");
+    if (getenv("CC_OBS_UNMASK") && !atoi(getenv("CC_OBS_UNMASK"))) ag_clear_update = NULL;   // kill switch
     ag_state = (ag_current && ag_make_weak && ag_weak_get && ag_invalidate) ? 1 : -1;
     return ag_state > 0;
 }
 
 #define AG_NIL(a) ((a) == 0 || (a) == 2)
+
+// The attribute being updated on this thread. SwiftUI calls a view's `body` inside Graph.withoutUpdate
+// (AGGraphClearUpdate ... AGGraphSetUpdate): the thread's update pointer is then only TAGGED as cleared
+// (low bit) and AGGraphGetCurrentAttribute answers nil, although the frame stack is intact. Untag it for the
+// query and put the pointer back exactly as it was: a read inside `body` then maps to that body's own
+// attribute, which is what iOS 17 SwiftUI records for Observation.
+// *in_update: 1 = an update is in progress on this thread, 0 = none, -1 = unknown (symbols missing).
+static unsigned long stat_unmask, stat_unmask_fail, stat_noupdate;
+static ag_attr cc_current(int *in_update) {
+    ag_attr a = ag_current();
+    if (!AG_NIL(a)) { if (in_update) *in_update = 1; return a; }
+    if (!ag_clear_update || !ag_set_update) { if (in_update) *in_update = -1; return a; }
+    const void *u = ag_clear_update();
+    if (!u) { stat_noupdate++; if (in_update) *in_update = 0; return a; }
+    if ((uintptr_t)u & 1) {
+        ag_set_update((const void *)((uintptr_t)u & ~(uintptr_t)1));
+        a = ag_current();
+    }
+    ag_set_update(u);
+    if (AG_NIL(a)) stat_unmask_fail++;
+    else if (stat_unmask++ < 4 && getenv("SIMULATOR_DEVICE_NAME"))
+        fprintf(stderr, "[GPTCompat16][obs] unmasked update %p -> attribute %u\n", u, a);
+    if (in_update) *in_update = 1;
+    return a;
+}
 
 struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; };
 #define NB 4096
@@ -87,10 +117,14 @@ int _cc_obs_active(void) {
     stat_main++;
     if (!ag_resolve()) return 0;
     if (lazy_token) return 1;
-    ag_attr a = ag_current();
+    int in_update = 0;
+    ag_attr a = cc_current(&in_update);
+    if (stat_calls % 250 == 0 && getenv("SIMULATOR_DEVICE_NAME"))
+        fprintf(stderr, "[GPTCompat16][obs] calls=%lu unmasked=%lu unmask_fail=%lu no_update=%lu root=%lu\n",
+                stat_calls, stat_unmask, stat_unmask_fail, stat_noupdate, stat_root);
     if (AG_NIL(a)) {
         stat_nil++; stat_last_nil = a;
-        if (inside_ag_update()) { root_read = 1; stat_root++; return 1; }
+        if (in_update > 0 || (in_update < 0 && inside_ag_update())) { root_read = 1; stat_root++; return 1; }
         if (stat_nil <= 12 && getenv("SIMULATOR_DEVICE_NAME")) {   // sim diagnostic: who reads observables outside a rule
             void *bt[14]; int n = backtrace(bt, 14);
             char line[1024]; int k = snprintf(line, sizeof line, "[GPTCompat16][obsbt] #%lu", stat_nil);
@@ -166,7 +200,7 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     if (lazy_token) w = LAZY_TAG | lazy_token;
     else if (root_read) { root_read = 0; if (root_banned(kp)) return; w = ROOT_TAG; }
     else {
-        ag_attr a = ag_current();
+        ag_attr a = cc_current(NULL);
         if (AG_NIL(a)) return;
         w = ag_make_weak(a);
     }
@@ -253,7 +287,7 @@ void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
 // for GPTCompat16's LazyState stand-in: identify the attribute being updated, invalidate it later
 uint64_t _cc_obs_current_weak(void) {
     if (!ag_resolve()) return 0;
-    ag_attr a = ag_current();
+    ag_attr a = cc_current(NULL);
     return AG_NIL(a) ? 0 : ag_make_weak(a);
 }
 void _cc_obs_invalidate_weak(uint64_t w) {
