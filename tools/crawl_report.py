@@ -38,8 +38,12 @@ def report(root):
         print(f"- {screens.get(origin, '?')} → {screens.get(target, '?')}  {action}")
     print("\n## Evidence\n")
     crash = lines("crash_summary.txt")[:10] + lines("GPTCompat16_missing.log")[:3]
-    issues.extend(x for x in lines("GPTCompat16.log") if any(w in x for w in
-                  ("missing selector", "fatal signal=", "uncaught ", "missing API:")))
+    for line in lines("GPTCompat16.log"):
+        if "missing selector" in line and any(s in line for s in (
+                " cc_missingSafetyScalar]", " cc_missingRect]", " cc_missingDouble]")):
+            continue  # Deliberate calls in T_Safety.m are tracked by their own checks.
+        if any(w in line for w in ("missing selector", "fatal signal=", "uncaught ", "missing API:")):
+            issues.append(line)
     if not screens:
         issues.append("No screen inventory was collected.")
     if not end or end == "interrupted":

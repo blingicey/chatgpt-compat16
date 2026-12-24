@@ -46,20 +46,23 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     let name = _typeName(t, qualified: true)
     var off = -1
     let outer = name.split(separator: "<", maxSplits: 1).first ?? ""
-    let dynamic = outer.hasSuffix(".DynamicBody")
-    let canvas = outer.hasSuffix(".CanvasDisplayList")
-    let representable = outer.hasSuffix(".PlatformViewChild")
-    let timeline = outer.hasSuffix(".TimelineView") && name.hasSuffix(".UpdateFilter")
-    let sheet = outer.hasSuffix(".HostPreferencesTransform") && name.hasSuffix("<SwiftUI.SheetPreference.Key>")
-    if dynamic || canvas || representable || timeline || sheet {
+    let swiftUI = outer.hasPrefix("SwiftUI.")
+    let dynamic = swiftUI && outer.hasSuffix(".DynamicBody")
+    let canvas = swiftUI && outer.hasSuffix(".CanvasDisplayList")
+    let representable = outer == "SwiftUI.PlatformViewChild"
+    let timeline = (outer == "(extension in SwiftUI):SwiftUI.TimelineView" || outer == "SwiftUI.TimelineView")
+        && name.hasSuffix(".UpdateFilter")
+    let sheet = ccIsSim && swiftUI && outer.hasSuffix(".HostPreferencesTransform")
+        && name.hasSuffix("<SwiftUI.SheetPreference.Key>")
+    if !(t is AnyClass) && (dynamic || canvas || representable || timeline || sheet) {
         let n = ccFieldCount(t)
         var desc: [String] = []
         guard n > 0 && n <= 32 else { ccDynOffsets[metadata] = -1; return -1 }
         for i in 0..<n {
             let (fname, o, ft) = ccField(t, index: i)
-            let input = _typeName(ft, qualified: false)
+            let input = _typeName(ft, qualified: true)
             if ccIsSim { desc.append("\(fname)@\(o):\(input.prefix(90))") }
-            guard input.hasPrefix("Attribute<"), o >= 0, o % 4 == 0 else { continue }
+            guard input.hasPrefix("AttributeGraph.Attribute<"), o >= 0, o % 4 == 0 else { continue }
             if dynamic && fname == "_container" && o == 0 { off = o }
             if sheet && fname == "_transform" && input.contains("->") { off = o }
             // The three other iOS 16 rules check for a changed input
@@ -67,10 +70,10 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
             // the field's generic type. Never redirect a graph output or
             // an unrelated input such as its environment or transaction.
             guard fname == "_view" else { continue }
-            if canvas && input.hasPrefix("Attribute<Canvas<") { off = o }
-            if timeline && input.hasPrefix("Attribute<TimelineView<") { off = o }
-            if representable && (input.hasPrefix("Attribute<PlatformViewRepresentableAdaptor<") ||
-                                  input.hasPrefix("Attribute<UIViewRepresentableAdaptor<")) { off = o }
+            if canvas && o == 4 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.Canvas<") { off = o }
+            if timeline && o == 0 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.TimelineView<") { off = o }
+            if representable && o == 0 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.") &&
+                _typeName(ft, qualified: false).hasPrefix("Attribute<PlatformViewRepresentableAdaptor<") { off = o }
         }
         if ccIsSim && (ccDynOffsets.count < 40 || !dynamic) {
             fputs("[GPTCompat16][obs] rule \(name.prefix(230)) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)

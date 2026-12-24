@@ -355,7 +355,7 @@ static void dyn_sweep(void) {
         }
     }
 }
-static long (*dyn_off_fn)(const void *);      // GPTCompat16: cc_dynbody_container_offset(rule metadata), -1 = not a DynamicBody
+static long (*dyn_off_fn)(const void *);      // cc_dynbody_container_offset(rule metadata), -1 = no known input
 static struct dynrec *dyn_get(ag_weak w) {
     size_t b = (size_t)((w * 0x9E3779B97F4A7C15ull) >> 54) % DNB;
     for (struct dynrec *r = dynb[b]; r; r = r->next) if (r->owner == w) return r;
@@ -366,16 +366,18 @@ static struct dynrec *dyn_get(ag_weak w) {
     return r;
 }
 static void force_body(ag_attr a, ag_weak w) {
-    if (dyn_mode == 1 && ag_get_info && ag_create_indirect && ag_set_indirect && ag_attr_subgraph && ag_sub_current
+    // AGGraphGetAttributeInfo expects a direct owner, not an indirect reference.
+    if (dyn_mode == 1 && !(a & 3) && ag_get_info && ag_create_indirect && ag_set_indirect && ag_attr_subgraph && ag_sub_current
         && ag_sub_set_current && ag_get_value) {
         if (!dyn_off_fn) dyn_off_fn = (long (*)(const void *))dlsym(RTLD_DEFAULT, "cc_dynbody_container_offset");
         ag_info_t info = ag_get_info(a);
         const void *meta = info.type ? *(const void *const *)info.type : NULL;      // AGAttributeType.selfType
         long off = (meta && dyn_off_fn) ? dyn_off_fn(meta) : -1;
-        if (off >= 0 && info.body) {
+        if (off >= 0 && info.body && ((const void *const *)info.type)[1]) {
             ag_attr *slot = (ag_attr *)((char *)info.body + off);
+            if (AG_NIL(*slot) || *slot == a || (*slot & 2)) { ag_invalidate(a); return; }
             struct dynrec *r = dyn_get(w);
-            if (!r || AG_NIL(*slot)) { ag_invalidate(a); return; }
+            if (!r) { ag_invalidate(a); return; }
             int fresh = 0;
             if (!r->ind || *slot != r->ind) {
                 ag_attr c = *slot;
