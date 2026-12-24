@@ -13,7 +13,7 @@
 ## 复验方法和判断标准
 
 - `CC_OBSTEST=01` 依次运行两组，`0` 是负对照，`1` 需要所有动态读者拿到最新值。检查 `obstest.txt` 中 `background` 的 x6、`offscreen` 的 x7、`body` 的 x8，以及 `state` 保持 s2、`leaf` 保持 v2 和 s7。offscreen 通过让 pump 报告不可用来模拟无宿主路径，不会隐藏或改动前台应用窗口。检查 pump 和 direct 均大于零、至少 4 个销毁记录、无存活的孤立间接属性，逐步检查不得有过期值。
-- `CC_SELFTEST=obs,lazy` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。sheet 和导航目标在展示后单独写入。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。
+- `CC_SELFTEST=obs,lazy,obssheet` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点首次读取所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。导航目标在展示后单独写入。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。查看 `selftest_obssheet.txt` 是否实际展示了 sheet 及读值变化。
 - `CC_OBSTEST=1s` 在常规测试后运行 20 秒流式测试，建议 wait 60。后台串行队列按 30 Hz 产生 600 份文本。最后一帧必须与完整文本一致，存在实际动画插值、内容高度增长、无整窗重建、滚动位置贴底。记录 200 ms 采样到的最大偏差，允许布局和滚动修正之间一行的偏差，最终偏差须小于 3 pt。每次写入都渲染不属于要求，允许按帧合并。
 
 ## 证据
@@ -22,4 +22,7 @@
 - `000_build` 是交接树的设备库构建。 `005_simcompile` 已导出 9 个 LazyState 目标符号和 `_cc_selftest_obs`、`_cc_selftest_lazy`。该次只编译，未启动应用。
 - `007_compile` 的流式测试因 `defaultScrollAnchor` 同时匹配 SDK 和兼容层而失败。将调用移到按 iOS 16 解析的独立扩展后，`009_inventory` 模拟器构建通过。
 - `011_welcome` 与 `012_obs` 的模拟器进程均在自测前中止。两者的调用栈都是 `swift::RefCounts::incrementSlow`、`ChatGPT+0x3cfd398`、`SwiftUI+0x5691a4`。两者均出现了四条 unmasked update 日志，尚没有 force body 记录。这些版本用了 `State<Storage>` 作为完整存储。没有证据可单独归因到此更改。
-- `018_legacy` 用旧双字段存储复核启动。 `019_device` 证明对应设备库编译通过，未验证设备运行。位置字段候选实现和独立模拟器自测待验证。
+- `016_explore` 同样在启动时中止，但已记录一次根替换。 `018_legacy` 用旧双字段存储后到达登录界面，未出现相同崩溃。 `019_device` 证明对应设备库编译通过，未验证设备运行。
+- `018_legacy` 的 `obstest.txt` 中 600 次后台追加产生 2,400 字节，视图末次读取 2,400 字节，483 次不同读值、1,254 次动画插值，内容高度增加 1,059 pt，采样最大与最终贴底偏差均为 0，整窗重建与 ROOT 读取均为 0。基础测试的后台写入、无 pump、body 内写入均取得期望值，6 组间接属性无孤立记录。但第 3 至 7 步的中间值过期，与同一进程中 sheet 展示的时间重叠，连普通 State 写入也未及时显示。该次不能算整体通过。
+- `018_legacy` 的 `selftest_obs.txt` 显示 31 项通过、8 项失败。首次读取中 ForEach 对应 DynamicContainerInfo，LazyVStack 对应 RootGeometry，几何对应 GeometryReader.Child，修饰器对应 DynamicBody，按钮对应 StaticBody，List 对应 ListCoordinator。它们均在两轮变更后取得新值。task、onChange 无规则，只有改变触发条件才读到新值。导航目标对应 DynamicBody 并能刷新。TimelineView、CanvasDisplayList、PlatformViewChild 均未刷新，每项失败两次。sheet 初次内容未执行，两项失败。
+- 后续验证在独立壳运行 `CC_TEST_HOST=1 CC_SELFTEST=obs,lazy,obssheet CC_OBSTEST=1s CC_OBS_AFTER=29`，建议 wait 85，避免 UIKit 首次展示 sheet 时阻塞另一窗口的测试时间表。位置字段候选实现和三种新输入的强制刷新待验证。

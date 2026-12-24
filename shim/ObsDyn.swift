@@ -37,25 +37,40 @@ func ccObservedFields(_ type: Any.Type) -> [(String, Int, Any.Type)] {
 private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil
 
-/// Offset of `_container` (an Attribute<Container>, one UInt32) inside SwiftUI's DynamicBody rule; -1 when
-/// `metadata` is any other rule type.
+/// Offset of a rule's primary Attribute input. Unknown layouts and rules
+/// needing no additional change signal receive only ordinary invalidation.
 @_cdecl("cc_dynbody_container_offset")
 public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     if let o = ccDynOffsets[metadata] { return o }
     let t = unsafeBitCast(metadata, to: Any.Type.self)
     let name = _typeName(t, qualified: true)
     var off = -1
-    if name.split(separator: "<", maxSplits: 1).first?.hasSuffix(".DynamicBody") == true {
+    let outer = name.split(separator: "<", maxSplits: 1).first ?? ""
+    let dynamic = outer.hasSuffix(".DynamicBody")
+    let canvas = outer.hasSuffix(".CanvasDisplayList")
+    let representable = outer.hasSuffix(".PlatformViewChild")
+    let timeline = outer.hasSuffix(".TimelineView")
+    if dynamic || canvas || representable || timeline {
         let n = ccFieldCount(t)
         var desc: [String] = []
         guard n > 0 && n <= 32 else { ccDynOffsets[metadata] = -1; return -1 }
         for i in 0..<n {
             let (fname, o, ft) = ccField(t, index: i)
-            if ccIsSim { desc.append("\(fname)@\(o):\(_typeName(ft, qualified: false).prefix(40))") }
-            if fname == "_container" && o == 0 && _typeName(ft, qualified: false).hasPrefix("Attribute<") { off = o }
+            let input = _typeName(ft, qualified: false)
+            if ccIsSim { desc.append("\(fname)@\(o):\(input.prefix(90))") }
+            guard input.hasPrefix("Attribute<"), o >= 0, o % 4 == 0 else { continue }
+            if dynamic && fname == "_container" && o == 0 { off = o }
+            // The three other iOS 16 rules check for a changed input
+            // before re-evaluating their user-provided closures. Confirm
+            // the field's generic type. Never redirect a graph output or
+            // an unrelated input such as its environment or transaction.
+            if canvas && input.hasPrefix("Attribute<Canvas<") { off = o }
+            if timeline && input.hasPrefix("Attribute<TimelineView<") { off = o }
+            if representable && (input.hasPrefix("Attribute<PlatformViewRepresentableAdaptor<") ||
+                                  input.hasPrefix("Attribute<UIViewRepresentableAdaptor<")) { off = o }
         }
-        if ccIsSim && ccDynOffsets.count < 40 {
-            fputs("[GPTCompat16][obs] rule \(name.prefix(150)) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)
+        if ccIsSim && (ccDynOffsets.count < 40 || !dynamic) {
+            fputs("[GPTCompat16][obs] rule \(name.prefix(230)) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)
         }
     } else if ccIsSim && ccDynOffsets.count < 40 {
         fputs("[GPTCompat16][obs] rule \(name.prefix(150)) (not forced)\n", stderr)
@@ -284,12 +299,16 @@ enum CCTDriver {
 public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
     #if targetEnvironment(simulator)
     let modes = String(cString: spec).compactMap { $0.wholeNumberValue }.filter { $0 <= 1 }.map { Int32($0) }
-    CCTLog.emit("start modes=\(modes)")
+    // When several self-tests share a process, presenting a sheet can
+    // pause transactions for other windows. Allow a separate time slot.
+    let after = getenv("CC_OBS_AFTER").map { min(120, max(0, Int(atoi($0)))) } ?? 0
+    let start = DispatchTime.now() + Double(after)
+    CCTLog.emit("start modes=\(modes) after=\(after)")
     for (i, mode) in modes.enumerated() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 8.0) { CCTDriver.start(mode: mode) }
+        DispatchQueue.main.asyncAfter(deadline: start + Double(i) * 8.0) { CCTDriver.start(mode: mode) }
     }
     if String(cString: spec).contains("s") {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(modes.count) * 8.0) { CCObsStream.start() }
+        DispatchQueue.main.asyncAfter(deadline: start + Double(modes.count) * 8.0) { CCObsStream.start() }
     }
     #endif
 }

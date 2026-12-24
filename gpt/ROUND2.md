@@ -16,7 +16,7 @@
 
 ## 验收记录
 
-模拟器入口由 CC_SELFTEST=scroll,tabs,backfill,witness,async 按 10 秒间隔运行，首项在启动约 12 秒后开始。单项在 7.7 秒有超时诊断。界面使用独立的低层级窗口，结束时隐藏并清空 rootViewController。分项与结束行均以 [GPTCompat16][selftest:测试名] 加空格为前缀，同时写入 stderr 和 cc_out/selftest_测试名.txt。每个分项必须有 PASS 加以下 ID 及对应实测值，任一 FAIL、缺失 DONE 或进程提前退出均不能判通过。
+模拟器入口由 CC_SELFTEST=scroll,tabs,backfill,witness,async,abi,targets,modifiers,toolbar 按 10 秒间隔运行，首项在启动约 12 秒后开始。单项在 7.7 秒有超时诊断。界面使用独立的低层级窗口，结束时隐藏并清空 rootViewController。分项与结束行均以 [GPTCompat16][selftest:测试名] 加空格为前缀，同时写入 stderr 和 cc_out/selftest_测试名.txt。每个分项必须有 PASS 加以下 ID 及对应实测值，任一 FAIL、缺失 DONE 或进程提前退出均不能判通过。
 
 | 名称 | 检查 ID | 准确的期望结束行 |
 | --- | --- | --- |
@@ -26,7 +26,8 @@
 | witness | generated、buttonBorder、exports | DONE witness pass=3 fail=0 |
 | async | rethrow、cancel-a、cancel-b、drain、stream、throwing、generic、streamCancel | DONE async pass=8 fail=0 |
 | abi | storeSize、storeFields、map、forEach、group、border、context | DONE abi pass=7 fail=0 |
-| modifiers | traits、toolbar、action、initial、change、unrelated、changeAgain | DONE modifiers pass=7 fail=0 |
+| modifiers | traits、initial、change、unrelated、changeAgain | DONE modifiers pass=5 fail=0 |
+| toolbar | toolbar、action | DONE toolbar pass=2 fail=0 |
 | targets | first、second | DONE targets pass=2 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
@@ -36,6 +37,18 @@ scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometr
 ## 首次运行与失败定位
 
 011_welcome 与 012_obs 使用相同快照。两次均在第一项自测开始之前于 swift::RefCounts::incrementSlow 崩溃，上层为 ChatGPT +0x3cfd398、SwiftUI +0x5691a4、ChatGPT +0x3c2c418。两次 stderr 末尾均为连续 4 次读同一个属性，未记录 WitnessFill 失败。011 有路由诊断，012 没有。该快照还不含本轮工具栏、容器键、逐值事务或目标 ID 监听改动。无法把启动失败归因给某个自测，也不能据工作流成功认定任何自测已通过。
+
+016_explore 再现相同的启动栈。000_build、009_inventory、019_device 的库中，按 nlist 地址配对的 1119 项 GPTCompat16 公开实现与重定向关系没有发现丢失或改名。基线欢迎页图中可见 CCLazyState、CCOnChange 与描边视图，未见本轮卷动、选项卡、事务或工具栏修饰器。018_legacy 改回旧式状态存储后已开始运行自测。这支持优先核对状态存储和访问路径，不能据此排除其他路径的风险。
+
+## 018_legacy 与 020_fixture
+
+前者是实际应用，后者是独立宿主。两者均在模拟器中运行，且各自的低层级窗口使用自制界面。没有登录，也没有把自测视作真实会话。两次运行的 async 均为 8/8，两个兄弟任务记录的取消延迟均为 0 ms。tabs 均为 6/6，实际页面依次为 11、33、22、11，选中序号为 0、2、1、0，徽标值为 7。backfill 均为 7/7，vImage 逐通道最大差为 0。020 的 targets 为 2/2，可见 ID 从 0 到 3 切换为 10 到 13。abi 为 7/7，Storefront 两个 String 分别在偏移 0 和 16，Map 为 81/88/8，ForEach 为 40/40/8，任务组为 8/8/8，ButtonBorderShape 为 9/16/8，异步上下文 144/512。018 和 020 的进程或工作流总状态均不能代替逐项判断。
+
+两次 scroll 均为 12/14。增长后保持底部 2426，视口缩短时应为 2556，实际仍为 2426。36 点的底边距没有保留。回看保持在 1996，两次跳到 ID 15 都到达 673，两次边缘命令都到达 2570。已把锚点比较和边距写入移到主队列。比较相邻两次布局稳定后的尺寸，避免在 UIKit 的中间通知里写入后被 SwiftUI 复原。拆除边距时只恢复留有本次写入结果的属性，另补横向指示器。
+
+两次 witness 均为 2/3。5 张生成表共 20 槽、ButtonBorderShape 的 5 槽全部通过。72 个导出名共 379 槽，4 个空槽都在 CCEmptyVisualEffect、CCVisualEffectChain、CCReplaceSymbolEffect、CCAutomaticSymbolEffect 的继承协议首槽。核对 019 的 Mc，标志均为 0x20000，即存在运行时见证实例化器，且只有本库 WP 名称。调整后的测试只对本库名称且描述符明确指回自身模板的导出调用 swift_conformsToProtocol，要求返回相同一致性描述符并逐槽重检。生成缓冲区和外部别名仍直接读取。
+
+020 的 modifiers 仅有超时失败。入口与下一次测试启动间隔 78.594 秒，首次检查前已经触发截止条件。现拆出独立 toolbar，使用单列 NavigationView 承载按钮。两个测试分别记录窗口挂载完成点，保持原有 8 秒限制。上述三处修改有待新运行确认。
 
 ## 013_survey 关联类型失败
 

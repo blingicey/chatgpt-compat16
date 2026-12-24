@@ -108,7 +108,6 @@ private struct CCReadRoot: View {
             }
             .task(id: suite.trigger) { _ = suite.task.read() }
             .onChange(of: suite.trigger, perform: { _ in _ = suite.change.read() })
-            .sheet(isPresented: $suite.present) { suite.sheet.text() }
             .navigationDestination(isPresented: $suite.navigate) { suite.nav.text() }
         }
     }
@@ -150,22 +149,13 @@ public func cc_selftest_obs() {
         (2.8, {
             suite.task.check(log, "trigger", 1)
             suite.change.check(log, "trigger", 1)
-            suite.present = true
         }),
-        (3.65, {
-            suite.sheet.check(log, "initial", 0)
-            suite.sheet.model.x = 3
-        }),
-        (4.3, {
-            suite.sheet.check(log, "update", 3)
-            suite.present = false
-        }),
-        (5.15, { suite.navigate = true }),
-        (6.05, {
+        (3.25, { suite.navigate = true }),
+        (4.65, {
             suite.nav.check(log, "initial", 0)
             suite.nav.model.x = 4
         }),
-        (6.8, {
+        (5.8, {
             suite.nav.check(log, "update", 4)
             let after = ccObsTestStats()
             log.check(after[4] == before[4], "root", "no root reads", "\(after[4] - before[4])")
@@ -175,5 +165,36 @@ public func cc_selftest_obs() {
     for (t, step) in steps {
         DispatchQueue.main.asyncAfter(deadline: .now() + t) { step() }
     }
+}
+
+// Give UIKit's first sheet presentation its own window and time slot.
+// Verify that a real presentation appeared before testing the read.
+@available(iOS 17.0, *)
+private struct CCReadSheet: View {
+    @ObservedObject var suite: CCReadSuite
+    var body: some View {
+        Text("Sheet probe")
+            .background(CCObsPumpView())
+            .sheet(isPresented: $suite.present) { suite.sheet.text() }
+    }
+}
+
+@available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_obssheet")
+public func cc_selftest_obssheet() {
+    let log = CCRoundLog("obssheet"), suite = CCReadSuite()
+    guard let window = log.host(CCReadSheet(suite: suite)) else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { suite.present = true }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.6) {
+        let presented = window.rootViewController?.presentedViewController != nil
+        log.check(presented, "presentation", "sheet on screen", "\(presented)")
+        suite.sheet.check(log, "initial", 0)
+        suite.sheet.model.x = 3
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+        suite.sheet.check(log, "update", 3)
+        suite.present = false
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 7) { log.done() }
 }
 #endif

@@ -9,6 +9,7 @@
 //      <tmp>/cc_out/objc_unimpl.txt  selectors in the app's __objc_selrefs that no system class implements
 //                                    and that no app class / category defines
 //      <tmp>/cc_out/objc_smoke.txt   representative back-fills invoked on real objects
+//      <tmp>/cc_out/objc_protocols.tsv optional CC_OBJC_PROTOCOLS=1 background declaration scan, hashes only
 //    App classes are never realized (objc_copyClassList / objc_getClass on them runs Swift metadata accessors
 //    that hit trap stubs): classes are enumerated per image, for images outside the app bundle only.
 // 2. Standalone tool (-DGPTC_INV_MAIN, built and run by .github/workflows/apiscan.yml on an iOS 18 and an
@@ -193,6 +194,48 @@ int main(int argc, char **argv) {
 }
 #else
 // ---- inside the app (simulator, CC_OBJC_INV=1)
+// Resolve only the provenance of declarations. No instances, class enumeration,
+// protocol conformance lookups or callbacks into the application are needed.
+static void inv_protocols(NSString *dir, NSSet<NSString *> *names) {
+    @autoreleasepool {
+        CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
+        CFMutableSetRef want = CFSetCreateMutable(NULL, names.count, NULL);
+        for (NSString *name in names) CFSetAddValue(want, sel_registerName(name.UTF8String));
+        NSMutableDictionary *flags = [NSMutableDictionary dictionaryWithCapacity:names.count];
+        unsigned count = 0;
+        Protocol **protocols = objc_copyProtocolList(&count);
+        for (unsigned i = 0; i < count; i++) {
+            Protocol *p = protocols[i];
+            for (unsigned j = 0; j < 4; j++) {
+                unsigned n = 0;
+                BOOL required = (j & 1) == 0, instance = (j & 2) == 0;
+                struct objc_method_description *methods = protocol_copyMethodDescriptionList(p, required, instance, &n);
+                for (unsigned k = 0; k < n; k++) {
+                    SEL sel = methods[k].name;
+                    if (!sel || !CFSetContainsValue(want, sel)) continue;
+                    NSString *key = NSStringFromSelector(sel);
+                    unsigned state = [flags[key] unsignedIntValue] | (required ? 1u : 2u);
+                    Dl_info image;
+                    if (dladdr((const void *)p, &image) && image.dli_fname)
+                        state |= inv_app_image(image.dli_fname) ? 4u : 8u;
+                    const char *name = protocol_getName(p);
+                    if (name && (strstr(name, "Delegate") || strstr(name, "DataSource") ||
+                                 strstr(name, "Listener") || strstr(name, "Observer"))) state |= 16u;
+                    flags[key] = @(state);
+                }
+                free(methods);
+            }
+        }
+        free(protocols);
+        CFRelease(want);
+        NSMutableString *out = [NSMutableString stringWithString:@"# selector FNV-1a 64\tflags (1 required, 2 optional, 4 bundled, 8 system, 16 delegate-like name)\n"];
+        for (NSString *name in [names.allObjects sortedArrayUsingSelector:@selector(compare:)])
+            [out appendFormat:@"%016llx\t%u\n", (unsigned long long)inv_hash(name.UTF8String), [flags[name] unsignedIntValue]];
+        [out appendFormat:@"# protocols=%u selectors=%lu matched=%lu seconds=%.3f\n",
+             count, (unsigned long)names.count, (unsigned long)flags.count, CFAbsoluteTimeGetCurrent() - start];
+        [out writeToFile:[dir stringByAppendingPathComponent:@"objc_protocols.tsv"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+}
 static void inv_run(void) {
     @autoreleasepool {
         inv_set_app_dir();
@@ -269,6 +312,8 @@ static void inv_run(void) {
         unsigned long total = 0, appdef = 0, miss = 0;
         NSMutableSet *seen = [NSMutableSet set];
         BOOL fixture = getenv("CC_TEST_HOST") != NULL;
+        const char *protocolOption = getenv("CC_OBJC_PROTOCOLS");
+        NSMutableSet *protocolNames = (!fixture && protocolOption && !strcmp(protocolOption, "1")) ? [NSMutableSet set] : nil;
         if (fixture) fprintf(o, "# skipped original application selector walk in the standalone fixture\n");
         for (uint32_t i = 0; !fixture && i < _dyld_image_count(); i++) {
             const char *p = _dyld_get_image_name(i);
@@ -284,6 +329,7 @@ static void inv_run(void) {
                     NSString *key = [NSString stringWithFormat:@"%s\t%s", sn, inv_base(p)];
                     if ([seen containsObject:key]) continue;
                     [seen addObject:key]; miss++;
+                    if (protocolNames) [protocolNames addObject:NSStringFromSelector(r[j])];
                 }
             }
         }
@@ -306,6 +352,12 @@ static void inv_run(void) {
         }
         STEP("done");
         if (prog) fclose(prog);
+        if (protocolNames.count) {
+            NSSet *snapshot = [NSSet setWithSet:protocolNames];
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                inv_protocols(dir, snapshot);
+            });
+        }
 #undef STEP
     }
 }

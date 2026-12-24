@@ -106,6 +106,27 @@ static void installFallback(SEL sel, BOOL configured) {
     }
 }
 
+static SEL catalogLookup(void) {
+    return NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:");
+}
+static void attachGlyphMethods(void) {
+    Method method=class_getInstanceMethod(NSClassFromString(@"CUICatalog"),catalogLookup());
+    Method path=class_getInstanceMethod(NSClassFromString(@"CUINamedVectorGlyph"),NSSelectorFromString(@"CGPath"));
+    if (!rawLookup && method && method_getNumberOfArguments(method)==10) {
+        rawLookup=(Lookup)method_getImplementation(method);
+        method_setImplementation(method,(IMP)markedLookup);
+    }
+    if (!rawPath && path && method_getNumberOfArguments(path)==2) {
+        const char *type=method_getTypeEncoding(path);
+        // CGPathRef is a pointer to an opaque const struct. Encodings on
+        // older CoreUI builds may carry an explicit 'r' qualifier.
+        if (type && type[strspn(type,"rnNoORV")] == '^') {
+            rawPath=(void *)method_getImplementation(path);
+            method_setImplementation(path,(IMP)correctedPath);
+        }
+    }
+}
+
 #if TARGET_OS_SIMULATOR
 static void metadata(NSMutableString *log, id g) {
     for (Class c=object_getClass(g); c && c != NSObject.class; c=class_getSuperclass(c)) {
@@ -176,10 +197,14 @@ static void glyphTest(void) {
     NSBundle *bundle=nil;
     for (NSBundle *b in NSBundle.allFrameworks) if ([b.bundlePath hasSuffix:@"ChatGPT.framework"])
         bundle=[NSBundle bundleWithPath:[b.bundlePath stringByAppendingPathComponent:@"Assets_Assets.bundle"]];
-    if (!bundle || !rawLookup || !rawPath) {
-        [@"FAIL missing glyph hooks" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-        return;
-    }
+    if (!bundle) bundle=[NSBundle bundleWithPath:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/ChatGPT.framework/Assets_Assets.bundle"]];
+    attachGlyphMethods();
+    Method lm=class_getInstanceMethod(NSClassFromString(@"CUICatalog"),catalogLookup());
+    Method pm=class_getInstanceMethod(NSClassFromString(@"CUINamedVectorGlyph"),NSSelectorFromString(@"CGPath"));
+    [log appendFormat:@"bundle=%d lookup=%d encoding=%s path=%d encoding=%s\n",bundle!=nil,rawLookup!=NULL,
+        lm ? method_getTypeEncoding(lm) : "none",rawPath!=NULL,pm ? method_getTypeEncoding(pm) : "none"];
+    [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    if (!bundle || !lm || !pm) return;
     NSString *logo=@"OpenAI/Symbols/openai-logo-regular-lg";
     NSString *list=[NSString stringWithContentsOfFile:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"cc_glyph_names.txt"] encoding:NSUTF8StringEncoding error:NULL];
     NSMutableArray *names=[NSMutableArray arrayWithObject:logo];
@@ -204,7 +229,8 @@ static void glyphTest(void) {
         id g=((Lookup)objc_msgSend)(c,lookup,name,sc.doubleValue,1,0,2,weight,pt.doubleValue,nil);
         if (!g) { [log appendFormat:@"missing %@\n",name]; continue; }
         SEL sel=NSSelectorFromString(@"CGPath");
-        CGPathRef original=rawPath(g,sel), now=correctedPath(g,sel);
+        CGPathRef now=((CGPathRef (*)(id,SEL))objc_msgSend)(g,sel);
+        CGPathRef original=rawPath ? rawPath(g,sel) : now;
         if (!original || !now) continue;
         [log appendFormat:@"%@ pt=%@ scale=%@ w=%ld candidate=%d before=%@ now=%@\n",name,pt,sc,weight,candidate(g),
             NSStringFromCGRect(CGPathGetPathBoundingBox(original)),NSStringFromCGRect(CGPathGetPathBoundingBox(now))];
@@ -221,16 +247,8 @@ __attribute__((constructor)) static void install_glyphs(void) {
         installFallback(@selector(systemImageNamed:),NO);
         installFallback(@selector(systemImageNamed:withConfiguration:),YES);
         installFallback(@selector(systemImageNamed:compatibleWithTraitCollection:),YES);
-        Class glyph=NSClassFromString(@"CUINamedVectorGlyph");
-        SEL lookup=NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:");
-        Method method=class_getInstanceMethod(NSClassFromString(@"CUICatalog"),lookup);
-        Method path=class_getInstanceMethod(glyph,NSSelectorFromString(@"CGPath"));
-        if (method && path && method_getNumberOfArguments(method)==10 && method_getTypeEncoding(path)[0]=='^') {
-            rawLookup=(Lookup)method_getImplementation(method);
-            rawPath=(void *)method_getImplementation(path);
-            method_setImplementation(method,(IMP)markedLookup);
-            method_setImplementation(path,(IMP)correctedPath);
-        }
+        attachGlyphMethods();
+        if (!rawLookup || !rawPath) dispatch_async(dispatch_get_main_queue(), ^{ attachGlyphMethods(); });
 #if TARGET_OS_SIMULATOR
         if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_GLYPH") && atoi(getenv("CC_GLYPH"))) {
             double at=getenv("CC_GLYPH_AT") ? atof(getenv("CC_GLYPH_AT")) : 15;
