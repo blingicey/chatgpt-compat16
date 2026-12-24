@@ -30,7 +30,7 @@
 | modifiers | traits、initial、change、unrelated、changeAgain | DONE modifiers pass=5 fail=0 |
 | toolbar | toolbar、action | DONE toolbar pass=2 fail=0 |
 | targets | first、second | DONE targets pass=2 fail=0 |
-| border | 显式开启 CC_BORDER_REGISTER=1，lookup、cast、animation、path、render | DONE border pass=5 fail=0 |
+| border | 显式开启 CC_BORDER_REGISTER=1，lookup、cast、animation、role、size、path、castView、body、render、renderView | DONE border pass=10 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
 
@@ -142,6 +142,10 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 036_border 第一版只注册 Shape，查找、动态转换和 80×44 路径均通过。将 _ShapeView 挂入窗口后进程因信号 11 退出。GPTCompat16.log 报告错误地址为 0，pc 位于 libswiftCore+0x2e3258，lr 为 +0x2e9c84，与 027 记录的关联类型慢路径相符。调查通过不保证真正渲染安全。后续实验由 CC_BORDER_TEST 条件编译真实 ButtonBorderShape 的 Animatable 一致性，改用编译器生成的 EmptyAnimatableData 关联类型及继承槽，增加 animation 检查。该编译条件限定为显式指定边框实验的模拟器构建。
 
 042_fixture 使用编译器生成的 ButtonBorderShape: Animatable，动态继承表的槽 1 为原类型的 Animatable，槽 2 仍是渲染代理的 View。5/5 通过，EmptyAnimatableData、路径和真实渲染的红色中心像素均得到验证。成功仅限该组合，单独将原值转换为 View 和作为 SwiftUI.View 泛型参数的场景仍待核查。
+
+048_compile 从本地 SDK 和独立小样例核对要求。Shape 继承 Sendable、Animatable、View，省略 iOS 17 新增的 layoutDirectionBehavior 后有 path、role、sizeThatFits 三个非隔离方法。View 和 body 标注 MainActor 与 preconcurrency，三个静态图入口为 nonisolated。图参数和返回类型未冻结。Path 冻结，arm64 路径函数仍间接返回并用四个 double 接受矩形。ProposedViewSize 冻结，按 width、height 两个可选 CGFloat 声明。
+
+后续 CC_BORDER_TEST 试验由编译器生成原类型的三个协议一致性。构建时跳过手工汇编描述符，链接时依据既有别名规则匹配描述符。Path 只在真实 SDK 模块构造，View 采用 Shape 的默认实现与 _ShapeView<Self, ForegroundStyle> 关联类型。此路径不再注册自制协议记录，也不复制代理方法槽。lookup 要求运行时查询和应用导入的 Mc 位于本库且同址，同时核对两项继承协议和三个方法槽。另测动态 View、真实 body、默认 ShapeRole.fill、80×44 尺寸、泛型 Shape 红色及直接 View 绿色两种中心像素。普通构建的原有路径保持不动。
 
 ### 异步相关名称的只读跟踪
 

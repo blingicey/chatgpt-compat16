@@ -2,8 +2,8 @@
 // type names, e.g. `any NSURLSessionDelegate.Type`. The iOS 16 runtime's demangler doesn't know kind 0x0c
 // and returns NULL metadata. We wrap the name-lookup entry points the app imports, rewrite every 0x0c
 // reference to its textual form (So<len><name>P, or <module><name>P for Swift @objc protocols) and pass the
-// rewritten copy on. Other relative symbolic refs are re-based, so the copy must sit within ±2 GB of the
-// image: it is placed in arenas allocated right next to the original string.
+// rewritten copy on. A fully textual result needs no nearby address. Copies
+// with other relative symbolic references must be within ±2 GB of each target.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -46,25 +46,26 @@ struct arena { uintptr_t base, used; };
 static struct arena arenas[64];
 static int narenas;
 
-static char *cc_alloc_near(const void *near, size_t len) {
+static char *cc_alloc_near(const void *near, size_t len, intptr_t lo, intptr_t hi) {
     if (len > ARENA_SIZE) return NULL;
     uintptr_t p = (uintptr_t)near;
     for (int i = 0; i < narenas; i++) {
         struct arena *a = &arenas[i];
-        intptr_t d = (intptr_t)(a->base - p);
-        if (d > -(1LL << 30) && d < (1LL << 30) && a->used + len <= ARENA_SIZE) {
+        intptr_t dst = (intptr_t)(a->base + a->used);
+        if (dst >= lo && dst <= hi && a->used + len <= ARENA_SIZE) {
             char *r = (char *)(a->base + a->used);
             a->used += (len + 7) & ~7ul;
             return r;
         }
     }
     if (narenas == 64) return NULL;
-    for (int k = 1; k < 128; k++) {
+    for (int k = 1; k < 256; k++) {
         for (int sgn = 1; sgn >= -1; sgn -= 2) {
             vm_address_t addr = ((p & ~0xffffful) + (intptr_t)sgn * (intptr_t)k * 0x800000);
+            if ((intptr_t)addr < lo || (intptr_t)addr > hi) continue;
             if (vm_allocate(mach_task_self(), &addr, ARENA_SIZE, VM_FLAGS_FIXED) == KERN_SUCCESS) {
                 arenas[narenas++] = (struct arena){addr, 0};
-                return cc_alloc_near(near, len);
+                return cc_alloc_near(near, len, lo, hi);
             }
         }
     }
@@ -73,7 +74,7 @@ static char *cc_alloc_near(const void *near, size_t len) {
 
 // ---- cache: original ptr -> rewritten (ptr, len)
 struct entry { const char *orig; const char *out; size_t outlen, inlen; };
-#define CACHE_N 4096
+#define CACHE_N 8192
 static struct entry cache[CACHE_N];
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 
@@ -129,6 +130,12 @@ static const char *cc_rewrite(const char *s, size_t n, size_t *outlen) {
         struct entry *e = &cache[(h + j) % CACHE_N];
         if (e->orig == s && e->inlen == n) { *outlen = e->outlen; os_unfair_lock_unlock(&lock); return e->out; }
         if (!e->orig) break;
+        if (j + 1 == CACHE_N) {
+            // A rewritten typeref has process lifetime. Never keep allocating
+            // an uncacheable name on every request after the cache is full.
+            os_unfair_lock_unlock(&lock);
+            return s;
+        }
     }
     // pass 1: textual pieces into a temp buffer, remember positions of relative refs
     size_t cap = n + 128;
@@ -169,9 +176,21 @@ static const char *cc_rewrite(const char *s, size_t n, size_t *outlen) {
             tmp[k++] = (char)c;
         }
     }
-    char *dst = cc_alloc_near(s, k + 1);
+    // A module can be outside the address range of every existing arena.
+    // Fully textual names have no remaining relative offsets to rebase.
+    intptr_t lo = 0, hi = INTPTR_MAX;
+    for (int j = 0; j < nrefs; ++j) {
+        // All original relative targets are within int32 range of this
+        // user-space image. Intersect the valid ranges *after* expansion.
+        intptr_t anchor = (intptr_t)refs[j].target - (intptr_t)refs[j].at - 1;
+        if (anchor - INT32_MAX > lo) lo = anchor - INT32_MAX;
+        if (anchor - INT32_MIN < hi) hi = anchor - INT32_MIN;
+    }
+    if (lo > hi) goto unchanged;
+    char *dst = nrefs ? cc_alloc_near(s, k + 1, lo, hi) : malloc(k + 1);
+    if (!dst) goto unchanged;
     const char *res = s; size_t reslen = n;
-    if (dst) {
+    {
         memcpy(dst, tmp, k); dst[k] = 0;
         for (int j = 0; j < nrefs; j++) {
             intptr_t delta = (intptr_t)refs[j].target - (intptr_t)(dst + refs[j].at + 1);

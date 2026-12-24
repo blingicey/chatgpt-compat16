@@ -64,11 +64,11 @@ shopt -u nullglob
 "${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
 # iOS 17 conformances of iOS 16 types: compiled against a minimal fake SwiftUI interface (see shim/fake)
 TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
-if [[ -f tools/border_sdk_probe.py ]]; then
-  python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" || echo "Border SDK checks inconclusive"
-fi
 rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
 cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftinterface
+if [[ -f tools/border_sdk_probe.py ]]; then
+  python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake" || echo "Border SDK checks inconclusive"
+fi
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
   ${CONF_TEST[@]+"${CONF_TEST[@]}"} \
   -c shim/conf/Conformances.swift -o $B/conf.o

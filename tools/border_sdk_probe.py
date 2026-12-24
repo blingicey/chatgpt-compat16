@@ -1,6 +1,6 @@
 """Read the local SDK only. Emit a bounded protocol/ABI checklist, not SDK text.
 
-Optional: python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE"
+Optional: python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake"
 No source files, runtime libraries or applications are generated or altered.
 """
 from pathlib import Path
@@ -57,7 +57,42 @@ def report_interface(text):
             print("border-sdk", name, "frozen=" + str("@frozen" in match[1]))
 
 
-def report_lowering(sdk, sim):
+def requirement(symbol):
+    if symbol in ("cc_check_path", "cc_border_make_path"):
+        return "path-bridge"
+    if not symbol.endswith("TW") or not ("BorderProbe" in symbol or "17ButtonBorderShape" in symbol):
+        return None
+    if "14animatableData" in symbol:
+        return "animatableData" + symbol[-4:-2]
+    for key, name in (("4path2in", "path"), ("4role", "role"), ("12sizeThatFits", "sizeThatFits"),
+                      ("5value6inputs", "_makeAnimatable"), ("4List4view6inputs", "_makeViewList"),
+                      ("4view6inputs", "_makeView"), ("14_viewListCount", "_viewListCount"),
+                      ("4body", "body")):
+        if key in symbol:
+            return name
+    return None
+
+
+def signatures(ir):
+    """Compare only parameter lowering and ABI flags. Type identity, layout,
+    actual return storage and invocation still need the simulator tests.
+    """
+    result = {}
+    for line in ir.splitlines():
+        if not line.startswith(("define ", "declare ")) or "swiftcc " not in line:
+            continue
+        name = re.search(r'@"?([^"(]+)"?\(', line)
+        key = requirement(name[1]) if name else None
+        if not key:
+            continue
+        signature = re.sub(r"sret\([^)]*\)", "sret", line)
+        words = re.findall(r"\b(?:sret|swiftself|swifterror|ptr|void|float|double|i1|i8|i16|i32|i64|i128)\b",
+                           signature)
+        result[key] = ",".join(words)
+    return result
+
+
+def report_lowering(sdk, sim, fake):
     target = "arm64-apple-ios16.0" + ("-simulator" if sim else "")
     cmd = ["xcrun", "swiftc", "-sdk", str(sdk), "-target", target, "-swift-version", "5",
            "-module-name", "BorderProbe", "-parse-as-library", "-O", "-wmo",
@@ -66,21 +101,33 @@ def report_lowering(sdk, sim):
     if proc.returncode:
         print("border-sdk compiler probe unavailable", proc.returncode)
         return
-    for line in proc.stdout.splitlines():
-        if not line.startswith("define ") or "swiftcc " not in line:
-            continue
-        name = re.search(r'@"?([^"(]+)"?\(', line)
-        if not name:
-            continue
-        sym = name[1]
-        if sym != "cc_check_path" and not ("BorderProbe" in sym and sym.endswith("TW")):
-            continue
-        flags = [s for s in ("sret", "swiftself", "swifterror") if s in line]
-        print("border-sdk", sym[:110], "indirect=" + ",".join(flags),
-              "double=" + str(line.count("double")), "ptr=" + str(line.count("ptr")))
+    actual = signatures(proc.stdout)
+    if not sim or fake is None:
+        for key, values in actual.items():
+            print("border-sdk", key, values)
+        return
+    # Compile the actual conformance implementation in isolation. This is an
+    # IR-only simulator check. No probe object enters either linked library.
+    source = Path(__file__).resolve().parents[1] / "shim/conf/Conformances.swift"
+    flags = ["-I", str(fake), "-module-cache-path", str(fake.parent / "mcache"),
+             "-D", "CC_BORDER_TEST"]
+    proc = subprocess.run(cmd[:-1] + flags + [str(source)], text=True, capture_output=True, timeout=60)
+    if proc.returncode:
+        print("border-sdk minimal interface unavailable", proc.returncode)
+        return
+    minimal = signatures(proc.stdout)
+    matched = 0
+    for key in sorted(actual.keys() | minimal.keys()):
+        ok = key in actual and actual[key] == minimal.get(key)
+        matched += int(ok)
+        print("border-sdk", key, "native=" + actual.get(key, "absent"),
+              "minimal=" + ("same" if ok else minimal.get(key, "absent")))
+    # iOS 16 Shape has 3 methods. View and Animatable each have 4 methods
+    # including the modify accessor. Also compare the Path return bridge.
+    print("border-sdk lowering", matched, "of 12", "native", len(actual), "minimal", len(minimal))
 
 
-def run(sdk, triple):
+def run(sdk, triple, fake):
     root = sdk / "System/Library/Frameworks"
     sim = triple.endswith("-simulator")
     for module in ("SwiftUICore", "SwiftUI"):
@@ -91,11 +138,11 @@ def run(sdk, triple):
         if interface:
             print("border-sdk interface", module, interface.name)
             report_interface(interface.read_text(encoding="utf-8"))
-    report_lowering(sdk, sim)
+    report_lowering(sdk, sim, fake)
 
 
 if __name__ == "__main__":
     try:
-        run(Path(sys.argv[1]), sys.argv[2])
+        run(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]) if len(sys.argv) > 3 else None)
     except (IndexError, OSError, UnicodeError, subprocess.SubprocessError) as error:
         print("border-sdk optional probe unavailable", type(error).__name__)
