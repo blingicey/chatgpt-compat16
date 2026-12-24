@@ -49,7 +49,7 @@ static void *(*ag_attr_subgraph)(ag_attr);                           // AGGraphG
 static void *(*ag_sub_current)(void);                                // AGSubgraphGetCurrent
 static void (*ag_sub_set_current)(void *);                           // AGSubgraphSetCurrent
 static ag_value_t (*ag_get_value)(ag_attr, uint32_t, const void *);  // AGGraphGetValue
-static int dyn_mode = 1;                      // 0 = plain invalidation, 1 = retarget an indirect container
+static _Atomic int dyn_mode = 1;                      // 0 = plain invalidation, 1 = retarget an indirect container
 #if TARGET_OS_SIMULATOR
 int _cc_obs_set_dyn_mode(int m) {
     int previous = dyn_mode;
@@ -59,9 +59,9 @@ int _cc_obs_set_dyn_mode(int m) {
 #endif
 static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the thread's update pointer, tags a live one "cleared"
 static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
-static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
+static _Atomic int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
 
-static int use_pump = 1;
+static _Atomic int use_pump = 1;
 static int obs_option(CFStringRef key, const char *name) {
     const char *override = getenv(name);
     if (override) return atoi(override) != 0;
@@ -78,8 +78,7 @@ static obs_log_fn obs_log(void) {
     return (obs_log_fn)dlsym(RTLD_DEFAULT, "gptc_log");
 }
 
-static int ag_resolve(void) {
-    if (ag_state) return ag_state > 0;
+static void resolve_symbols(void *unused) {
     ag_current = (ag_attr (*)(void))dlsym(RTLD_DEFAULT, "AGGraphGetCurrentAttribute");
     ag_make_weak = (ag_weak (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGCreateWeakAttribute");
     ag_weak_get = (ag_attr (*)(ag_weak))dlsym(RTLD_DEFAULT, "AGWeakAttributeGetAttribute");
@@ -109,6 +108,11 @@ static int ag_resolve(void) {
         !!ag_sub_set_current, !!ag_get_value, dyn_mode, unmask, use_pump);
     if (!unmask) ag_clear_update = NULL;
     ag_state = (ag_current && ag_make_weak && ag_weak_get && ag_invalidate) ? 1 : -1;
+}
+
+static int ag_resolve(void) {
+    static dispatch_once_t once;
+    dispatch_once_f(&once, NULL, resolve_symbols);
     return ag_state > 0;
 }
 
@@ -120,7 +124,7 @@ static inline int AG_NIL(ag_attr a) { return a == 0 || a == 2; }
 // query and put the pointer back exactly as it was: a read inside `body` then maps to that body's own
 // attribute, which is what iOS 17 SwiftUI records for Observation.
 // *in_update: 1 = an update is in progress on this thread, 0 = none, -1 = unknown (symbols missing).
-static unsigned long stat_unmask, stat_unmask_fail, stat_noupdate;
+static _Atomic unsigned long stat_unmask, stat_unmask_fail, stat_noupdate;
 void _cc_obs_log_stats(void);
 static ag_attr cc_current(int *in_update) {
     ag_attr a = ag_current();
@@ -146,13 +150,22 @@ struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; enum targe
 static struct ent *buckets[NB];
 static _Atomic long nentries;                 // read without the lock by _cc_obs_has_any (any thread)
 static os_unfair_lock reg_lock = OS_UNFAIR_LOCK_INIT;
-static unsigned long stat_access, stat_inval;
+static _Atomic unsigned long stat_access;
+static unsigned long stat_inval;
+static _Atomic unsigned long worker_reads, worker_owners, worker_registered;
+#if TARGET_OS_SIMULATOR
+void _cc_obs_test_workers(unsigned long *out) {
+    out[0] = worker_reads;
+    out[1] = worker_owners;
+    out[2] = worker_registered;
+}
+#endif
 
 // A registrar's properties share one bucket so that its destruction can retire
 // all outstanding subscriptions without walking the entire registry.
 static inline size_t bidx(uintptr_t c) { return (size_t)((c >> 4) * 31u) % NB; }
 
-// 1 if the caller should report this access (main thread, inside an AttributeGraph rule evaluation)
+// Only the reading thread can recover its current graph attribute.
 static _Atomic unsigned long stat_calls;
 static unsigned long stat_main, stat_nil;
 // WindowGroup lazy content (GPTCompat16 shim): reads while a token is active are recorded against the token,
@@ -175,9 +188,16 @@ void _cc_obs_lazy_end(void) { lazy_token = 0; }
 static ag_attr stat_last_nil;
 int _cc_obs_active(void) {
     stat_calls++;
-    if (!pthread_main_np()) return 0;
-    stat_main++;
     if (!ag_resolve()) return 0;
+    if (!pthread_main_np()) {
+        // Rendering can evaluate Shape.path or Canvas on a worker. Never
+        // turn an ordinary background read into a whole-window dependency.
+        worker_reads++;
+        if (AG_NIL(cc_current(NULL))) return 0;
+        worker_owners++;
+        return 1;
+    }
+    stat_main++;
     if (lazy_token) return 1;
     int in_update = 0;
     ag_attr a = cc_current(&in_update);
@@ -289,7 +309,8 @@ static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t 
 }
 
 #if TARGET_OS_SIMULATOR
-static unsigned long peak_chain, max_walk_ns, total_walk_ns, walks;
+static _Atomic unsigned long peak_chain;
+static unsigned long max_walk_ns, total_walk_ns, walks;
 void _cc_obs_test_metrics(unsigned long *out) {
     if (out) {
         out[0] = peak_chain; out[1] = walks; out[2] = total_walk_ns; out[3] = max_walk_ns;
@@ -313,6 +334,7 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
         if (AG_NIL(a)) return;
         w = ag_make_weak(a);
     }
+    const int worker = !pthread_main_np();
     size_t b = bidx(ctx);
     os_unfair_lock_lock(&reg_lock);
 #if TARGET_OS_SIMULATOR
@@ -322,14 +344,19 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
 #if TARGET_OS_SIMULATOR
         if (++chain > peak_chain) peak_chain = chain;
 #endif
-        if (e->ctx == ctx && e->kp == kp && e->w == w && e->kind == kind) { os_unfair_lock_unlock(&reg_lock); return; }
+        if (e->ctx == ctx && e->kp == kp && e->w == w && e->kind == kind) {
+            if (worker) worker_registered++;
+            os_unfair_lock_unlock(&reg_lock);
+            return;
+        }
     }
     struct ent *e = malloc(sizeof *e);
     if (!e) { os_unfair_lock_unlock(&reg_lock); return; }
     *e = (struct ent){ctx, kp, w, buckets[b], kind};
     buckets[b] = e; long live = ++nentries; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
-    if (live > sweep_at) sweep_dead();
+    if (worker) worker_registered++;
+    else if (live > sweep_at) sweep_dead();
     if (kind == OBS_ROOT) log_kp("root-read", ctx, kp);
 }
 
@@ -545,7 +572,11 @@ static void drain(uint64_t ticket) {         // main thread
         if (ticket) stat_drain_direct++; else stat_drain_pump++;
         static double next_sweep;
         double t = now_s();
-        if (t >= next_sweep) { dyn_sweep(); next_sweep = t + 1; }
+        if (t >= next_sweep) {
+            dyn_sweep();
+            if (nentries > sweep_at) sweep_dead();
+            next_sweep = t + 1;
+        }
         invalidate_list(list);
     }
 }
@@ -653,11 +684,12 @@ void _cc_obs_report(int background) {
     ag_resolve();
     obs_log_fn log = obs_log();
     if (log) log("obs stats %s unmask=%lu unmask_fail=%lu root=%lu suppressed=%lu trailing=%lu self=%lu "
-                 "dyn_new=%lu dyn_flip=%lu plain=%lu drain_pump=%lu drain_direct=%lu retries=%lu",
+                 "dyn_new=%lu dyn_flip=%lu plain=%lu drain_pump=%lu drain_direct=%lu retries=%lu "
+                 "worker=%lu graph=%lu registered=%lu",
                  background ? "background" : "launch", stat_unmask, stat_unmask_fail, stat_root,
                  (unsigned long)stat_root_suppressed, stat_trailing, stat_self, stat_dyn_new, stat_dyn_flip,
                  stat_inval >= stat_dyn_flip ? stat_inval - stat_dyn_flip : 0,
-                 stat_drain_pump, stat_drain_direct, stat_retries);
+                 stat_drain_pump, stat_drain_direct, stat_retries, worker_reads, worker_owners, worker_registered);
 }
 
 void _cc_obs_log_stats(void) {

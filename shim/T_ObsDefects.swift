@@ -98,6 +98,14 @@ public func cc_selftest_obsqueue() {
     }
 }
 
+private func ccWorkerStats() -> [UInt] {
+    var stats = [UInt](repeating: 0, count: 3)
+    if let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_workers") {
+        unsafeBitCast(p, to: (@convention(c) (UnsafeMutablePointer<UInt>) -> Void).self)(&stats)
+    }
+    return stats
+}
+
 private final class CCRenderRecord: @unchecked Sendable {
     private let lock = NSLock()
     private var calls = 0, other = 0, last = -1, frames = 0
@@ -166,6 +174,7 @@ public func cc_selftest_renderread() {
     let log = CCRoundLog("renderread", afterHost:true)
     let a = CCTModel(), b = CCTModel(), model = CCTModel()
     let canvas = CCRenderRecord(), shape = CCRenderRecord(), explicit = CCRenderRecord()
+    let before = ccWorkerStats()
     _ = log.host(VStack {
         CCRenderCase(a:a,b:b,canvas:canvas,shape:shape)
         CCAnimationCase(m:model,meter:explicit).frame(height: 60)
@@ -173,17 +182,22 @@ public func cc_selftest_renderread() {
     }, staged:true, ready: { w in
         w.layoutIfNeeded()
         log.afterInitialLayout(in:w) {
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
-            a.x = 7; b.x = 4
-            withAnimation(.linear(duration:0.7)) { model.x = 1 }
-            DispatchQueue.main.asyncAfter(deadline: .now()+1.7) {
-                let c = canvas.snapshot(), s = shape.snapshot(), e = explicit.snapshot()
-                log.check(c.0 >= 2 && c.1 == 0 && c.2 == 7,"canvas","main, updated","(calls,worker,last,frames)=\(c)")
-                log.check(s.0 > 1 && s.1 == 0 && s.2 == 4 && s.3 > 1,"path","main, animated","\(s)")
-                log.check(e.0 > 1 && e.2 == 1,"explicit","final target","\(e)")
-                log.done()
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                a.x = 7; b.x = 4
+                withAnimation(.linear(duration:0.7)) { model.x = 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now()+1.7) {
+                    let c = canvas.snapshot(), s = shape.snapshot(), e = explicit.snapshot()
+                    let counts = zip(ccWorkerStats(), before).map { Int($0.0) - Int($0.1) }
+                    let recorded = c.1 + s.1
+                    log.check(c.0 >= 2 && c.2 == 7,"canvas","updated","(calls,worker,last,frames)=\(c)")
+                    log.check(s.0 > 1 && s.2 == 4 && s.3 > 1,"path","animated and updated","\(s)")
+                    log.check(counts[0] >= recorded && counts[1] == counts[2] && (recorded == 0 || counts[2] > 0),
+                              "worker", "all worker graph reads registered",
+                              "draws=\(recorded) reads=\(counts[0]) owners=\(counts[1]) registered=\(counts[2])")
+                    log.check(e.0 > 1 && e.2 == 1,"explicit","final target","\(e)")
+                    log.done()
+                }
             }
-        }
         }
     })
 }
