@@ -17,6 +17,11 @@ private func ccBorderCast(_ value: Any) -> (any Shape)? {
     value as? any Shape
 }
 
+@inline(never)
+private func ccBorderAnimation<A: Animatable>(_ value: A) -> Bool {
+    A.AnimatableData.self == EmptyAnimatableData.self && value.animatableData.magnitudeSquared == 0
+}
+
 @MainActor
 private func ccBorderView<S: Shape>(_ shape: S) -> AnyView {
     let ink = Color(.sRGB, red: 1, green: 0, blue: 0, opacity: 1)
@@ -48,6 +53,9 @@ public func cc_selftest_border() {
     let projected = ccBorderCast(ButtonBorderShape.automatic)
     log.check(projected != nil, "cast", "Shape", projected == nil ? "nil" : "dynamic Shape")
     guard let shape = projected else { log.done(); return }
+    let animation = ccBorderAnimation(shape)
+    log.check(animation, "animation", "EmptyAnimatableData", "\(animation)")
+    guard animation else { log.done(); return }
     let frame = CGRect(x: 0, y: 0, width: 80, height: 44)
     let path = shape.path(in: frame)
     log.check(path.boundingRect == frame && path.contains(CGPoint(x: 40, y: 22)),

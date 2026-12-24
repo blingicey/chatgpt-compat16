@@ -719,7 +719,27 @@ static void protocol_probe(SB *out, const char *name, size_t len, const void *de
         k+=len-index-5; buf[k]=0;
         if (swift_getTypeByMangledNameInContext2(buf,k,desc,NULL).a) mask|=1<<attempt;
     }
-    sb_printf(out,"[protocol=%s,len=%zu,formats=%d]",!strncmp(raw,"_TtP",4)?"swift":strchr(raw,'.')?"qualified":"objc",n,mask);
+    const char *dot=strchr(raw,'.');
+    int identical=-1;
+    if (dot && dot!=raw && dot[1] && !strchr(dot+1,'.')) {
+        size_t a=(size_t)(dot-raw),b=strlen(dot+1);
+        char key[424];
+        int count=snprintf(key,sizeof key,"_TtP%zu%.*s%zu%s_",a,(int)a,raw,b,dot+1);
+        if (count>=6 && count<(int)sizeof key) {
+            identical=objc_getProtocol(key)==p;
+            for (int j=0;j<4;++j) {
+                memcpy(buf,name,index);
+                int wrote=j<2 ? snprintf(buf+index,sizeof buf-index,"%.*s%s",count-5,key+4,j==0?"P":"") :
+                                snprintf(buf+index,sizeof buf-index,"So%d%s%s",count,key,j==2?"P":"");
+                if (wrote<=0 || index+wrote+len>=sizeof buf) continue;
+                size_t k=index+wrote;
+                memcpy(buf+k,name+index+5,len-index-5);
+                k+=len-index-5; buf[k]=0;
+                if (swift_getTypeByMangledNameInContext2(buf,k,desc,NULL).a) mask|=16<<j;
+            }
+        }
+    }
+    sb_printf(out,"[protocol=%s,len=%zu,formats=%d,identity=%d]",!strncmp(raw,"_TtP",4)?"swift":dot?"qualified":"objc",n,mask,identical);
 }
 
 static void item_s5(AppImg *a, uint32_t i, Out *o) {

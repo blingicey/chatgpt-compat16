@@ -13,6 +13,8 @@ extern const void *const *swift_conformsToProtocol(const void *, const void *);
 #include <stdlib.h>
 
 extern const char g16_border_type __asm__("_$s7SwiftUI17ButtonBorderShapeVMn");
+extern const uint32_t g16_animatable[] __asm__("_$s7SwiftUI10AnimatableMp");
+extern const uint32_t g16_view[] __asm__("_$s7SwiftUI4ViewMp");
 extern const void *cc_border_original_metadata(void);
 typedef void (*RegisterConformances)(const int32_t *, const int32_t *);
 
@@ -23,7 +25,7 @@ static int32_t g16_border_record;
 static int32_t g16_registration;
 int32_t cc_border_registration(void) { return g16_registration; }
 
-static int32_t g16_try_register_border(uint32_t n) {
+static int32_t g16_try_register_border(uint32_t n, const void *renderer) {
     const int32_t *mc = g16_border_wp[0];
     if (!mc || mc[3] != 8 || !(mc[0] & 1) || !mc[1] || !mc[2]) return -1;
     const void *const *proto = (const void *)((const char *)&mc[0] + (mc[0] & ~1));
@@ -35,6 +37,20 @@ static int32_t g16_try_register_border(uint32_t n) {
     if (!original) return -4;
     const void *const *existing = swift_conformsToProtocol(original, g16_shape);
     if (existing) return existing == g16_border_wp ? 1 : 2;
+    const void *const *origAnim = swift_conformsToProtocol(original, g16_animatable);
+    const void *const *renderAnim = swift_conformsToProtocol(renderer, g16_animatable);
+    const void *const *origView = swift_conformsToProtocol(original, g16_view);
+    const void *const *renderView = swift_conformsToProtocol(renderer, g16_view);
+    unsigned animSlot = 0, viewSlot = 0;
+    for (uint32_t i = 1; i <= n; ++i) {
+        if (g16_border_wp[i] == renderAnim) animSlot = i;
+        if (g16_border_wp[i] == renderView) viewSlot = i;
+    }
+    fprintf(stderr, "[GPTCompat16][border] anim=%d slot=%u view=%d slot=%u\n",
+            origAnim != NULL, animSlot, origView != NULL, viewSlot);
+    if (!origAnim || !animSlot) return -8;
+    g16_border_wp[animSlot] = origAnim;
+    if (origView && viewSlot) g16_border_wp[viewSlot] = origView;
     RegisterConformances add = (RegisterConformances)dlsym(RTLD_DEFAULT, "swift_registerProtocolConformances");
     if (!add) return -5;
     intptr_t rel = (intptr_t)mc - (intptr_t)&g16_border_record;
@@ -58,7 +74,7 @@ __attribute__((constructor)) static void g16_initialize_border(void) {
 #if TARGET_OS_SIMULATOR
     const char *option = getenv("CC_BORDER_REGISTER");
     if (option && !strcmp(option, "1")) {
-        g16_registration = g16_try_register_border(n);
+        g16_registration = g16_try_register_border(n, md);
         fprintf(stderr, "[GPTCompat16][border] registration=%d slots=%u\n", g16_registration, n);
     }
 #endif

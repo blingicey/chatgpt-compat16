@@ -66,20 +66,41 @@ for kv in "${settings[@]}"; do
       export "SIMCTL_CHILD_$kv" ;;
   esac
 done
-xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"
-for (( t=0; t<WAIT; t+=5 )); do
-  if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
-  xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
-  grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt" || break
-done
+touch "$TMP/launch-start"
+if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"; then
+  for (( t=0; t<WAIT; t+=5 )); do
+    if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
+    xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
+    grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt" || break
+  done
+else
+  : > "$R/running.txt"
+fi
 xcrun simctl io "$UDID" screenshot "$R/screen.png" >/dev/null 2>&1 || true
 DATA=$(xcrun simctl get_app_container "$UDID" "$ID" data)
 shopt -s nullglob
 for f in "$DATA"/tmp/cc_out/*.{txt,tsv,log,json,png} "$DATA"/Documents/GPTCompat16*.log; do
   [[ -f "$f" ]] && cp "$f" "$R/"
 done
-for f in "$HOME"/Library/Logs/DiagnosticReports/CompatFixture*.ips; do
-  python3 tools/ips_summary.py "$f" >> "$R/crash_summary.txt" || true
+# ReportCrash may publish the record after launchctl has already dropped the
+# process. Retry incomplete records only for a stopped fixture. Never copy the
+# original diagnostic or its path to the result directory.
+deadline=$SECONDS
+if ! grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt"; then
+  deadline=$((SECONDS + 15))
+fi
+while :; do
+  : > "$TMP/fixture-summary.txt"
+  for f in "$HOME"/Library/Logs/DiagnosticReports/CompatFixture*.ips; do
+    [[ -s "$f" && "$f" -nt "$TMP/launch-start" ]] || continue
+    python3 tools/ips_summary.py "$f" >> "$TMP/fixture-summary.txt" 2>/dev/null || true
+  done
+  if grep -q '^== simulator crash' "$TMP/fixture-summary.txt"; then
+    cp "$TMP/fixture-summary.txt" "$R/crash_summary.txt"
+    break
+  fi
+  if (( SECONDS >= deadline )); then break; fi
+  sleep 1
 done
 if [ -f "$R/objc_gap.txt" ]; then
   python3 tools/objc_gap.py verify data/objc_candidates.tsv "$R" > "$R/objc_verify.txt" 2>&1 || true

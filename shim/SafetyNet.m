@@ -167,7 +167,14 @@ static void gptc_log_rotate(void) {
         rename(g_log_path, g_log_prev);
         int fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
         if (fd >= 0) {
-            dup2(fd, g_log_fd); close(fd);              // writers on other threads never see a closed descriptor
+            int replaced = dup2(fd, g_log_fd);
+            close(fd); // dup2 atomically replaces the destination, but clears close-on-exec.
+            if (replaced < 0) {
+                atomic_store(&g_log_size, 0);
+                os_unfair_lock_unlock(&g_rot_lock);
+                return;
+            }
+            (void)fcntl(g_log_fd, F_SETFD, FD_CLOEXEC);
             static const char note[] = "---- rotated: the earlier part of this session is in GPTCompat16.prev.log ----\n";
             atomic_store(&g_log_size, (long)write(g_log_fd, note, sizeof note - 1));
         } else atomic_store(&g_log_size, 0);            // could not reopen: keep appending to the renamed file
@@ -222,6 +229,45 @@ __attribute__((visibility("default"))) void gptc_log(const char *fmt, ...) {
 __attribute__((visibility("default"))) void gptc_logc(const char *text) { gptc_write_line(text ?: "(null)", 0); }
 __attribute__((visibility("default"))) void gptc_logs(NSString *text) { gptc_write_line(text ? ([text UTF8String] ?: "(not UTF-8)") : "(nil)", 0); }
 
+
+#if TARGET_OS_SIMULATOR
+// Only use the independent, freshly installed fixture. Never fill or rotate
+// the real application's logs as a side effect of selecting a self-test.
+__attribute__((visibility("default"))) void cc_selftest_rotation(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME") || !getenv("CC_TEST_HOST") ||
+        ![NSBundle.mainBundle.bundleIdentifier isEqual:@"org.compat16.fixture"]) return;
+    NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *file=[dir stringByAppendingPathComponent:@"selftest_rotation.txt"];
+    NSString *current=[NSString stringWithUTF8String:g_log_path];
+    NSString *previous=[NSString stringWithUTF8String:g_log_prev];
+    if (g_log_fd<0 || g_log_limit!=(1<<20) || atomic_load(&g_log_size)>g_log_limit/4 ||
+        [NSFileManager.defaultManager fileExistsAtPath:previous]) return;
+    gptc_write_line("rotation test start",GPTC_NOECHO);
+    dispatch_apply(4,dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^(size_t lane) {
+        char line[1040];
+        for (int i=0;i<264;i++) {
+            snprintf(line,sizeof line,"rotation %zu.%03d %01000d end",lane,i,0);
+            gptc_write_line(line,GPTC_NOECHO);
+        }
+    });
+    gptc_write_line("rotation test end",GPTC_NOECHO);
+    NSString *a=[NSString stringWithContentsOfFile:previous encoding:NSUTF8StringEncoding error:NULL];
+    NSString *b=[NSString stringWithContentsOfFile:current encoding:NSUTF8StringEncoding error:NULL];
+    NSUInteger n=0;
+    for (NSString *log in @[a ?: @"",b ?: @""]) {
+        for (NSString *line in [log componentsSeparatedByString:@"\n"])
+            if ([line containsString:@" rotation "] && [line hasSuffix:@" end"] &&
+                ![line containsString:@"rotation test"]) ++n;
+    }
+    BOOL ok=a.length>g_log_limit && b.length<g_log_limit && n==1056 &&
+        [a containsString:@"rotation test start"] && [b hasPrefix:@"---- rotated:"] &&
+        [b containsString:@"rotation test end"] && (fcntl(g_log_fd,F_GETFD)&FD_CLOEXEC);
+    NSString *result=[NSString stringWithFormat:@"%s previous=%lu current=%lu lines=%lu\nDONE rotation pass=%d fail=%d\n",
+        ok?"PASS":"FAIL",(unsigned long)a.length,(unsigned long)b.length,(unsigned long)n,ok,!ok];
+    [result writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+#endif
 
 #pragma mark - unknown selectors
 

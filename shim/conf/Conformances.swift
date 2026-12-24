@@ -11,3 +11,15 @@ extension KeyEquivalent: Hashable {
 
 extension Double: Animatable {}
 extension CGFloat: Animatable {}
+
+#if targetEnvironment(simulator) && CC_BORDER_TEST
+// A dynamic Shape cast alone does not provide the metadata and private
+// associated-type cache required by SwiftUI's generic animation machinery.
+// Ask the compiler to emit a genuine conformance for the original SDK type.
+extension ButtonBorderShape: Animatable {
+    public var animatableData: EmptyAnimatableData {
+        get { EmptyAnimatableData() }
+        set {}
+    }
+}
+#endif

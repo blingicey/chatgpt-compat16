@@ -30,7 +30,7 @@
 | modifiers | traits、initial、change、unrelated、changeAgain | DONE modifiers pass=5 fail=0 |
 | toolbar | toolbar、action | DONE toolbar pass=2 fail=0 |
 | targets | first、second | DONE targets pass=2 fail=0 |
-| border | 显式开启 CC_BORDER_REGISTER=1，lookup、cast、path、render | DONE border pass=4 fail=0 |
+| border | 显式开启 CC_BORDER_REGISTER=1，lookup、cast、animation、path、render | DONE border pass=5 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
 
@@ -82,6 +82,8 @@ Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免�
 
 034 的编译器继续提示四个 ShapeStyle 实现所推断的 Resolved 为 Never，其一致性要求来自 iOS 17。Swift 5 模式下可编译，不能据此推断 Swift 6 严格模式可用。iOS 16 的协议缺少此要求，预留的关联描述符保持为空。当前路径使用 _apply 或 Symbols17.swift 里的颜色降级逻辑，未加入对新版槽位的调用。
 
+036_border 的 scroll 首次 14/14。原生 safeAreaInset 让底边距从 34 变为 70，贴底目标从 2426 变为 2462。手动回看 2032，追加消息后仍在原处。两次跳转 ID 15 都到达 673，两次底边命令都到达 2606。可见性及末次几何值均符合预期。该次独立宿主在后续 border 渲染时崩溃，只有已完成的 scroll 能单独验收。
+
 ## 013_survey 关联类型失败
 
 013_survey 的 survey.tsv、survey_stderr.txt 与 survey_status.txt 只覆盖部分扫描。以下位置为模拟器进程中的独立查询，不能直接认作欢迎页或日常聊天触发的崩溃。
@@ -131,6 +133,10 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 
 新增仅模拟器、显式 CC_BORDER_REGISTER=1 的验证。先完成原有布局比较和槽位填充，再核对静态描述符的协议、类型、见证地址与非空槽。发现已有系统一致性时保留原状。只有上述条件和相对地址宽度均满足，才请求注册这一条静态记录，并要求再次查询返回同一张 WP。border 通过动态 Shape 转换、路径边界与中心点、单独测试窗口的红色中心像素验证。注册会影响当前进程对该类型的一致性查询，不能证明其他继承协议的所有用途都正确。设备版本未开启。
 
+035_types 的 S3/109809 中止与 14 项 S4 ButtonBorderShape NULLRESULT 全部消失。ChatGPT 的 S4 NULLRESULT 从 71 降至 57。全体从 104 降至 92，因为本库新增两个仅 1 和 6 字节的短匹配。还有 6 项相关 S4 NULLREF 和 1 项 S3 SIGSEGV，均由独立弱导入引起。
+
+036_border 第一版只注册 Shape，查找、动态转换和 80×44 路径均通过。将 _ShapeView 挂入窗口后进程因信号 11 退出。GPTCompat16.log 报告错误地址为 0，pc 位于 libswiftCore+0x2e3258，lr 为 +0x2e9c84，与 027 记录的关联类型慢路径相符。调查通过不保证真正渲染安全。后续实验由 CC_BORDER_TEST 条件编译真实 ButtonBorderShape 的 Animatable 一致性，改用编译器生成的 EmptyAnimatableData 关联类型及继承槽，增加 animation 检查。该编译条件限定为显式指定边框实验的模拟器构建。
+
 ### 异步相关名称的只读跟踪
 
 027 的 104 个 S4 NULLRESULT 分布为 MAIN 1、ChatGPT 71、LinkKit 32。ChatGPT 内有 49 项名称含 Chart，14 项含 ButtonBorderShape，剩余 8 项包括 3 个 Objective-C 协议引用、2 个短字节串、1 个视图后缀和以下 2 个相邻记录。
@@ -141,6 +147,6 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 | S4/ChatGPT/115628 | +0x9fb0620 | +0xaf05882，31 | 相同前缀再结合协议存在类型组成元组，类型查找返回空 |
 | S5/ChatGPT/41243 | Queue.AsyncSerialQueue.QueueTask 描述符 +0xb51795c | operation 字段，yyYaKYAc | 3 个字段仅此项未能解析 |
 
-前两项是调查器在只读常量区匹配的 V2 记录，长度为正，名称位于类型引用区，符号长度与记录一致。这两处名称有共同结构，不能按长度直接排除。未记录缺失导入或信号。调查没有调用回调，不能证明提交或取消路径必然触发。S5 只尝试按类型上下文解析字段名称。QueueTask 的非泛型类型查询没有被列为失败，不能由此推断操作闭包本身不可执行。
+前两项是调查器在只读常量区匹配的 V2 记录，长度为正，名称位于类型引用区，符号长度与记录一致。这两处名称有共同结构，不能按长度直接排除。035_types 再次出现全部三项，未记录缺失导入或信号。调查没有调用回调，不能证明提交或取消路径必然触发。S5 只尝试按类型上下文解析字段名称。QueueTask 的非泛型类型查询没有被列为失败，不能由此推断操作闭包本身不可执行。
 
 runtime2.s 已将强导入 swift_getExtendedFunctionTypeMetadata 降级到旧版接口，省略额外类型标记。该路径与 S5 直接从编码字符串取类型的入口不同，后者不会自动受益。未通过删减闭包标记或代换另一种元数据来掩盖空结果。自测 async 验证的任务组和迭代器不直接构造这两种业务类型，实际使用风险仍需调用点或相应操作的运行证据。

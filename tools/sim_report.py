@@ -43,8 +43,16 @@ def verify(folder, env):
             summary.append(marker)
     if env.get("CC_CRAWL") == "1":
         log = read("crawl.log")
-        if "\tscreen\t" not in log or "\tdone\t" not in log or "\taction\t" not in log:
+        screens = re.findall(r"(?m)^\d+\t[0-9a-f]+\tscreen\t(\d+)\t", log)
+        actions = re.findall(r"(?m)^([0-9]+)\t[0-9a-f]+\taction\t", log)
+        edges = re.findall(r"(?m)^([0-9]+)\t[0-9a-f]+\tedge\t", log)
+        ended = re.findall(r"(?m)^\d+\t[0-9a-f]+\tdone\t(.+)$", log)
+        if not screens or not actions or actions != edges or len(ended) != 1 or ended[0] not in {"budget", "exhausted"}:
             errors.append("incomplete traversal")
+        if any(not (folder/f"screen_{n}.png").is_file() or not read(f"screen_{n}.txt").strip() for n in screens):
+            errors.append("missing screen image or accessibility labels")
+        if re.search(r"\tanomaly\t(?:solid-window|no-labels|missing-png)\b", log):
+            errors.append("empty screen in traversal")
     if env.get("CC_ROUTE") == "1" and env.get("CC_ROUTE_SCRIPT"):
         script = read("route.txt")
         failures = re.findall(r"(?m)\[(?:wait|script|tap|shot)\] [^\n]*(?:TIMEOUT|unknown step|exception in|not found|activated=0|no window)", script)
@@ -64,8 +72,16 @@ def verify(folder, env):
     if env.get("CC_GLYPH") == "1":
         if "system-render-equal=1 samples=24" not in read("glyph.txt") or not (folder/"glyphs.png").is_file():
             errors.append("missing glyph comparison or system rendering changed")
-        if "nonempty=48/48 logo-centered=2/2" not in read("glyph.txt"):
+        glyph = read("glyph.txt")
+        sheets = re.findall(r"(?m)^nonempty=.*$", glyph)
+        if not sheets or sheets[0] != "nonempty=48/48 logo-centered=2/2":
             errors.append("empty custom symbol or cropped logo in UIKit contact sheet")
+        if env.get("CC_GLYPH_FULL") == "1":
+            if (sheets[1:] != ["nonempty=48/48 logo-centered=2/2"] * 3 or
+                    not all((folder/f"color_{i}.png").is_file() for i in range(3))):
+                errors.append("incomplete or cropped color rendering modes")
+            if not re.search(r"(?m)^catalog names=505 rendered=4545 missing=0 empty=0 ", glyph):
+                errors.append("incomplete or empty custom symbol catalog")
     return summary, errors
 
 

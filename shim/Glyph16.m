@@ -259,7 +259,7 @@ static void metadata(NSMutableString *log, id g) {
     }
 }
 
-static NSData *sheet(NSArray *names, NSBundle *bundle, BOOL system) {
+static NSData *sheet(NSArray *names, NSBundle *bundle, BOOL system, UIImageSymbolConfiguration *color) {
     NSUInteger rows = (names.count+3)/4;
     UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat]; fmt.scale=2;
     UIGraphicsImageRenderer *r = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(416,rows*68) format:fmt] autorelease];
@@ -269,7 +269,9 @@ static NSData *sheet(NSArray *names, NSBundle *bundle, BOOL system) {
             UIImage *symbol = system ? [UIImage systemImageNamed:names[i]] : [UIImage imageNamed:names[i] inBundle:bundle compatibleWithTraitCollection:nil];
             for (int j=0;j<2;j++) {
                 UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:j ? 34 : 17 weight:UIImageSymbolWeightRegular];
-                UIImage *img=[[symbol imageWithConfiguration:config] imageWithTintColor:UIColor.blackColor];
+                if (color) config=[config configurationByApplyingConfiguration:color];
+                UIImage *img=[symbol imageWithConfiguration:config];
+                if (!color) img=[img imageWithTintColor:UIColor.blackColor];
                 [img drawAtPoint:CGPointMake(i%4*104+(j?69:20)-img.size.width/2,i/4*68+34-img.size.height/2)];
             }
         }
@@ -339,6 +341,53 @@ static void recordInk(NSData *sheetData, NSMutableString *log) {
     CGContextRelease(ctx); free(pixels);
 }
 
+// Run only by explicit request. A nonempty alpha plane catches missing
+// renditions, but does not establish that a partially drawn icon is correct.
+static void verifyCatalog(NSArray *names, NSBundle *bundle, NSMutableString *log) {
+    uint8_t *pixels = calloc(64*64,4);
+    if (!pixels) return;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef cg = CGBitmapContextCreate(pixels,64,64,8,256,rgb,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(rgb);
+    if (!cg) { free(pixels); return; }
+    CFTimeInterval start = CFAbsoluteTimeGetCurrent();
+    int symbols=0,total=0,missing=0,empty=0,offcenter=0;
+    UIImageSymbolWeight weights[] = {UIImageSymbolWeightLight,UIImageSymbolWeightRegular,UIImageSymbolWeightBold};
+    UIImageSymbolScale scales[] = {UIImageSymbolScaleSmall,UIImageSymbolScaleMedium,UIImageSymbolScaleLarge};
+    UIImageSymbolConfiguration *configs[9];
+    for (int j=0;j<9;j++) configs[j]=[UIImageSymbolConfiguration
+        configurationWithPointSize:24 weight:weights[j/3] scale:scales[j%3]];
+    CGContextTranslateCTM(cg,0,64); CGContextScaleCTM(cg,1,-1);
+    UIGraphicsPushContext(cg);
+    @try {
+        for (NSString *name in names) @autoreleasepool {
+            if (![name hasPrefix:@"OpenAI/Symbols/"]) continue;
+            ++symbols;
+            UIImage *symbol=[UIImage imageNamed:name inBundle:bundle compatibleWithTraitCollection:nil];
+            for (int j=0;j<9;j++) {
+                ++total;
+                UIImage *img=[[symbol imageWithConfiguration:configs[j]] imageWithTintColor:UIColor.blackColor];
+                if (!img) { ++missing; continue; }
+                CGContextClearRect(cg,CGRectMake(0,0,64,64));
+                [img drawAtPoint:CGPointMake(32-img.size.width*.5,32-img.size.height*.5)];
+                int minX=64,maxX=-1,minY=64,maxY=-1,n=0;
+                for (int i=0;i<4096;i++) if (pixels[i*4+3]>24) {
+                    int x=i%64,y=i/64;
+                    minX=MIN(minX,x); maxX=MAX(maxX,x);
+                    minY=MIN(minY,y); maxY=MAX(maxY,y); ++n;
+                }
+                if (n<4) ++empty;
+                else if (abs(minX+maxX-63)>12 || abs(minY+maxY-63)>12) ++offcenter;
+                else continue;
+                if (empty+offcenter<50) [log appendFormat:@"inspect index=%d config=%d pixels=%d box=%d,%d..%d,%d\n",symbols,j,n,minX,minY,maxX,maxY];
+            }
+        }
+    } @finally { UIGraphicsPopContext(); CGContextRelease(cg); free(pixels); }
+    [log appendFormat:@"catalog names=%d rendered=%d missing=%d empty=%d offcenter=%d time=%.3f\n",
+        symbols,total,missing,empty,offcenter,CFAbsoluteTimeGetCurrent()-start];
+}
+
 static void glyphTest(void) {
     NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
     [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -362,11 +411,11 @@ static void glyphTest(void) {
     for (NSUInteger i=0;i<all.count && names.count<24;i+=MAX((NSUInteger)1,all.count/24))
         if ([all[i] length] && ![all[i] isEqual:logo]) [names addObject:all[i]];
     NSArray *system=@[@"square.and.arrow.up",@"mic.fill",@"person",@"chevron.left"];
-    suppress=YES; NSData *before=sheet(system,nil,YES); suppress=NO;
-    NSData *after=sheet(system,nil,YES);
+    suppress=YES; NSData *before=sheet(system,nil,YES,nil); suppress=NO;
+    NSData *after=sheet(system,nil,YES,nil);
     [after writeToFile:[dir stringByAppendingPathComponent:@"systems.png"] atomically:YES];
     [log appendFormat:@"system-render-equal=%d samples=%lu\n",[before isEqual:after],(unsigned long)names.count];
-    NSData *contact=sheet(names,bundle,NO);
+    NSData *contact=sheet(names,bundle,NO,nil);
     [contact writeToFile:[dir stringByAppendingPathComponent:@"glyphs.png"] atomically:YES];
     recordInk(contact,log);
     [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
@@ -409,6 +458,21 @@ static void glyphTest(void) {
             }
             [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         }
+    }
+    if (getenv("CC_GLYPH_FULL") && atoi(getenv("CC_GLYPH_FULL"))) {
+        UIColor *dark=UIColor.blackColor;
+        NSArray *modes=@[[UIImageSymbolConfiguration configurationWithHierarchicalColor:dark],
+                         [UIImageSymbolConfiguration configurationWithPaletteColors:@[dark,UIColor.darkGrayColor]],
+                         [UIImageSymbolConfiguration configurationPreferringMulticolor]];
+        for (NSUInteger i=0;i<modes.count;i++) @autoreleasepool {
+            NSData *data=sheet(names,bundle,NO,modes[i]);
+            NSString *name=[NSString stringWithFormat:@"color_%lu.png",(unsigned long)i];
+            [data writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
+            [log appendFormat:@"mode=%lu\n",(unsigned long)i];
+            recordInk(data,log);
+        }
+        [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        verifyCatalog(all,bundle,log);
     }
     [c release];
     [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];

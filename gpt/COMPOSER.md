@@ -46,3 +46,5 @@
 `sim.yml` 的 `extra` 含 `CC_TEST_HOST=1` 时，`tools/sim_run.sh` 直接执行 `tools/test_host.sh`。该脚本只使用当轮构建的三个模拟器动态库。它不下载或安装原应用，在 `work` 下创建临时测试包，使用 `tools/test_host.m` 的窗口场景加载兼容层。构造器按既有间隔运行 `CC_SELFTEST` 及 `CC_OBSTEST`，Observation 用例自身承载刷新视图。为避免资源探测干扰，应用专属的界面转储推迟到测试时限之后。
 
 产物 `test_host.txt` 记录场景是否就绪，`fixture_links.txt` 记录链接路径。每个自测的原始结果和日志位于 `work/result`，按需生成 `objc_verify.txt`。独立宿主的已加载框架与真实应用不同，仅能验证其已加载类型及兼容实现，无法验证原应用发送的选择器和实际界面。清单检查须另看 `docs/objc_gap.md` 中的说明。
+
+宿主提前停止或启动失败时，脚本额外等待最多 15 秒以收集本次启动产生的崩溃摘要。只有成功解析的 `crash_summary.txt` 进入结果目录，不复制系统原始 `.ips` 文件。正常存活的进程没有这段额外等待。未采集到崩溃摘要时，提前退出仍判定为失败。

@@ -6,6 +6,7 @@
 // image: it is placed in arenas allocated right next to the original string.
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <pthread.h>
 #include <limits.h>
@@ -76,7 +77,31 @@ struct entry { const char *orig; const char *out; size_t outlen, inlen; };
 static struct entry cache[CACHE_N];
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 
-static size_t cc_emit_proto(char *o, const char *nm) {
+// protocol_getName also presents Swift @objc protocols as "Module.Name".
+// Reconstruct only an unambiguous ASCII pair. Resolve its ObjC spelling
+// back to the very same protocol before emitting a Swift protocol type.
+static size_t cc_qualified_proto(char *out, const char *nm, Protocol *protocol) {
+    const char *dot = strchr(nm, '.');
+    if (!dot || dot == nm || !dot[1] || !protocol) return 0;
+    for (const char *c = nm; *c; ++c) {
+        if (c == dot) continue;
+        if (*c == '_' || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')) continue;
+        if (c != nm && c != dot + 1 && *c >= '0' && *c <= '9') continue;
+        return 0;
+    }
+    size_t a = (size_t)(dot - nm), b = strlen(dot + 1);
+    if (a + b > 400) return 0;
+    char name[424];
+    int n = snprintf(name, sizeof name, "_TtP%zu%.*s%zu%s_", a, (int)a, nm, b, dot + 1);
+    if (n < 6 || n >= (int)sizeof name || objc_getProtocol(name) != protocol) return 0;
+    memcpy(out, name + 4, n - 5);
+    out[n - 5] = 'P';
+    return n - 4;
+}
+
+static size_t cc_emit_proto(char *o, const char *nm, Protocol *protocol) {
+    size_t qualified = cc_qualified_proto(o, nm, protocol);
+    if (qualified) return qualified;
     size_t n = strlen(nm);
     if (n > 5 && memcmp(nm, "_TtP", 4) == 0 && nm[n - 1] == '_') {   // Swift @objc protocol: _TtP<mod><name>_
         memcpy(o, nm + 4, n - 5);
@@ -132,7 +157,7 @@ static const char *cc_rewrite(const char *s, size_t n, size_t *outlen) {
                 tmp = larger;
                 cap = need;
             }
-            k += cc_emit_proto(tmp + k, nm);
+            k += cc_emit_proto(tmp + k, nm, p);
             i += 4;
         } else if (c >= 0x01 && c <= 0x17) {
             int32_t r; memcpy(&r, s + i + 1, 4);

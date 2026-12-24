@@ -5,6 +5,43 @@ from tools.sim_report import verify
 
 
 class TestSimReport(TestCase):
+    def test_glyph_grid_and_catalog_are_independent(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            for name in ("screen", "glyphs", "color_0", "color_1", "color_2"):
+                (p/(name + ".png")).touch()
+            env = {"CC_GLYPH": "1", "CC_GLYPH_FULL": "1"}
+            prefix = "system-render-equal=1 samples=24\n"
+            ok = "nonempty=48/48 logo-centered=2/2\n"
+            catalog = "catalog names=505 rendered=4545 missing=0 empty=0 offcenter=0 time=0.011\n"
+            for value, passes in (
+                (prefix + ok * 4 + catalog, True),
+                (prefix + ok + catalog, False),
+                (prefix + ok * 4 + catalog.replace("empty=0", "empty=1"), False),
+                (prefix + ok.replace("48/48", "16/48") + ok * 3 + catalog, False),
+            ):
+                (p/"glyph.txt").write_text(value)
+                self.assertEqual(not verify(p, env)[1], passes)
+
+    def test_crawler_must_capture_each_screen_and_transition(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"screen.png").touch()
+            env = {"CC_CRAWL": "1"}
+            log = ("0\tab\tscreen\t1\tlabels=1\n1\tab\taction\tback\n"
+                   "1\tab\tedge\tback\tab\n1\tab\tdone\texhausted\n")
+            (p/"crawl.log").write_text(log)
+            self.assertTrue(verify(p, env)[1])
+            (p/"screen_1.png").touch()
+            (p/"screen_1.txt").write_text("back")
+            self.assertEqual(verify(p, env)[1], [])
+            for bad in (log.replace("edge", "missing"), log.replace("exhausted", "exception"),
+                        log + "1\tab\tanomaly\tsolid-window\n"):
+                (p/"crawl.log").write_text(bad)
+                self.assertTrue(verify(p, env)[1])
+
     def test_inventory_must_be_reviewed(self):
         with TemporaryDirectory() as path:
             p = Path(path)
