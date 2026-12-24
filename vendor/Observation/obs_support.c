@@ -254,7 +254,7 @@ void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
 // key path. Keep the subscription while cooling down, so a later write
 // can still refresh the UI without needing a prior re-read.
 #define LOOPN 64
-struct throttle { uintptr_t ctx; intptr_t kp; int n, pending; double t0, until; };
+struct throttle { uintptr_t ctx; intptr_t kp; int n, pending; double t0, until, fired; };
 static struct throttle loopt[LOOPN];
 static _Atomic int has_roots;
 static _Atomic unsigned long stat_root_suppressed;
@@ -264,6 +264,14 @@ static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC
 static double trailing_due;
 static uint64_t trailing_id;
 static unsigned long stat_trailing;
+// A rebuild gives the whole content a new identity, so every onAppear and
+// task in it runs again. The per-key rule cannot see a loop in which the
+// rebuilt content owns a new object each time. More rebuilds than this in a
+// few seconds is such a loop: stale content is better than a frozen app.
+#define ROOT_RING 20
+#define ROOT_RING_SECONDS 5.0
+static double root_ring[ROOT_RING];           // main thread
+static int root_ring_next;
 static void rebuild_windows(void) {
     static void (*rebuild)(void);
     if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
@@ -276,6 +284,15 @@ static void rebuild_windows(void) {
         trailing_due = 0;
     }
     os_unfair_lock_unlock(&reg_lock);
+    double t = now_s(), oldest = root_ring[root_ring_next];
+    if (oldest && t - oldest < ROOT_RING_SECONDS) {
+        static double last_note;
+        obs_log_fn log = t - last_note > 60 ? obs_log() : NULL;
+        if (log) { last_note = t; log("obs: %d whole-window rebuilds in %.1f s, the next ones are skipped", ROOT_RING, t - oldest); }
+        return;
+    }
+    root_ring[root_ring_next] = t;
+    root_ring_next = (root_ring_next + 1) % ROOT_RING;
     rebuild();
 }
 static void schedule_trailing(double delay, uint64_t ticket) {
@@ -285,7 +302,9 @@ static void schedule_trailing(double delay, uint64_t ticket) {
             os_unfair_lock_unlock(&reg_lock);
             return;
         }
-        double remaining = trailing_due - now_s();
+        double now = now_s(), remaining = trailing_due - now;
+        if (remaining <= 0)
+            for (int i = 0; i < LOOPN; i++) if (loopt[i].pending) loopt[i].fired = now;
         os_unfair_lock_unlock(&reg_lock);
         if (remaining > 0) { schedule_trailing(remaining, ticket); return; }
         stat_trailing++;
@@ -294,6 +313,11 @@ static void schedule_trailing(double delay, uint64_t ticket) {
 }
 static void suppress_root(struct throttle *slot) {
     stat_root_suppressed++;
+    // The delayed rebuild made for this key ran, and the burst being cut
+    // short now began right after it: the rebuilt content wrote the key
+    // again. Another delayed rebuild would repeat that for ever, so this
+    // burst ends here. The subscription stays, a later write is shown.
+    if (slot->fired && slot->t0 - slot->fired < 3.0) return;
     slot->pending = 1;
     int armed = trailing_due != 0;
     if (slot->until > trailing_due) trailing_due = slot->until;
