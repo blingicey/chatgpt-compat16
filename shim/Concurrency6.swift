@@ -93,3 +93,22 @@ extension GlobalActor {
     public static func assertIsolated(_ message: @autoclosure () -> String = String(),
                                       file: StaticString = #fileID, line: UInt = #line) {}
 }
+
+// ThrowingDiscardingTaskGroup (Swift 5.9 runtime, iOS 17). iOS 16 has no discarding groups: run the body on an
+// ordinary throwing group (same single-pointer layout) and drain the child results before returning.
+@frozen public struct CCThrowingDiscardingTaskGroup<Failure: Error> {
+    @usableFromInline var _group: UnsafeRawPointer
+    public func cancelAll() { unsafeBitCast(self, to: ThrowingTaskGroup<Void, any Error>.self).cancelAll() }
+}
+
+public func withThrowingDiscardingTaskGroup<GroupResult>(
+    returning returnType: GroupResult.Type,
+    isolation: isolated (any Actor)?,
+    body: (inout CCThrowingDiscardingTaskGroup<any Error>) async throws -> GroupResult) async throws -> GroupResult {
+    try await _unsafeInheritExecutor_withThrowingTaskGroup(of: Void.self, returning: returnType) { g in
+        var d = unsafeBitCast(g, to: CCThrowingDiscardingTaskGroup<any Error>.self)
+        let r = try await body(&d)
+        while let _ = try await g.next() {}
+        return r
+    }
+}
