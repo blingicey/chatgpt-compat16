@@ -15,17 +15,7 @@ last=""
 stalled=0
 for ((i=1; i<=cap; i++)); do
   if (( SECONDS-start > 720 )); then echo 'wall limit reached'; break; fi
-  # simctl --console returns on app exit. Each item has its own in-process
-  # alarm, with a host-side timeout for stalls before the first item.
-  python3 - "$UDID" <<'PY'
-import subprocess,sys
-base=['xcrun','simctl']
-try:
-    subprocess.run(base+['launch','--console',sys.argv[1],'com.openai.chat'],
-                   timeout=100,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-except subprocess.TimeoutExpired:
-    subprocess.run(base+['terminate',sys.argv[1],'com.openai.chat'],capture_output=True,timeout=10)
-PY
+  python3 tools/survey_launch.py "$UDID" "$D"
   status=$(cat "$D/survey_status.txt" 2>/dev/null || true)
   rows=$(wc -l < "$D/survey.tsv" 2>/dev/null || echo 0)
   echo "$i $status failures=$rows" | tee -a "$R/launches.txt"
@@ -41,14 +31,7 @@ done
 if [[ "$status" != DONE* && "$status" != BROKEN* ]]; then
   # Harvest the final fault and ask the image enumerator to account for
   # unvisited items without running another metadata accessor.
-  SIMCTL_CHILD_CC_SURVEY_REPORT_ONLY=1 python3 - "$UDID" <<'PY'
-import subprocess,sys
-try:
-    subprocess.run(['xcrun','simctl','launch','--console',sys.argv[1],'com.openai.chat'],
-                   timeout=35,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-except subprocess.TimeoutExpired:
-    print('Unable to retrieve final counts')
-PY
+  SIMCTL_CHILD_CC_SURVEY_REPORT_ONLY=1 python3 tools/survey_launch.py "$UDID" "$D"
 fi
 for f in "$D"/survey*.txt "$D"/survey.tsv; do
   [[ -f "$f" ]] && cp "$f" "$R/"

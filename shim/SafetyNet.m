@@ -271,6 +271,13 @@ static id fallback(id obj, SEL sel, int meta, uintptr_t from, id actual) {
     if (!gptc_addr_in(from, "CoreFoundation") && !gptc_addr_in(from, "libobjc.A.dylib")) return nil;
     Class cls = object_getClass(obj);
     if (!cls || class_isMetaClass(cls) != meta) return nil;
+    // Do not report a successful setter on unsupported payment, credential
+    // or protected-content objects, including their private subclasses.
+    for (Class k=cls; k; k=class_getSuperclass(k)) {
+        const char *cn=class_getName(k);
+        if (cn && (strstr(cn,"PKDisbursement") || strstr(cn,"PKPayment") ||
+                   strstr(cn,"ASAuthorization") || strstr(cn,"AVContentKey"))) return nil;
+    }
     IMP inv = class_getMethodImplementation(cls, @selector(forwardInvocation:));
     IMP dnr = class_getMethodImplementation(cls, @selector(doesNotRecognizeSelector:));
     if (inv != defaultInvocation[meta] || dnr != defaultDNR[meta]) {

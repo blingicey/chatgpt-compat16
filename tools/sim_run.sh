@@ -18,6 +18,9 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_ROUTE=1 "* ]]; then
   python3 tools/abi_context.py "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/abi_context.txt"
   python3 tools/route_preview.py "$APP/ChatGPT" "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/ui_entrypoints.txt"
 fi
+if [[ " ${EXTRA_ENV:-} " == *" CC_OBJC_PROTOCOLS=1 "* ]]; then
+  python3 tools/objc_ui.py "$APP/Frameworks/ChatGPT.framework/ChatGPT" "$APP/Frameworks/OpenAIXPlat.framework/OpenAIXPlat" > "$R/objc_ui.txt" || exit 1
+fi
 # diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
 CAR="$APP/Frameworks/ChatGPT.framework/Assets_Assets.bundle/Assets.car"
 [ -f "$CAR" ] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
@@ -43,6 +46,7 @@ codesign -d --entitlements :- "$APP/ChatGPT" > $W/ent.plist 2>/dev/null || true
 
 case " ${EXTRA_ENV:-} " in
   *" CC_SURVEY=1 "*)
+    python3 tools/assoc_context.py "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/assoc_context.txt" || echo "associated type inventory unavailable"
     # Classify against the original bind flags, before patching makes imports weak.
     python3 tools/macho_scan.py "$APP" > "$W/import-summary.txt" || exit 1
     mkdir -p "$W/imports"

@@ -819,6 +819,23 @@ static void item_s3(AppImg *a, uint32_t i, Out *o) {
     for (uint32_t r = 0; r < pi.nreq; r++) {
         if ((pi.reqs[r].flags & 0xf) != 7) continue;
         assoc_name_at(pi.anames, nam, an, sizeof an);
+        // A tagged associated-type witness can point into the app's
+        // symbolic typeref section. Decode that case only, never heap slots.
+        uintptr_t entry = (uintptr_t)wt[r+1];
+        uintptr_t ref = entry & ~(uintptr_t)1;
+        if ((entry & 1) && a->typeref && ref >= (uintptr_t)a->typeref &&
+            ref - (uintptr_t)a->typeref < a->typeref_sz) {
+            long len = mangled_len((const char *)ref, a->typeref + a->typeref_sz, 8192);
+            if (len > 0) {
+                char raw[1200], nullbuf[800]; SB rendered, nulls;
+                sb_init(&rendered, raw, sizeof raw); sb_init(&nulls, nullbuf, sizeof nullbuf);
+                set_stage("assoc-ref:%s", an);
+                render_mangled(&rendered, (const char *)ref, len, &nulls);
+                if (nulls.len) { sb_puts(&x, ";nullref="); sb_puts(&x, nullbuf); }
+                sb_puts(&x, ";mn="); fmt_addr(&x, ref, 0);
+                sb_printf(&x, ";len=%ld;type=%.1100s", len, raw);
+            }
+        }
         set_stage("assoc:%s", an);
         pair2 t = swift_getAssociatedTypeWitness(0, wt, md, pi.reqs - 1, &pi.reqs[r]);
         st->assoc_done++;
@@ -940,6 +957,7 @@ static void on_fatal(int sig, siginfo_t *si, void *uctx) {
         if (nf <= f) break;
         f = nf;
     }
+    if (g_logfd >= 0) (void)write(g_logfd, "[survey-exit]\n", 14);
     _exit(100 + sig);
 }
 
@@ -965,6 +983,7 @@ static int survey_missing(const char *sym, pair2 *ret) {
     st->n_miss++;
     st->f_kind = K_MISSING; st->f_sig = 0; st->f_nbt = 0; st->f_pc = st->f_lr = st->f_far = 0;
     st->f_valid = 1;
+    if (g_logfd >= 0) (void)write(g_logfd, "[survey-exit]\n", 14);
     _exit(EXIT_MISSING);
 }
 
@@ -1037,6 +1056,7 @@ static void worker(int ui, uint32_t from, uint32_t to) {
             row(u, i, st->n_miss ? "MISSING" : "NULLCALL", st->cur_name, det);
             if (u->phase == 2) failed_add(st->cur_key);
             st->item = i + 1;
+            if (g_logfd >= 0) (void)write(g_logfd, "[survey-exit]\n", 14);
             _exit(EXIT_TAINT);
         }
         if (o.r == SURVEY_OK) { c->ok++; if (g_verbose) { sb_puts(&d, "ok"); row(u, i, "OK", st->cur_name, det); } }

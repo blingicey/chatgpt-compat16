@@ -398,12 +398,13 @@ void cc_route_walk(id root, void (^visit)(id)) {
 }
 
 static NSString *cc_ax_text(id e) {
-    NSString *l = nil, *i = nil, *v = nil;
+    NSString *l = nil, *i = nil;
     @try { l = [e accessibilityLabel]; } @catch (id x) {}
     @try { if ([e respondsToSelector:@selector(accessibilityIdentifier)]) i = [e accessibilityIdentifier]; } @catch (id x) {}
-    @try { id vv = [e accessibilityValue]; if ([vv isKindOfClass:NSString.class]) v = vv; } @catch (id x) {}
-    if (!l.length && !i.length && !v.length) return nil;
-    return [NSString stringWithFormat:@"%@\x1f%@\x1f%@", l ?: @"", i ?: @"", v ?: @""];
+    if (![l isKindOfClass:NSString.class] || [l containsString:@"@"] || [l containsString:@"://"]) l = nil;
+    if (![i isKindOfClass:NSString.class] || [i containsString:@"@"] || [i containsString:@"://"]) i = nil;
+    if (!l.length && !i.length) return nil;
+    return [NSString stringWithFormat:@"%@\x1f%@", l ?: @"", i ?: @""];
 }
 
 static BOOL cc_ax_match(id e, NSString *want) {
@@ -439,9 +440,8 @@ static void cc_labels(const char *tag) {
             CGRect f = CGRectZero; @try { f = [e accessibilityFrame]; } @catch (id x) {}
             NSString *l = [p[0] length] > 90 ? [[p[0] substringToIndex:90] stringByAppendingString:@"..."] : p[0];
             l = [l stringByReplacingOccurrencesOfString:@"\n" withString:@" / "];
-            [out appendFormat:@"\n    %@ | %@%@%@ | %@%@%@ | %.0f,%.0f %.0fx%.0f", NSStringFromClass([e class]), l,
+            [out appendFormat:@"\n    %@ | %@%@%@ | %@%@ | %.0f,%.0f %.0fx%.0f", NSStringFromClass([e class]), l,
              [p[1] length] ? @" #" : @"", p[1], (tr & UIAccessibilityTraitButton) ? @"button " : @"", (tr & UIAccessibilityTraitNotEnabled) ? @"disabled " : @"",
-             [p[2] length] ? [@"value=" stringByAppendingString:[p[2] length] > 40 ? [p[2] substringToIndex:40] : p[2]] : @"",
              f.origin.x, f.origin.y, f.size.width, f.size.height];
             n++;
             return NO;

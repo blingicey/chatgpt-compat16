@@ -12,11 +12,13 @@
 | --- | --- |
 | empty、focus、insert、newline、growth | 空草稿禁用发送。获取焦点和编辑回调，插入两行短文本。输入框实际增高，光标停在末尾并保留焦点。 |
 | keyboard、preview、dismissInset | 在原窗口测得 126 pt 上移，偏差小于 2 pt。恢复后通过 iOS 17.4 的 `performPrimaryAction` 在 iOS 16 触发预览，检查图像及真实布局。 |
-| secondEmpty、previewIsolation、secondDraft、firstRestored | 切入另一会话后无残留内容及预览。输入第二条草稿，切回恢复第一条。 |
+| secondEmpty、secondDisabled、previewIsolation、secondDraft、firstRestored | 切入另一会话后无残留内容及预览，发送按钮恢复禁用。输入第二条草稿，切回恢复第一条。 |
 | ready、optimisticClear、pending、cancelRestore、cancel | 操作真实按钮后，输入框暂时清空并显示停止按钮。停止触发任务取消，原草稿恢复且可编辑。 |
 | secondPreserved、noLateClear、noLateCommit、blur | 第二条草稿仍保留。原任务完成时限后无多余提交，第一条草稿仍在，释放焦点后收到结束编辑回调。 |
 
-全部通过应得到 `DONE composer pass=21 fail=0`。发生控件缺失、超时或提前退出时，不将部分通过计为成功。
+全部通过应得到 `DONE composer pass=22 fail=0`。发生控件缺失、超时或提前退出时，不将部分通过计为成功。
+
+首次独立宿主运行 `020_fixture` 通过 20 项，初始空草稿时按钮仍可操作。已将禁用条件同时接入 SwiftUI 环境和 UIButton，并增加切到空会话时的禁用断言。
 
 ## 独立模拟器宿主
 

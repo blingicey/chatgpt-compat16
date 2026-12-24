@@ -257,10 +257,14 @@ __attribute__((objc_runtime_name("UIViewControllerTransition")))
 - (id)copyWithZone:(NSZone *)zone { return [self retain]; }
 @end
 
+static NSArray *ccTabs(UITabBarController *host);
+static void ccSetTabs(UITabBarController *host, NSArray *tabs, BOOL animated);
+static char ccTabsUpdatingKey;
 __attribute__((objc_runtime_name("UITab")))
-@interface CC16Tab : NSObject {
+@interface CC16Tab : NSObject <UIAccessibilityIdentification> {
     UIViewController *(^_provider)(id);
     UIViewController *_controller;
+    NSHashTable *_weakHost;
     BOOL _loading;
 }
 @property(nonatomic, copy) NSString *identifier, *title, *subtitle, *badgeValue, *accessibilityIdentifier;
@@ -272,6 +276,7 @@ __attribute__((objc_runtime_name("UITab")))
 @property(nonatomic) BOOL allowsHiding;
 @property(nonatomic) NSInteger preferredPlacement;
 @property(nonatomic, readonly) UIViewController *viewController;
+- (void)ccBindHost:(UITabBarController *)host;
 @end
 @implementation CC16Tab
 - (id)initWithTitle:(NSString *)title image:(UIImage *)image identifier:(NSString *)identifier
@@ -292,6 +297,7 @@ __attribute__((objc_runtime_name("UITab")))
             [_provider release]; _provider = nil;
             UITabBarItem *item = _controller.tabBarItem;
             item.title = _title; item.image = _image; item.badgeValue = _badgeValue; item.enabled = _enabled;
+            if (_accessibilityIdentifier) item.accessibilityIdentifier = _accessibilityIdentifier;
         }
     }
     return _controller;
@@ -301,7 +307,22 @@ __attribute__((objc_runtime_name("UITab")))
     _controller.tabBarItem.badgeValue = v;
 }
 - (void)setEnabled:(BOOL)enabled { _enabled = enabled; _controller.tabBarItem.enabled = enabled; }
-- (UITabBarController *)tabBarController { return _controller.tabBarController; }
+- (void)setAccessibilityIdentifier:(NSString *)value {
+    if (value != _accessibilityIdentifier) { [_accessibilityIdentifier release]; _accessibilityIdentifier = [value copy]; }
+    _controller.tabBarItem.accessibilityIdentifier = value;
+}
+- (void)ccBindHost:(UITabBarController *)host {
+    if ([_weakHost anyObject] == host) return;
+    [_weakHost release]; _weakHost = host ? [ccWeak(host) retain] : nil;
+}
+- (UITabBarController *)tabBarController { return [_weakHost anyObject]; }
+- (void)setHidden:(BOOL)hidden {
+    if (_hidden == hidden) return;
+    _hidden = hidden;
+    UITabBarController *host = self.tabBarController;
+    if (host && !_loading && !objc_getAssociatedObject(host, &ccTabsUpdatingKey))
+        ccSetTabs(host, ccTabs(host), NO);
+}
 - (id)parent { return nil; }
 - (id)managingTabGroup { return nil; }
 - (BOOL)hasVisiblePlacement { return !_hidden && _controller.tabBarController != nil; }
@@ -316,23 +337,37 @@ __attribute__((objc_runtime_name("UITab")))
 }
 - (void)dealloc {
     [_title release]; [_badgeValue release]; [_image release]; [_identifier release];
-    [_provider release]; [_controller release]; [_subtitle release]; [_userInfo release]; [_accessibilityIdentifier release]; [super dealloc];
+    [_weakHost release]; [_provider release]; [_controller release]; [_subtitle release]; [_userInfo release];
+    [_accessibilityIdentifier release]; [super dealloc];
 }
 @end
 
 static char ccTabsKey;
 static NSArray *ccTabs(UITabBarController *host) { return objc_getAssociatedObject(host, &ccTabsKey) ?: @[]; }
 static void ccSetTabs(UITabBarController *host, NSArray *tabs, BOOL animated) {
-    UIViewController *old = host.selectedViewController;
-    NSMutableArray *controllers = [NSMutableArray array];
-    for (CC16Tab *tab in tabs) {
-        if (![tab isKindOfClass:[CC16Tab class]] || tab.hidden) continue;
-        UIViewController *vc = tab.viewController;
-        if (vc && [controllers indexOfObjectIdenticalTo:vc] == NSNotFound) [controllers addObject:vc];
+    if (!host || objc_getAssociatedObject(host, &ccTabsUpdatingKey)) return;
+    objc_setAssociatedObject(host, &ccTabsUpdatingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
+        NSArray *snapshot = [[tabs copy] autorelease] ?: @[];
+        UIViewController *old = [[host.selectedViewController retain] autorelease];
+        for (CC16Tab *tab in ccTabs(host)) {
+            if ([tab isKindOfClass:[CC16Tab class]] && tab.tabBarController == host &&
+                [snapshot indexOfObjectIdenticalTo:tab] == NSNotFound) [tab ccBindHost:nil];
+        }
+        objc_setAssociatedObject(host, &ccTabsKey, snapshot, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        NSMutableArray *controllers = [NSMutableArray array];
+        for (CC16Tab *tab in snapshot) {
+            if (![tab isKindOfClass:[CC16Tab class]]) continue;
+            [tab ccBindHost:host];
+            if (tab.hidden) continue;
+            UIViewController *vc = tab.viewController;
+            if (!tab.hidden && vc && [controllers indexOfObjectIdenticalTo:vc] == NSNotFound) [controllers addObject:vc];
+        }
+        [host setViewControllers:controllers animated:animated];
+        if (old && [controllers indexOfObjectIdenticalTo:old] != NSNotFound) host.selectedViewController = old;
+    } @finally {
+        objc_setAssociatedObject(host, &ccTabsUpdatingKey, nil, OBJC_ASSOCIATION_ASSIGN);
     }
-    objc_setAssociatedObject(host, &ccTabsKey, tabs, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    [host setViewControllers:controllers animated:animated];
-    if (old && [controllers indexOfObjectIdenticalTo:old] != NSNotFound) host.selectedViewController = old;
 }
 
 
@@ -529,8 +564,8 @@ CCTRAIT(preferredContentSizeCategory, PreferredContentSizeCategory, UIContentSiz
         : @[[UITraitCollection traitCollectionWithTraitsFromCollections:@[]], _base];
     UITraitCollection *tc = [UITraitCollection traitCollectionWithTraitsFromCollections:parts];
     if (tc == _base) {
-        NSData *data = [NSKeyedArchiver archivedDataWithRootObject:_base requiringSecureCoding:YES error:nil];
-        UITraitCollection *copy = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:UITraitCollection.class fromData:data error:nil] : nil;
+        NSData *data = [NSKeyedArchiver archivedDataWithRootObject:_base requiringSecureCoding:YES error:NULL];
+        UITraitCollection *copy = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:UITraitCollection.class fromData:data error:NULL] : nil;
         if (!copy || copy == _base) return _base;
         tc = copy;
     }
@@ -828,7 +863,9 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
         h = [h copy]; dispatch_async(dispatch_get_main_queue(), ^{ if (h) h(nil); [h release]; });
     });
     add("UIScrollView", "stopScrollingAndZooming", NO, "v@:", ^(UIScrollView *me) { [me setContentOffset:me.contentOffset animated:NO]; });
-    add("UIControl", "performPrimaryAction", NO, "v@:", ^(UIControl *me) { [me sendActionsForControlEvents:UIControlEventPrimaryActionTriggered]; });
+    add("UIControl", "performPrimaryAction", NO, "v@:", ^(UIControl *me) {
+        if (me.enabled) [me sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    });
     add("UIViewController", "setPreferredTransition:", NO, "v@:@", ^(UIViewController *me, id transition) {
         objc_setAssociatedObject(me, @selector(preferredTransition), transition, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     });

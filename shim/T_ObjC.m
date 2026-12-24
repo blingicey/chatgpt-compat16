@@ -89,7 +89,22 @@ static void ccObjCTests(FILE *smoke, void (^check)(NSString *, BOOL)) {
         last.badgeValue = @"5";
         check(@"tabs.selection", host.selectedIndex == 2 && host.selectedTab == last && requested == 3);
         check(@"tabs.badge", [host.selectedViewController.tabBarItem.badgeValue isEqualToString:@"5"]);
+        last.accessibilityIdentifier = @"cc.tab";
+        check(@"tabs.accessibility", [host.selectedViewController.tabBarItem.accessibilityIdentifier isEqual:@"cc.tab"]);
+        UITab *first = tabs.firstObject;
+        first.hidden = YES;
+        check(@"tabs.hide", host.viewControllers.count == 2 && first.tabBarController == host && host.selectedTab == last);
+        first.hidden = NO;
+        check(@"tabs.restore", host.viewControllers.count == 3 && requested == 3 && host.selectedTab == last);
     }
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    __block NSUInteger taps = 0;
+    [button addAction:[UIAction actionWithHandler:^(UIAction *a) { taps++; }] forControlEvents:UIControlEventPrimaryActionTriggered];
+    button.enabled = NO;
+    [button performPrimaryAction];
+    button.enabled = YES;
+    [button performPrimaryAction];
+    check(@"button.disabled", taps == 1);
 }
 void gptc_objc17_smoke(FILE *output) {
     if (!getenv("SIMULATOR_DEVICE_NAME") || !output) return;

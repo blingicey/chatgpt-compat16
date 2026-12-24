@@ -43,6 +43,40 @@ The 18 remaining class names were weak imports on every referencing image in the
 | XPLAT | UICornerConfiguration, UICornerRadius, UIGlassContainerEffect |
 | CGF and XPLAT | BGContinuedProcessingTask, BGContinuedProcessingTaskRequest, UIGlassEffect, UIScrollEdgeEffectStyle, UIScrollEdgeElementContainerInteraction |
 
+## Application results on iOS 16.4
+
+Application run `018_legacy` finished the inventory, including 66,463 classes, 1,191,630 method entries and 568,630 distinct selectors. It checked all 969 candidate pairs and 31 class names. All 13 strong class bindings resolved to the shim. The 18 absent classes were weak imports. The overall workflow failed, and the custom trait copy smoke check failed. These inventory measurements stand independently of those test failures.
+
+| Mandatory pairs | Count | Evidence |
+| --- | ---: | --- |
+| Replacement method | 248 | All 203 with a reference encoding matched. The remaining 45 comprise 42 mutable trait methods, two UITextView writing-tools methods and UIUpdateInfo.modelTime. |
+| System method | 9 | Four AVSpeechSynthesisVoice properties and five inherited UIView methods on UIStandardTextCursorView. |
+| Dynamic resolution | 1 | AVSpeechSynthesisVoice.gender. |
+| Unresolved | 19 | All receiver classes were present. The reasons to retain each exception are listed below. |
+
+Run `020_fixture` checked the same table in a standalone simulator scene. It reported 24 unresolved pairs because the standalone host did not load MetricKit. All five additional methods resolved in the real application. The host now links MetricKit explicitly. The first fixture detected failures of custom trait independence and style change delivery. The fixes separate one-element trait merges from their inputs and observe explicit style overrides on registered environments.
+
+### Unmatched selector references
+
+In `018_legacy`, the app images contained 17,281 selector references. Of the references absent from the system and shim, the static app definitions accounted for 6,961. The checker deduplicated the remaining references by image and selector, yielding **776 pairs across three images, or 624 distinct selectors**. The following classification matches these names to the SDK scan and the app's static code-reference flags. It is independent of the per-receiver table above.
+
+| SDK match | Direct code reference | No direct reference found |
+| --- | ---: | ---: |
+| Class or category member | 15 | 1 |
+| Protocol only | 1 | 232 |
+| No match in scanned headers | 280 | 95 |
+| Total | 296 | 328 |
+
+Of 233 protocol-only selectors, 204 appear on a protocol whose name includes Delegate, DataSource, Listener or Observer. Examples include edit menus, text attachments, Writing Tools, app lifecycle and tab selection callbacks. A protocol declaration alone does not show that the app sends a message to a missing implementation. The one class selector without a direct reference is Metal's shader validation setting.
+
+Of 16 directly referenced names in the SDK, 12 have iOS 18.4 declarations. They include conversation context, message entries, CarPlay list loading, a URL-session configuration property and a text input delegate callback. The remaining four require separate analysis.
+
+* `automaticStyle` is public on UIHoverStyle, which has no class import. It also appears as a private UIPointerStyle selector on the newer runtime. The receiver is unknown.
+* `exceptionName` belongs to a newer MetricKit exception object. The iOS 16 diagnostic shim returns nil for exceptionReason.
+* `willBegin` and `zoomedViewController` are provided by newer zoom transition context types. The presentation shim uses ordinary transitions without invoking those providers.
+
+The remaining non-SDK names include framework callbacks, application protocols and features beyond this SDK. Check newer scroll edge treatments, navigation pop gestures, tab-bar minimization, glass controls, corner configuration and web-view content insets during device testing. Some associated classes are weak imports. The setter or getter on an older receiver still needs a caller check. Avoid installing guessed methods on existing classes, especially where the return value could be a struct.
+
 ## Reproduction
 
 1. Run the `apiscan.yml` workflow with `runtime=1`. It scans SDK declarations, compiles the simulator-only inventory tool, and compares two installed simulator runtimes without realizing app classes.
@@ -55,18 +89,20 @@ The 18 remaining class names were weak imports on every referencing image in the
 3. Run `sim.yml` with `CC_SELFTEST=objc CC_OBJC_INV=1 CC_OBJC_INV_AT=32` and enough time after second 32. `selftest_objc.txt` checks class bindings, actual getters and interactions, tab selection, callbacks and the frame clock. `objc_gap.txt` records system, dynamic or shim ownership per pair. Each mandatory pair without a class or method is unresolved. The file reports unavailable inventory inputs as errors. `objc_unimpl.txt` additionally lists unmatched selector references after excluding app-defined methods. These can include optional protocol methods, methods on newer types, dynamically resolved messages and missing frameworks.
 4. Run `python3 tools/objc_gap.py verify data/objc_candidates.tsv sim-result`. This checks every table row, the strong class list, mandatory method results and replacement method encodings where a reference exists. It exits nonzero on a missing mandatory method, even if a documented exception applies. A signature match cannot prove ownership conventions, block argument signatures or functional behavior.
 5. Compare the launch screenshots, process status, exceptions and safety log. Workflow completion alone cannot establish that the app stayed alive.
+6. Add `CC_OBJC_PROTOCOLS=1` to an application inventory run to classify the unmatched set against registered Objective-C protocol declarations on a utility queue. `objc_protocols.tsv` contains selector hashes and declaration flags. It does not realize application classes. Run `python3 tools/objc_gap.py unmatched data/objc_app_objc.tsv sim-result rt/api_app.tsv.gz` to correlate the protocol evidence and the SDK. A standalone host has no application references to classify.
+7. The optional read-only `tools/objc_ui.py` scan takes the original CGF and XPLAT paths before simulator processing. It reports a fixed list of public UI names. A `skip-N` result means that the nearby availability test appears to branch over that reference on older OS versions. `near-N` indicates only a nearby availability lookup. Neither proves that the check dominates all paths. Unknown results include caller guards, helper functions and inlined or indirect checks.
 
 ## Selectors that need special handling
 
 The following cases remain in the mandatory table. They need an explicit review when reported by the simulator. The inventory uses class metadata, so a missing implementation on a base class can have a different interpretation from an observed exception on an instance.
 
-| Candidates | Decision |
-| --- | --- |
-| AVSpeechSynthesisVoice (gender, identifier, language, name, quality), NSURLProtocol.task | Public iOS 7–13 API. A base-class method-list difference can reflect a class cluster, forwarding or lazy loading. Preserve system dispatch. A simulator runtime difference does not prove an unavailable feature on real instances. |
-| CKSyncEngine.state, CKSyncEngineConfiguration.delegate and setter, PKDisbursementRequest merchant and network properties | These classes have iOS 17 SDK introductions, no direct class import in the app inventory and only shared selector names as evidence. Avoid registering methods on iOS 16 private implementations of CloudKit and payment classes. |
-| GCController.input, GCGearShifterElement.sources, GCSteeringWheelElement.sources | No class imports and no identified controller usage. A generic input or sources name is insufficient evidence to supply a fake hardware object. |
-| MTLCompileOptions.maxTotalThreadsPerThreadgroup and shaderValidation on four Metal descriptors | No direct selector load in the static scan. Leave system driver behavior intact. |
-| AVContentKey.revoke, ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest.setExcludedCredentials: | These operations have no verified equivalent on iOS 16. A no-op would incorrectly imply that rights were revoked or an exclusion policy was enforced. Both receiver classes lack direct imports but framework-produced instances remain possible. Do not infer support for protected-content or credential registration flows. |
+| Candidates | Count | Decision |
+| --- | ---: | --- |
+| NSURLProtocol.task | 1 | Public iOS 8 API. A base-class method-list difference can reflect a class cluster or forwarding on real instances. Preserve system dispatch. |
+| CKSyncEngine.state, CKSyncEngineConfiguration.delegate and setter, PKDisbursementRequest merchant and network properties | 8 | These classes have iOS 17 SDK introductions, no direct class import in the app inventory and only shared selector names as evidence. Avoid registering methods on iOS 16 private implementations of CloudKit and payment classes. |
+| GCController.input, GCGearShifterElement.sources, GCSteeringWheelElement.sources | 3 | No class imports and no identified controller usage. A generic input or sources name is insufficient evidence to supply a fake hardware object. |
+| MTLCompileOptions.maxTotalThreadsPerThreadgroup and shaderValidation on four Metal descriptors | 5 | No direct selector load in the static scan. Leave system driver behavior intact. |
+| AVContentKey.revoke, ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest.setExcludedCredentials: | 2 | These operations have no verified equivalent on iOS 16. A no-op would incorrectly imply that rights were revoked or an exclusion policy was enforced. Both receiver classes lack direct imports but framework-produced instances remain possible. Do not infer support for protected-content or credential registration flows. |
 
 The 11 later-release pairs are separately marked W. They include CarPlay loading indicators, indexing callbacks, a URL-session configuration flag, tab enabled state, input suggestions and conversation context. Only the tab replacement exposes the later enabled property. Weak or later API markers cannot establish which checks the machine code executes.
 

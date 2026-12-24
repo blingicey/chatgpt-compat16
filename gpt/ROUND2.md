@@ -22,6 +22,7 @@
 | --- | --- | --- |
 | scroll | initial、append、grow、keyboard、restore、margin、manual、hidden、id1、id2、edge1、edge2、geometry、visible | DONE scroll pass=14 fail=0 |
 | tabs | count、badge、select0、select1、select2、select3 | DONE tabs pass=6 fail=0 |
+| tabrows | initial、change、reorder、last | DONE tabrows pass=4 fail=0 |
 | backfill | insert、intersect、int128、overflow、relative、vImage、bigint | DONE backfill pass=7 fail=0 |
 | witness | generated、buttonBorder、exports | DONE witness pass=3 fail=0 |
 | async | rethrow、cancel-a、cancel-b、drain、stream、throwing、generic、streamCancel | DONE async pass=8 fail=0 |
@@ -66,3 +67,15 @@ scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometr
 019_device 的 libGPTCompat16.dylib 经 nlist 核对，BuilderTuple 的类型描述符与 AxisContent、ChartContent、AxisMark 三个一致性描述符均与 CCChartTuple 的对应地址相等，Specification 的类型与一致性描述符也分别等于 G16Specification 的地址。该库自行定义 swift_allocateMetadataPack、swift_allocateWitnessTablePack。因而现有证据指向运行时解码阶段，增补同名导出无法修复该类问题。013 未证明任何一条失败可以安全忽略。
 
 尚不能安全提供通用替代。CCChartTuple 是 frozen 类型，调用方可直接构造包含全部元素的元组。把它替换成空对象或改写 Body 为 EmptyView 会失去值布局、释放操作与见证的一致性。对单解析器 Specification 也必须验证外层泛型上下文、Output、实际解析器、迭代和一致性约束，仅靠名称字符串裁剪不足以证明 ABI 成立。保留现有实现和 37 个空描述符，等待覆盖更多具体实例及关联类型的调查结果。
+
+## 021_survey 复测
+
+调查程序改用真实 Array 类型上下文后，完成 12618 个关联类型和 7883 个关联一致性查询。记录停在单元 7/41 的第 60180 项，共有 11 行异常。之前集中发生的跨协议主体解析错误在已覆盖范围内不再出现。MAIN 的两项弱协议、两项 IntentModes、Specification 的两项异常和原有两条图表记录仍在。此外增加三行。
+
+| S3/ChatGPT 查询 | 类型及描述符 | 直接证据 |
+| --- | --- | --- |
+| 12177 | HistoryVerticalToolbarTopActions，+0x9772998 | SwiftUI.View.Body，ResolveAsSymbolicReference +60，错误地址 0 |
+| 32010 | CloudBrowserTrackpad，+0x999dfc0 | 同上 |
+| 60179 | StockWidgetChart，+0x9bcf9b8 | SwiftUI.View.Body，TypeDecoder.h:1312，Node kind 205 |
+
+前两项均通过元数据和协议一致性查询，在 Swift 运行时的关联类型慢路径中解码符号引用时崩溃。空的弱导入是候选原因，仅凭页面名称不能归因于特定工具栏实现。第三项的症状与前两种图表相同。tools/assoc_context.py 仅读取原始框架内五个指定 View.Body 的反射记录，统计参数包标记并列出公开导入清单命中项。静态 weak 标志需结合动态槽值判断，不能单独视为 NULL。用 019_device 库按相同布局核对，198 组记录共 316 项，恰到关联类型段末尾。具体应用记录以 CI 输出为准。
