@@ -806,7 +806,12 @@ static WKWebsiteDataStore *ccStoreForIdentifier(Class cls, SEL command, NSUUID *
         WKWebsiteDataStore *known = stores[identifier];
         if (known) return known;
     }
-    if (![NSThread isMainThread]) return nil;
+    if (![NSThread isMainThread]) {
+        // Only misses require WebKit creation. Never log the workspace ID.
+        static _Atomic unsigned long refused;
+        if (++refused == 1) gptc_log("[webstore] refused new off-main store");
+        return nil;
+    }
     WKWebsiteDataStore *store = [WKWebsiteDataStore nonPersistentDataStore];
     if (!store || store.isPersistent || ccStoreIdentifier(store, NULL)) return nil;
     objc_setAssociatedObject(store, &ccStoreIdentifierKey, identifier, OBJC_ASSOCIATION_COPY);

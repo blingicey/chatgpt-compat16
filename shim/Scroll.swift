@@ -270,6 +270,7 @@ final class CCScrollHook: NSObject {
         observations.forEach { $0.invalidate() }; observations = []
         scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
         link?.invalidate(); link = nil
+        setPhase(.idle)
         if let s = scrollView { for f in onDetach { f(s) } }
         scrollView = nil
         phase = .idle
@@ -341,15 +342,28 @@ final class CCScrollProbeView: UIView {
     init(hook: CCScrollHook) { self.hook = hook; super.init(frame: .zero); isUserInteractionEnabled = false; isHidden = true }
     required init?(coder: NSCoder) { nil }
     private var tries = 0
+    private var retryScheduled = false
+    func refreshAttachment() {
+        guard let window, hook.scrollView?.window !== window else { return }
+        // Stop callbacks on the retired view before publishing new closures.
+        hook.detach()
+        tries = 0
+        setNeedsLayout()
+    }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { hook.detach() }; tries = 0; setNeedsLayout() }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let w = window else { return }
         if let s = hook.scrollView, s.window === w { hook.changed(s); return }      // attached: keep it (frames differ by safe area / keyboard)
         if let s = find(in: w) { tries = 0; hook.attach(s); return }
-        guard tries < 20 else { return }                            // bounded retries with backoff, never spin the runloop
+        guard tries < 20, !retryScheduled else { return }
         tries += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(tries)) { [weak self] in self?.setNeedsLayout() }
+        retryScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(tries)) { [weak self] in
+            guard let self else { return }
+            self.retryScheduled = false
+            if let w = self.window, self.hook.scrollView?.window !== w { self.setNeedsLayout() }
+        }
     }
     // Nearest ancestor first; candidate = scroll view we are not inside, best intersection-over-union with us.
     private func find(in w: UIWindow) -> UIScrollView? {
@@ -391,6 +405,7 @@ struct CCScrollProbe: UIViewRepresentable {
         updateProbe(v, animated: t.animation != nil && !t.disablesAnimations)
     }
     func updateProbe(_ v: CCScrollProbeView, animated: Bool) {
+        v.refreshAttachment()
         v.hook.refresh(configure, animated: animated)
     }
     static func dismantleUIView(_ v: CCScrollProbeView, coordinator: CCScrollHook) { coordinator.detach() }
@@ -479,7 +494,20 @@ private final class CCPositionReader {
                 let moved = old != s.contentOffset
                 self.last = s.contentOffset
                 if self.finishing { self.cancel() }
-                if moved, let key = self.listener.key(in: s, at: anchor) { report(key) }
+                guard moved else { return }
+                if let key = self.listener.key(in: s, at: anchor) {
+                    report(key)
+                } else {
+                    // A jump can precede realization of the lazy rows. Sample
+                    // once more after layout only for this exact movement.
+                    let offset = s.contentOffset, revision = self.generation
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak s, weak hook] in
+                        guard revision == self.generation, let s, s.window != nil,
+                              hook?.scrollView === s, s.contentOffset == offset,
+                              let key = self.listener.key(in: s, at: anchor) else { return }
+                        report(key)
+                    }
+                }
             }
         }
         hook.onGeometry.append(sample)
@@ -666,11 +694,13 @@ struct CCHookModifier: ViewModifier {
 private final class CCAnchorState {
     private weak var owner: UIScrollView?
     var previous: CCScrollGeometry?
-    func attach(_ s: UIScrollView) {
+    func attach(_ s: UIScrollView, anchor: UnitPoint?) {
         if owner === s, previous != nil {
             // The controller returned to the same scroll view. Its current
             // offset, not the initial default, is now authoritative.
-            previous = CCScrollGeometry(s)
+            previous = nil; pinnedX = false; pinnedY = false
+            update(s, anchor, [])
+            if previous == nil { previous = CCScrollGeometry(s) }
         } else {
             owner = s; previous = nil; pinnedX = false; pinnedY = false
         }
@@ -822,7 +852,7 @@ private final class CCTargetListener {
         let length = horizontal ? box.width : box.height
         let start = horizontal ? box.minX : box.minY
         let p = start + min(length - 0.01, max(0.01, length * (a ?? 0)))
-        var best: (CGFloat, AnyHashable)?
+        var best: (CGFloat, CGFloat, AnyHashable)?
         for probe in probes.allObjects where probe.window != nil {
             guard let row = probe.targetRows.first(where: { $0.listener === self }) else { continue }
             var parent = probe.superview
@@ -833,9 +863,11 @@ private final class CCTargetListener {
             let lo = horizontal ? visible.minX : visible.minY
             let hi = horizontal ? visible.maxX : visible.maxY
             let distance = max(0, max(lo - p, p - hi))
-            if best == nil || distance < best!.0 { best = (distance, row.key) }
+            if best == nil || distance < best!.0 || (distance == best!.0 && lo > best!.1) {
+                best = (distance, lo, row.key)
+            }
         }
-        return best?.1
+        return best?.2
     }
     func afterProxyScroll() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
@@ -927,16 +959,27 @@ private struct CCTargetRows: _VariadicView_MultiViewRoot {
             }
             // Keep the row's type and identity stable across listener changes.
             // An inner scroll's own modifiers install their own listeners.
-            child.environment(\.ccTargetListeners, [])
-                .background(CCTargetProbe(rows: rows))
+            ccTargetRow(child, rows: rows)
         }
     }
+}
+
+// ForEach(children) erases the concrete ID type used by ScrollViewReader.
+// Re-apply the child's own ID, even if no current listener accepts that type.
+@MainActor private func ccTargetRow(_ child: _VariadicView_Children.Element, rows: [CCTargetRow]) -> AnyView {
+    let view = child.environment(\.ccTargetListeners, []).background(CCTargetProbe(rows: rows))
+    func identified<ID: Hashable>(_ id: ID) -> AnyView { AnyView(view.id(id)) }
+    let key = child.id(as: AnyHashable.self) ?? child.id
+    if let id = key.base as? any Hashable { return identified(id) }
+    return AnyView(view)
 }
 
 // A stack used as the root of another variadic tree is a *single* child.
 // Put the row transform inside its original layout tree. Reuse the exact
 // root value, including alignment, spacing and pinned views, without reading
 // raw offsets. Keep unknown stacks and SDK layouts intact.
+private protocol CCTargetSection {}
+extension Section: CCTargetSection {}
 private protocol CCTargetStack {}
 extension VStack: CCTargetStack {}
 extension HStack: CCTargetStack {}
@@ -950,6 +993,12 @@ extension _VariadicView.Tree: CCTargetTree where Root: _VariadicView_ViewRoot, C
         let fields = Mirror(reflecting: self).children
         guard let layout = fields.first(where: { $0.label == "root" })?.value as? Root,
               let base = fields.first(where: { $0.label == "content" })?.value as? Content else { return nil }
+        // Flattening a Section into rows loses its grouping and pinning.
+        // Keep the native section intact, including its header and footer.
+        if base is any CCTargetSection || Mirror(reflecting: layout).children.contains(where: {
+            if let pinned = $0.value as? PinnedScrollableViews { return !pinned.isEmpty }
+            return false
+        }) { return AnyView(self) }
         return AnyView(_VariadicView.Tree(layout) { _VariadicView.Tree(rows) { base } })
     }
 }
@@ -1037,8 +1086,10 @@ private final class CCTargetMotion {
         guard phase == .idle, let first = start else { return }
         start = nil
         let token = generation
+        let settled = context.geometry.contentOffset
+        guard settled != first.contentOffset else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, token == generation, let s = owner, !s.isDecelerating,
+            guard let self, token == generation, let s = owner, s.contentOffset == settled, !s.isDecelerating,
                   !s.isTracking, !s.isDragging, s.window != nil else { return }
             var axes: Axis.Set = []
             let i = s.adjustedContentInset
@@ -1094,7 +1145,7 @@ private final class CCTargetMotion {
                     point.y = proposal.rect.minY + (proposal.rect.height - s.bounds.height) * a.y
                 }
             }
-            guard point.x.isFinite, point.y.isFinite, token == generation else { return }
+            guard point.x.isFinite, point.y.isFinite, token == generation, s.contentOffset == settled else { return }
             point.x = max(-i.left, min(point.x, s.contentSize.width + i.right - s.bounds.width))
             point.y = max(-i.top, min(point.y, s.contentSize.height + i.bottom - s.bounds.height))
             if abs(point.x - s.contentOffset.x) > 0.5 || abs(point.y - s.contentOffset.y) > 0.5 {
@@ -1133,7 +1184,7 @@ struct CCDefaultAnchorModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, anchor = anchor, roles = roles
         return content.background(CCScrollProbe { hook in
-            hook.onAttach.append { s in st.attach(s) }
+            hook.onAttach.append { s in st.attach(s, anchor: anchor) }
             hook.onGeometry.append { s in st.schedule(s, anchor, roles) }
             hook.onDetach.append { _ in st.scheduled = nil }
         })

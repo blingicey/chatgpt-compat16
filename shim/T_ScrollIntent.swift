@@ -45,6 +45,7 @@ private final class CCIntentModel: ObservableObject {
     @Published var position = CCScrollPosition(idType: Int.self)
     @Published var edge = CCScrollPosition(idType: Int.self, edge: .bottom)
     @Published var growth: CGFloat = 0
+    @Published var inset: CGFloat = 0
     var ids: [Int] = [], initial: [Int] = []
     var appearances = 0
 }
@@ -67,11 +68,13 @@ private struct CCIntentScreen: View {
                     m.ids.append($0 ?? -1); m.selected = $0
                 }), anchor: .bottom)
                 .scrollPosition($m.position, anchor: .bottom)
+                .contentMargins(.bottom, m.inset, for: CCContentMarginPlacement.scrollContent)
                 .onAppear { m.appearances += 1 }
             list.frame(height: 144)
                 .scrollPosition(id: Binding(get: { m.preset }, set: {
                     m.initial.append($0 ?? -1); m.preset = $0
                 }), anchor: .center)
+                .contentMargins(.top, m.inset, for: CCContentMarginPlacement.scrollContent)
             ScrollView { Color.blue.frame(height: 1120 + m.growth) }
                 .frame(height: 132).scrollPosition($m.edge, anchor: nil)
             ScrollView { Color.gray.frame(height: 1120) }
@@ -107,9 +110,10 @@ public func cc_selftest_scrollintent() {
                     log.check(abs(c.contentOffset.y-988)<3 && abs(d.contentOffset.y-1000)<3,
                               "edges","988,1000","\(c.contentOffset.y),\(d.contentOffset.y)")
                     move(c, 248); move(d, 215)
-                    a.contentInset.bottom = 36
-                    b.contentInset.top = 36
+                    m.inset = 36
                 }, {
+                    log.check(abs(a.adjustedContentInset.bottom - 36) < 1 && abs(b.adjustedContentInset.top - 36) < 1,
+                              "insets","36,36","\(a.adjustedContentInset.bottom),\(b.adjustedContentInset.top)")
                     m.growth = 140
                     ccBeginScrollTest(w,a); ccBeginScrollTest(w,b)
                     move(a, 291); move(b, 282)

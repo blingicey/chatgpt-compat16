@@ -7,7 +7,7 @@ import MapKit
 // that field's size/alignment/ownership if stored inline in the parent.
 public struct CCMKContentView<SelectionValue: Hashable, Content: CCMKContent>: View {
     private let original: _DefaultMapContent
-    public var body: some View { EmptyView() }
+    public var body: some View { original }
 }
 
 @MainActor private struct CCMapInput {
