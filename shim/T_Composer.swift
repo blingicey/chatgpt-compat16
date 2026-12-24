@@ -373,7 +373,7 @@ public func ccSelftestDaily() {
 @available(iOS 17.4, *)
 @MainActor @_cdecl("cc_selftest_composer")
 public func ccSelftestComposer() {
-    let log = CCRoundLog("composer"), state = CCComposerDrafts()
+    let log = CCRoundLog("composer", afterHost: true), state = CCComposerDrafts()
     guard let window = log.host(CCComposerScreen(state: state)) else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
         guard let editor = CCRoundLog.find(UITextView.self, in: window),
@@ -462,9 +462,17 @@ public func ccSelftestComposer() {
                 log.done()
             }
         ]
-        for (i, step) in steps.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.37 * Double(i)) { step() }
+        // Keep the same interval, but give each action its own render turn
+        // even when several absolute deadlines would expire together.
+        @MainActor func run(_ i: Int) {
+            guard !window.isHidden, i < steps.count else { return }
+            log.trace("composer step=\(i)")
+            steps[i]()
+            if i + 1 < steps.count {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.37) { run(i + 1) }
+            }
         }
+        run(0)
     }
 }
 #endif

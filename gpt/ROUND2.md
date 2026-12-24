@@ -1,5 +1,20 @@
 # iOS 16.4 行为自测与兼容性审查
 
+## 当前结论
+
+055_components 的常规构建在应用进程内通过 175/175。stderr 的 15 项 DONE 共计 151 个检查，另有 safety_test.txt 的 24 个。本文“验收记录”中的 11 组共 70/70，另有 daily 16/16。测试窗口在原应用进程中运行，未进入真实账号的会话控制器。
+
+| 复核 | 证据 | 能确认的范围 |
+| --- | --- | --- |
+| 滚动和任务 | 055_components | 113 ms 赋内容，897 ms 定位列表。两次底边指令均到达 2606，末次几何值相同，17 次回调。两名兄弟任务观测取消的间隔均小于 1 ms。 |
+| 按钮和见证 | 053_app、055_components | 两次应用内 border 各 10/10。实际 View.body、默认 fill、路径与两种颜色的真实渲染均通过。055 在真实和最小声明两模块测得 ProposedViewSize 大小、步幅、对齐为 25、32、8。生成表、按钮表、导出目录分别核对 20、5、379 个槽，无无效项。 |
+| 类型解析 | 056_survey | 共计 351,773 条记录，769 条失败。S2、S3、S4、S5 分别为 4、13、749、3。未再出现 FloatingButtonStyle 的 109809 或 14 项 ButtonBorderShape 空结果。S4 仍有 659 项 NULLREF，其中 6 项名称含 ButtonBorderShape，另有 87 项 NULLRESULT 及 3 项 SIGSEGV。 |
+| 设备库 | 057_device | 签名核对 12/12、编译和离线检查通过。保留 37 项协议描述符及 201 项弱数据为空，陷阱 0。没有 iOS 16.6.1 实机运行证据。 |
+
+按钮一致性已改用编译器生成的实现，旧的手工注册、代理和试验开关已经移除。055 提交后，witness 的断言还增加了上述三组槽数下限，055 日志实测值均达到下限。以下保留了每次试验的原始条件和失败记录。仍需关注旧版的泛型参数包解码、异步类型查询、任务组并发约束与系统小版本差异。
+
+## 早期构建与基线
+
 本轮以源码和本工作树 .ci/results 下的构建产物为准。009_inventory 能在模拟器目标编译并导出 scroll、tabs、async、backfill、witness 五个入口。按大小写逐项复核，224 项第一轮符号与 10 个 ObjC 类均有导出，34 + 3 个描述符和 201 项弱导入没有导出，stubs.s 没有陷阱。另有 72 个以 WP 结尾的 Swift 公开名称和手工填充的 _g16_border_wp。该证据只覆盖编译和链接。010_welcome 的额外 ABI 探针使用了公开 SDK 不提供的 Swift SPI。014_preflight 和 015_explore 进一步定位到同一文件导入 StoreKit 和 SwiftUI 导致的 Never._IdentifiedView 冲突。现复用 Observation 的字段探针，并把 Storefront 测试放回单独的 StoreKit 文件。
 
 ## 变更
@@ -139,7 +154,7 @@ MAIN/962 的 Specification 同样指向 +0x8cafa，与 S4/MAIN/322 完全相同�
 
 S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14 项含 ButtonBorderShape 的 S4 NULLRESULT 中，最小实例 114891 和 114892 分别为 _ShapeView<ButtonBorderShape, Material> 与 _ShapeView<ButtonBorderShape, Color>。原实现直接导出 Mc 并填充 WP，未加入系统一致性目录。故即使程序按导入地址调用表可行，按 Shape 约束查表的运行时仍可能失败。另有 4 个含 FloatingButtonStyle 的上层名称独立依赖 Glass 或 _TaskValueModifier2，修复 Shape 不能消除后者。
 
-新增仅模拟器、显式 CC_BORDER_REGISTER=1 的验证。先完成原有布局比较和槽位填充，再核对静态描述符的协议、类型、见证地址与非空槽。发现已有系统一致性时保留原状。只有上述条件和相对地址宽度均满足，才请求注册这一条静态记录，并要求再次查询返回同一张 WP。border 通过动态 Shape 转换、路径边界与中心点、单独测试窗口的红色中心像素验证。注册会影响当前进程对该类型的一致性查询，不能证明其他继承协议的所有用途都正确。设备版本未开启。
+早期试验仅在模拟器显式开启 CC_BORDER_REGISTER=1 时执行。先完成原有布局比较和槽位填充，再核对静态描述符的协议、类型、见证地址与非空槽。发现已有系统一致性时保留原状。只有上述条件和相对地址宽度均满足，才请求注册这一条静态记录，并要求再次查询返回同一张 WP。border 通过动态 Shape 转换、路径边界与中心点、单独测试窗口的红色中心像素验证。注册会影响当前进程对该类型的一致性查询，不能证明其他继承协议的所有用途都正确。设备版本从未开启此手工注册方案。
 
 035_types 的 S3/109809 中止与 14 项 S4 ButtonBorderShape NULLRESULT 全部消失。ChatGPT 的 S4 NULLRESULT 从 71 降至 57。全体从 104 降至 92，因为本库新增两个仅 1 和 6 字节的短匹配。还有 6 项相关 S4 NULLREF 和 1 项 S3 SIGSEGV，均由独立弱导入引起。
 
@@ -173,6 +188,6 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 | S4/ChatGPT/115628 | +0x9fb0620 | +0xaf05882，31 | 相同前缀再结合协议存在类型组成元组，类型查找返回空 |
 | S5/ChatGPT/41243 | Queue.AsyncSerialQueue.QueueTask 描述符 +0xb51795c | operation 字段，yyYaKYAc | 3 个字段仅此项未能解析 |
 
-前两项是调查器在只读常量区匹配的 V2 记录，长度为正，名称位于类型引用区，符号长度与记录一致。这两处名称有共同结构，不能按长度直接排除。035_types 和 051_resolve 都再次出现全部三项，未记录缺失导入或信号。调查没有调用回调，不能证明提交或取消路径必然触发。S5 只尝试按类型上下文解析字段名称。QueueTask 的非泛型类型查询没有被列为失败，不能由此推断操作闭包本身不可执行。
+前两项是调查器在只读常量区匹配的 V2 记录，长度为正，名称位于类型引用区，符号长度与记录一致。这两处名称有共同结构，不能按长度直接排除。035_types、051_resolve 和 056_survey 都再次出现全部三项，未记录缺失导入或信号。调查没有调用回调，不能证明提交或取消路径必然触发。S5 只尝试按类型上下文解析字段名称。QueueTask 的非泛型类型查询没有被列为失败，不能由此推断操作闭包本身不可执行。
 
 runtime2.s 已将强导入 swift_getExtendedFunctionTypeMetadata 降级到旧版接口，省略额外类型标记。该路径与 S5 直接从编码字符串取类型的入口不同，后者不会自动受益。未通过删减闭包标记或代换另一种元数据来掩盖空结果。自测 async 验证的任务组和迭代器不直接构造这两种业务类型，实际使用风险仍需调用点或相应操作的运行证据。
