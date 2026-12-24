@@ -11,13 +11,15 @@
 extern int32_t cc_traits_smoke(UIView *view);
 @interface CC16SmokeTrait : NSObject @end
 @implementation CC16SmokeTrait @end
-static void ccObjCLine(NSString *line, NSMutableString *output) {
+static void ccObjCReport(NSString *test, NSString *line, NSMutableString *output) {
     [output appendFormat:@"%@\n", line];
-    fprintf(stderr, "[GPTCompat16][selftest:objc] %s\n", line.UTF8String);
+    fprintf(stderr, "[GPTCompat16][selftest:%s] %s\n", test.UTF8String, line.UTF8String);
     NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
     [NSFileManager.defaultManager createDirectoryAtPath:base withIntermediateDirectories:YES attributes:nil error:NULL];
-    [output writeToFile:[base stringByAppendingPathComponent:@"selftest_objc.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    NSString *file = [NSString stringWithFormat:@"selftest_%@.txt",test];
+    [output writeToFile:[base stringByAppendingPathComponent:file] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
+static void ccObjCLine(NSString *line, NSMutableString *output) { ccObjCReport(@"objc", line, output); }
 static void ccObjCTests(FILE *smoke, void (^check)(NSString *, BOOL)) {
     for (NSString *name in @[@"AVCaptureEventInteraction", @"MXSignpostRecord", @"UIStandardTextCursorView",
           @"UITab", @"UITextItemMenuConfiguration", @"UITextSelectionDisplayInteraction", @"UIUpdateActionPhase",
@@ -176,5 +178,90 @@ void cc_selftest_objc(void) {
         check([@"exception." stringByAppendingString:exception.name], NO);
         done();
     }
+}
+
+// Exercise the replacement link's lifetime without a key window or process-wide
+// frame observers. These probes depend on the shim's main-queue serialization.
+void cc_selftest_objclife(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME")) return;
+    NSMutableString *output = [NSMutableString string];
+    __block unsigned pass = 0, fail = 0;
+    void (^check)(NSString *, BOOL, unsigned) = ^(NSString *key, BOOL ok, unsigned count) {
+        if (ok) pass++; else fail++;
+        ccObjCReport(@"objclife", [NSString stringWithFormat:@"%@ %@ count=%u",ok ? @"PASS" : @"FAIL",key,count],output);
+    };
+    void (^done)(void) = ^{
+        ccObjCReport(@"objclife", [NSString stringWithFormat:@"DONE objclife pass=%u fail=%u",pass,fail],output);
+    };
+    UIWindowScene *scene = nil;
+    for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
+        if ([candidate isKindOfClass:UIWindowScene.class] && candidate.activationState == UISceneActivationStateForegroundActive) {
+            scene = (UIWindowScene *)candidate;
+            break;
+        }
+    }
+    Class cls = objc_getClass("UIUpdateLink");
+    if (!scene || !cls) { check(@"scene", NO, 0); done(); return; }
+    __block unsigned stray = 0, primary = 0, late = 0;
+    __block BOOL wrongQueue = NO, wrongPhase = NO;
+    NSHashTable *released = [NSHashTable weakObjectsHashTable];
+    for (unsigned i = 0; i < 96; i++) {
+        @autoreleasepool {
+            UIUpdateLink *link = [cls updateLinkForWindowScene:scene];
+            [released addObject:link];
+            [link addActionWithHandler:^(UIUpdateLink *sender, UIUpdateInfo *info) { stray++; }];
+            link.enabled = YES;
+            if (i % 2) link.enabled = NO;
+        }
+    }
+    check(@"release96", released.allObjects.count == 0, (unsigned)released.allObjects.count);
+
+    NSHashTable *resources = [NSHashTable weakObjectsHashTable];
+    UIUpdateLink *orphan;
+    @autoreleasepool {
+        UIView *anchor = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
+        NSObject *captured = [[NSObject alloc] init];
+        [resources addObject:captured];
+        orphan = [[cls updateLinkForView:anchor] retain];
+        [orphan addActionWithHandler:^(UIUpdateLink *sender, UIUpdateInfo *info) {
+            if ([captured isKindOfClass:NSObject.class]) stray++;
+        }];
+        orphan.enabled = YES;
+        [captured release];
+        [anchor release];
+        check(@"handlerRetained", resources.anyObject != nil, (unsigned)resources.allObjects.count);
+    }
+    [orphan autorelease];
+
+    UIUpdateLink *active = [cls updateLinkForWindowScene:scene];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            active.enabled = NO;
+            active.preferredFrameRateRange = CAFrameRateRangeMake(15, 30, 30);
+            [active addActionWithHandler:^(UIUpdateLink *sender, UIUpdateInfo *info) {
+                if (!NSThread.isMainThread) wrongQueue = YES;
+                primary++;
+                if (primary != 1) return;
+                [sender addActionWithHandler:^(UIUpdateLink *next, UIUpdateInfo *update) {
+                    if (!NSThread.isMainThread) wrongQueue = YES;
+                    if (primary != late + 2) wrongPhase = YES;
+                    if (++late == 2) next.enabled = NO;
+                }];
+            }];
+            active.enabled = YES;
+        }
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        check(@"orphanStopped", !orphan.enabled, (unsigned)orphan.enabled);
+        check(@"handlerReleased", !resources.anyObject, (unsigned)resources.allObjects.count);
+        check(@"noStrayFrames", stray == 0, stray);
+        check(@"backgroundStart", primary == 3 && !wrongQueue && !active.enabled, primary);
+        check(@"nextFrame", late == 2 && !wrongPhase, late);
+        CAFrameRateRange range = active.preferredFrameRateRange;
+        check(@"rate", range.minimum == 15 && range.maximum == 30 && range.preferred == 30, (unsigned)range.preferred);
+        active.enabled = NO;
+        orphan.enabled = NO;
+        done();
+    });
 }
 #endif

@@ -43,3 +43,15 @@ public struct KeyEquivalent {
   public var character: Swift.Character
   public init(_ character: Swift.Character)
 }
+// Existing iOS 16 values. Do not import the SDK's newer Shape conformance.
+public struct ButtonBorderShape {
+}
+public struct EmptyAnimatableData : SwiftUI.VectorArithmetic {
+  public init()
+  public static var zero: SwiftUI.EmptyAnimatableData { get }
+  public static func + (lhs: SwiftUI.EmptyAnimatableData, rhs: SwiftUI.EmptyAnimatableData) -> SwiftUI.EmptyAnimatableData
+  public static func - (lhs: SwiftUI.EmptyAnimatableData, rhs: SwiftUI.EmptyAnimatableData) -> SwiftUI.EmptyAnimatableData
+  public static func == (lhs: SwiftUI.EmptyAnimatableData, rhs: SwiftUI.EmptyAnimatableData) -> Swift.Bool
+  public mutating func scale(by rhs: Swift.Double)
+  public var magnitudeSquared: Swift.Double { get }
+}

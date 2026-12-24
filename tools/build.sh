@@ -48,7 +48,13 @@ shopt -u nullglob
 TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
 rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
 cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftinterface
+# Keep the experimental conformance out of device and ordinary simulator builds.
+CONF_TEST=()
+if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_BORDER_REGISTER=1 "* ]]; then
+  CONF_TEST=(-D CC_BORDER_TEST)
+fi
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
+  ${CONF_TEST[@]+"${CONF_TEST[@]}"} \
   -c shim/conf/Conformances.swift -o $B/conf.o
 OBJS=($B/compat.o $B/conf.o "${COBJS[@]}")
 LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI -lc++)
