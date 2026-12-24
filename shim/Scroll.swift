@@ -854,7 +854,9 @@ private final class CCTargetListener {
         var best: (CGFloat, CGFloat, AnyHashable)?
         for probe in probes.allObjects where probe.window != nil {
             guard let row = probe.targetRows.first(where: { $0.listener === self }) else { continue }
-            guard belongs(probe, to: s) else { continue }
+            var parent = probe.superview
+            while let v = parent, !(v is UIScrollView) { parent = v.superview }
+            guard parent === s else { continue }
             let visible = probe.convert(probe.bounds, to: s).intersection(box)
             guard !visible.isEmpty else { continue }
             let lo = horizontal ? visible.minX : visible.minY
