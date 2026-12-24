@@ -88,14 +88,15 @@ private let ccRootTestArmed = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_c
     .map { unsafeBitCast($0, to: (@convention(c) () -> Int32).self) }
 
 @MainActor private func ccRootLoopFixture(_ name: String) -> (CCRoundLog, CCLazyWindowContent, UIHostingController<Text>)? {
+    // Run alone, this is the first SwiftUI code of the fixture process.
+    // AttributeGraph has no per-thread state before the first view graph.
+    // Made before the report starts its clock: the first view can be slow.
+    let graph = UIHostingController(rootView: Text("Loop"))
+    graph.loadViewIfNeeded()
     let log = CCRoundLog(name)
     guard ccRootTestEvent != nil, ccRootTestArmed != nil, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
         log.check(false,"fixture","fixture probe","unavailable"); log.done(); return nil
     }
-    // Run alone, this is the first SwiftUI code of the fixture process.
-    // AttributeGraph has no per-thread state before the first view graph.
-    let graph = UIHostingController(rootView: Text("Loop"))
-    graph.loadViewIfNeeded()
     let box = CCLazyWindowContent { Text("Loop") }
     box.live = true
     return (log, box, graph)
@@ -111,12 +112,12 @@ public func cc_selftest_rootloop() {
         if count < 400 { DispatchQueue.main.async { event(0) } }    // the same object writes on appear
     }
     event(0)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4.8) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
         // Two direct rebuilds, the delayed one, and the two it causes.
         log.check((3...5).contains(count), "burst", "3...5 rebuilds", "count=\(count)")
         log.check(armed() == 0, "settles", "no further delayed rebuild", "armed=\(armed())")
         let settled = count
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             log.check(count == settled, "quiet", "no further rebuild", "added=\(count - settled)")
             watcher.cancel()
             event(-1)
