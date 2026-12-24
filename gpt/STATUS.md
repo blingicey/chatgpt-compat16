@@ -1,4 +1,4 @@
-STATE: DONE
+STATE: WORKING
 
 ## 兼容性复核，2026-12-25
 

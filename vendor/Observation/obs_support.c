@@ -741,7 +741,7 @@ void _cc_obs_test_root(int op) {
     if (!pthread_main_np() || !sim() || !ag_resolve()) return;
     if (op < 0) {
         _cc_obs_forget((uintptr_t)&slots[0]);
-        _cc_obs_forget((uintptr_t)&slots[1]);
+        if (op != -2) _cc_obs_forget((uintptr_t)&slots[1]);
         return;
     }
     uintptr_t ctx = (uintptr_t)&slots[op & 1];

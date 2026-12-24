@@ -461,8 +461,10 @@ void cc_selftest_webstore(void) {
     }];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
-            id result = ((id (*)(id,SEL,id))objc_msgSend)(WKWebsiteDataStore.class, @selector(dataStoreForIdentifier:), other);
-            BOOL refused = result == nil;
+            id (*lookup)(id,SEL,id) = (id (*)(id,SEL,id))objc_msgSend;
+            SEL selector = @selector(dataStoreForIdentifier:);
+            BOOL refused = !NSThread.isMainThread && lookup(WKWebsiteDataStore.class, selector, other) == nil;
+            refused &= lookup(WKWebsiteDataStore.class, selector, other) == nil;
             dispatch_async(dispatch_get_main_queue(), ^{ offMainRejected = refused; });
         }
     });
@@ -486,6 +488,8 @@ void cc_selftest_webstore(void) {
         check(@"logged", count == 2 && entries.count == 2 &&
               ![added containsString:first.UUIDString] && ![added containsString:second.UUIDString] &&
               ![added containsString:other.UUIDString]);
+        check(@"refusalLoggedOnce",
+              [added componentsSeparatedByString:@"[webstore] refused new off-main store"].count == 2);
         done();
     });
 }

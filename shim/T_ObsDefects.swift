@@ -24,7 +24,10 @@ public func cc_selftest_trailing() {
         changes.append((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
     }
     burst()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { burst() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        burst()
+        event(-2) // Remove one registrar. The other still needs the trailing rebuild.
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 4.6) {
         watcher.cancel()
         let immediate = changes.filter { $0 < 3000 }
@@ -35,6 +38,42 @@ public func cc_selftest_trailing() {
         event(-1)
         CCLazyWindowContent.all.removeValue(forKey: box.token)
         log.done()
+    }
+}
+
+// Observe the real published generations across two complete three-second
+// cooldowns. The fixture is isolated so no unrelated window can request one.
+@MainActor @_cdecl("cc_selftest_rootcancel")
+public func cc_selftest_rootcancel() {
+    let log = CCRoundLog("rootcancel")
+    guard let event = ccRootTestEvent, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
+        log.check(false,"fixture","fixture probe","unavailable"); log.done(); return
+    }
+    let box = CCLazyWindowContent { Text("Cancel") }
+    box.live = true
+    event(0); event(0)
+    // Let the allowed writes flush before suppressing the third one.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        log.check(box.rebuild == 1, "first", "one batch", "count=\(box.rebuild)")
+        event(0)
+        event(-1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.35) {
+            let previous = box.rebuild
+            log.check(previous == 1, "forgotten", "no late rebuild", "count=\(previous)")
+            event(0); event(0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                log.check(box.rebuild == previous + 1, "next", "one new batch", "count=\(box.rebuild)")
+                event(0) // suppressed
+                event(1) // a different key rebuilds every live root
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.35) {
+                    log.check(box.rebuild == previous + 2, "covered", "one covering rebuild",
+                              "additional=\(box.rebuild - previous)")
+                    event(-1)
+                    CCLazyWindowContent.all.removeValue(forKey: box.token)
+                    log.done()
+                }
+            }
+        }
     }
 }
 
