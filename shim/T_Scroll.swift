@@ -145,7 +145,12 @@ public func cc_selftest_scroll() {
             fputs("[GPTCompat16][selftest:scroll] step=\(n) +\(ms)ms\n", stderr)
             withExtendedLifetime(watches) { steps[n]() }
             if n + 1 < steps.count {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { run(n + 1) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                    // The append can commit on the same main-loop turn as
+                    // this timer. Allow presentation before the one sample.
+                    if n == 0 { log.afterInitialLayout(in: window) { run(n + 1) } }
+                    else { run(n + 1) }
+                }
             }
         }
         log.afterInitialLayout(in: window) { run(0) }
