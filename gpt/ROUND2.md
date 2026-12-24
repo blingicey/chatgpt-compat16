@@ -78,6 +78,10 @@ scroll 为 13/14。视口由 844 缩短至 680，底边距由 34 变为 0，贴�
 
 Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免从渲染线程执行的 body 改写 UIKit 队列已持有的数据。目标准入规则和回调以不可变环境值在图中传递，可见集合与列表顺序合并在主队列。UIKit 自身的 KVO 与手势通知依赖调用方遵守主线程要求。
 
+034_daily 的独立宿主确认新版 async 10/10，两个兄弟任务取消延迟均报告 2 ms。body 和 parent 都观测到子任务取消，前者向调用者保留原错误。targets 2/2、tabrows 4/4、daily 16/16，键盘、内容增长、切换会话后恢复三处底部偏差均小于 0.001 点。scroll 为 13/14，使用的是引入 safeAreaInset 前的快照。该次从窗口创建到宿主赋值约 187 ms，高于预期的单步 50 ms，冷启动首个 SwiftUI 窗口的系统开销仍有波动。
+
+034 的编译器继续提示四个 ShapeStyle 实现所推断的 Resolved 为 Never，其一致性要求来自 iOS 17。Swift 5 模式下可编译，不能据此推断 Swift 6 严格模式可用。iOS 16 的协议缺少此要求，预留的关联描述符保持为空。当前路径使用 _apply 或 Symbols17.swift 里的颜色降级逻辑，未加入对新版槽位的调用。
+
 ## 013_survey 关联类型失败
 
 013_survey 的 survey.tsv、survey_stderr.txt 与 survey_status.txt 只覆盖部分扫描。以下位置为模拟器进程中的独立查询，不能直接认作欢迎页或日常聊天触发的崩溃。

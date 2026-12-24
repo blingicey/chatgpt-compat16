@@ -8,28 +8,30 @@
 
 | 读取位置 | 首次所属规则 | 结果 |
 |---|---|---|
-| ForEach、LazyVStack、List 的行闭包 | DynamicContainerInfo、RootGeometry、ListCoordinator | 两轮均显示 1、2 |
-| GeometryReader、修饰器、按钮标签 | GeometryReader.Child、DynamicBody、StaticBody | 两轮均显示 1、2 |
-| TimelineView、同步 Canvas、UIViewRepresentable.updateUIView | TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild | 两轮均显示 1、2 |
+| ForEach、LazyVStack、List 的行闭包 | DynamicContainerInfo、RootGeometry、ListCoordinator | 两轮分别读到 1、2 |
+| GeometryReader、修饰器、按钮标签 | GeometryReader.Child、DynamicBody、StaticBody | 两轮分别读到 1、2 |
+| TimelineView、同步 Canvas、UIViewRepresentable.updateUIView | TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild | 两轮分别读到 1、2 |
 | task、onChange | 无图属性 | 单独改模型不触发，改变触发值后读到 1 |
 | 导航目标、sheet 内容 | DynamicBody、HostPreferencesTransform<SheetPreference.Key> | 导航读到 0、4、5。sheet 实际展示，读到 0、3、4 |
 
 基础模式未出现过期值，9 次 pump、1 次直接处理。窗口关闭后检查了 5 组间接属性，无孤立对象，ROOT 读取 0 次。后台写入、禁用 pump、body 内写入各自取得 x6、x7、x8，最终局部状态保留 s2、s7。20 秒流式测试 2,400/2,400 字节、449 次读值变更、1,266 次动画插值、内容高度增加 1,059 pt，最大和最终贴底偏差均为 0，整窗重建与 ROOT 读取均为 0。
 
-`031` 判断依据是闭包实际读值，尚未检查保留在导航或 sheet 中的标签内容。`032_compile` 的模拟器构建已包含标签挂载和内容检查，另有 `lazyread` 检查首次访问来自图外事件的状态在两个子视图中的更新。这些额外检查仍需运行。未对异步 Canvas 的渲染线程读取作出保证。
+`031` 判断依据是闭包实际读值，尚未检查保留在导航或 sheet 中的标签内容。`032_compile` 的模拟器构建已包含标签挂载和内容检查，另有 `lazyread` 检查首次访问来自图外事件的状态在两个子视图中的更新。未对异步 Canvas 的渲染线程读取作出保证。
+
+`034_daily` 独立壳复现首次访问来自图外的例外。首次写入时 owner 为 0，两个子视图各自通过直接 getter、投影 Binding 首次读到 41。写入 42 和 43 后均停留在 41，3 项通过、2 项失败。已移除只记住首个 owner 的逻辑，复验待完成。
 
 ## 实现
 
 1. 默认启用 `dyn_mode=1`，`CC_OBS_DYN=0` 可回退到单纯失效。重定向限于反射确认的 SwiftUI 规则和 AttributeGraph 输入字段。DynamicBody 使用偏移 0 的 `_container`，TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild 分别使用偏移 0、4、0 的 `_view`，同时检查输入泛型。sheet 仅允许偏移 0 的 `_transform`，类型须为 `AttributeGraph.Attribute<(inout SwiftUI.SheetPreference.Key.Value) -> ()>`。未知布局回退到普通失效。每秒最多在刷新队列中清扫一次失效弱引用。间接属性创建于拥有视图的 subgraph 中，模拟器通过弱引用检查这两个属性是否在拥有者失效后一并消失。
 2. 写入线程仅在锁内摘取订阅。主队列请求 SwiftUI 的 onChange 回调，在回调内处理失效。无宿主或回调超时 150 ms 时由主队列接管。每批使用独立序号，旧超时不能抢走较新批次。订阅种类与完整弱属性分开存储，一批内多项依赖指向同一视图时仅切换一次间接引用。registrar 销毁时清除对应订阅，跨线程访问次数使用原子计数。
 3. 普通属性失效、自定义 DynamicBody 重定向分别计数。无可归属属性的图内读取按 registrar 和 key path 限流，3 秒内第 3 次触发时冷却 3 秒，期间保留订阅，后续写入可重新触发。一次性 task 和 onChange 操作没有视图属性时不应订阅。
-4. `CCLazyState<Value>` 保留可由应用内联构造的两个原始字段 `storage: Storage`、`location: AnyObject?`，不改枚举和访问器签名。候选实现将位置字段注册成 SwiftUI 的 `State<Void>`。只有在其大小及对齐与单个可选对象引用相同且能取到字段偏移时才注册。首次取值时将缓存关联到系统分配的状态位置，移除视图时随位置释放。写入仍走弱属性失效队列。手动 update 不向位置字段插入其他对象。编译开关 `-D CC_LEGACY_LAZY` 保留原栈地址版本，仅供回归定位。
+4. `CCLazyState<Value>` 保留可由应用内联构造的两个原始字段 `storage: Storage`、`location: AnyObject?`，不改枚举和访问器签名。位置字段注册成 SwiftUI 的 `State<Void>`。只有在其大小及对齐与单个可选对象引用相同且能取到字段偏移时才注册。首次取值时将缓存关联到系统分配的状态位置，移除视图时随位置释放。每个读者以缓存对象身份登记自身弱图属性，同一读者重复读取仅登记一次。由已存在的队列处理写入，缓存对象析构时清除订阅。图外读取无需重建窗口。手动 update 不向位置字段插入其他对象。编译开关 `-D CC_LEGACY_LAZY` 保留原栈地址版本，仅供回归定位。
 5. 根视图更新通过 `ModifiedContent<AnyView, …>` 的泛型属性保留系统修饰符，拒绝未知结构。已有的内容类型名称匹配条件仍需实机验证。模拟器状态诊断仅输出选定的类型名和状态名。UIKit 资源的非可失败构造器先查询同一静态目录，缺失时返回透明色或空图，正常路径沿用系统的具名构造器。后者依赖连续两次查询返回一致。
 
 ## 复验方法和判断标准
 
 - `CC_OBSTEST=01` 依次运行两组，`0` 是负对照，`1` 需要所有动态读者拿到最新值。检查 `obstest.txt` 中 `background` 的 x6、`offscreen` 的 x7、`body` 的 x8，以及 `state` 保持 s2、`leaf` 保持 v2 和 s7。offscreen 通过让 pump 报告不可用来模拟无宿主路径，不会隐藏或改动前台应用窗口。检查 pump 和 direct 均大于零、至少 4 个销毁记录、无存活的孤立间接属性，逐步检查不得有过期值。
-- `CC_SELFTEST=lazy,obs,obsnav,obssheet` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点首次读取所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。查看 `selftest_obsnav.txt` 的导航目标两次写入。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。查看 `selftest_obssheet.txt` 是否实际展示了 sheet 及读值变化。若同时设置 `CC_OBSTEST=1s`，加上 `CC_OBS_AFTER=39` 并设置 wait 95，避免与冷启动时 UIKit 的第一次转场重叠。
+- `CC_SELFTEST=lazy,lazyread,obs,obsnav,obssheet` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点首次读取所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。查看 `selftest_obsnav.txt` 和 `selftest_obssheet.txt` 的呈现结果、两次写入及对应 UILabel 的实际文字。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。查看 `selftest_lazyread.txt` 中两个子视图能否在首次图外写入后同步得到 41、42、43。若同时设置 `CC_OBSTEST=1s`，加上 `CC_OBS_AFTER=49` 并设置 wait 105，避免与冷启动时 UIKit 的第一次转场重叠。
 - `CC_OBSTEST=1s` 在常规测试后运行 20 秒流式测试，建议 wait 60。后台串行队列按 30 Hz 产生 600 份文本。最后一帧必须与完整文本一致，存在实际动画插值、内容高度增长、无整窗重建、滚动位置贴底。记录 200 ms 采样到的最大偏差，允许布局和滚动修正之间一行的偏差，最终偏差须小于 3 pt。每次写入都渲染不属于要求，允许按帧合并。
 
 ## 前期证据和失败记录

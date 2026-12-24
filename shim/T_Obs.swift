@@ -150,10 +150,21 @@ func ccReadSteps(_ steps: [(Double, () -> Void)], index: Int = 0) {
     }
 }
 
+// Lookalike names and offsets must not be accepted as graph inputs.
+private enum CCReadLookalike {
+    struct Attribute<Value> { var raw: UInt32 }
+    struct DynamicBody<Value> { var _container: Attribute<Value> }
+    struct Canvas<Value> { var value: Value }
+    struct CanvasDisplayList<Value> { var id: UInt32; var _view: Attribute<Canvas<Value>> }
+}
+
 @available(iOS 17.0, *)
 @MainActor @_cdecl("cc_selftest_obs")
 public func cc_selftest_obs() {
     let log = CCRoundLog("obs"), suite = CCReadSuite()
+    let unknown: [Any.Type] = [CCReadLookalike.DynamicBody<Int>.self, CCReadLookalike.CanvasDisplayList<Int>.self]
+    let offsets = unknown.map { cc_dynbody_container_offset(unsafeBitCast($0, to: UnsafeRawPointer.self)) }
+    log.check(offsets == [-1, -1], "layout.reject", "no eligible fields", "\(offsets)")
     let throttle = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_throttle")
         .map { unsafeBitCast($0, to: (@convention(c) () -> Int32).self)() } ?? 0
     log.check(throttle == 1, "cooldown", "temporary, isolated", "ok=\(throttle)")

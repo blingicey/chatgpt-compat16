@@ -56,6 +56,11 @@ def verify(folder, env):
         report, smoke = read("objc_gap.txt"), read("objc_smoke.txt")
         if "STRONG-MISSING=0" not in report or "PASS " not in smoke or re.search(r"FAIL |EXCEPTION", smoke):
             errors.append("runtime class or smoke check incomplete")
+        verify_log = read("objc_verify.txt")
+        if not re.search(r"unreviewed gaps=0\b", verify_log) or not re.search(r"inventory or ABI errors=0\b", verify_log):
+            errors.append("unreviewed Objective-C selector or ABI inventory failure")
+        if env.get("CC_OBJC_PROTOCOLS") == "1" and not read("objc_unmatched.txt"):
+            errors.append("missing Objective-C protocol classification")
     if env.get("CC_GLYPH") == "1":
         if "system-render-equal=1 samples=24" not in read("glyph.txt") or not (folder/"glyphs.png").is_file():
             errors.append("missing glyph comparison or system rendering changed")

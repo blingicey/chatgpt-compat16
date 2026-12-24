@@ -167,12 +167,17 @@ private final class CCLateProbe: ObservableObject {
     var write: ((Int) -> Void)?
     var direct = -1
     var projected = -1
+    var entries: Int32?
 }
 
 private struct CCLateDirect: View {
     let probe: CCLateProbe
     let read: () -> Int
     var body: some View {
+        if probe.entries == nil {
+            probe.entries = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_lazy_entries")
+                .map { unsafeBitCast($0, to: (@convention(c) () -> Int32).self)() }
+        }
         let value = read()
         probe.direct = value
         return Text(verbatim: "direct \(value)")
@@ -224,6 +229,8 @@ public func cc_selftest_lazyread() {
         }),
         (0.7, {
             check("initial", 41)
+            log.check(probe.entries == 1, "dedup", "128 reads, 1 entry, 0 after release",
+                      "entries=\(probe.entries ?? -3)")
             probe.write?(42)
         }),
         (0.7, {

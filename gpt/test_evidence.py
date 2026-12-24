@@ -5,9 +5,22 @@ from contextlib import redirect_stdout
 
 from tools.abi_context import report
 from tools.sim_evidence import evidence
+from tools.survey_report import verify_totals
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_survey_counts(self):
+        summary = []
+        rows = ["S2\tMAIN\t1\tNULLRESULT\tdemo\tstage=resolve"]
+        for index in range(6):
+            results = "2\t1\t1" if index == 2 else "1\t1\t0"
+            for key, image in ((index, "MAIN"), ("total", "*")):
+                summary.append(f"{key}\tS{index}\t{image}\t{results}\t0\t0\t0\t0\t17")
+        self.assertEqual(verify_totals(summary, rows), [])
+        self.assertTrue(verify_totals(summary, []))
+        self.assertTrue(verify_totals(summary[:-1], rows))
+        self.assertTrue(verify_totals(summary[1:], rows))
+
     def test_omit_payload(self):
         rows = [
             "unrelated trace\n", "[GPTCompat16][vd] details\n",

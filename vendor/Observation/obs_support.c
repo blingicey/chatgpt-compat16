@@ -585,6 +585,27 @@ const void *_cc_obs_test_rule(void) {
     return info.type ? *(const void *const *)info.type : NULL;
 }
 
+// Exercise duplicate reads against a real current graph attribute, but
+// isolate the count from any unrelated writes to other models on screen.
+static int test_lazy_entries(uintptr_t ctx) {
+    int count = 0;
+    os_unfair_lock_lock(&reg_lock);
+    for (struct ent *e = buckets[bidx(ctx)]; e; e = e->next) {
+        if (e->ctx == ctx) count++;
+    }
+    os_unfair_lock_unlock(&reg_lock);
+    return count;
+}
+int _cc_obs_test_lazy_entries(void) {
+    if (!pthread_main_np() || !sim() || !ag_resolve() || AG_NIL(cc_current(NULL))) return -1;
+    static char test_context;
+    uintptr_t ctx = (uintptr_t)&test_context;
+    for (int i = 0; i < 128; i++) _cc_obs_lazy_event(ctx, 0);
+    int count = test_lazy_entries(ctx);
+    _cc_obs_lazy_event(ctx, 2);
+    return test_lazy_entries(ctx) == 0 ? count : -2;
+}
+
 int _cc_obs_test_throttle(void) {
     if (!pthread_main_np() || !sim()) return 0;
     struct throttle temp[LOOPN] = {0};

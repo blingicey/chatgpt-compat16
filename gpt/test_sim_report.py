@@ -5,6 +5,20 @@ from tools.sim_report import verify
 
 
 class TestSimReport(TestCase):
+    def test_inventory_must_be_reviewed(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"screen.png").touch()
+            (p/"objc_gap.txt").write_text("STRONG-MISSING=0\n")
+            (p/"objc_smoke.txt").write_text("PASS image.range\n")
+            env = {"CC_OBJC_INV": "1"}
+            self.assertTrue(verify(p, env)[1])
+            (p/"objc_verify.txt").write_text("unreviewed gaps=0\ninventory or ABI errors=0\n")
+            self.assertEqual(verify(p, env)[1], [])
+            (p/"objc_verify.txt").write_text("unreviewed gaps=1\ninventory or ABI errors=0\n")
+            self.assertTrue(verify(p, env)[1])
+
     def test_requires_process_and_checks(self):
         with TemporaryDirectory() as path:
             p = Path(path)
