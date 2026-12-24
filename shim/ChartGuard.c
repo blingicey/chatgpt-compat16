@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <TargetConditionals.h>
 #include <dispatch/dispatch.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <mach/mach.h>
@@ -103,8 +104,8 @@ static void guard_one(int k, const int32_t *cd, const int32_t *desc) {
     gptc_log("chart guard: %s %s", kViews[k].name, ok ? "replaced by placeholder" : "COULD NOT be replaced (table not writable)");
 }
 
-static void guard_all(void) {
-    if (!prepare()) return;
+static int guard_all(void) {
+    if (!prepare()) return 0;
     const struct mach_header_64 *mh = NULL;
     for (uint32_t i = 0, n = _dyld_image_count(); i < n && !mh; i++) {
         const char *name = _dyld_get_image_name(i), *suffix = "/ChatGPT.framework/ChatGPT";
@@ -113,7 +114,7 @@ static void guard_all(void) {
     }
     unsigned long size = 0;
     const int32_t *recs = mh ? (const int32_t *)getsectiondata(mh, "__TEXT", "__swift5_proto", &size) : NULL;
-    if (!recs) { gptc_log("chart guard: ChatGPT.framework conformance list not found"); return; }
+    if (!recs) { gptc_log("chart guard: ChatGPT.framework conformance list not found"); return 0; }
     int found = 0;
     for (unsigned long i = 0; i < size / 4 && found < kViewCount; i++) {
         const int32_t *cd = rel(&recs[i]);
@@ -133,12 +134,27 @@ static void guard_all(void) {
     }
     int done = 0; for (int k = 0; k < kViewCount; k++) done += gState[k].done;
     gptc_log("chart guard: %d of %d chart views replaced", done, kViewCount);
+    return done;
 }
 
-// The app's own initializers have not run yet when this library is loaded, so wait for the first turn of the
-// main queue. A chart cannot be on screen before a conversation has been loaded, which is later still.
+// Runs until every view is replaced; later calls do nothing.
+static void guard_once(void) {
+    static int complete;
+    if (!complete) complete = guard_all() == kViewCount;
+}
+static void on_launch(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info) {
+    guard_once();
+}
+
+// The app's own initializers have not run yet when this library is loaded, so the work cannot be done here.
+// Two chances, both on the main thread after every image is loaded. The launch notification is posted before the
+// first scene connects, so no view of the app has been built yet. The main-queue block only runs after UIKit's
+// launch work (measured: about two seconds later) and is kept as the second attempt.
 __attribute__((constructor)) static void cc_chart_guard(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ guard_all(); });
+    CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), NULL, on_launch,
+                                    CFSTR("UIApplicationDidFinishLaunchingNotification"), NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+    dispatch_async(dispatch_get_main_queue(), ^{ guard_once(); });
 }
 
 #if TARGET_OS_SIMULATOR
