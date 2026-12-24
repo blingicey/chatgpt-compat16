@@ -194,28 +194,31 @@ public struct CCLazyState<Value>: DynamicProperty {
 // SwiftUI, as State<Void>, whose zero-size value means _location alone
 // occupies one pointer on iOS 16. State owns its lifetime per view field.
 import ObjectiveC
-private let ccCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
-    .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self) }
-private let ccInvalWeakFn: (@convention(c) (UInt64) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_invalidate_weak")
-    .map { unsafeBitCast($0, to: (@convention(c) (UInt64) -> Void).self) }
+private let ccLazyEvent: (@convention(c) (UInt, Int32) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_lazy_event")
+    .map { unsafeBitCast($0, to: (@convention(c) (UInt, Int32) -> Void).self) }
+private enum CCLazyEvent: Int32 { case read = 0, write = 1, release = 2 }
 
 private var ccLazyBoxKey: UInt8 = 0
 private final class CCLazyStateBox<Value> {
     private let lock = NSLock()
     private var storage: Value
-    let owner: UInt64
-    init(_ value: Value) {
-        storage = value
-        owner = ccCurWeakFn?() ?? 0
+    init(_ value: Value) { storage = value }
+    deinit { send(.release) }
+    private func send(_ event: CCLazyEvent) {
+        ccLazyEvent?(UInt(bitPattern: ObjectIdentifier(self)), event.rawValue)
     }
     var value: Value {
-        get { lock.lock(); defer { lock.unlock() }; return storage }
+        get {
+            send(.read)
+            lock.lock(); defer { lock.unlock() }
+            return storage
+        }
         set {
             lock.lock()
             let previous = storage
             storage = newValue
             lock.unlock()
-            withExtendedLifetime(previous) { ccInvalWeakFn?(owner) }
+            withExtendedLifetime(previous) { send(.write) }
         }
     }
 }

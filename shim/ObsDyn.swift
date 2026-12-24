@@ -52,7 +52,7 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     let representable = outer == "SwiftUI.PlatformViewChild"
     let timeline = (outer == "(extension in SwiftUI):SwiftUI.TimelineView" || outer == "SwiftUI.TimelineView")
         && name.hasSuffix(".UpdateFilter")
-    let sheet = ccIsSim && swiftUI && outer.hasSuffix(".HostPreferencesTransform")
+    let sheet = swiftUI && outer.hasSuffix(".HostPreferencesTransform")
         && name.hasSuffix("<SwiftUI.SheetPreference.Key>")
     if !(t is AnyClass) && (dynamic || canvas || representable || timeline || sheet) {
         let n = ccFieldCount(t)
@@ -64,7 +64,10 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
             if ccIsSim { desc.append("\(fname)@\(o):\(input.prefix(90))") }
             guard input.hasPrefix("AttributeGraph.Attribute<"), o >= 0, o % 4 == 0 else { continue }
             if dynamic && fname == "_container" && o == 0 { off = o }
-            if sheet && fname == "_transform" && input.contains("->") { off = o }
+            // Sheet content uses the preference transform as its input.
+            // No other host preference or arbitrary closure is eligible.
+            if sheet && fname == "_transform" && o == 0 &&
+                input == "AttributeGraph.Attribute<(inout SwiftUI.SheetPreference.Key.Value) -> ()>" { off = o }
             // The three other iOS 16 rules check for a changed input
             // before re-evaluating their user-provided closures. Confirm
             // the field's generic type. Never redirect a graph output or

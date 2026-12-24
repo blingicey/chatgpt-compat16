@@ -135,8 +135,6 @@ void cc_selftest_objc(void) {
         UIView *probe = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)] autorelease];
         [window.rootViewController.view addSubview:probe];
         check(@"traits.change", cc_traits_smoke(probe) == 1);
-        // Let UIKit finish the initial appearance before hiding this test-only window.
-        dispatch_async(dispatch_get_main_queue(), ^{ window.hidden = YES; });
         NSHashTable *released = [NSHashTable weakObjectsHashTable];
         __block unsigned orphanTicks = 0;
         @autoreleasepool {
@@ -165,6 +163,9 @@ void cc_selftest_objc(void) {
         link.requiresContinuousUpdates = YES;
         link.enabled = YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            // UIKit may need more than one run-loop turn to finish appearance.
+            // Retain this test-only window until the frame checks have settled.
+            window.hidden = YES;
             check(@"link.clock", !bad && ticks == 2);
             check(@"link.disabled", !link.enabled);
             check(@"link.orphan", orphanTicks == 0);

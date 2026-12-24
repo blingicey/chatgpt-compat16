@@ -2,9 +2,25 @@
 
 目标是在 iOS 16 的 SwiftUI 中把每次 Observable 变更投递给读取该属性的视图，并保留该视图的局部状态。模拟器结果不能证明 16.6.1 真机的私有 AttributeGraph 接口与 16.4 一致。
 
+## 应用内回归
+
+`031_obscases` 在 16.4 模拟器中通过。运行时未登录。62 项检查由 LazyState 20 项、常规读点 35 项、导航 3 项和 sheet 4 项组成。以下规则来自首次读取时的实际图属性，后续读取可能发生在其他规则内。
+
+| 读取位置 | 首次所属规则 | 结果 |
+|---|---|---|
+| ForEach、LazyVStack、List 的行闭包 | DynamicContainerInfo、RootGeometry、ListCoordinator | 两轮均显示 1、2 |
+| GeometryReader、修饰器、按钮标签 | GeometryReader.Child、DynamicBody、StaticBody | 两轮均显示 1、2 |
+| TimelineView、同步 Canvas、UIViewRepresentable.updateUIView | TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild | 两轮均显示 1、2 |
+| task、onChange | 无图属性 | 单独改模型不触发，改变触发值后读到 1 |
+| 导航目标、sheet 内容 | DynamicBody、HostPreferencesTransform<SheetPreference.Key> | 导航读到 0、4、5。sheet 实际展示，读到 0、3、4 |
+
+基础模式未出现过期值，9 次 pump、1 次直接处理。窗口关闭后检查了 5 组间接属性，无孤立对象，ROOT 读取 0 次。后台写入、禁用 pump、body 内写入各自取得 x6、x7、x8，最终局部状态保留 s2、s7。20 秒流式测试 2,400/2,400 字节、449 次读值变更、1,266 次动画插值、内容高度增加 1,059 pt，最大和最终贴底偏差均为 0，整窗重建与 ROOT 读取均为 0。
+
+`031` 判断依据是闭包实际读值，尚未检查保留在导航或 sheet 中的标签内容。`032_compile` 的模拟器构建已包含标签挂载和内容检查，另有 `lazyread` 检查首次访问来自图外事件的状态在两个子视图中的更新。这些额外检查仍需运行。未对异步 Canvas 的渲染线程读取作出保证。
+
 ## 实现
 
-1. 默认启用 `dyn_mode=1`，`CC_OBS_DYN=0` 可回退到单纯失效。重定向限于反射确认的 SwiftUI 规则和 AttributeGraph 输入字段。DynamicBody 使用偏移 0 的 `_container`，TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild 分别使用偏移 0、4、0 的 `_view`，同时检查输入泛型。未知布局回退到普通失效。每秒最多在刷新队列中清扫一次失效弱引用。间接属性创建于拥有视图的 subgraph 中，模拟器通过弱引用检查这两个属性是否在拥有者失效后一并消失。
+1. 默认启用 `dyn_mode=1`，`CC_OBS_DYN=0` 可回退到单纯失效。重定向限于反射确认的 SwiftUI 规则和 AttributeGraph 输入字段。DynamicBody 使用偏移 0 的 `_container`，TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild 分别使用偏移 0、4、0 的 `_view`，同时检查输入泛型。sheet 仅允许偏移 0 的 `_transform`，类型须为 `AttributeGraph.Attribute<(inout SwiftUI.SheetPreference.Key.Value) -> ()>`。未知布局回退到普通失效。每秒最多在刷新队列中清扫一次失效弱引用。间接属性创建于拥有视图的 subgraph 中，模拟器通过弱引用检查这两个属性是否在拥有者失效后一并消失。
 2. 写入线程仅在锁内摘取订阅。主队列请求 SwiftUI 的 onChange 回调，在回调内处理失效。无宿主或回调超时 150 ms 时由主队列接管。每批使用独立序号，旧超时不能抢走较新批次。订阅种类与完整弱属性分开存储，一批内多项依赖指向同一视图时仅切换一次间接引用。registrar 销毁时清除对应订阅，跨线程访问次数使用原子计数。
 3. 普通属性失效、自定义 DynamicBody 重定向分别计数。无可归属属性的图内读取按 registrar 和 key path 限流，3 秒内第 3 次触发时冷却 3 秒，期间保留订阅，后续写入可重新触发。一次性 task 和 onChange 操作没有视图属性时不应订阅。
 4. `CCLazyState<Value>` 保留可由应用内联构造的两个原始字段 `storage: Storage`、`location: AnyObject?`，不改枚举和访问器签名。候选实现将位置字段注册成 SwiftUI 的 `State<Void>`。只有在其大小及对齐与单个可选对象引用相同且能取到字段偏移时才注册。首次取值时将缓存关联到系统分配的状态位置，移除视图时随位置释放。写入仍走弱属性失效队列。手动 update 不向位置字段插入其他对象。编译开关 `-D CC_LEGACY_LAZY` 保留原栈地址版本，仅供回归定位。
@@ -16,7 +32,7 @@
 - `CC_SELFTEST=lazy,obs,obsnav,obssheet` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点首次读取所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。查看 `selftest_obsnav.txt` 的导航目标两次写入。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。查看 `selftest_obssheet.txt` 是否实际展示了 sheet 及读值变化。若同时设置 `CC_OBSTEST=1s`，加上 `CC_OBS_AFTER=39` 并设置 wait 95，避免与冷启动时 UIKit 的第一次转场重叠。
 - `CC_OBSTEST=1s` 在常规测试后运行 20 秒流式测试，建议 wait 60。后台串行队列按 30 Hz 产生 600 份文本。最后一帧必须与完整文本一致，存在实际动画插值、内容高度增长、无整窗重建、滚动位置贴底。记录 200 ms 采样到的最大偏差，允许布局和滚动修正之间一行的偏差，最终偏差须小于 3 pt。每次写入都渲染不属于要求，允许按帧合并。
 
-## 证据
+## 前期证据和失败记录
 
 - 交接记录 `obstest_result_run51546258204.txt` 证明旧实验中直接失效可刷新 StaticBody，动态视图需要间接容器。它未验证本轮刷新队列。
 - `000_build` 是交接树的设备库构建。 `005_simcompile` 已导出 9 个 LazyState 目标符号和 `_cc_selftest_obs`、`_cc_selftest_lazy`。该次只编译，未启动应用。

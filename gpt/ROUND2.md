@@ -126,3 +126,17 @@ MAIN/962 的 Specification 同样指向 +0x8cafa，与 S4/MAIN/322 完全相同�
 S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14 项含 ButtonBorderShape 的 S4 NULLRESULT 中，最小实例 114891 和 114892 分别为 _ShapeView<ButtonBorderShape, Material> 与 _ShapeView<ButtonBorderShape, Color>。原实现直接导出 Mc 并填充 WP，未加入系统一致性目录。故即使程序按导入地址调用表可行，按 Shape 约束查表的运行时仍可能失败。另有 4 个含 FloatingButtonStyle 的上层名称独立依赖 Glass 或 _TaskValueModifier2，修复 Shape 不能消除后者。
 
 新增仅模拟器、显式 CC_BORDER_REGISTER=1 的验证。先完成原有布局比较和槽位填充，再核对静态描述符的协议、类型、见证地址与非空槽。发现已有系统一致性时保留原状。只有上述条件和相对地址宽度均满足，才请求注册这一条静态记录，并要求再次查询返回同一张 WP。border 通过动态 Shape 转换、路径边界与中心点、单独测试窗口的红色中心像素验证。注册会影响当前进程对该类型的一致性查询，不能证明其他继承协议的所有用途都正确。设备版本未开启。
+
+### 异步相关名称的只读跟踪
+
+027 的 104 个 S4 NULLRESULT 分布为 MAIN 1、ChatGPT 71、LinkKit 32。ChatGPT 内有 49 项名称含 Chart，14 项含 ButtonBorderShape，剩余 8 项包括 3 个 Objective-C 协议引用、2 个短字节串、1 个视图后缀和以下 2 个相邻记录。
+
+| 查询 | 类型记录 | 名称及长度 | 结果 |
+| --- | --- | --- | --- |
+| S4/ChatGPT/115627 | +0x9fb0618 | +0xaf05862，25 | AsyncAlgorithms.Disconnected 泛型参数含从 Result<Void, Error> 到 Void 的回调，类型查找返回空 |
+| S4/ChatGPT/115628 | +0x9fb0620 | +0xaf05882，31 | 相同前缀再结合协议存在类型组成元组，类型查找返回空 |
+| S5/ChatGPT/41243 | Queue.AsyncSerialQueue.QueueTask 描述符 +0xb51795c | operation 字段，yyYaKYAc | 3 个字段仅此项未能解析 |
+
+前两项是调查器在只读常量区匹配的 V2 记录，长度为正，名称位于类型引用区，符号长度与记录一致。这两处名称有共同结构，不能按长度直接排除。未记录缺失导入或信号。调查没有调用回调，不能证明提交或取消路径必然触发。S5 只尝试按类型上下文解析字段名称。QueueTask 的非泛型类型查询没有被列为失败，不能由此推断操作闭包本身不可执行。
+
+runtime2.s 已将强导入 swift_getExtendedFunctionTypeMetadata 降级到旧版接口，省略额外类型标记。该路径与 S5 直接从编码字符串取类型的入口不同，后者不会自动受益。未通过删减闭包标记或代换另一种元数据来掩盖空结果。自测 async 验证的任务组和迭代器不直接构造这两种业务类型，实际使用风险仍需调用点或相应操作的运行证据。

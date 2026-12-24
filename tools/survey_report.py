@@ -6,6 +6,41 @@ import re
 import sys
 
 
+
+def verify_totals(summary, rows):
+    phases, units, failures = {}, defaultdict(Counter), Counter()
+    invalid = []
+    for line in summary:
+        p = line.split('\t')
+        if p[0] != 'total' and not p[0].isdigit():
+            continue
+        if len(p) != 11 or not all(v.isdigit() for v in p[3:]):
+            invalid.append("invalid totals row")
+            continue
+        key = p[1]
+        v = list(map(int, p[3:10]))
+        if v[0] != sum(v[1:]) or v[-1]:
+            invalid.append(f"{key} incomplete or inconsistent count")
+        if p[0] == "total":
+            phases[key] = v
+        else:
+            units[key].update(dict(enumerate(v)))
+    for line in rows:
+        fields = line.split('\t', 5)
+        if len(fields) != 6:
+            invalid.append("malformed survey detail")
+        elif fields[3] != 'OK' and not fields[3].startswith("SKIP"):
+            failures[fields[0]] += 1
+    if set(phases) != {f"S{n}" for n in range(6)}:
+        invalid.append("missing phase total")
+    for key, totals in phases.items():
+        if any(units[key][i] != v for i, v in enumerate(totals)):
+            invalid.append(f"{key} totals do not match units")
+        if failures[key] != totals[2]:
+            invalid.append(f"{key} failure count does not match details")
+    return sorted(set(invalid))
+
+
 def report(result, originals=None):
     root = Path(result)
     def lines(name):
@@ -42,7 +77,8 @@ def report(result, originals=None):
     print('\n' + '\n'.join(s for s in summary if s.startswith(('S3 ', 'S5 ', 'failed S2 '))))
     counts, symbols, kinds = Counter(), Counter(), Counter()
     examples = defaultdict(list)
-    for line in lines('survey.tsv'):
+    details = lines('survey.tsv')
+    for line in details:
         row = line.split('\t', 5)
         if len(row) != 6:
             kinds['malformed'] += 1
@@ -81,6 +117,14 @@ def report(result, originals=None):
     print('\nOne row can name several imports. A nearby NULL slot is a candidate, not proof of causation. '
           'Weak linkage alone does not demonstrate a runtime guard. The survey does not exercise UI, '
           'key paths or arbitrary generic arguments.')
+
+
+    if any(s.startswith("DONE ") for s in lines("survey_status.txt")):
+        issues = verify_totals(summary, details)
+        if issues:
+            print("\nCoverage validation failed. " + ", ".join(issues))
+            raise SystemExit(1)
+        print("\nAll phase totals agree with their units and recorded failures.")
 
 
 if __name__ == '__main__':

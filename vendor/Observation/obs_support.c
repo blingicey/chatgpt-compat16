@@ -518,6 +518,26 @@ void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
     if (hit) enqueue(hit);
 }
 
+// A LazyState location can be shared by several child bodies. The Swift
+// box itself provides a unique context for its lifetime. Register exactly
+// the current weak graph owner when read. A button action or a binding
+// write outside a graph must never fall back to a whole-window rebuild.
+void _cc_obs_lazy_event(uintptr_t box, int event) {
+    if (!box) return;
+    switch (event) {
+    case 0: // read
+        if (pthread_main_np() && !lazy_token && !root_read && ag_resolve())
+            _cc_obs_access(box, 0);
+        break;
+    case 1: // write
+        if (nentries) _cc_obs_mutated(box, 0);
+        break;
+    case 2: // deinit
+        _cc_obs_forget(box);
+        break;
+    }
+}
+
 void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
     *acc = stat_access; *inv = stat_inval; *live = nentries;
 }
