@@ -11,6 +11,9 @@ public func g16ButtonBorder() -> ButtonBorderShape { .automatic }
 // by the client. No alias of the SDK type, accessor or value witnesses.
 public struct G16BorderRenderer: Shape {
     private let original: ButtonBorderShape
+    // The module also declares Shape.layoutDirectionBehavior with our own CC type (Animation17.swift), so a
+    // conforming type must spell the iOS 17 requirement itself (same as Tabs18.swift).
+    @available(iOS 17.0, *) public nonisolated var layoutDirectionBehavior: SwiftUI.LayoutDirectionBehavior { .fixed }
     public nonisolated func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: min(8, max(0, min(rect.width, rect.height) / 2)),
                          style: .continuous).path(in: rect)
