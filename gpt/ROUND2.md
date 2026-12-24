@@ -191,3 +191,16 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 前两项是调查器在只读常量区匹配的 V2 记录，长度为正，名称位于类型引用区，符号长度与记录一致。这两处名称有共同结构，不能按长度直接排除。035_types、051_resolve 和 056_survey 都再次出现全部三项，未记录缺失导入或信号。调查没有调用回调，不能证明提交或取消路径必然触发。S5 只尝试按类型上下文解析字段名称。QueueTask 的非泛型类型查询没有被列为失败，不能由此推断操作闭包本身不可执行。
 
 runtime2.s 已将强导入 swift_getExtendedFunctionTypeMetadata 降级到旧版接口，省略额外类型标记。该路径与 S5 直接从编码字符串取类型的入口不同，后者不会自动受益。未通过删减闭包标记或代换另一种元数据来掩盖空结果。自测 async 验证的任务组和迭代器不直接构造这两种业务类型，实际使用风险仍需调用点或相应操作的运行证据。
+
+## 联合回归复现
+
+通过 `sim.yml` 复现时，为每轮选择不同的 tag，关闭自动点按，设置 `taps=none`。以下各行是单独一次运行的 extra。第一行是 068_combined 的应用内组件测试，wait 为 260、dump_at 为 251。第二行是 070_hostgate 的独立宿主，wait 为 100、dump_at 为 91。宿主不需要原应用资源。
+
+```text
+CC_SELFTEST=lazy,lazyread,obs,obsnav,obssheet,tabrows,targets,tabs,async,backfill,abi,scroll,objc,modifiers,toolbar,witness,objclife,composer,daily,border CC_SAFETY_TEST=1 CC_QUICK=1
+CC_TEST_HOST=1 CC_SELFTEST=rotation,webstore,objclife CC_SAFETY_TEST=1 CC_OBJC_INV=1 CC_OBJC_INV_AT=5 CC_OBSTEST=1s CC_OBS_AFTER=38
+```
+
+应用内 20 组用例预期 226 项，另加安全检查 24 项。独立宿主的轮转、存储、生命周期与安全检查预期分别为 1、8、8 和 24 项，另查 Objective-C 清单、状态刷新和完整流式输出。两轮的结果文件是 `checks.txt` 和 `fixture_checks.txt`。用例数须与指定测试清单对照。通用脚本核实每组报告的通过数与逐条记录一致、成功完成且没有失败，不在脚本中重复硬编码每个组件的预期项数。
+
+069_checks 的单元测试覆盖逐条记录缺失、计数不符、显式失败、重复和格式不全的完成标记、旧日志中的未审阅消息、场景启动不全及进程退出。自该次起，独立宿主也使用 `tools/sim_report.py`，按自己的场景和进程名称检查。此前轮次仍须回看逐项结果。

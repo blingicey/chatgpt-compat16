@@ -54,10 +54,14 @@ def verify(folder, env, *, fixture=False):
     for key, marker in {"1": "mode=1 done PASS", "0": "mode=0 done control", "s": "PASS stream"}.items():
         if key not in modes:
             continue
-        if marker not in obs:
+        label = "stream" if key == "s" else f"mode={key} done"
+        failed = "FAIL stream" if key == "s" else label + " FAIL"
+        if any(line.startswith(failed) for line in obs.splitlines()):
+            errors.append("observation " + label + " reported failure")
+        elif not any(line.startswith(marker) for line in obs.splitlines()):
             errors.append("missing " + marker)
         else:
-            summary.append(marker)
+            summary.append("observation " + label if fixture or key == "s" else marker)
     if env.get("CC_CRAWL") == "1":
         log = read("crawl.log")
         screens = re.findall(r"(?m)^\d+\t[0-9a-f]+\tscreen\t(\d+)\t", log)

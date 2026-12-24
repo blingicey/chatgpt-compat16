@@ -228,10 +228,10 @@ enum CCTDriver {
     static let setMode: (@convention(c) (Int32) -> Int32)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_set_dyn_mode")
         .map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Int32).self) }
 
-    static func start(mode: Int32) {
+    static func start(mode: Int32, completion: @escaping () -> Void) {
         let tag = "m\(mode)"
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
-            CCTLog.emit("mode=\(mode): no window scene"); return
+            CCTLog.emit("mode=\(mode): no window scene"); completion(); return
         }
         let previousMode = setMode?(mode) ?? 1
         let before = ccObsTestStats()
@@ -280,24 +280,44 @@ enum CCTDriver {
                 CCTLog.setS[tag]?()
             }),
         ]
-        for (i, st) in steps.enumerated() {
-            let t = 0.65 + Double(i) * 0.5
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) { st.1() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.4) { snap(i, st.0) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.75) {
+        // Initial graph construction can occupy the main queue past multiple
+        // deadlines. Measure each mutation once, 400 ms after it ran. Keep
+        // subsequent steps, teardown and the next mode relative to that sample.
+        let began = DispatchTime.now().uptimeNanoseconds
+        func elapsed() -> UInt64 { (DispatchTime.now().uptimeNanoseconds - began) / 1_000_000 }
+        var samples: [UInt64] = []
+        func finish() {
             CCTLog.inBody = nil
             CCTLog.setS[tag] = nil
             CCObsPump.shared.testOffscreen = false
             w.isHidden = true; w.rootViewController = nil; w.windowScene = nil
             _ = setMode?(previousMode)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let delta = zip(ccObsTestStats(sweep: true), before).map { Int($0.0) - Int($0.1) }
+                let delivered = delta[0] > 0 && delta[1] > 0
+                let ok = stale.isEmpty && delivered && delta[2] >= 4 && delta[3] == 0
+                // The negative control must still deliver static updates.
+                let control = delivered && !stale.contains { $0.hasSuffix(".static") }
+                let verdict = mode == 0 ? (control ? "control" : "FAIL") : (ok ? "PASS" : "FAIL")
+                CCTLog.emit("mode=\(mode) samples_ms=\(samples) total_ms=\(elapsed())")
+                CCTLog.emit("mode=\(mode) done \(verdict) pump=\(delta[0]) direct=\(delta[1]) checked=\(delta[2]) orphans=\(delta[3]) root=\(delta[4]) stale=\(stale)")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { completion() }
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7.55) {
-            let delta = zip(ccObsTestStats(sweep: true), before).map { Int($0.0) - Int($0.1) }
-            let ok = stale.isEmpty && delta[0] > 0 && delta[1] > 0 && delta[2] >= 4 && delta[3] == 0
-            let verdict = mode == 0 ? "control" : (ok ? "PASS" : "FAIL")
-            CCTLog.emit("mode=\(mode) done \(verdict) pump=\(delta[0]) direct=\(delta[1]) checked=\(delta[2]) orphans=\(delta[3]) root=\(delta[4]) stale=\(stale)")
+        func run(_ index: Int) {
+            let step = steps[index]
+            step.1()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                samples.append(elapsed())
+                snap(index, step.0)
+                if index + 1 < steps.count {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { run(index + 1) }
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { finish() }
+                }
+            }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { run(0) }
     }
 }
 #endif
@@ -313,11 +333,14 @@ public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
     let after = getenv("CC_OBS_AFTER").map { min(120, max(0, Int(atoi($0)))) } ?? 0
     let start = DispatchTime.now() + Double(after)
     CCTLog.emit("start modes=\(modes) after=\(after)")
-    for (i, mode) in modes.enumerated() {
-        DispatchQueue.main.asyncAfter(deadline: start + Double(i) * 8.0) { CCTDriver.start(mode: mode) }
+    let stream = String(cString: spec).contains("s")
+    func runMode(_ index: Int) {
+        if index < modes.count {
+            CCTDriver.start(mode: modes[index]) { runMode(index + 1) }
+        } else if stream {
+            CCObsStream.start()
+        }
     }
-    if String(cString: spec).contains("s") {
-        DispatchQueue.main.asyncAfter(deadline: start + Double(modes.count) * 8.0) { CCObsStream.start() }
-    }
+    DispatchQueue.main.asyncAfter(deadline: start) { runMode(0) }
     #endif
 }
