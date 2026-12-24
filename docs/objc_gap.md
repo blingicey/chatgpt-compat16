@@ -1,5 +1,15 @@
 # iOS 16 Objective-C compatibility
 
+## Latest integrated checks
+
+The iOS 16.4 application workflow `049_integrated` passed. The standard Objective-C test passed 35/35, the ownership test 8/8, the composer 22/22 and the combined conversation fixture 16/16. The latter two run in independent windows in the application process. They do not exercise the signed-in conversation controller.
+
+* The ownership test measured seven native display frames, three primary callbacks and two callbacks added during the first frame. It disabled the replacement link at native frame three. The queue delay was 0.004 seconds, the first and last callbacks arrived at 0.015 and 0.082 seconds, and the check completed in 0.214 seconds. No callbacks arrived from the 96 released links or the link whose view had disappeared.
+* The inventory checked 969/969 pairs and 31/31 classes. All 13 strong replacement classes resolved. The 277 mandatory results were 248 replacements, nine system methods, one dynamic response and 19 reviewed exceptions. All 203 available replacement reference encodings matched. The remaining 45 lack direct reference encodings. There were no additional gaps or inventory errors.
+* The 18 weak classes were absent and nine of 11 later API pairs remained unavailable. The UI availability scan repeated the findings of `041_all` exactly. The protocol pass matched 274 of 624 unique names. The static analysis still leaves 210 directly referenced names without SDK or registered protocol declarations. The review below describes the uncertain receivers and version checks.
+* Metadata enumeration took 23.626 seconds in the background. The candidate phase finished at 39.594 seconds elapsed. The UI probes took 0.074 seconds on the main thread. Run the inventory separately from latency measurements and leave enough time for the final completion marker.
+* The application inventory found all three WebKit replacements. Their behavior was tested separately in the standalone host, including `050_conform`. The replacement stores are isolated in memory and **do not persist across process exits**. Removal explicitly returns an unsupported error. A new UUID requested off the main thread can return nil. See the WebKit section for caller risks.
+
 ## What is measured
 
 The deployment target of the input is iOS 18.0. The last device exception was an unrecognized `-[UITraitCollection imageDynamicRange]` during conversation view loading. The back-fill returns `UIImageDynamicRangeUnspecified` for ordinary iOS 16 trait collections. A runtime name alone does not fix a missing dyld binding. Each replacement class has a linkable `_OBJC_CLASS_$_` definition, and the smoke test compares the result of `dlsym` with the Objective-C runtime lookup.
