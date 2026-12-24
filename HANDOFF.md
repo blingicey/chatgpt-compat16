@@ -150,3 +150,20 @@
   - Map 的标注、路线、选择、位置跟随不支持；ASWebAuthenticationSession 的 HTTPS 回调不会自动结束。
 - **真机日志**：文件 App → 我的 iPhone → ChatGPT → `GPTCompat16.log`。先看：`chart guard: 4 of 4 chart views replaced`、`obs resolve …`、`obs stats …`（unmask_fail、root、drain_direct 是否增长）、`obs: no SwiftUI action took a refresh …`、`lazy window content N: host installed (k), content appeared m times`（m 跟着 k 增长 = 界面被重置过）、`metal: …`。
 - 自测约定：`cc_selftest_<name>()`，`CC_SELFTEST=a,b`；输出 `<tmp>/cc_out/selftest_<name>.txt`，行首 `PASS ` / `FAIL `，末行 `DONE <name> pass=N fail=M`。全量清单见上面 5 个 run 的输入。
+
+### 12/25 凌晨 s8 第二版（覆盖了云盘里的第一版）
+- 第二次审查（3 个读者看 `8be358e` 快照）没有崩溃级问题，但滚动有一批行为回退。清单在 `wt_gpt\.ci\handoff\lead_review2.md`（本地，不入库），协作方逐条修前/修后的云端记录在 `gpt/STATUS.md`。
+- s8 第二版 = wip/lead `73c5e85`（合入 wip/gpt `d3054e0`），真机库 = build run 51657930060。缺失导出 0；对 iOS 16.5 SDK 强符号缺失 0。模拟器 5 组回归全过：51657934552（22 组）/ 51657938702（21 组）/ 51657942812（6 组）/ 51657946810（7 组）/ 51657951248（直接启动）。
+- 与第一版（`80b2401`）相比，包里只有 `libGPTCompat16.dylib` 和 `libswiftObservation.dylib` 两个文件不同。第一版本地留底：`D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_s8_first_80b2401.ipa`、`dl_s8_first\`。
+- 这一版改了什么：
+  - **滚动定位只跟用户手势走**（`shim/Scroll.swift` 的 `CCPositionReader`）：初次布局和程序滚动都不回写绑定；只在用户拖动（含减速）期间位置变了才取样，取的是锚点处那一行（扣掉安全区/工具栏遮挡），不再一律取最上面一行。
+  - 回到同一个界面不再重放上次的定位；`defaultScrollAnchor` 回来时用当前位置，不再跳回初始锚点。
+  - 贴边保持：别的来源把列表滚离边缘后就放手，之后内容变高不再拉回。
+  - `scrollTargetLayout()` 的栈结构不再随监听器有无而变（第一次 `scrollTo(id:)` 不再重建整张列表）；行用自己的 ID 类型打标签；带 `Section` 或固定节头的栈原样交还；条件分支的 `ForEach` 沿用它自己的 ID key path。
+  - `viewAligned`：识别不出行的容器不做对齐；内容两端、比视口还大的行内部都可以停。
+  - 可见行回调按探针真正所属的 UIScrollView 过滤，嵌套滚动不串台。
+  - **Map**（`shim/G_MapView.swift`）：iOS 17 写法的 Map 现在真的画出地图（原来 body 是空的）。
+  - **图表防护**（`shim/ChartGuard.c`）：改到 `UIApplicationDidFinishLaunchingNotification` 就装，早于第一个界面。
+  - Observation：根重建的尾刷新在订阅释放或被另一次全窗重建覆盖后取消；后台线程新建 WebKit 存储被拒时只记一行日志。
+- 没做 / 没验证：R2-SCR-11（长列表上的开销优化，只做了一部分）、R2-SCR-13（没有原生对照）；真实的滚动条拖动、点状态栏回顶、VoiceOver、iOS 16.6.1 真机行为都没验过。条件分支 `ForEach` 的路径依赖 iOS 16 的 `ForEach` 内部字段名，读不到就走原来的通用路径并在日志记一行 `scroll stack layout unavailable, using original container`。
+- 真机日志多看两行：`[webstore] refused new off-main store`、`scroll stack layout unavailable, using original container`。
