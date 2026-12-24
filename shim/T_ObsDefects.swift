@@ -22,12 +22,16 @@ public func cc_selftest_trailing() {
     var changes: [UInt64] = []
     let watcher = box.$rebuild.dropFirst().sink { _ in
         changes.append((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+        // Submit the second burst after the first rebuild actually commits.
+        // Two independent timers can both run before a busy main queue flushes.
+        if changes.count == 1 {
+            DispatchQueue.main.async {
+                burst()
+                event(-2) // The other registrar still needs its trailing rebuild.
+            }
+        }
     }
     burst()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-        burst()
-        event(-2) // Remove one registrar. The other still needs the trailing rebuild.
-    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 4.6) {
         watcher.cancel()
         let immediate = changes.filter { $0 < 3000 }

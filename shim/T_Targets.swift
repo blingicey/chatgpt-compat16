@@ -101,6 +101,7 @@ public func cc_selftest_stackids() {
             let steps: [@MainActor () -> Void] = [
                 {
                     visible([0, 1, 2, 3], "first")
+                    ccBeginScrollTest(window, s)
                     s.setContentOffset(CGPoint(x: 0, y: 494 - s.adjustedContentInset.top), animated: false)
                 }, {
                     visible([10, 11, 12, 13], "second")
