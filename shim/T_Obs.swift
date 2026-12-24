@@ -99,17 +99,28 @@ private final class CCReadSuite: ObservableObject {
 private struct CCReadRoot: View {
     @ObservedObject var suite: CCReadSuite
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 1) {
-                ForEach(suite.rows, id: \.name) { row in
-                    CCReadCase(probe: row).frame(height: row.name == "list" ? 100 : 40)
-                }
-                CCObsPumpView()
+        VStack(spacing: 1) {
+            ForEach(suite.rows, id: \.name) { row in
+                CCReadCase(probe: row).frame(height: row.name == "list" ? 100 : 40)
             }
-            .task(id: suite.trigger) { _ = suite.task.read() }
-            .onChange(of: suite.trigger, perform: { _ in _ = suite.change.read() })
-            .navigationDestination(isPresented: $suite.navigate) { suite.nav.text() }
+            CCObsPumpView()
         }
+        .task(id: suite.trigger) { _ = suite.task.read() }
+        .onChange(of: suite.trigger, perform: { _ in _ = suite.change.read() })
+    }
+}
+
+// The simulator may block its main thread for multiple seconds on the
+// first layout. Queue only the next step so that overdue timers cannot
+// issue two writes and check both results before the first graph drain.
+// CCRoundLog's independent 7.7 s deadline still applies to every window.
+@MainActor
+private func ccReadSteps(_ steps: [(Double, () -> Void)], index: Int = 0) {
+    guard index < steps.count else { return }
+    let (delay, step) = steps[index]
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        step()
+        ccReadSteps(steps, index: index + 1)
     }
 }
 
@@ -122,17 +133,17 @@ public func cc_selftest_obs() {
     log.check(throttle == 1, "cooldown", "temporary, isolated", "ok=\(throttle)")
     let before = ccObsTestStats()
     guard log.host(CCReadRoot(suite: suite)) != nil else { return }
-    let steps: [(Double, () -> Void)] = [
-        (0.65, {
+    ccReadSteps([
+        (0.5, {
             suite.trigger = 1
         }),
-        (1.1, {
+        (0.5, {
             for row in suite.rows + [suite.task, suite.change] {
                 row.check(log, "initial", 0)
                 row.model.x = 1
             }
         }),
-        (1.7, {
+        (0.6, {
             for row in suite.rows {
                 row.check(log, "update", 1)
                 row.model.x = 2
@@ -142,29 +153,52 @@ public func cc_selftest_obs() {
             suite.task.check(log, "idle", 0)
             suite.change.check(log, "idle", 0)
         }),
-        (2.3, {
+        (0.6, {
             for row in suite.rows { row.check(log, "repeat", 2) }
             suite.trigger = 2
         }),
-        (2.8, {
+        (0.5, {
             suite.task.check(log, "trigger", 1)
             suite.change.check(log, "trigger", 1)
-        }),
-        (3.25, { suite.navigate = true }),
-        (4.65, {
-            suite.nav.check(log, "initial", 0)
-            suite.nav.model.x = 4
-        }),
-        (5.8, {
-            suite.nav.check(log, "update", 4)
             let after = ccObsTestStats()
             log.check(after[4] == before[4], "root", "no root reads", "\(after[4] - before[4])")
             log.done()
         })
-    ]
-    for (t, step) in steps {
-        DispatchQueue.main.asyncAfter(deadline: .now() + t) { step() }
+    ])
+}
+
+@available(iOS 17.0, *)
+private struct CCReadNavigation: View {
+    @ObservedObject var suite: CCReadSuite
+    var body: some View {
+        NavigationStack {
+            Text("Navigation probe")
+                .background(CCObsPumpView())
+                .navigationDestination(isPresented: $suite.navigate) { suite.nav.text() }
+        }
     }
+}
+
+@available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_obsnav")
+public func cc_selftest_obsnav() {
+    let log = CCRoundLog("obsnav"), suite = CCReadSuite()
+    guard log.host(CCReadNavigation(suite: suite)) != nil else { return }
+    ccReadSteps([
+        (0.5, { suite.navigate = true }),
+        (1.5, {
+            suite.nav.check(log, "initial", 0)
+            suite.nav.model.x = 4
+        }),
+        (0.7, {
+            suite.nav.check(log, "update", 4)
+            suite.nav.model.x = 5
+        }),
+        (0.7, {
+            suite.nav.check(log, "repeat", 5)
+            log.done()
+        })
+    ])
 }
 
 // Give UIKit's first sheet presentation its own window and time slot.
@@ -184,17 +218,23 @@ private struct CCReadSheet: View {
 public func cc_selftest_obssheet() {
     let log = CCRoundLog("obssheet"), suite = CCReadSuite()
     guard let window = log.host(CCReadSheet(suite: suite)) else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { suite.present = true }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4.6) {
-        let presented = window.rootViewController?.presentedViewController != nil
-        log.check(presented, "presentation", "sheet on screen", "\(presented)")
-        suite.sheet.check(log, "initial", 0)
-        suite.sheet.model.x = 3
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-        suite.sheet.check(log, "update", 3)
-        suite.present = false
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 7) { log.done() }
+    ccReadSteps([
+        (0.4, { suite.present = true }),
+        (2.4, {
+            let presented = window.rootViewController?.presentedViewController != nil
+            log.check(presented, "presentation", "sheet on screen", "\(presented)")
+            suite.sheet.check(log, "initial", 0)
+            suite.sheet.model.x = 3
+        }),
+        (0.8, {
+            suite.sheet.check(log, "update", 3)
+            suite.sheet.model.x = 4
+        }),
+        (0.8, {
+            suite.sheet.check(log, "repeat", 4)
+            suite.present = false
+        }),
+        (0.6, { log.done() })
+    ])
 }
 #endif

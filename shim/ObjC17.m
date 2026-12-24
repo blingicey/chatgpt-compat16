@@ -427,6 +427,7 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 @end
 
 @implementation CC16UpdateLink
+@synthesize enabled = _enabled, preferredFrameRateRange = _preferredFrameRateRange;
 + (instancetype)ccLink:(id)anchor handler:(CC16FrameAction)handler {
     CC16UpdateLink *link = [[[self alloc] init] autorelease];
     link->_anchor = [ccWeak(anchor) retain];
@@ -456,14 +457,16 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
         [_displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     }
 }
+- (BOOL)isEnabled { @synchronized(self) { return _enabled; } }
 - (void)setEnabled:(BOOL)enabled {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ self.enabled = enabled; });
         return;
     }
-    _enabled = enabled;
+    @synchronized(self) { _enabled = enabled; }
     [self ccConfigureDisplayLink];
 }
+- (CAFrameRateRange)preferredFrameRateRange { @synchronized(self) { return _preferredFrameRateRange; } }
 - (void)setPreferredFrameRateRange:(CAFrameRateRange)range {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ self.preferredFrameRateRange = range; });
@@ -474,7 +477,7 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
         (range.preferred != 0 && (range.preferred < range.minimum || range.preferred > range.maximum))) {
         range = CAFrameRateRangeDefault;
     }
-    _preferredFrameRateRange = range;
+    @synchronized(self) { _preferredFrameRateRange = range; }
     _displayLink.preferredFrameRateRange = range;
 }
 - (void)addActionToPhase:(CC16Phase *)phase handler:(CC16FrameAction)handler {
@@ -646,7 +649,9 @@ static void storeProperty(id s, SEL c, id value) {
     memcpy(key, name + 3, len - 4);
     key[len - 4] = 0;
     key[0] = (char)tolower((unsigned char)key[0]);
-    objc_setAssociatedObject(s, sel_registerName(key), value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    // This helper also handles media and HealthKit objects outside UIKit's
+    // main-thread isolation. Keep getters alive through a concurrent setter.
+    objc_setAssociatedObject(s, sel_registerName(key), value, OBJC_ASSOCIATION_RETAIN);
 }
 static void v_i(id s, SEL c, NSInteger v) { storeProperty(s, c, @(v)); }
 static void v_u(id s, SEL c, NSUInteger v) { storeProperty(s, c, @(v)); }
@@ -745,7 +750,7 @@ static void ccBoolProperty(const char *cls, const char *getter, const char *sett
         NSNumber *number = objc_getAssociatedObject(me, key); return number ? number.boolValue : fallback;
     });
     add(cls, setter, NO, "v@:B", ^(id me, BOOL value) {
-        objc_setAssociatedObject(me, key, @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(me, key, @(value), OBJC_ASSOCIATION_RETAIN);
     });
 }
 

@@ -49,8 +49,9 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     let dynamic = outer.hasSuffix(".DynamicBody")
     let canvas = outer.hasSuffix(".CanvasDisplayList")
     let representable = outer.hasSuffix(".PlatformViewChild")
-    let timeline = outer.hasSuffix(".TimelineView")
-    if dynamic || canvas || representable || timeline {
+    let timeline = outer.hasSuffix(".TimelineView") && name.hasSuffix(".UpdateFilter")
+    let sheet = outer.hasSuffix(".HostPreferencesTransform") && name.hasSuffix("<SwiftUI.SheetPreference.Key>")
+    if dynamic || canvas || representable || timeline || sheet {
         let n = ccFieldCount(t)
         var desc: [String] = []
         guard n > 0 && n <= 32 else { ccDynOffsets[metadata] = -1; return -1 }
@@ -60,10 +61,12 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
             if ccIsSim { desc.append("\(fname)@\(o):\(input.prefix(90))") }
             guard input.hasPrefix("Attribute<"), o >= 0, o % 4 == 0 else { continue }
             if dynamic && fname == "_container" && o == 0 { off = o }
+            if sheet && fname == "_transform" && input.contains("->") { off = o }
             // The three other iOS 16 rules check for a changed input
             // before re-evaluating their user-provided closures. Confirm
             // the field's generic type. Never redirect a graph output or
             // an unrelated input such as its environment or transaction.
+            guard fname == "_view" else { continue }
             if canvas && input.hasPrefix("Attribute<Canvas<") { off = o }
             if timeline && input.hasPrefix("Attribute<TimelineView<") { off = o }
             if representable && (input.hasPrefix("Attribute<PlatformViewRepresentableAdaptor<") ||
