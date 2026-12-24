@@ -191,7 +191,8 @@ public func cc_selftest_targetmotion() {
                 log.check(report.vertical == first, "vstack", "\(first)", "\(report.vertical)")
                 var hooks = [CCScrollHook]()
                 @MainActor func find(_ v: UIView) {
-                    if let p = v as? CCScrollProbeView, p.hook.scrollView != nil { hooks.append(p.hook) }
+                    if let p = v as? CCScrollProbeView, p.hook.scrollView != nil,
+                       !p.hook.onPhase.isEmpty { hooks.append(p.hook) }
                     for c in v.subviews { find(c) }
                 }
                 find(window)

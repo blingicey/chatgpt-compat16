@@ -133,6 +133,9 @@ public func cc_selftest_scrollintent() {
                               "return","291,282","appeared=\(m.appearances) y=\(a.contentOffset.y),\(b.contentOffset.y)")
                     log.check(abs(d.contentOffset.y-215)<3 && abs(c.contentOffset.y-248)<3,
                               "reattach","215,248","y=\(d.contentOffset.y),\(c.contentOffset.y)")
+                    // Leave a real user sample queued when the application
+                    // replaces the ID. It must not defeat the new command.
+                    ccBeginScrollTest(w,a)
                     move(a,420)
                     m.ids = []
                     m.selected = 25
