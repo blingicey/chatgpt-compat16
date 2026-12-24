@@ -47,8 +47,12 @@ static void *(*ag_attr_subgraph)(ag_attr);                           // AGGraphG
 static void *(*ag_sub_current)(void);                                // AGSubgraphGetCurrent
 static void (*ag_sub_set_current)(void *);                           // AGSubgraphSetCurrent
 static ag_value_t (*ag_get_value)(ag_attr, uint32_t, const void *);  // AGGraphGetValue
-static int dyn_mode;                          // 0 = plain invalidation, 1 = retarget an indirect container
-void _cc_obs_set_dyn_mode(int m) { dyn_mode = m; }
+static int dyn_mode = 1;                      // 0 = plain invalidation, 1 = retarget an indirect container
+int _cc_obs_set_dyn_mode(int m) {
+    int previous = dyn_mode;
+    if (getenv("SIMULATOR_DEVICE_NAME") && (m == 0 || m == 1)) dyn_mode = m;
+    return previous;
+}
 static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the thread's update pointer, tags a live one "cleared"
 static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
@@ -80,7 +84,7 @@ static int ag_resolve(void) {
     return ag_state > 0;
 }
 
-#define AG_NIL(a) ((a) == 0 || (a) == 2)
+static inline int AG_NIL(ag_attr a) { return a == 0 || a == 2; }
 
 // The attribute being updated on this thread. SwiftUI calls a view's `body` inside Graph.withoutUpdate
 // (AGGraphClearUpdate ... AGGraphSetUpdate): the thread's update pointer is then only TAGGED as cleared
@@ -115,10 +119,13 @@ static _Atomic long nentries;                 // read without the lock by _cc_ob
 static os_unfair_lock reg_lock = OS_UNFAIR_LOCK_INIT;
 static unsigned long stat_access, stat_inval;
 
-static inline size_t bidx(uintptr_t c, intptr_t k) { return (size_t)((c >> 4) * 31u + (uintptr_t)k) % NB; }
+// A registrar's properties share one bucket so that its destruction can retire
+// all outstanding subscriptions without walking the entire registry.
+static inline size_t bidx(uintptr_t c) { return (size_t)((c >> 4) * 31u) % NB; }
 
 // 1 if the caller should report this access (main thread, inside an AttributeGraph rule evaluation)
-static unsigned long stat_calls, stat_main, stat_nil;
+static _Atomic unsigned long stat_calls;
+static unsigned long stat_main, stat_nil;
 // WindowGroup lazy content (GPTCompat16 shim): reads while a token is active are recorded against the token,
 // a later change calls back into the shim (cc_lazy_refresh) to re-evaluate the content.
 static _Thread_local uint32_t lazy_token;
@@ -196,27 +203,30 @@ void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
     if (!kp_first(kp)) return;
     fprintf(stderr, "[GPTCompat16][kp] root-read kp=%lx %s\n", (unsigned long)kp, name);
 }
-// Loop breaker for ROOT dependencies. A key path that keeps triggering root rebuilds (3 within 3 s) is
-// read+written by code that runs again after each rebuild (task/onAppear actions, which iOS 17 does not
-// track either): it is dropped from ROOT tracking for good.
+// Throttle only this registrar+property, not all instances sharing its
+// key path. Keep the subscription while cooling down, so a later write
+// can still refresh the UI without needing a prior re-read.
 #define LOOPN 64
-static struct { intptr_t kp; int n; double t0; int banned; } loopt[LOOPN];
-static int nloop;
+static struct { uintptr_t ctx; intptr_t kp; int n; double t0, until; } loopt[LOOPN];
+static unsigned long stat_root_suppressed;
 static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
-static int root_banned(intptr_t kp) {
-    for (int i = 0; i < nloop; i++) if (loopt[i].kp == kp) return loopt[i].banned;
-    return 0;
-}
-static int root_rebuild_allowed(intptr_t kp) {
-    int i = 0;
-    for (; i < nloop; i++) if (loopt[i].kp == kp) break;
-    if (i == nloop) { if (nloop == LOOPN) return 1; loopt[nloop++].kp = kp; loopt[i].n = 0; loopt[i].t0 = 0; }
-    if (loopt[i].banned) return 0;
+static int root_rebuild_allowed(uintptr_t ctx, intptr_t kp) {
+    int i = 0, oldest = 0;
+    for (; i < LOOPN; i++) {
+        if (loopt[i].ctx == ctx && loopt[i].kp == kp) break;
+        if (loopt[i].t0 < loopt[oldest].t0) oldest = i;
+    }
     double t = now_s();
-    if (t - loopt[i].t0 > 3.0) { loopt[i].t0 = t; loopt[i].n = 0; }
+    if (i == LOOPN) {
+        i = oldest;
+        loopt[i].ctx = ctx; loopt[i].kp = kp; loopt[i].until = 0;
+        loopt[i].n = 0; loopt[i].t0 = t;
+    }
+    if (t < loopt[i].until) return 0;
+    if (t - loopt[i].t0 >= 3.0) { loopt[i].t0 = t; loopt[i].n = 0; }
     if (++loopt[i].n >= 3) {
-        loopt[i].banned = 1;
-        if (sim()) fprintf(stderr, "[GPTCompat16][kp] root loop -> ban kp=%lx\n", (unsigned long)kp);
+        loopt[i].until = t + 3.0;
+        if (sim()) fprintf(stderr, "[GPTCompat16][kp] root loop -> cooldown kp=%lx\n", (unsigned long)kp);
         return 0;
     }
     return 1;
@@ -227,17 +237,18 @@ static void sweep_dead(void);
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     if (lazy_token) w = LAZY_TAG | lazy_token;
-    else if (root_read) { root_read = 0; if (root_banned(kp)) return; w = ROOT_TAG; }
+    else if (root_read) { root_read = 0; w = ROOT_TAG; }
     else {
         ag_attr a = cc_current(NULL);
         if (AG_NIL(a)) return;
         w = ag_make_weak(a);
     }
-    size_t b = bidx(ctx, kp);
+    size_t b = bidx(ctx);
     os_unfair_lock_lock(&reg_lock);
     for (struct ent *e = buckets[b]; e; e = e->next)
         if (e->ctx == ctx && e->kp == kp && e->w == w) { os_unfair_lock_unlock(&reg_lock); return; }
     struct ent *e = malloc(sizeof *e);
+    if (!e) { os_unfair_lock_unlock(&reg_lock); return; }
     *e = (struct ent){ctx, kp, w, buckets[b]};
     buckets[b] = e; long live = ++nentries; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
@@ -246,6 +257,17 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
 }
 
 int _cc_obs_has_any(void) { return nentries > 0; }
+
+void _cc_obs_forget(uintptr_t ctx) {          // registrar deinit, any thread
+    if (!nentries) return;
+    os_unfair_lock_lock(&reg_lock);
+    for (struct ent **pp = &buckets[bidx(ctx)]; *pp;) {
+        struct ent *e = *pp;
+        if (e->ctx == ctx) { *pp = e->next; free(e); nentries--; }
+        else pp = &e->next;
+    }
+    os_unfair_lock_unlock(&reg_lock);
+}
 
 // An entry lives until its property changes. Views that went away (scrolled-off rows, closed sheets) leave
 // entries whose weak attribute is dead, for properties that may never change again: sweep them out when the
