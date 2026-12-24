@@ -29,6 +29,7 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 #include <execinfo.h>
 #include <stdio.h>
 #include <time.h>
+#include <stdatomic.h>
 
 typedef uint32_t ag_attr;
 typedef uint64_t ag_weak;                     // AGWeakAttribute {uint32 attribute, uint32 subgraph seed}
@@ -36,6 +37,20 @@ static ag_attr (*ag_current)(void);
 static ag_weak (*ag_make_weak)(ag_attr);
 static ag_attr (*ag_weak_get)(ag_weak);
 static void (*ag_invalidate)(ag_attr);
+// DynamicBody forcing (see force_body)
+typedef struct { const void *type; void *body; } ag_info_t;          // AGAttributeInfo
+typedef struct { const void *value; long changed; } ag_value_t;      // AGValue {const void *, bool}
+static ag_info_t (*ag_get_info)(ag_attr);                            // AGGraphGetAttributeInfo
+static ag_attr (*ag_create_indirect)(ag_attr);                       // AGGraphCreateIndirectAttribute
+static void (*ag_set_indirect)(ag_attr, ag_attr);                    // AGGraphSetIndirectAttribute
+static void *(*ag_attr_subgraph)(ag_attr);                           // AGGraphGetAttributeSubgraph
+static void *(*ag_sub_current)(void);                                // AGSubgraphGetCurrent
+static void (*ag_sub_set_current)(void *);                           // AGSubgraphSetCurrent
+static ag_value_t (*ag_get_value)(ag_attr, uint32_t, const void *);  // AGGraphGetValue
+static int dyn_mode;                          // 0 = plain invalidation, 1 = retarget an indirect container
+void _cc_obs_set_dyn_mode(int m) { dyn_mode = m; }
+static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the thread's update pointer, tags a live one "cleared"
+static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
 
 static int ag_resolve(void) {
@@ -44,16 +59,59 @@ static int ag_resolve(void) {
     ag_make_weak = (ag_weak (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGCreateWeakAttribute");
     ag_weak_get = (ag_attr (*)(ag_weak))dlsym(RTLD_DEFAULT, "AGWeakAttributeGetAttribute");
     ag_invalidate = (void (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphInvalidateValue");
+    ag_get_info = (ag_info_t (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphGetAttributeInfo");
+    ag_create_indirect = (ag_attr (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphCreateIndirectAttribute");
+    ag_set_indirect = (void (*)(ag_attr, ag_attr))dlsym(RTLD_DEFAULT, "AGGraphSetIndirectAttribute");
+    ag_attr_subgraph = (void *(*)(ag_attr))dlsym(RTLD_DEFAULT, "AGGraphGetAttributeSubgraph");
+    ag_sub_current = (void *(*)(void))dlsym(RTLD_DEFAULT, "AGSubgraphGetCurrent");
+    ag_sub_set_current = (void (*)(void *))dlsym(RTLD_DEFAULT, "AGSubgraphSetCurrent");
+    ag_get_value = (ag_value_t (*)(ag_attr, uint32_t, const void *))dlsym(RTLD_DEFAULT, "AGGraphGetValue");
+    if (getenv("CC_OBS_DYN")) dyn_mode = atoi(getenv("CC_OBS_DYN"));
+    if (getenv("SIMULATOR_DEVICE_NAME"))
+        fprintf(stderr, "[GPTCompat16][obs] AG: info=%d indirect=%d setind=%d subgraph=%d cur=%d setcur=%d getvalue=%d wasmod=%d addinput=%d mutate=%d setdep=%d update=%d dyn_mode=%d\n",
+                !!ag_get_info, !!ag_create_indirect, !!ag_set_indirect, !!ag_attr_subgraph, !!ag_sub_current, !!ag_sub_set_current,
+                !!ag_get_value, !!dlsym(RTLD_DEFAULT, "AGGraphCurrentAttributeWasModified"), !!dlsym(RTLD_DEFAULT, "AGGraphAddInput"),
+                !!dlsym(RTLD_DEFAULT, "AGGraphMutateAttribute"), !!dlsym(RTLD_DEFAULT, "AGGraphSetIndirectDependency"),
+                !!dlsym(RTLD_DEFAULT, "AGGraphUpdateValue"), dyn_mode);
+    ag_clear_update = (const void *(*)(void))dlsym(RTLD_DEFAULT, "AGGraphClearUpdate");
+    ag_set_update = (void (*)(const void *))dlsym(RTLD_DEFAULT, "AGGraphSetUpdate");
+    if (getenv("CC_OBS_UNMASK") && !atoi(getenv("CC_OBS_UNMASK"))) ag_clear_update = NULL;   // kill switch
     ag_state = (ag_current && ag_make_weak && ag_weak_get && ag_invalidate) ? 1 : -1;
     return ag_state > 0;
 }
 
 #define AG_NIL(a) ((a) == 0 || (a) == 2)
 
+// The attribute being updated on this thread. SwiftUI calls a view's `body` inside Graph.withoutUpdate
+// (AGGraphClearUpdate ... AGGraphSetUpdate): the thread's update pointer is then only TAGGED as cleared
+// (low bit) and AGGraphGetCurrentAttribute answers nil, although the frame stack is intact. Untag it for the
+// query and put the pointer back exactly as it was: a read inside `body` then maps to that body's own
+// attribute, which is what iOS 17 SwiftUI records for Observation.
+// *in_update: 1 = an update is in progress on this thread, 0 = none, -1 = unknown (symbols missing).
+static unsigned long stat_unmask, stat_unmask_fail, stat_noupdate;
+void _cc_obs_log_stats(void);
+static ag_attr cc_current(int *in_update) {
+    ag_attr a = ag_current();
+    if (!AG_NIL(a)) { if (in_update) *in_update = 1; return a; }
+    if (!ag_clear_update || !ag_set_update) { if (in_update) *in_update = -1; return a; }
+    const void *u = ag_clear_update();
+    if (!u) { stat_noupdate++; if (in_update) *in_update = 0; return a; }
+    if ((uintptr_t)u & 1) {
+        ag_set_update((const void *)((uintptr_t)u & ~(uintptr_t)1));
+        a = ag_current();
+    }
+    ag_set_update(u);
+    if (AG_NIL(a)) stat_unmask_fail++;
+    else if (stat_unmask++ < 4 && getenv("SIMULATOR_DEVICE_NAME"))
+        fprintf(stderr, "[GPTCompat16][obs] unmasked update %p -> attribute %u\n", u, a);
+    if (in_update) *in_update = 1;
+    return a;
+}
+
 struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; };
 #define NB 4096
 static struct ent *buckets[NB];
-static long nentries;
+static _Atomic long nentries;                 // read without the lock by _cc_obs_has_any (any thread)
 static os_unfair_lock reg_lock = OS_UNFAIR_LOCK_INIT;
 static unsigned long stat_access, stat_inval;
 
@@ -87,10 +145,13 @@ int _cc_obs_active(void) {
     stat_main++;
     if (!ag_resolve()) return 0;
     if (lazy_token) return 1;
-    ag_attr a = ag_current();
+    int in_update = 0;
+    ag_attr a = cc_current(&in_update);
+    if (stat_calls % 250 == 0 && getenv("SIMULATOR_DEVICE_NAME"))
+        _cc_obs_log_stats();
     if (AG_NIL(a)) {
         stat_nil++; stat_last_nil = a;
-        if (inside_ag_update()) { root_read = 1; stat_root++; return 1; }
+        if (in_update > 0 || (in_update < 0 && inside_ag_update())) { root_read = 1; stat_root++; return 1; }
         if (stat_nil <= 12 && getenv("SIMULATOR_DEVICE_NAME")) {   // sim diagnostic: who reads observables outside a rule
             void *bt[14]; int n = backtrace(bt, 14);
             char line[1024]; int k = snprintf(line, sizeof line, "[GPTCompat16][obsbt] #%lu", stat_nil);
@@ -161,12 +222,14 @@ static int root_rebuild_allowed(intptr_t kp) {
     return 1;
 }
 
+static long sweep_at = 8192;
+static void sweep_dead(void);
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     if (lazy_token) w = LAZY_TAG | lazy_token;
     else if (root_read) { root_read = 0; if (root_banned(kp)) return; w = ROOT_TAG; }
     else {
-        ag_attr a = ag_current();
+        ag_attr a = cc_current(NULL);
         if (AG_NIL(a)) return;
         w = ag_make_weak(a);
     }
@@ -176,12 +239,32 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
         if (e->ctx == ctx && e->kp == kp && e->w == w) { os_unfair_lock_unlock(&reg_lock); return; }
     struct ent *e = malloc(sizeof *e);
     *e = (struct ent){ctx, kp, w, buckets[b]};
-    buckets[b] = e; nentries++; stat_access++;
+    buckets[b] = e; long live = ++nentries; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
+    if (live > sweep_at) sweep_dead();
     if (w == ROOT_TAG) log_kp("root-read", ctx, kp);
 }
 
 int _cc_obs_has_any(void) { return nentries > 0; }
+
+// An entry lives until its property changes. Views that went away (scrolled-off rows, closed sheets) leave
+// entries whose weak attribute is dead, for properties that may never change again: sweep them out when the
+// table has doubled since the last sweep. Main thread only (asks AttributeGraph about each attribute).
+static unsigned long stat_sweeps, stat_swept;
+static void sweep_dead(void) {
+    struct ent *dead = NULL; long kept = 0;
+    os_unfair_lock_lock(&reg_lock);
+    for (size_t b = 0; b < NB; b++)
+        for (struct ent **pp = &buckets[b]; *pp;) {
+            struct ent *e = *pp;
+            if (!(e->w & (LAZY_TAG | ROOT_TAG)) && AG_NIL(ag_weak_get(e->w))) { *pp = e->next; e->next = dead; dead = e; nentries--; }
+            else { pp = &e->next; kept++; }
+        }
+    os_unfair_lock_unlock(&reg_lock);
+    for (struct ent *n; dead; dead = n) { n = dead->next; free(dead); stat_swept++; }
+    stat_sweeps++;
+    sweep_at = kept * 2 > 8192 ? kept * 2 : 8192;
+}
 
 static void walk_hosting(id v, SEL sub, SEL lay, int depth) {
     if (!v || depth > 64) return;
@@ -208,6 +291,57 @@ static void request_render(void) {
     });
 }
 
+// iOS 16 SwiftUI re-evaluates a view's `body` only when the DynamicBody rule sees its container (the view value)
+// or one of its dynamic properties change; a bare AGGraphInvalidateValue runs the rule and stops there. The
+// rule reads the container through one Attribute<Container> field. We point that field at an indirect
+// attribute of the same value and retarget the indirect (between the real container and a second indirect of
+// it) whenever an observed property changes: AttributeGraph then reports the container as changed and the
+// body runs, with the view's identity and state untouched.
+struct dynrec { struct dynrec *next; ag_weak owner; ag_attr orig, ind, alt; int flip; };
+#define DNB 1024
+static struct dynrec *dynb[DNB];
+static unsigned long stat_dyn_new, stat_dyn_flip, stat_dyn_log;
+static long (*dyn_off_fn)(const void *);      // GPTCompat16: cc_dynbody_container_offset(rule metadata), -1 = not a DynamicBody
+static struct dynrec *dyn_get(ag_weak w) {
+    size_t b = (size_t)((w * 0x9E3779B97F4A7C15ull) >> 54) % DNB;
+    for (struct dynrec *r = dynb[b]; r; r = r->next) if (r->owner == w) return r;
+    struct dynrec *r = calloc(1, sizeof *r);
+    r->owner = w; r->next = dynb[b]; dynb[b] = r;
+    return r;
+}
+static void force_body(ag_attr a, ag_weak w) {
+    if (dyn_mode == 1 && ag_get_info && ag_create_indirect && ag_set_indirect && ag_attr_subgraph && ag_sub_current
+        && ag_sub_set_current && ag_get_value) {
+        if (!dyn_off_fn) dyn_off_fn = (long (*)(const void *))dlsym(RTLD_DEFAULT, "cc_dynbody_container_offset");
+        ag_info_t info = ag_get_info(a);
+        const void *meta = info.type ? *(const void *const *)info.type : NULL;      // AGAttributeType.selfType
+        long off = (meta && dyn_off_fn) ? dyn_off_fn(meta) : -1;
+        if (off >= 0 && info.body) {
+            ag_attr *slot = (ag_attr *)((char *)info.body + off);
+            struct dynrec *r = dyn_get(w);
+            int fresh = 0;
+            if (!r->ind || *slot != r->ind) {
+                ag_attr c = *slot;
+                void *sub = ag_attr_subgraph(a), *prev = ag_sub_current();
+                ag_sub_set_current(sub);
+                r->orig = c; r->ind = ag_create_indirect(c); r->alt = ag_create_indirect(c); r->flip = 0;
+                ag_sub_set_current(prev);
+                *slot = r->ind;
+                ag_invalidate(a);
+                ag_get_value(a, 0, ((const void *const *)info.type)[1]);   // update once: the rule now has r->ind as an input
+                stat_dyn_new++; fresh = 1;
+            }
+            r->flip ^= 1;
+            ag_set_indirect(r->ind, r->flip ? r->alt : r->orig);
+            stat_dyn_flip++;
+            if (stat_dyn_log++ < 12 && getenv("SIMULATOR_DEVICE_NAME"))
+                fprintf(stderr, "[GPTCompat16][obs] force body attr=%u off=%ld container=%u ind=%u alt=%u flip=%d fresh=%d\n",
+                        a, off, r->orig, r->ind, r->alt, r->flip, fresh);
+        }
+    }
+    ag_invalidate(a);
+}
+
 static void invalidate_list(struct ent *list) {
     for (struct ent *e = list, *n; e; e = n) {
         n = e->next;
@@ -225,10 +359,47 @@ static void invalidate_list(struct ent *list) {
             free(e); continue;
         }
         ag_attr a = ag_weak_get(e->w);
-        if (!AG_NIL(a)) { ag_invalidate(a); stat_inval++; }
+        if (!AG_NIL(a)) { force_body(a, e->w); stat_inval++; }
         free(e);
     }
     request_render();
+}
+
+// Delivery. AttributeGraph is not thread safe; SwiftUI serialises every access with its own (private) update
+// lock, also against its render thread. So the attributes to refresh are queued and handled where SwiftUI itself
+// would do it: in an action it runs on the main thread with that lock held. The shim's pump (cc_obs_pump, a tiny
+// view observing a counter) calls _cc_obs_drain from such an action; without a pump on screen the queue is
+// drained directly on the main queue. Either way the work happens outside any AttributeGraph update, however
+// deep inside one the property was changed.
+static struct ent *pend_head;                 // under reg_lock
+static int drain_requested;                   // under reg_lock
+static unsigned long stat_drain_pump, stat_drain_direct;
+static int use_pump = 1;
+void _cc_obs_drain(void) {                    // main thread
+    os_unfair_lock_lock(&reg_lock);
+    struct ent *list = pend_head; pend_head = NULL; drain_requested = 0;
+    os_unfair_lock_unlock(&reg_lock);
+    if (list) invalidate_list(list);
+}
+static void request_drain(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static int (*pump)(void); static int looked;
+        if (!looked) { looked = 1; pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump"); if (getenv("CC_OBS_PUMP")) use_pump = atoi(getenv("CC_OBS_PUMP")); }
+        if (use_pump && pump && pump()) {
+            stat_drain_pump++;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                if (drain_requested) { stat_drain_direct++; _cc_obs_drain(); }     // SwiftUI did not come back (nothing on screen)
+            });
+        } else { stat_drain_direct++; _cc_obs_drain(); }
+    });
+}
+static void enqueue(struct ent *list) {       // any thread; takes ownership of the list
+    struct ent *last = list; while (last->next) last = last->next;
+    os_unfair_lock_lock(&reg_lock);
+    last->next = pend_head; pend_head = list;
+    int need = !drain_requested; drain_requested = 1;
+    os_unfair_lock_unlock(&reg_lock);
+    if (need) request_drain();
 }
 
 void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
@@ -241,9 +412,7 @@ void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
         else pp = &e->next;
     }
     os_unfair_lock_unlock(&reg_lock);
-    if (!hit) return;
-    if (pthread_main_np()) invalidate_list(hit);
-    else dispatch_async(dispatch_get_main_queue(), ^{ invalidate_list(hit); });
+    if (hit) enqueue(hit);
 }
 
 void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
@@ -253,13 +422,18 @@ void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
 // for GPTCompat16's LazyState stand-in: identify the attribute being updated, invalidate it later
 uint64_t _cc_obs_current_weak(void) {
     if (!ag_resolve()) return 0;
-    ag_attr a = ag_current();
+    ag_attr a = cc_current(NULL);
     return AG_NIL(a) ? 0 : ag_make_weak(a);
 }
 void _cc_obs_invalidate_weak(uint64_t w) {
     if (!w || !ag_resolve()) return;
     struct ent *e = malloc(sizeof *e);
     *e = (struct ent){0, 0, w, NULL};
-    if (pthread_main_np()) invalidate_list(e);
-    else dispatch_async(dispatch_get_main_queue(), ^{ invalidate_list(e); });
+    enqueue(e);
+}
+
+void _cc_obs_log_stats(void) {
+    fprintf(stderr, "[GPTCompat16][obs] calls=%lu unmasked=%lu unmask_fail=%lu no_update=%lu root=%lu live=%ld sweeps=%lu swept=%lu "
+            "dyn_new=%lu dyn_flip=%lu drain_pump=%lu drain_direct=%lu\n", stat_calls, stat_unmask, stat_unmask_fail, stat_noupdate,
+            stat_root, (long)nentries, stat_sweeps, stat_swept, stat_dyn_new, stat_dyn_flip, stat_drain_pump, stat_drain_direct);
 }

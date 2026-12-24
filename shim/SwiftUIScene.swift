@@ -56,7 +56,7 @@ final class CCLazyWindowContent: ObservableObject {
 
 struct CCLazyHost: View {
     @ObservedObject var box: CCLazyWindowContent
-    var body: some View { box.evaluate(box.make).id(box.rebuild) }
+    var body: some View { box.evaluate(box.make).id(box.rebuild).background(CCObsPumpView()) }
 }
 
 protocol CCRootViewReplacing { func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool }
