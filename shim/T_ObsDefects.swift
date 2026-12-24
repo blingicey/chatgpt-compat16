@@ -1,6 +1,7 @@
 #if targetEnvironment(simulator)
 import UIKit
 import SwiftUI
+import Combine
 
 private let ccRootTestEvent = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_root")
     .map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Void).self) }
@@ -17,20 +18,23 @@ public func cc_selftest_trailing() {
     let box = CCLazyWindowContent { Text("Test") }
     box.live = true
     func burst() { for _ in 0..<6 { event(0); event(1) } }
+    let start = DispatchTime.now().uptimeNanoseconds
+    var changes: [UInt64] = []
+    let watcher = box.$rebuild.dropFirst().sink { _ in
+        changes.append((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+    }
     burst()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-        let first = box.rebuild
-        log.check(first > 0, "initial", "at least one rebuild", "count=\(first)")
-        burst()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-            log.check(box.rebuild == first,"cooldown","no immediate rebuild","count=\(box.rebuild)")
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.35) {
-            log.check(box.rebuild == first + 1,"last","exactly one trailing rebuild for both contexts","before=\(first) after=\(box.rebuild)")
-            event(-1)
-            CCLazyWindowContent.all.removeValue(forKey: box.token)
-            log.done()
-        }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { burst() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.6) {
+        watcher.cancel()
+        let immediate = changes.filter { $0 < 3000 }
+        let trailing = changes.filter { $0 >= 3000 }
+        log.check(!immediate.isEmpty, "initial", "initial burst delivered", "times_ms=\(changes)")
+        log.check(immediate.count == 1, "cooldown", "one early batch", "early=\(immediate.count)")
+        log.check(trailing.count == 1 && box.rebuild == 2, "last", "one trailing refresh", "late=\(trailing.count) total=\(box.rebuild)")
+        event(-1)
+        CCLazyWindowContent.all.removeValue(forKey: box.token)
+        log.done()
     }
 }
 
@@ -162,13 +166,14 @@ public func cc_selftest_renderread() {
     let log = CCRoundLog("renderread", afterHost:true)
     let a = CCTModel(), b = CCTModel(), model = CCTModel()
     let canvas = CCRenderRecord(), shape = CCRenderRecord(), explicit = CCRenderRecord()
-    guard let w = log.host(VStack {
+    _ = log.host(VStack {
         CCRenderCase(a:a,b:b,canvas:canvas,shape:shape)
         CCAnimationCase(m:model,meter:explicit).frame(height: 60)
         CCObsPumpView()
-    }) else { return }
-    log.afterInitialLayout(in:w) {
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+    }, staged:true, ready: { w in
+        w.layoutIfNeeded()
+        log.afterInitialLayout(in:w) {
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
             a.x = 7; b.x = 4
             withAnimation(.linear(duration:0.7)) { model.x = 1 }
             DispatchQueue.main.asyncAfter(deadline: .now()+1.7) {
@@ -179,7 +184,8 @@ public func cc_selftest_renderread() {
                 log.done()
             }
         }
-    }
+        }
+    })
 }
 @available(iOS 17.0, *)
 private struct CCSharedRead: View {

@@ -1,8 +1,6 @@
 import Foundation
 import StoreKit
 
-@_silgen_name("gptc_logc")
-private func ccLogStorefront(_ line: UnsafePointer<CChar>)
 
 private typealias CCStorefrontPair = (String, String)
 
@@ -47,11 +45,11 @@ public func ccPrimeStorefront() {
     guard !ccStorefrontCompatible(size: MemoryLayout<Storefront>.size,
                                  stride: MemoryLayout<Storefront>.stride,
                                  alignment: MemoryLayout<Storefront>.alignment) else { return }
-    ccLogStorefront("Storefront layout incompatible; prefetching current storefront")
+    ccCompatLog("Storefront layout incompatible; prefetching current storefront")
     Task.detached {
         let current = await Storefront.current
         CCStorefrontCache.shared.save(current)
-        if current == nil { ccLogStorefront("Storefront.current unavailable") }
+        if current == nil { ccCompatLog("Storefront.current unavailable") }
     }
 }
 #endif
@@ -106,14 +104,14 @@ extension StoreKit.Transaction {
                                       stride: MemoryLayout<Storefront>.stride,
                                       alignment: MemoryLayout<Storefront>.alignment) {
             let cached = CCStorefrontCache.shared.read()
-            if cached != nil { ccLogStorefront("Storefront layout mismatch; using current storefront") }
+            if cached != nil { ccCompatLog("Storefront layout mismatch; using current storefront") }
             return cached
         }
         guard let value else {
             // This ABI requires an initialized, nonoptional Storefront. There
             // is no public constructor. Never return uninitialized metadata
             // or block this caller indefinitely waiting for StoreKit.
-            ccLogStorefront("Storefront layout mismatch and no valid fallback")
+            ccCompatLog("Storefront layout mismatch and no valid fallback")
             preconditionFailure("No compatible Storefront value")
         }
         return value

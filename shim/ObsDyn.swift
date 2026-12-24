@@ -38,11 +38,10 @@ private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil
 
 private var ccReportedLayout = false
-@_silgen_name("gptc_logc") private func ccLogLayout(_ message: UnsafePointer<CChar>)
 private func ccCheckDynLayout(_ dynamic: Bool, _ offset: Int) {
     if dynamic && offset < 0 && !ccReportedLayout {
         ccReportedLayout = true
-        ccLogLayout("obs layout dynamic=1 supported=0")
+        ccCompatLog("obs layout dynamic=1 supported=0")
     }
 }
 #if targetEnvironment(simulator)

@@ -498,6 +498,7 @@ struct CCScrollPositionModifier: ViewModifier {
                                 else { proxy.scrollTo(key, anchor: a ?? fallback) }
                             }
                             if let key = request.viewID { move(key) } else { move(id) }
+                            b.listener.afterProxyScroll()
                         } else {
                             hook.scroll(to: request.target, animated: animate)
                         }
@@ -532,11 +533,24 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
         let b = box, binding = $id
         return ScrollViewReader { proxy in
             content.onAppear {
-                if let id { DispatchQueue.main.async { if self.id == id { proxy.scrollTo(id, anchor: anchor) } } }
+                if let id {
+                    DispatchQueue.main.async {
+                        guard binding.wrappedValue == id else { return }
+                        proxy.scrollTo(id, anchor: anchor)
+                        b.listener.afterProxyScroll()
+                    }
+                }
             }.onChange(of: id) { new in
                 let echo = b.reported
                 b.reported = nil
-                if let new, new != echo { proxy.scrollTo(new, anchor: anchor) }
+                guard let new, new != echo else { return }
+                // Move outside the binding's update transaction. Geometry
+                // reported during that update can still describe the old rows.
+                DispatchQueue.main.async {
+                    guard binding.wrappedValue == new else { return }
+                    proxy.scrollTo(new, anchor: anchor)
+                    b.listener.afterProxyScroll()
+                }
             }.transformEnvironment(\.ccTargetListeners) { list in
                 list.append(CCTargetConfiguration(listener: b.listener, threshold: 0,
                     identify: { $0.id(as: ID.self).map(AnyHashable.init) }, deliver: { [weak b] keys in
@@ -691,6 +705,15 @@ private struct CCTargetConfiguration {
     var measure: ((ObjectIdentifier, UIScrollView?, CGRect) -> Void)? = nil
 }
 private final class CCTargetListener {
+    // A reader jump may apply its final offset during layout without sending
+    // another KVO event afterwards. Recheck the realised probes once; never
+    // guess the visible IDs from the requested destination.
+    let probes = NSHashTable<CCVisibilityView>.weakObjects()
+    func afterProxyScroll() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.probes.allObjects.forEach { $0.schedule() }
+        }
+    }
     private var deliver: (([AnyHashable]) -> Void)?
     private var order: [AnyHashable] = []
     private var active: Set<AnyHashable> = []
@@ -751,6 +774,7 @@ private struct CCTargetProbe: UIViewRepresentable {
             old.measure?(token, nil, .zero)
         }
         view.targetRows = rows
+        for row in rows { row.listener.probes.add(view) }
         view.measured = { owner, frame, fraction in
             for row in rows {
                 row.measure?(token, owner, frame)

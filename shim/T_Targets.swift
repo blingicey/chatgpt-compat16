@@ -44,7 +44,13 @@ public func cc_selftest_targets() {
 }
 
 private final class CCStackReport: ObservableObject {
-    var snapshots: [[Int]] = []
+    var snapshots: [[Int]] = [] {
+        didSet {
+            let elapsed = (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+            fputs("[GPTCompat16][selftest:stackids] rows=\(snapshots.last ?? []) elapsed=\(elapsed)ms\n", stderr)
+        }
+    }
+    private let start = DispatchTime.now().uptimeNanoseconds
     @Published var selected: Int?
     @Published var position = CCScrollPosition(idType: Int.self)
 }
@@ -114,9 +120,16 @@ public func cc_selftest_stackids() {
             ]
             @MainActor func run(_ index: Int) {
                 guard !window.isHidden else { return }
+                log.trace("step=\(index)")
                 steps[index]()
                 if index + 1 < steps.count {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) { run(index + 1) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) {
+                        if index == 1 {
+                            // The command can complete on the same main-queue
+                            // turn as this timer. Sample after presentation.
+                            log.afterInitialLayout(in: window) { run(2) }
+                        } else { run(index + 1) }
+                    }
                 }
             }
             log.afterInitialLayout(in: window) { run(0) }
