@@ -84,11 +84,13 @@ public func cc_selftest_rootcancel() {
 // A whole-window rebuild runs every onAppear and task of the content again.
 // Model content that writes, on appear, the key its root read. The rebuild
 // must not feed itself, with the same object or with one made by the rebuild.
-@MainActor @_cdecl("cc_selftest_rootloop")
-public func cc_selftest_rootloop() {
-    let log = CCRoundLog("rootloop")
-    guard let event = ccRootTestEvent, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
-        log.check(false,"fixture","fixture probe","unavailable"); log.done(); return
+private let ccRootTestArmed = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_trailing")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> Int32).self) }
+
+@MainActor private func ccRootLoopFixture(_ name: String) -> (CCRoundLog, CCLazyWindowContent, UIHostingController<Text>)? {
+    let log = CCRoundLog(name)
+    guard ccRootTestEvent != nil, ccRootTestArmed != nil, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
+        log.check(false,"fixture","fixture probe","unavailable"); log.done(); return nil
     }
     // Run alone, this is the first SwiftUI code of the fixture process.
     // AttributeGraph has no per-thread state before the first view graph.
@@ -96,49 +98,64 @@ public func cc_selftest_rootloop() {
     graph.loadViewIfNeeded()
     let box = CCLazyWindowContent { Text("Loop") }
     box.live = true
-    var mode = 1, count = 0
+    return (log, box, graph)
+}
+
+@MainActor @_cdecl("cc_selftest_rootloop")
+public func cc_selftest_rootloop() {
+    guard let (log, box, graph) = ccRootLoopFixture("rootloop"), let event = ccRootTestEvent,
+          let armed = ccRootTestArmed else { return }
+    var count = 0
     let watcher = box.$rebuild.dropFirst().sink { _ in
         count += 1
-        guard mode != 0, count < 400 else { return }
-        DispatchQueue.main.async {
-            if mode == 2 { event(-1) }      // the rebuilt content owns a new object
-            if mode != 0 { event(0) }
-        }
+        if count < 400 { DispatchQueue.main.async { event(0) } }    // the same object writes on appear
     }
     event(0)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 8.2) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.8) {
         // Two direct rebuilds, the delayed one, and the two it causes.
-        log.check((3...5).contains(count), "settles", "3...5 rebuilds", "count=\(count)")
+        log.check((3...5).contains(count), "burst", "3...5 rebuilds", "count=\(count)")
+        log.check(armed() == 0, "settles", "no further delayed rebuild", "armed=\(armed())")
         let settled = count
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
             log.check(count == settled, "quiet", "no further rebuild", "added=\(count - settled)")
-            mode = 0
+            watcher.cancel()
+            event(-1)
+            withExtendedLifetime(graph) {}
+            CCLazyWindowContent.all.removeValue(forKey: box.token)
+            log.done()
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_rootstorm")
+public func cc_selftest_rootstorm() {
+    guard let (log, box, graph) = ccRootLoopFixture("rootstorm"), let event = ccRootTestEvent else { return }
+    var count = 0, feeding = true
+    let watcher = box.$rebuild.dropFirst().sink { _ in
+        count += 1
+        guard feeding, count < 400 else { return }
+        DispatchQueue.main.async {
+            event(-1)       // the rebuilt content owns a new object: no per-key history
             event(0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                log.check(count == settled + 1, "later", "a later write is shown", "added=\(count - settled)")
-                let before = count
-                mode = 2
+        }
+    }
+    event(-1); event(0)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        let storm = count
+        log.check(storm >= 5 && storm <= 20, "capped", "5...20 rebuilds", "count=\(storm)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            log.check(count == storm, "stopped", "no further rebuild", "added=\(count - storm)")
+            feeding = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.6) {
+                let last = count
                 event(-1); event(0)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                    let storm = count - before
-                    log.check(storm >= 5 && storm <= 20, "capped", "5...20 rebuilds", "count=\(storm)")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                        log.check(count - before == storm, "stopped", "no further rebuild", "added=\(count - before - storm)")
-                        mode = 0
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5.2) {
-                            let last = count
-                            event(-1); event(0)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                                log.check(count == last + 1, "recovers", "a write after the pause is shown",
-                                          "added=\(count - last)")
-                                watcher.cancel()
-                                event(-1)
-                                withExtendedLifetime(graph) {}
-                                CCLazyWindowContent.all.removeValue(forKey: box.token)
-                                log.done()
-                            }
-                        }
-                    }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    log.check(count == last + 1, "recovers", "a write after the pause is shown", "added=\(count - last)")
+                    watcher.cancel()
+                    event(-1)
+                    withExtendedLifetime(graph) {}
+                    CCLazyWindowContent.all.removeValue(forKey: box.token)
+                    log.done()
                 }
             }
         }

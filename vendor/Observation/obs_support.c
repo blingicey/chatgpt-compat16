@@ -792,6 +792,16 @@ void _cc_obs_test_root(int op) {
 #endif
 
 #if TARGET_OS_SIMULATOR
+// Whether a delayed whole-window rebuild is waiting.
+int _cc_obs_test_trailing(void) {
+    os_unfair_lock_lock(&reg_lock);
+    int armed = trailing_due != 0;
+    os_unfair_lock_unlock(&reg_lock);
+    return armed;
+}
+#endif
+
+#if TARGET_OS_SIMULATOR
 // Called by the simulator after the test window was removed. No pointer
 // leaves this library and no graph is kept alive by a test probe.
 void _cc_obs_test_stats(unsigned long *values, int sweep) {
