@@ -287,6 +287,9 @@ final class CCScrollHook: NSObject {
         let ctx = CCScrollPhaseChangeContext(_geometry: CCScrollGeometry(s), _velocity: velocity)
         for f in onPhase { f(old, p, ctx) }
     }
+    #if targetEnvironment(simulator)
+    func testBeginDrag() { setPhase(.interacting) }
+    #endif
     @objc private func pan(_ g: UIPanGestureRecognizer) {
         guard let s = scrollView else { return }
         switch g.state {
@@ -385,7 +388,10 @@ struct CCScrollProbe: UIViewRepresentable {
     }
     func updateUIView(_ v: CCScrollProbeView, context: Context) {
         let t = context.transaction
-        v.hook.refresh(configure, animated: t.animation != nil && !t.disablesAnimations)
+        updateProbe(v, animated: t.animation != nil && !t.disablesAnimations)
+    }
+    func updateProbe(_ v: CCScrollProbeView, animated: Bool) {
+        v.hook.refresh(configure, animated: animated)
     }
     static func dismantleUIView(_ v: CCScrollProbeView, coordinator: CCScrollHook) { coordinator.detach() }
 }
@@ -658,7 +664,17 @@ struct CCHookModifier: ViewModifier {
 // Remember the offset relative to the *old* scrollable extent. An offset-only
 // notification also matters (accessibility, proxy, deceleration or a manual jump).
 private final class CCAnchorState {
+    private weak var owner: UIScrollView?
     var previous: CCScrollGeometry?
+    func attach(_ s: UIScrollView) {
+        if owner === s, previous != nil {
+            // The controller returned to the same scroll view. Its current
+            // offset, not the initial default, is now authoritative.
+            previous = CCScrollGeometry(s)
+        } else {
+            owner = s; previous = nil; pinnedX = false; pinnedY = false
+        }
+    }
     var pinnedX = false
     var pinnedY = false
     var adjusting = false
@@ -909,19 +925,12 @@ private struct CCTargetRows: _VariadicView_MultiViewRoot {
                 guard let key = c.identify(child) else { return nil }
                 return CCTargetRow(listener: c.listener, key: key, threshold: CGFloat(min(1, max(0, c.threshold))), measure: c.measure)
             }
-            if let first = rows.first {
-                ccTaggedRow(child.background(CCTargetProbe(rows: rows)), first.key)
-            } else { child }
+            // Keep the row's type and identity stable across listener changes.
+            // An inner scroll's own modifiers install their own listeners.
+            child.environment(\.ccTargetListeners, [])
+                .background(CCTargetProbe(rows: rows))
         }
     }
-}
-
-// Preserve the concrete ID for ScrollViewReader. The outer ForEach uses
-// AnyHashable, which is not the type in the app's scrollTo call.
-@MainActor private func ccTaggedRow<V: View>(_ row: V, _ key: AnyHashable) -> AnyView {
-    func identified<ID: Hashable>(_ id: ID) -> AnyView { AnyView(row.id(id)) }
-    if let id = key.base as? any Hashable { return identified(id) }
-    return AnyView(row)
 }
 
 // A stack used as the root of another variadic tree is a *single* child.
@@ -944,6 +953,9 @@ extension _VariadicView.Tree: CCTargetTree where Root: _VariadicView_ViewRoot, C
         return AnyView(_VariadicView.Tree(layout) { _VariadicView.Tree(rows) { base } })
     }
 }
+private enum CCTargetFallback {
+    static let warn: Void = ccCompatLog("scroll stack layout unavailable, using original container")
+}
 struct CCScrollTargets<Base: View>: View {
     let base: Base
     let enabled: Bool
@@ -955,10 +967,11 @@ struct CCScrollTargets<Base: View>: View {
                 return rebuilt
             }
         }
+        _ = CCTargetFallback.warn
         return nil
     }
     var body: some View {
-        if enabled, !listeners.isEmpty {
+        if enabled {
             let rows = CCTargetRows(listeners: listeners)
             if let stack = rewrapped(rows) { stack }
             else { _VariadicView.Tree(rows) { base } }
@@ -1036,8 +1049,26 @@ private final class CCTargetMotion {
             if let aligned = behavior as? CCViewAlignedScrollTargetBehavior {
                 // Only realised rows have geometry. Choose the nearest row
                 // on each scrolling axis, using its actual spacing and inset.
+                // A modified stack or unknown container may be exposed as
+                // a single child. Its origin is not an alignment target.
+                guard self.rows.count >= 2 else { return }
                 let kind = aligned.limitBehavior.kind
-                func nearest(_ offsets: [CGFloat], _ old: CGFloat, _ end: CGFloat) -> CGFloat {
+                func nearest(_ axis: Axis, _ old: CGFloat, _ end: CGFloat) -> CGFloat {
+                    let x = axis == .horizontal
+                    let start = x ? -i.left : -i.top
+                    let length = x ? s.bounds.width - i.left - i.right : s.bounds.height - i.top - i.bottom
+                    let maximum = start + (x ? s.contentSize.width : s.contentSize.height) - length
+                    guard length > 0, maximum > start, end > start + 0.5, end < maximum - 0.5 else { return end }
+                    var targets: Set<CGFloat> = [start, maximum]
+                    for row in self.rows.values {
+                        let origin = (x ? row.minX : row.minY) + start
+                        let span = x ? row.width : row.height
+                        // There is no better origin while reading the middle
+                        // of a card that spans the entire viewport.
+                        if span > length, end >= origin, end + length <= origin + span { return end }
+                        if origin > start && origin < maximum { targets.insert(origin) }
+                    }
+                    let offsets = targets.sorted()
                     guard let index = offsets.indices.min(by: { abs(offsets[$0] - end) < abs(offsets[$1] - end) })
                         else { return end }
                     if (1...3).contains(kind),
@@ -1047,14 +1078,8 @@ private final class CCTargetMotion {
                     }
                     return offsets[index]
                 }
-                if axes.contains(.horizontal) {
-                    let x = self.rows.values.map { $0.minX - i.left }.sorted()
-                    point.x = nearest(x, first.contentOffset.x, point.x)
-                }
-                if axes.contains(.vertical) {
-                    let y = self.rows.values.map { $0.minY - i.top }.sorted()
-                    point.y = nearest(y, first.contentOffset.y, point.y)
-                }
+                if axes.contains(.horizontal) { point.x = nearest(.horizontal, first.contentOffset.x, point.x) }
+                if axes.contains(.vertical) { point.y = nearest(.vertical, first.contentOffset.y, point.y) }
             } else {
                 let original = CCScrollTarget(rect: first.visibleRect, anchor: nil)
                 var proposal = CCScrollTarget(rect: s.bounds, anchor: nil)
@@ -1088,7 +1113,7 @@ private struct CCTargetBehaviorModifier<B: CCScrollTargetBehavior>: ViewModifier
         return content.transformEnvironment(\.ccTargetListeners) { list in
             if value is CCViewAlignedScrollTargetBehavior {
                 list.append(CCTargetConfiguration(listener: state.listener, threshold: 0,
-                    identify: { $0.id }, deliver: { _ in },
+                    identify: { $0.id },
                     measure: { [weak state] in state?.measure($0, $1, $2) }))
             }
         }.background(CCScrollProbe { hook in
@@ -1108,7 +1133,7 @@ struct CCDefaultAnchorModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, anchor = anchor, roles = roles
         return content.background(CCScrollProbe { hook in
-            hook.onAttach.append { _ in st.previous = nil; st.pinnedX = false; st.pinnedY = false }
+            hook.onAttach.append { s in st.attach(s) }
             hook.onGeometry.append { s in st.schedule(s, anchor, roles) }
             hook.onDetach.append { _ in st.scheduled = nil }
         })

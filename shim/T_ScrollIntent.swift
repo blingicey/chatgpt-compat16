@@ -11,6 +11,34 @@ import UIKit
     for child in view.subviews { ccBeginScrollTest(child, s) }
 }
 
+// Replace the underlying scroll view without invalidating the background's
+// constraints. Exercise the exact update path used by the representable.
+@MainActor private func ccTestReplacement(_ parent: UIView, _ log: CCRoundLog) {
+    let holder = UIView(frame: CGRect(x: 12, y: 68, width: 150, height: 110))
+    parent.addSubview(holder)
+    let original = UIScrollView(frame: holder.bounds)
+    let hook = CCScrollHook()
+    let probe = CCScrollProbeView(hook: hook)
+    var phases: [CCScrollPhase] = []
+    let config = CCScrollProbe { h in h.onPhase.append { _, next, _ in phases.append(next) } }
+    holder.addSubview(original)
+    probe.frame = holder.bounds
+    holder.addSubview(probe)
+    config.updateProbe(probe, animated: false)
+    holder.layoutIfNeeded()
+    log.check(hook.scrollView === original, "attach", "first scroll view", "attached=\(hook.scrollView === original)")
+    hook.testBeginDrag()
+    original.removeFromSuperview()
+    let next = UIScrollView(frame: holder.bounds)
+    holder.addSubview(next)
+    config.updateProbe(probe, animated: false)
+    probe.layoutIfNeeded()
+    log.check(hook.scrollView === next, "replace", "second scroll view", "attached=\(hook.scrollView === next)")
+    hook.detach()
+    log.check(phases == [.interacting, .idle], "phase", "interacting and idle", "\(phases)")
+    holder.removeFromSuperview()
+}
+
 private final class CCIntentModel: ObservableObject {
     @Published var selected: Int?
     @Published var preset: Int? = 12
@@ -94,6 +122,7 @@ public func cc_selftest_scrollintent() {
                               "external","248 after growth","y=\(c.contentOffset.y) h=\(c.contentSize.height)")
                     w.rootViewController = UIViewController()
                 }, {
+                    if let parent = w.rootViewController?.view { ccTestReplacement(parent, log) }
                     w.rootViewController = root
                 }, {
                     log.check(m.appearances >= 2 && abs(a.contentOffset.y-291)<3 && abs(b.contentOffset.y-282)<3,
