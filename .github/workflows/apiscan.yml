@@ -1,0 +1,27 @@
+name: objc-api-scan
+on:
+  workflow_dispatch:
+  push: { paths: ['tools/objc_new_api.py', '.github/workflows/apiscan.yml'] }
+jobs:
+  scan:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path); echo "$SDK"; mkdir out
+          one() {
+            fw=$1
+            h="$SDK/System/Library/Frameworks/$fw.framework/Headers/$fw.h"; [ -f "$h" ] || exit 0
+            echo "#import <$fw/$fw.h>" > out/$fw.m
+            xcrun clang -fsyntax-only -x objective-c -fobjc-arc -target arm64-apple-ios18.0 -isysroot "$SDK" -w -Xclang -ast-dump -fno-color-diagnostics out/$fw.m 2>/dev/null \
+              | python3 tools/objc_new_api.py > out/$fw.tsv; rm out/$fw.m
+          }
+          export -f one; export SDK
+          printf '%s\n' UIKit Foundation AVFoundation AVFAudio AVKit WebKit PhotosUI Photos StoreKit AuthenticationServices Contacts ContactsUI EventKit EventKitUI HealthKit \
+            CoreLocation MapKit UserNotifications UserNotificationsUI Intents IntentsUI CallKit PassKit CoreMotion CoreSpotlight CoreTelephony CoreMedia CoreImage Vision VisionKit PDFKit QuickLook QuickLookThumbnailing \
+            SafariServices LocalAuthentication LinkPresentation MetricKit MediaPlayer MediaAccessibility MessageUI Messages Metal MetalKit MetalPerformanceShaders NaturalLanguage Network NetworkExtension PencilKit QuartzCore ReplayKit Speech SoundAnalysis \
+            SpriteKit SceneKit GameController GameKit ScreenTime DeviceCheck BackgroundTasks AppTrackingTransparency AdServices ActivityKit CarPlay CoreBluetooth CoreData CoreHaptics CoreML CoreNFC CryptoTokenKit ExternalAccessory UniformTypeIdentifiers WatchConnectivity OSLog Accessibility PushKit CloudKit Security SensitiveContentAnalysis Translation SharedWithYou AVRouting ShazamKit AudioToolbox \
+            | xargs -P 4 -I{} bash -c 'one {}'
+          sort -u out/*.tsv > api.tsv; wc -l api.tsv; grep -c imageDynamicRange api.tsv
+      - uses: actions/upload-artifact@v4
+        with: { name: api, path: api.tsv }
