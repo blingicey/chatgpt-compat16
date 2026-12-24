@@ -78,11 +78,19 @@ static id layers(id g, SEL sel, int mode) {
         if (memo && memo[0]==original) return memo[1];
         if (!candidate(g) || ![original isKindOfClass:NSDictionary.class]) return original;
         CGRect bbox=CGRectNull;
-        CGFloat factor=designScale(g);
-        if (!factor || !layerStats(original,0,&bbox) || CGRectIsEmpty(bbox)) return original;
+        if (!layerStats(original,0,&bbox) || CGRectIsEmpty(bbox)) return original;
         CGFloat side=MAX(bbox.size.width,bbox.size.height);
-        if (!(side>40 && side<1500)) return original;
-        CGAffineTransform t=CGAffineTransformMakeScale(factor,factor);
+        if (!(side>40 && side<150)) return original;
+        // Layer coordinates at reference size are independent of display scale.
+        // The glyph's y=0 is its baseline. CoreUI on 16 draws from the upper
+        // left of the reference canvas. Keep the same origin across layers.
+        NSValue *canvas=property(g,@"referenceCanvasSize");
+        if (![canvas isKindOfClass:NSValue.class] || strcmp(canvas.objCType,@encode(CGSize))) return original;
+        CGSize sz=canvas.CGSizeValue;
+        if (!(sz.width>10 && sz.width<50 && sz.height>10 && sz.height<50)) return original;
+        CGFloat factor=17./100;
+        CGAffineTransform t=CGAffineTransformMake(factor,0,0,factor,
+            sz.width*.5-50*factor,sz.height*.5+35.23*factor);
         id out=scaledLayers(original,0,&t);
         if (out && out!=original) objc_setAssociatedObject(g,&layerKeys[mode],@[original,out],OBJC_ASSOCIATION_RETAIN);
         return out ?: original;
