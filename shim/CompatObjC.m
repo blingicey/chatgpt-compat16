@@ -289,6 +289,23 @@ static void cc_fake_devicecheck(void) {
 __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
     if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_FAKE_DC") && atoi(getenv("CC_FAKE_DC"))) cc_fake_devicecheck();
+    // Simulator self-tests of the compat layer: CC_SELFTEST=a,b runs cc_selftest_a(), cc_selftest_b() (any image,
+    // found with dlsym) one after the other, 10 s apart, starting 12 s after launch. Each test reports on stderr
+    // as "[GPTCompat16][selftest:<name>] ..." and in <tmp>/cc_out/selftest_<name>.txt (collected by sim_run.sh).
+    if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_SELFTEST")) {
+        char *list = strdup(getenv("CC_SELFTEST")); int k = 0;
+        for (char *save = NULL, *name = strtok_r(list, ",", &save); name; name = strtok_r(NULL, ",", &save), k++) {
+            char sym[160]; snprintf(sym, sizeof sym, "cc_selftest_%s", name);
+            void (*fn)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, sym);
+            NSString *n = [NSString stringWithUTF8String:name];
+            if (!fn) { NSLog(@"[GPTCompat16][selftest:%@] not found", n); continue; }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((12 + 10 * k) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                NSLog(@"[GPTCompat16][selftest:%@] start", n);
+                @try { fn(); } @catch (id e) { NSLog(@"[GPTCompat16][selftest:%@] EXCEPTION %@", n, e); }
+            });
+        }
+        free(list);
+    }
     if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_OBSTEST")) {      // Observation bridge self-test (shim/ObsDyn.swift)
         extern void cc_obs_selftest(const char *);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ cc_obs_selftest(getenv("CC_OBSTEST")); });

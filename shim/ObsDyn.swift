@@ -52,6 +52,38 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     return off
 }
 
+// MARK: - pump: lets the bridge do its AttributeGraph work inside a SwiftUI action (main thread, SwiftUI's update
+// lock held, no graph update in progress). cc_obs_pump bumps a counter observed by CCObsPumpView (installed behind
+// the window content by CCLazyHost); SwiftUI then runs the view's onChange action, which drains the bridge's queue.
+
+final class CCObsPump: ObservableObject {
+    static let shared = CCObsPump()
+    @Published var tick = 0
+    var views = 0                               // pump views on screen (not published: bookkeeping only)
+}
+
+private let ccObsDrainFn: (@convention(c) () -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_drain")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> Void).self) }
+
+struct CCObsPumpView: View {
+    @ObservedObject private var pump = CCObsPump.shared
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: pump.tick) { _ in ccObsDrainFn?() }
+            .onAppear { pump.views += 1 }
+            .onDisappear { pump.views -= 1 }
+    }
+}
+
+/// 1 when a pump view is on screen and will call _cc_obs_drain; 0 when the caller has to drain by itself.
+@_cdecl("cc_obs_pump")
+public func cc_obs_pump() -> Int32 {
+    let p = CCObsPump.shared
+    guard p.views > 0, ccObsDrainFn != nil else { return 0 }
+    p.tick &+= 1
+    return 1
+}
+
 // MARK: - self-test (simulator, CC_OBSTEST=<modes>, e.g. "01")
 
 @available(iOS 17.0, *)

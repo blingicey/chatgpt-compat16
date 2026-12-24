@@ -89,6 +89,7 @@ static int ag_resolve(void) {
 // attribute, which is what iOS 17 SwiftUI records for Observation.
 // *in_update: 1 = an update is in progress on this thread, 0 = none, -1 = unknown (symbols missing).
 static unsigned long stat_unmask, stat_unmask_fail, stat_noupdate;
+void _cc_obs_log_stats(void);
 static ag_attr cc_current(int *in_update) {
     ag_attr a = ag_current();
     if (!AG_NIL(a)) { if (in_update) *in_update = 1; return a; }
@@ -147,8 +148,7 @@ int _cc_obs_active(void) {
     int in_update = 0;
     ag_attr a = cc_current(&in_update);
     if (stat_calls % 250 == 0 && getenv("SIMULATOR_DEVICE_NAME"))
-        fprintf(stderr, "[GPTCompat16][obs] calls=%lu unmasked=%lu unmask_fail=%lu no_update=%lu root=%lu\n",
-                stat_calls, stat_unmask, stat_unmask_fail, stat_noupdate, stat_root);
+        _cc_obs_log_stats();
     if (AG_NIL(a)) {
         stat_nil++; stat_last_nil = a;
         if (in_update > 0 || (in_update < 0 && inside_ag_update())) { root_read = 1; stat_root++; return 1; }
@@ -365,6 +365,43 @@ static void invalidate_list(struct ent *list) {
     request_render();
 }
 
+// Delivery. AttributeGraph is not thread safe; SwiftUI serialises every access with its own (private) update
+// lock, also against its render thread. So the attributes to refresh are queued and handled where SwiftUI itself
+// would do it: in an action it runs on the main thread with that lock held. The shim's pump (cc_obs_pump, a tiny
+// view observing a counter) calls _cc_obs_drain from such an action; without a pump on screen the queue is
+// drained directly on the main queue. Either way the work happens outside any AttributeGraph update, however
+// deep inside one the property was changed.
+static struct ent *pend_head;                 // under reg_lock
+static int drain_requested;                   // under reg_lock
+static unsigned long stat_drain_pump, stat_drain_direct;
+static int use_pump = 1;
+void _cc_obs_drain(void) {                    // main thread
+    os_unfair_lock_lock(&reg_lock);
+    struct ent *list = pend_head; pend_head = NULL; drain_requested = 0;
+    os_unfair_lock_unlock(&reg_lock);
+    if (list) invalidate_list(list);
+}
+static void request_drain(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static int (*pump)(void); static int looked;
+        if (!looked) { looked = 1; pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump"); if (getenv("CC_OBS_PUMP")) use_pump = atoi(getenv("CC_OBS_PUMP")); }
+        if (use_pump && pump && pump()) {
+            stat_drain_pump++;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                if (drain_requested) { stat_drain_direct++; _cc_obs_drain(); }     // SwiftUI did not come back (nothing on screen)
+            });
+        } else { stat_drain_direct++; _cc_obs_drain(); }
+    });
+}
+static void enqueue(struct ent *list) {       // any thread; takes ownership of the list
+    struct ent *last = list; while (last->next) last = last->next;
+    os_unfair_lock_lock(&reg_lock);
+    last->next = pend_head; pend_head = list;
+    int need = !drain_requested; drain_requested = 1;
+    os_unfair_lock_unlock(&reg_lock);
+    if (need) request_drain();
+}
+
 void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
     size_t b = bidx(ctx, kp);
     struct ent *hit = NULL;
@@ -375,9 +412,7 @@ void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
         else pp = &e->next;
     }
     os_unfair_lock_unlock(&reg_lock);
-    if (!hit) return;
-    if (pthread_main_np()) invalidate_list(hit);
-    else dispatch_async(dispatch_get_main_queue(), ^{ invalidate_list(hit); });
+    if (hit) enqueue(hit);
 }
 
 void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
@@ -394,6 +429,11 @@ void _cc_obs_invalidate_weak(uint64_t w) {
     if (!w || !ag_resolve()) return;
     struct ent *e = malloc(sizeof *e);
     *e = (struct ent){0, 0, w, NULL};
-    if (pthread_main_np()) invalidate_list(e);
-    else dispatch_async(dispatch_get_main_queue(), ^{ invalidate_list(e); });
+    enqueue(e);
+}
+
+void _cc_obs_log_stats(void) {
+    fprintf(stderr, "[GPTCompat16][obs] calls=%lu unmasked=%lu unmask_fail=%lu no_update=%lu root=%lu live=%ld sweeps=%lu swept=%lu "
+            "dyn_new=%lu dyn_flip=%lu drain_pump=%lu drain_direct=%lu\n", stat_calls, stat_unmask, stat_unmask_fail, stat_noupdate,
+            stat_root, (long)nentries, stat_sweeps, stat_swept, stat_dyn_new, stat_dyn_flip, stat_drain_pump, stat_drain_direct);
 }
