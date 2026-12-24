@@ -49,6 +49,20 @@
 @implementation CCUndoProbe
 @end
 
+extern int32_t cc_safety_swift_message(void);
+static BOOL ccDeallocOK;
+@interface CCDeallocProbe : NSObject
+@end
+@implementation CCDeallocProbe
+- (void)dealloc {
+    @try {
+        SEL s=sel_registerName("cc_missingSafetyScalar");
+        ccDeallocOK=((NSInteger(*)(id,SEL))objc_msgSend)(self,s)==0 && ![self respondsToSelector:s];
+    } @catch (id e) { ccDeallocOK=NO; }
+    [super dealloc];
+}
+@end
+
 void cc_selftest_safety(void) {
     if (!getenv("SIMULATOR_DEVICE_NAME")) return;
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
@@ -67,6 +81,10 @@ void cc_selftest_safety(void) {
     id a = [[[NSObject alloc] init] autorelease];
     CHECK("direct-query", [a forwardingTargetForSelector:s] == nil)
     CHECK("object", integer(a,s) == 0 && integer(a,s) == 0)
+    CHECK("swift-dispatch", cc_safety_swift_message()==1)
+    ccDeallocOK=NO;
+    [[CCDeallocProbe new] release];
+    check(@"dealloc",ccDeallocOK);
     CHECK("class", integer([NSObject class],s) == 0)
     CHECK("string", integer(@"ab",s) == 0)
     CHECK("null", integer(NSNull.null,s) == 0)

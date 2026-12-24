@@ -16,7 +16,7 @@
 
 ## 验收记录
 
-模拟器入口由 CC_SELFTEST=scroll,tabs,backfill,witness,async,abi,targets,modifiers,toolbar 按 10 秒间隔运行，首项在启动约 12 秒后开始。单项在 7.7 秒有超时诊断。界面使用独立的低层级窗口，结束时隐藏并清空 rootViewController。分项与结束行均以 [GPTCompat16][selftest:测试名] 加空格为前缀，同时写入 stderr 和 cc_out/selftest_测试名.txt。每个分项必须有 PASS 加以下 ID 及对应实测值，任一 FAIL、缺失 DONE 或进程提前退出均不能判通过。
+模拟器入口由 CC_SELFTEST=scroll,tabs,tabrows,backfill,witness,async,abi,targets,modifiers,toolbar 按 10 秒间隔运行，首项在启动约 12 秒后开始。单项在 7.7 秒有超时诊断。scroll 从给空宿主赋内容之前计时，另记窗口创建开销。界面使用独立的低层级窗口，结束时隐藏并清空 rootViewController。分项与结束行均以 [GPTCompat16][selftest:测试名] 加空格为前缀，同时写入 stderr 和 cc_out/selftest_测试名.txt。每个分项必须有 PASS 加以下 ID 及对应实测值，任一 FAIL、缺失 DONE 或进程提前退出均不能判通过。
 
 | 名称 | 检查 ID | 准确的期望结束行 |
 | --- | --- | --- |
@@ -84,6 +84,10 @@ Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免�
 
 036_border 的 scroll 首次 14/14。原生 safeAreaInset 让底边距从 34 变为 70，贴底目标从 2426 变为 2462。手动回看 2032，追加消息后仍在原处。两次跳转 ID 15 都到达 673，两次底边命令都到达 2606。可见性及末次几何值均符合预期。该次独立宿主在后续 border 渲染时崩溃，只有已完成的 scroll 能单独验收。
 
+041_all 在应用内的 tabrows 4、targets 2、tabs 6、async 10、backfill 7、abi 7、modifiers 5、toolbar 2、witness 3 项均通过。scroll 13/14，首次边缘命令检查时仍在 ID 15 的偏移 673，内容高 3344。第二次边缘命令检查时内容高 3380，偏移达到 2606。两次命令之间缺少时序记录，尚不能确定是调度延迟还是布局丢失。改为每步操作返回后再等待 0.32 秒，记录每个检查和该测试列表实际偏移、内容尺寸的 KVO 时间。未放宽偏移判据或增加重试。
+
+042_fixture 的旧版 scroll 在 8670 ms 才完成 UIWindow 初始化，9191 ms 完成空宿主，9333 ms 可见，9743 ms 超时结束。未进入内容赋值，无法检验任何滚动行为。改动后把宿主开销与内容预算分开，保留总耗时跟踪。即使内容在 7.7 秒内通过，宿主开销仍可能让整个测试超过 8 秒，或使后续测试交叠。该项限制不能据内容通过抹去。
+
 ## 013_survey 关联类型失败
 
 013_survey 的 survey.tsv、survey_stderr.txt 与 survey_status.txt 只覆盖部分扫描。以下位置为模拟器进程中的独立查询，不能直接认作欢迎页或日常聊天触发的崩溃。
@@ -136,6 +140,8 @@ S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14
 035_types 的 S3/109809 中止与 14 项 S4 ButtonBorderShape NULLRESULT 全部消失。ChatGPT 的 S4 NULLRESULT 从 71 降至 57。全体从 104 降至 92，因为本库新增两个仅 1 和 6 字节的短匹配。还有 6 项相关 S4 NULLREF 和 1 项 S3 SIGSEGV，均由独立弱导入引起。
 
 036_border 第一版只注册 Shape，查找、动态转换和 80×44 路径均通过。将 _ShapeView 挂入窗口后进程因信号 11 退出。GPTCompat16.log 报告错误地址为 0，pc 位于 libswiftCore+0x2e3258，lr 为 +0x2e9c84，与 027 记录的关联类型慢路径相符。调查通过不保证真正渲染安全。后续实验由 CC_BORDER_TEST 条件编译真实 ButtonBorderShape 的 Animatable 一致性，改用编译器生成的 EmptyAnimatableData 关联类型及继承槽，增加 animation 检查。该编译条件限定为显式指定边框实验的模拟器构建。
+
+042_fixture 使用编译器生成的 ButtonBorderShape: Animatable，动态继承表的槽 1 为原类型的 Animatable，槽 2 仍是渲染代理的 View。5/5 通过，EmptyAnimatableData、路径和真实渲染的红色中心像素均得到验证。成功仅限该组合，单独将原值转换为 View 和作为 SwiftUI.View 泛型参数的场景仍待核查。
 
 ### 异步相关名称的只读跟踪
 

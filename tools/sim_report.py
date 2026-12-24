@@ -18,8 +18,17 @@ def verify(folder, env):
     for f in ["crash_summary.txt", "GPTCompat16_missing.log"]:
         if read(f).strip():
             errors.append("nonempty " + f)
-    if re.search(r'uncaught |fatal signal=|missing API:', read("GPTCompat16.log")):
+    diagnostics = read("GPTCompat16.prev.log") + "\n" + read("GPTCompat16.log")
+    if re.search(r'uncaught |fatal signal=|missing API:', diagnostics):
         errors.append("fatal diagnostic recorded")
+    for line in diagnostics.splitlines():
+        if "missing selector " not in line:
+            continue
+        if (env.get("CC_SAFETY_TEST") == "1" and
+                re.search(r"missing selector [+-]\[[^\]]+ cc_missing(?:SafetyScalar|Double|Rect)\]", line)):
+            continue
+        errors.append("unreviewed missing selector in diagnostic log")
+        break
     names = [s for s in env.get("CC_SELFTEST", "").split(",") if s]
     if env.get("CC_SAFETY_TEST") == "1":
         names.append("safety")

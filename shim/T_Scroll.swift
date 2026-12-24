@@ -38,9 +38,16 @@ private struct CCChatList: View {
 
 @MainActor @_cdecl("cc_selftest_scroll")
 public func cc_selftest_scroll() {
-    let log = CCRoundLog("scroll"), rows = CCRows()
-    guard let window = log.host(CCChatList(rows: rows), staged: true) else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+    // UIKit may block for seconds just creating the empty simulator window.
+    // Start the 7.7 s budget immediately before assigning the actual content.
+    let log = CCRoundLog("scroll", afterHost: true), rows = CCRows()
+    _ = log.host(CCChatList(rows: rows), staged: true) { window in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+            guard !window.isHidden else { return }
+            test(window)
+        }
+    }
+    @MainActor func test(_ window: UIWindow) {
         log.trace("find")
         guard let s = CCRoundLog.find(UIScrollView.self, in: window) else {
             log.check(false, "scrollView", "UIScrollView", "none")

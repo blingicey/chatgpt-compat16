@@ -13,15 +13,23 @@ final class CCRoundLog {
     private var finished = false
     private var window: UIWindow?
     private let start = DispatchTime.now().uptimeNanoseconds
+    private var timing = false
 
-    init(_ name: String) {
+    init(_ name: String, afterHost: Bool = false) {
         self.name = name
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc_out")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         file = dir.appendingPathComponent("selftest_\(name).txt")
+        if !afterHost { startChecks() }
+    }
+    private func startChecks() {
+        guard !timing else { return }
+        timing = true
+        let began = elapsedMS
         DispatchQueue.main.asyncAfter(deadline: .now() + 7.7) { [self] in
             guard !finished else { return }
-            check(false, "deadline", "finished before 8 s", "elapsed=\(elapsedMS)ms")
+            check(false, "deadline", "finished checks before 8 s",
+                  "checks=\(elapsedMS - began)ms setup=\(began)ms")
             done()
         }
     }
@@ -49,7 +57,8 @@ final class CCRoundLog {
     func trace(_ stage: String) {
         fputs("[GPTCompat16][selftest:\(name)] \(stage) elapsed=\(elapsedMS)ms\n", stderr)
     }
-    func host<V: View>(_ root: V, staged: Bool = false) -> UIWindow? {
+    func host<V: View>(_ root: V, staged: Bool = false,
+                       ready: (@MainActor (UIWindow) -> Void)? = nil) -> UIWindow? {
         trace("scene")
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             check(false, "scene", "UIWindowScene", "none")
@@ -67,8 +76,10 @@ final class CCRoundLog {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self, weak host] in
                 guard let self, !self.finished, let host else { return }
                 self.trace("content")
+                self.startChecks()
                 host.rootView = AnyView(root)
                 self.trace("assigned")
+                ready?(w)
             }
         } else {
             w.rootViewController = UIHostingController(rootView: root)
@@ -77,6 +88,10 @@ final class CCRoundLog {
         trace("host")
         w.isHidden = false
         trace("visible")
+        if !staged {
+            startChecks()
+            ready?(w)
+        }
         return w
     }
     static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {

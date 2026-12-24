@@ -56,6 +56,21 @@ class TestSimReport(TestCase):
             (p/"objc_verify.txt").write_text("unreviewed gaps=1\ninventory or ABI errors=0\n")
             self.assertTrue(verify(p, env)[1])
 
+    def test_unexpected_forwarding_across_rotation(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"screen.png").touch()
+            (p/"safety_test.txt").write_text("PASS object\nDONE safety pass=1 fail=0\n")
+            (p/"GPTCompat16.log").write_text("missing selector -[NSObject cc_missingSafetyScalar]\n")
+            env = {"CC_SAFETY_TEST": "1"}
+            self.assertEqual(verify(p, env)[1], [])
+            self.assertTrue(verify(p, {})[1])
+            (p/"GPTCompat16.prev.log").write_text("missing selector -[UIView missingProperty]\n")
+            self.assertTrue(verify(p, env)[1])
+            (p/"GPTCompat16.prev.log").write_text("fatal signal=11\n")
+            self.assertTrue(verify(p, env)[1])
+
     def test_requires_process_and_checks(self):
         with TemporaryDirectory() as path:
             p = Path(path)
