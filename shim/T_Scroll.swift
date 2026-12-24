@@ -50,6 +50,21 @@ public func cc_selftest_scroll() {
         var oldHeight: CGFloat = 0, oldViewport: CGFloat = 0
         let initialInset = s.contentInset.bottom
         var manual: CGFloat = 0
+        let origin = DispatchTime.now().uptimeNanoseconds
+        // Record the real UIKit sequence for this test window only. Capture
+        // the KVO delivery time, not the time of a later main-queue block.
+        let watches = [
+            s.observe(\.contentOffset, options: [.old, .new]) { _, change in
+                guard let p = change.newValue, p != change.oldValue else { return }
+                let ms = (DispatchTime.now().uptimeNanoseconds - origin) / 1_000_000
+                fputs("[GPTCompat16][selftest:scroll] offset +\(ms)ms y=\(p.y)\n", stderr)
+            },
+            s.observe(\.contentSize, options: [.old, .new]) { _, change in
+                guard let size = change.newValue, size != change.oldValue else { return }
+                let ms = (DispatchTime.now().uptimeNanoseconds - origin) / 1_000_000
+                fputs("[GPTCompat16][selftest:scroll] size +\(ms)ms h=\(size.height)\n", stderr)
+            }
+        ]
         @MainActor func bottom() -> CGFloat { s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height }
         @MainActor func atEnd(_ name: String, _ extra: Bool = true) {
             log.check(bottom() > 500 && abs(s.contentOffset.y - bottom()) < 3 && extra, name,
@@ -114,9 +129,19 @@ public func cc_selftest_scroll() {
                 log.done()
             }
         ]
-        for (n, step) in steps.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32 * Double(n)) { step() }
+        // Schedule relative to the preceding mutation. If a busy main queue
+        // delays an absolute timer, two already-expired timers can otherwise
+        // check the old layout and submit the next command in the same frame.
+        @MainActor func run(_ n: Int) {
+            guard !window.isHidden, n < steps.count else { return }
+            let ms = (DispatchTime.now().uptimeNanoseconds - origin) / 1_000_000
+            fputs("[GPTCompat16][selftest:scroll] step=\(n) +\(ms)ms\n", stderr)
+            withExtendedLifetime(watches) { steps[n]() }
+            if n + 1 < steps.count {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { run(n + 1) }
+            }
         }
+        run(0)
     }
 }
 #endif
