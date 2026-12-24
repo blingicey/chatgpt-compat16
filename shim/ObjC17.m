@@ -442,6 +442,8 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
     return [self ccLink:scene handler:handler];
 }
 - (void)ccConfigureDisplayLink {
+    // The display link and phase lists belong to the main run loop. The proxy
+    // never owns this link. It retains it only for the duration of one tick.
     BOOL any = NO;
     for (int i=0; i<4; i++) if (_groups[i].count) any = YES;
     if (!_enabled || !any || !_anchor.anyObject) {
@@ -454,13 +456,33 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
         [_displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     }
 }
-- (void)setEnabled:(BOOL)enabled { _enabled = enabled; [self ccConfigureDisplayLink]; }
+- (void)setEnabled:(BOOL)enabled {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ self.enabled = enabled; });
+        return;
+    }
+    _enabled = enabled;
+    [self ccConfigureDisplayLink];
+}
 - (void)setPreferredFrameRateRange:(CAFrameRateRange)range {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ self.preferredFrameRateRange = range; });
+        return;
+    }
+    if (!isfinite(range.minimum) || !isfinite(range.maximum) || !isfinite(range.preferred) ||
+        range.minimum < 0 || range.minimum > range.maximum || range.preferred < 0 ||
+        (range.preferred != 0 && (range.preferred < range.minimum || range.preferred > range.maximum))) {
+        range = CAFrameRateRangeDefault;
+    }
     _preferredFrameRateRange = range;
     _displayLink.preferredFrameRateRange = range;
 }
 - (void)addActionToPhase:(CC16Phase *)phase handler:(CC16FrameAction)handler {
     if (!handler) return;
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self addActionToPhase:phase handler:handler]; });
+        return;
+    }
     NSInteger i = phase ? phase.order : 1;
     if (i < 0 || i >= 4) return;
     if (!_groups[i]) _groups[i] = [[NSMutableArray alloc] init];
@@ -468,11 +490,17 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
     [self ccConfigureDisplayLink];
 }
 - (void)addActionWithHandler:(CC16FrameAction)handler { [self addActionToPhase:nil handler:handler]; }
-- (CC16UpdateInfo *)currentUpdateInfo { return _current; }
+- (CC16UpdateInfo *)currentUpdateInfo { return [NSThread isMainThread] ? _current : nil; }
 - (void)tick:(CADisplayLink *)sender {
     if (!_enabled || _current || sender != _displayLink) return;
     id anchor = _anchor.anyObject;
-    if (!anchor) { self.enabled = NO; return; }
+    if (!anchor) {
+        self.enabled = NO;
+        // A link cannot acquire another anchor. Drop callbacks that could
+        // otherwise keep the owner alive after its view has gone away.
+        for (int i=0; i<4; i++) [_groups[i] removeAllObjects];
+        return;
+    }
     if ([anchor isKindOfClass:[UIView class]] && ![(UIView *)anchor window]) return;
     if ([anchor isKindOfClass:[UIWindowScene class]] && [(UIWindowScene *)anchor activationState] == UISceneActivationStateBackground) return;
     CC16UpdateInfo *info = [[[CC16UpdateInfo alloc] init] autorelease];
@@ -491,7 +519,13 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
     } @finally { _current = nil; }
 }
 - (void)dealloc {
-    [_displayLink invalidate]; [_displayLink release]; [_anchor release];
+    CADisplayLink *display = _displayLink;
+    if (display && ![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [display invalidate]; });
+    } else {
+        [display invalidate];
+    }
+    [display release]; [_anchor release];
     for (int i=0; i<4; i++) [_groups[i] release];
     [super dealloc];
 }

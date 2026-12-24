@@ -39,8 +39,9 @@ private struct CCChatList: View {
 @MainActor @_cdecl("cc_selftest_scroll")
 public func cc_selftest_scroll() {
     let log = CCRoundLog("scroll"), rows = CCRows()
-    guard let window = log.host(CCChatList(rows: rows)) else { return }
+    guard let window = log.host(CCChatList(rows: rows), staged: true) else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+        log.trace("find")
         guard let s = CCRoundLog.find(UIScrollView.self, in: window) else {
             log.check(false, "scrollView", "UIScrollView", "none")
             log.done()
@@ -53,7 +54,7 @@ public func cc_selftest_scroll() {
         @MainActor func atEnd(_ name: String, _ extra: Bool = true) {
             log.check(bottom() > 500 && abs(s.contentOffset.y - bottom()) < 3 && extra, name,
                       "y=\(bottom()) and expected size change",
-                      "y=\(s.contentOffset.y) end=\(bottom()) size=\(s.contentSize.height) bounds=\(s.bounds.height)")
+                      "y=\(s.contentOffset.y) end=\(bottom()) size=\(s.contentSize.height) bounds=\(s.bounds.height) inset=\(s.contentInset.bottom)")
         }
         @MainActor func manualMove() {
             manual = max(100, bottom() - 430)
@@ -114,7 +115,7 @@ public func cc_selftest_scroll() {
             }
         ]
         for (n, step) in steps.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42 * Double(n)) { step() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32 * Double(n)) { step() }
         }
     }
 }

@@ -12,6 +12,7 @@ final class CCRoundLog {
     private var failed = 0
     private var finished = false
     private var window: UIWindow?
+    private let start = DispatchTime.now().uptimeNanoseconds
 
     init(_ name: String) {
         self.name = name
@@ -20,7 +21,7 @@ final class CCRoundLog {
         file = dir.appendingPathComponent("selftest_\(name).txt")
         DispatchQueue.main.asyncAfter(deadline: .now() + 7.7) { [self] in
             guard !finished else { return }
-            check(false, "deadline", "finished before 8 s", "timed out")
+            check(false, "deadline", "finished before 8 s", "elapsed=\(elapsedMS)ms")
             done()
         }
     }
@@ -44,7 +45,12 @@ final class CCRoundLog {
         window = nil
         emit("DONE \(name) pass=\(passed) fail=\(failed)")
     }
-    func host<V: View>(_ root: V) -> UIWindow? {
+    private var elapsedMS: UInt64 { (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000 }
+    func trace(_ stage: String) {
+        fputs("[GPTCompat16][selftest:\(name)] \(stage) elapsed=\(elapsedMS)ms\n", stderr)
+    }
+    func host<V: View>(_ root: V, staged: Bool = false) -> UIWindow? {
+        trace("scene")
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             check(false, "scene", "UIWindowScene", "none")
             done()
@@ -52,9 +58,25 @@ final class CCRoundLog {
         }
         let w = UIWindow(windowScene: scene)
         w.windowLevel = UIWindow.Level(rawValue: -10)
-        w.rootViewController = UIHostingController(rootView: root)
+        trace("window")
+        if staged {
+            // Let UIKit finish attaching the low-level test window before
+            // SwiftUI creates the lazy list, geometry probes and readers.
+            let host = UIHostingController(rootView: AnyView(EmptyView()))
+            w.rootViewController = host
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self, weak host] in
+                guard let self, !self.finished, let host else { return }
+                self.trace("content")
+                host.rootView = AnyView(root)
+                self.trace("assigned")
+            }
+        } else {
+            w.rootViewController = UIHostingController(rootView: root)
+        }
         window = w
+        trace("host")
         w.isHidden = false
+        trace("visible")
         return w
     }
     static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {

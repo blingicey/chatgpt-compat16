@@ -136,12 +136,23 @@ void cc_selftest_objc(void) {
         [window.rootViewController.view addSubview:probe];
         check(@"traits.change", cc_traits_smoke(probe) == 1);
         window.hidden = YES;
+        NSHashTable *released = [NSHashTable weakObjectsHashTable];
+        __block unsigned orphanTicks = 0;
+        @autoreleasepool {
+            UIUpdateLink *temporary = [(Class)objc_getClass("UIUpdateLink") updateLinkForWindowScene:scene];
+            [temporary addActionWithHandler:^(UIUpdateLink *sender, UIUpdateInfo *info) { orphanTicks++; }];
+            temporary.enabled = YES;
+            [released addObject:temporary];
+        }
+        check(@"link.release", !released.anyObject);
         __block unsigned ticks = 0, order = 0;
         __block BOOL bad = NO;
         UIUpdateLink *link = [(Class)objc_getClass("UIUpdateLink") updateLinkForWindowScene:scene];
+        NSHashTable *expected = [NSHashTable weakObjectsHashTable];
+        [expected addObject:link];
         [link addActionToPhase:[(Class)objc_getClass("UIUpdateActionPhase") afterUpdateComplete]
                        handler:^(UIUpdateLink *sender, UIUpdateInfo *info) {
-            if (order != 1 || info.modelTime <= 0) bad = YES;
+            if (order != 1 || info.modelTime <= 0 || sender != expected.anyObject || !NSThread.isMainThread) bad = YES;
             order = 0; ticks++;
             if (ticks == 2) sender.enabled = NO;
         }];
@@ -155,6 +166,7 @@ void cc_selftest_objc(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             check(@"link.clock", !bad && ticks == 2);
             check(@"link.disabled", !link.enabled);
+            check(@"link.orphan", orphanTicks == 0);
             link.enabled = NO;
             done();
         });
