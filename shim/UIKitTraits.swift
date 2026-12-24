@@ -247,10 +247,105 @@ extension UIWindowScene {
     }
 }
 
-// MARK: - registerForTraitChanges (iOS 16: registrations are accepted but never fire)
+// MARK: - registerForTraitChanges
 
-final class CCTraitRegistration: NSObject, NSCopying {
+private var ccRegistrationKey: UInt8 = 0
+
+private final class CCTraitRegistration: NSObject, NSCopying {
+    let keys: Set<ObjectIdentifier>
+    var previous: UITraitCollection
+    var notify: ((NSObject, UITraitCollection) -> Void)?
+
+    @MainActor init<TE: UITraitEnvironment>(_ owner: UITraitEnvironment, _ traits: [any CCUITraitDefinition.Type],
+                                handler: @escaping (TE, UITraitCollection) -> Void) {
+        keys = Set(traits.map { ObjectIdentifier($0) })
+        previous = owner.traitCollection
+        notify = { object, previous in
+            if let typed = object as? TE { handler(typed, previous) }
+        }
+    }
+
     func copy(with zone: NSZone? = nil) -> Any { self }
+
+    func update(_ owner: NSObject, _ next: UITraitCollection) {
+        let old = previous
+        previous = next // a callback may itself change the environment
+        guard notify != nil, old !== next else { return }
+        func wants<T: CCUITraitDefinition>(_ key: T.Type, _ changed: @autoclosure () -> Bool) -> Bool {
+            keys.contains(ObjectIdentifier(key)) && changed()
+        }
+        if wants(CCUITraitUserInterfaceStyle.self, old.userInterfaceStyle != next.userInterfaceStyle)
+            || wants(CCUITraitHorizontalSizeClass.self, old.horizontalSizeClass != next.horizontalSizeClass)
+            || wants(CCUITraitVerticalSizeClass.self, old.verticalSizeClass != next.verticalSizeClass)
+            || wants(CCUITraitPreferredContentSizeCategory.self, old.preferredContentSizeCategory != next.preferredContentSizeCategory)
+            || wants(CCUITraitLayoutDirection.self, old.layoutDirection != next.layoutDirection)
+            || wants(CCUITraitDisplayScale.self, old.displayScale != next.displayScale)
+            || wants(CCUITraitDisplayGamut.self, old.displayGamut != next.displayGamut)
+            || wants(CCUITraitAccessibilityContrast.self, old.accessibilityContrast != next.accessibilityContrast)
+            || wants(CCUITraitLegibilityWeight.self, old.legibilityWeight != next.legibilityWeight)
+            || wants(CCUITraitUserInterfaceIdiom.self, old.userInterfaceIdiom != next.userInterfaceIdiom)
+            || wants(CCUITraitUserInterfaceLevel.self, old.userInterfaceLevel != next.userInterfaceLevel)
+            || wants(CCUITraitTypesettingLanguage.self, old.typesettingLanguage != next.typesettingLanguage) {
+            notify?(owner, old)
+        }
+    }
+}
+
+private final class CCRegistrationList {
+    var items: [CCTraitRegistration] = []
+}
+
+// UIKit 16 notifies an environment via traitCollectionDidChange. Install only on the
+// two base classes, and only when the first registration is made. Subclasses which
+// don't call super cannot be observed here. Nothing is inserted in the view hierarchy.
+@MainActor private let ccObserveTraitChanges: Void = {
+    let selector = NSSelectorFromString("traitCollectionDidChange:")
+    typealias Previous = @convention(c) (NSObject, Selector, UITraitCollection?) -> Void
+    for cls: AnyClass in [UIView.self, UIViewController.self] {
+        guard let method = class_getInstanceMethod(cls, selector) else { continue }
+        let original = unsafeBitCast(method_getImplementation(method), to: Previous.self)
+        let hook: @convention(block) (NSObject, UITraitCollection?) -> Void = { owner, old in
+            original(owner, selector, old)
+            guard let list = objc_getAssociatedObject(owner, &ccRegistrationKey) as? CCRegistrationList,
+                  let env = owner as? UITraitEnvironment else { return }
+            for token in list.items { token.update(owner, env.traitCollection) }
+        }
+        let imp = imp_implementationWithBlock(hook)
+        if !class_addMethod(cls, selector, imp, method_getTypeEncoding(method)) {
+            method_setImplementation(method, imp)
+        }
+    }
+}()
+
+@available(iOS 17, *)
+@MainActor private func ccRegister<TE: UITraitEnvironment>(_ owner: NSObject & UITraitEnvironment,
+    _ traits: [any CCUITraitDefinition.Type], _ handler: @escaping (TE, UITraitCollection) -> Void)
+    -> any UITraitChangeRegistration {
+    _ = ccObserveTraitChanges
+    let list: CCRegistrationList
+    if let found = objc_getAssociatedObject(owner, &ccRegistrationKey) as? CCRegistrationList {
+        list = found
+    } else {
+        list = CCRegistrationList()
+        objc_setAssociatedObject(owner, &ccRegistrationKey, list, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+    let token = CCTraitRegistration(owner, traits, handler: handler)
+    list.items.append(token)
+    // This imported @objc existential is one object pointer. The iOS 17 protocol
+    // itself doesn't exist at runtime on 16, so do not attempt a dynamic cast.
+    return unsafeBitCast(token, to: (any UITraitChangeRegistration).self)
+}
+
+@available(iOS 17, *)
+private func ccUnregister(_ owner: NSObject, _ token: any UITraitChangeRegistration) {
+    guard let list = objc_getAssociatedObject(owner, &ccRegistrationKey) as? CCRegistrationList else { return }
+    let object = token as AnyObject
+    list.items.removeAll { item in
+        guard item === object else { return false }
+        item.notify = nil
+        return true
+    }
+    if list.items.isEmpty { objc_setAssociatedObject(owner, &ccRegistrationKey, nil, .OBJC_ASSOCIATION_ASSIGN) }
 }
 
 @available(iOS 17, *)
@@ -258,8 +353,9 @@ extension UIView {
     @discardableResult
     public func registerForTraitChanges<TE: UITraitEnvironment>(_ traits: [any CCUITraitDefinition.Type],
         handler: @escaping (TE, UITraitCollection) -> Void) -> any UITraitChangeRegistration {
-        unsafeBitCast(CCTraitRegistration(), to: (any UITraitChangeRegistration).self)
+        ccRegister(self, traits, handler)
     }
+    public func unregisterForTraitChanges(_ registration: any UITraitChangeRegistration) { ccUnregister(self, registration) }
 }
 
 @available(iOS 17, *)
@@ -267,10 +363,29 @@ extension UIViewController {
     @discardableResult
     public func registerForTraitChanges<TE: UITraitEnvironment>(_ traits: [any CCUITraitDefinition.Type],
         handler: @escaping (TE, UITraitCollection) -> Void) -> any UITraitChangeRegistration {
-        unsafeBitCast(CCTraitRegistration(), to: (any UITraitChangeRegistration).self)
+        ccRegister(self, traits, handler)
     }
-    public func unregisterForTraitChanges(_ registration: any UITraitChangeRegistration) {}
+    public func unregisterForTraitChanges(_ registration: any UITraitChangeRegistration) { ccUnregister(self, registration) }
 }
+
+#if targetEnvironment(simulator)
+@available(iOS 17, *)
+@MainActor @_cdecl("cc_traits_smoke")
+public func ccTraitsSmoke(_ view: UIView) -> Int32 {
+    view.overrideUserInterfaceStyle = .light
+    var style = 0, size = 0
+    let token = ccRegister(view, [CCUITraitUserInterfaceStyle.self]) { (sender: UIView, old: UITraitCollection) in
+        if sender === view && old.userInterfaceStyle == .light && sender.traitCollection.userInterfaceStyle == .dark { style += 1 }
+    }
+    let other = ccRegister(view, [CCUITraitHorizontalSizeClass.self]) { (_: UIView, _: UITraitCollection) in size += 1 }
+    view.overrideUserInterfaceStyle = .dark
+    ccUnregister(view, token)
+    view.overrideUserInterfaceStyle = .light
+    view.overrideUserInterfaceStyle = .dark
+    ccUnregister(view, other)
+    return style == 1 && size == 0 ? 1 : 0
+}
+#endif
 
 // MARK: - UIView.animate(springDuration:bounce:...)  (iOS 17)
 

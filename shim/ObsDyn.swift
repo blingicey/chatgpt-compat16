@@ -244,7 +244,7 @@ enum CCTDriver {
 }
 #endif
 
-/// CC_OBSTEST="01": run the test with dyn mode 0, then with mode 1 (one digit per run).
+/// CC_OBSTEST="01": control and DynamicBody. Append "s" for the 20 s stream.
 @available(iOS 17.0, *)
 @_cdecl("cc_obs_selftest")
 public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
@@ -253,6 +253,9 @@ public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
     CCTLog.emit("start modes=\(modes)")
     for (i, mode) in modes.enumerated() {
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 8.0) { CCTDriver.start(mode: mode) }
+    }
+    if String(cString: spec).contains("s") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(modes.count) * 8.0) { CCObsStream.start() }
     }
     #endif
 }

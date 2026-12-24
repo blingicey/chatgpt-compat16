@@ -79,6 +79,9 @@ extension UIHostingController: CCRootViewReplacing {
 
 private var ccRootRebuildPending = false
 private var ccRootRebuilds = 0
+#if targetEnvironment(simulator)
+var ccTestRebuildCount: Int { ccRootRebuilds }
+#endif
 @_cdecl("cc_root_rebuild")
 public func ccRootRebuild() {
     if ccRootRebuildPending { return }

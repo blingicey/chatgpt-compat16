@@ -54,3 +54,24 @@ done:
     free(b.data);
     return err;
 }
+
+#if TARGET_OS_SIMULATOR
+int32_t cc_round_convolution(void) {
+    uint8_t src[256], dst[256] = {0};
+    float input[256], tmp[256], ref[256];
+    // Unequal horizontal and vertical kernels catch swapped passes.
+    const float x[] = {0.25f, 0.5f, 0.25f};
+    const float y[] = {0.0625f, 0.25f, 0.375f, 0.25f, 0.0625f};
+    for (unsigned i = 0; i < 256; ++i) input[i] = src[i] = (uint8_t)(31*i + (i/32)*13);
+    vImage_Buffer s = {src,8,8,32}, d = {dst,8,8,32};
+    vImage_Buffer a = {input,8,8,128}, b = {tmp,8,8,128}, c = {ref,8,8,128};
+    Pixel_FFFF bg = {0};
+    if (vImageConvolve_ARGBFFFF(&a,&b,NULL,0,0,x,1,3,bg,kvImageEdgeExtend)) return -1;
+    if (vImageConvolve_ARGBFFFF(&b,&c,NULL,0,0,y,5,1,bg,kvImageEdgeExtend)) return -2;
+    if (g16_sep(&s,&d,NULL,0,0,x,3,y,5,NULL,kvImageEdgeExtend)) return -3;
+    int32_t differences = 0;
+    for (unsigned i = 0; i < 256; ++i)
+        if (lrintf(ref[i]) != dst[i]) differences++;
+    return differences;
+}
+#endif

@@ -7,6 +7,7 @@
 #import <dlfcn.h>
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 
+extern int32_t cc_traits_smoke(UIView *view);
 static void ccObjCLine(NSString *line, NSMutableString *output) {
     [output appendFormat:@"%@\n", line];
     fprintf(stderr, "[GPTCompat16][selftest:objc] %s\n", line.UTF8String);
@@ -87,6 +88,14 @@ void cc_selftest_objc(void) {
         for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes)
             if ([candidate isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)candidate; break; }
         if (!scene) { check(@"link.scene", NO); done(); return; }
+        UIWindow *window = [[[UIWindow alloc] initWithWindowScene:scene] autorelease];
+        window.windowLevel = -10;
+        window.rootViewController = [[[UIViewController alloc] init] autorelease];
+        window.hidden = NO;
+        UIView *probe = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)] autorelease];
+        [window.rootViewController.view addSubview:probe];
+        check(@"traits.change", cc_traits_smoke(probe) == 1);
+        window.hidden = YES;
         __block unsigned ticks = 0, order = 0;
         __block BOOL bad = NO;
         UIUpdateLink *link = [(Class)objc_getClass("UIUpdateLink") updateLinkForWindowScene:scene];

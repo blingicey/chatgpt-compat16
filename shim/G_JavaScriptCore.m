@@ -63,3 +63,32 @@ JSRelationCondition g16_compare_i64(JSContextRef ctx, JSValueRef value, int64_t 
     if (order == 1) return kJSRelationConditionGreaterThan;
     return kJSRelationConditionUndefined;
 }
+
+#if TARGET_OS_SIMULATOR
+int32_t cc_round_bigint(void) {
+    JSGlobalContextRef ctx = JSGlobalContextCreate(NULL);
+    if (!ctx) return -1;
+    int32_t passed = 0;
+    const int64_t values[] = {INT64_MIN, -9007199254740993LL, 0, 9007199254740993LL, INT64_MAX};
+    for (unsigned i = 0; i < sizeof(values)/sizeof(values[0]); ++i) {
+        JSValueRef ex = NULL;
+        JSValueRef v = g16_bigint_i64(ctx, values[i], &ex);
+        if (!v || ex) continue;
+        JSValueProtect(ctx, v);
+        if (g16_value_i64(ctx, v, &ex) == values[i] && !ex &&
+            g16_compare_i64(ctx, v, values[i], &ex) == kJSRelationConditionEqual && !ex) passed++;
+        JSValueUnprotect(ctx, v);
+    }
+    JSValueRef ex = NULL;
+    JSStringRef overflow = JSStringCreateWithUTF8CString("18446744073709551615");
+    JSValueRef v = g16_bigint_string(ctx, overflow, &ex);
+    if (v && !ex && g16_value_i64(ctx, v, &ex) == -1 && !ex) passed++;
+    JSStringRelease(overflow);
+    JSStringRef invalid = JSStringCreateWithUTF8CString("not-an-integer");
+    ex = NULL;
+    if (!g16_bigint_string(ctx, invalid, &ex) && ex) passed++;
+    JSStringRelease(invalid);
+    JSGlobalContextRelease(ctx);
+    return passed;
+}
+#endif

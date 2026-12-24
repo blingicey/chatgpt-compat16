@@ -91,8 +91,8 @@ xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/runnin
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
   --predicate 'process == "ChatGPT"' > $R/log.txt 2>&1
 grep -E 'dyld|Symbol not found|Library not loaded|Termination|fault|crash|keychain\]' $R/log.txt | head -80 > $R/log_key.txt
-cp ~/Library/Logs/DiagnosticReports/ChatGPT*.ips $R/ 2>/dev/null
-for f in $R/*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+
+for f in ~/Library/Logs/DiagnosticReports/ChatGPT*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -30 $R/log_key.txt
 echo "== route"; grep -vE '^\[ *[0-9.]+\] \[(net|labels)\]' $R/route.txt 2>/dev/null | cut -c1-400 | head -150

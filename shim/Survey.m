@@ -926,16 +926,6 @@ static void on_fatal(int sig, siginfo_t *si, void *uctx) {
         fp = uc->uc_mcontext->__ss.__fp; sp = uc->uc_mcontext->__ss.__sp;
         far = uc->uc_mcontext->__es.__far;
     }
-    // a call through a NULL function pointer (weak import that does not exist on iOS 16): note the call site and,
-    // in soft mode, carry on as if the function had returned the metadata of (), to see what else the item needs
-    if (g_soft && (sig == SIGSEGV || sig == SIGBUS) && uc && uc->uc_mcontext && pc < 0x4000 && st->cur_active &&
-        st->n_nullcall < MAX_NULLCALL && img_find((uintptr_t)lr) >= 0) {
-        st->nullcall[st->n_nullcall++] = lr;
-        uc->uc_mcontext->__ss.__x[0] = (uint64_t)(uintptr_t)&cc_unit_metadata;
-        uc->uc_mcontext->__ss.__x[1] = 0;
-        uc->uc_mcontext->__ss.__pc = lr;
-        return;
-    }
     st->f_kind = sig == SIGALRM ? K_TIMEOUT : K_SIGNAL; st->f_sig = (uint32_t)sig;
     st->f_pc = pc; st->f_lr = lr; st->f_fp = fp; st->f_sp = sp; st->f_far = far;
     if (uc && uc->uc_mcontext) for (int i = 0; i < 8; i++) st->f_x[i] = uc->uc_mcontext->__ss.__x[i];
@@ -947,16 +937,6 @@ static void on_fatal(int sig, siginfo_t *si, void *uctx) {
         st->f_bt[n++] = ra; st->f_nbt = n;
         if (nf <= f) break;
         f = nf;
-    }
-    size_t k = 0;
-    for (int i = 0; i < g_nci && k + 2 < sizeof st->f_msg; i++) {
-        for (int w = 1; w <= 4; w += 3) {                 // crash_info: message, message2
-            const char *m = (const char *)(uintptr_t)g_ci[i][w];
-            if (!m) continue;
-            if (k) st->f_msg[k++] = '|';
-            for (size_t j = 0; j < 300 && m[j] && k + 1 < sizeof st->f_msg; j++) st->f_msg[k++] = m[j];
-            st->f_msg[k] = 0;
-        }
     }
     _exit(100 + sig);
 }
@@ -975,17 +955,12 @@ static void install_handlers(void) {
     g_stk_lo = g_stk_hi - pthread_get_stacksize_np(me);
 }
 
-// trap stub reached (shim/missing.c). Inside a worker item: record the symbol; a missing metadata accessor
-// returns the metadata of () in soft mode so that the item goes on and shows what else it needs.
+// Record the missing ABI and terminate this item.
 static int survey_missing(const char *sym, pair2 *ret) {
     if (!g_in_worker || !st || !st->cur_active) return 0;
     size_t n = strlen(sym);
     if (st->miss_len + n + 2 < MISS_POOL) { memcpy(st->miss + st->miss_len, sym, n + 1); st->miss_len += (uint32_t)n + 1; }
     st->n_miss++;
-    if (g_soft && n > 2 && sym[n - 2] == 'M' && sym[n - 1] == 'a' && st->n_miss < 40) {
-        ret->a = &cc_unit_metadata; ret->b = 0;
-        return 1;
-    }
     st->f_kind = K_MISSING; st->f_sig = 0; st->f_nbt = 0; st->f_msg[0] = 0; st->f_pc = st->f_lr = st->f_far = 0;
     st->f_valid = 1;
     _exit(EXIT_MISSING);

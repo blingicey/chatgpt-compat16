@@ -52,7 +52,7 @@ cat > $W/sim_ent.plist <<'EOF'
 <key>com.apple.security.application-groups</key><array><string>group.com.openai.chat</string></array>
 </dict></plist>
 EOF
-/usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > $R/orig_ent.txt 2>&1
+/usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1
 # the simulator does not check provisioning: sign with the app's own entitlements (keychain groups etc.)
 for k in ${SIM_ENT_KEYS:-}; do
   /usr/libexec/PlistBuddy -x -c "Print :$k" $W/ent.plist > $W/k.plist 2>/dev/null || continue
@@ -65,19 +65,22 @@ plistlib.dump(d, open(sys.argv[1], 'wb'))
 PY
 done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP" 2>&1 | tail -2
-codesign -d --entitlements :- "$APP" > $R/signed_ent.txt 2>&1
+codesign -d --entitlements :- "$APP" > /dev/null 2>&1
 
 UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID "$APP" 2>&1 | tee $R/install.txt
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
+if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
+  exec bash tools/survey_run.sh "$UDID" "$R"
+fi
 START=$(date +%s)
 SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   sleep 10; xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
 done
-sleep $(( ${WAIT:-45} % 10 ))
+sleep $(( ${WAIT:-45} - t + 10 ))
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
 if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree
@@ -88,7 +91,7 @@ if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task 
 fi
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
-cp "$DATA/tmp/viewdebug.json" $R/ 2>/dev/null
+if [ "${SIMCTL_CHILD_CC_VIEWDEBUG:-0}" = 1 ]; then cp "$DATA/tmp/viewdebug.json" "$R/" 2>/dev/null; fi
 cp "$DATA"/tmp/logo_*.png $R/ 2>/dev/null
 cp "$DATA"/tmp/unimplemented_sels.txt $R/ 2>/dev/null
 cp -R "$DATA"/tmp/cc_out/. $R/ 2>/dev/null   # convention: text/PNG diagnostics the app writes to <tmp>/cc_out/ are collected (never binaries)
@@ -116,8 +119,8 @@ xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -i openai > $R/runnin
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
   --predicate 'process == "ChatGPT" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "openai")' > $R/log.txt 2>&1
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
-cp ~/Library/Logs/DiagnosticReports/ChatGPT*.ips $R/ 2>/dev/null
-for f in $R/*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+
+for f in ~/Library/Logs/DiagnosticReports/ChatGPT*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
 true
