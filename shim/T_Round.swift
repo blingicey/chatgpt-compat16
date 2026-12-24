@@ -102,4 +102,49 @@ final class CCRoundLog {
         return nil
     }
 }
+
+// The accessibility hierarchy and UIScrollView can both exist while the
+// first SwiftUI layout transaction still has not committed its initial offset.
+// Wait for presentation opportunities, independently of the value under test.
+// This does not scroll, check for an expected offset, or reset any deadline.
+@MainActor
+private final class CCInitialLayoutFrames: NSObject {
+    private let start = DispatchTime.now().uptimeNanoseconds
+    private weak var window: UIWindow?
+    private var action: (@MainActor () -> Void)?
+    private var frames = 0
+    init(_ window: UIWindow, action: @escaping @MainActor () -> Void) {
+        self.window = window
+        self.action = action
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+    }
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let window, !window.isHidden else {
+            link.invalidate()
+            action = nil
+            return
+        }
+        frames += 1
+        guard frames >= 3, DispatchTime.now().uptimeNanoseconds - start >= 150_000_000 else { return }
+        link.invalidate()
+        let perform = action
+        action = nil
+        DispatchQueue.main.async {
+            if !window.isHidden { perform?() }
+        }
+    }
+}
+
+extension CCRoundLog {
+    func afterInitialLayout(in window: UIWindow, _ action: @escaping @MainActor () -> Void) {
+        trace("await frames")
+        _ = CCInitialLayoutFrames(window) { [weak self] in
+            guard let self, !self.finished else { return }
+            self.trace("rendered frames")
+            action()
+        }
+    }
+}
 #endif

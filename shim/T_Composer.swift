@@ -349,21 +349,23 @@ public func ccSelftestDaily() {
                 state.pending == nil && editor.isEditable && !send.isEnabled && replyVisible()
             }, action: complete)
         }
-        tail("history", originalHeight > 2000)
-        _ = editor.becomeFirstResponder()
-        editor.insertText(question)
-        state.lift = 96
-        advance("inputRendered", ready: {
-            editor.isFirstResponder && send.isEnabled && abs(viewport - scroll.bounds.height - 96) < 2 && abs(bottomGap()) < 3
-        }) {
-            log.check(editor.isFirstResponder && state.text == question && editor.text == question && send.isEnabled,
-                      "input", "editable draft and enabled send", "focus=\(editor.isFirstResponder) length=\(state.text.count)")
-            tail("keyboard", abs(viewport - scroll.bounds.height - 96) < 2)
-            send.performPrimaryAction()
-            advance("replyStarted", ready: {
-                send.currentTitle == "Stop" && conversation.rendered?.window === window &&
-                    (conversation.rendered?.text?.isEmpty == false)
-            }, action: progress)
+        log.afterInitialLayout(in: window) {
+            tail("history", originalHeight > 2000)
+            _ = editor.becomeFirstResponder()
+            editor.insertText(question)
+            state.lift = 96
+            advance("inputRendered", ready: {
+                editor.isFirstResponder && send.isEnabled && abs(viewport - scroll.bounds.height - 96) < 2 && abs(bottomGap()) < 3
+            }) {
+                log.check(editor.isFirstResponder && state.text == question && editor.text == question && send.isEnabled,
+                          "input", "editable draft and enabled send", "focus=\(editor.isFirstResponder) length=\(state.text.count)")
+                tail("keyboard", abs(viewport - scroll.bounds.height - 96) < 2)
+                send.performPrimaryAction()
+                advance("replyStarted", ready: {
+                    send.currentTitle == "Stop" && conversation.rendered?.window === window &&
+                        (conversation.rendered?.text?.isEmpty == false)
+                }, action: progress)
+            }
         }
     }
 }

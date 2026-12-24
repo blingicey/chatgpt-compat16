@@ -16,6 +16,7 @@
 | 026_glyph | 3.687 | 4.448 | 4.492 | 9.747 | 23.592 | 13.845 |
 | 033_launch | 3.854 | 4.852 | 4.907 | 6.431 | 9.124 | 2.693 |
 | 053_app | 5.305 | 6.644 | 6.763 | 8.336 | 12.311 | 3.975 |
+| 062_route | 5.880 | 7.056 | 7.107 | 8.469 | 11.825 | 3.356 |
 
 023 的盘点安排在 0.35 秒，026 在第 5 秒。两次的长停顿都靠近盘点运行时间。023 第一次启动期间在 25.235 秒观测到 DeviceCheckError，25.291 秒出现 UserSessionBootstrapError，随后在 25.358 秒发起平台凭据请求，26.576 秒收到 AuthorizationError 1004。多条链路并行，不能把设备黑屏的约 6 秒全归到其中某一步。
 
@@ -33,10 +34,10 @@
 
 053_app 在应用进程中验证了编译器生成的按钮形状一致性，同时启用 24 项安全网检查、全目录图标渲染、路由与无障碍遍历。两屏三次动作均有记录。44.572 秒至 44.679 秒的健康检查后，Skip 返回同一页面，报告保留 `unchanged-image` 提示。这个现象能与状态日志对上。其余访问没有在日志中触发额外缺失消息。
 
-复现时可在 `sim.yml` 选择单独的 tag，使用 `taps=none`、`wait=64`、`dump_at=55`。下列内容作为单行 extra。使用真实应用的未登录界面，不填写邮箱。自动化只遍历允许的本地操作，录制的两屏不涵盖系统授权界面、外部链接和已登录状态。
+复现时可在 `sim.yml` 选择单独的 tag，使用 `taps=none`、`wait=82`、`dump_at=72`。下列内容作为单行 extra。使用真实应用的未登录界面，不填写邮箱。自动化只遍历允许的本地操作，录制的两屏不涵盖系统授权界面、外部链接和已登录状态。
 
 ```text
-CC_ROUTE=1 CC_ROUTE_SCRIPT=wait:Skip@26;shot:welcome;labels:welcome;tap:Skip;sleep:3;shot:afterSkip;labels:afterSkip;vcs CC_CRAWL=1 CC_CRAWL_AFTER=32 CC_CRAWL_MAX=22 CC_QUICK=1
+CC_ROUTE=1 CC_ROUTE_SCRIPT=wait:Skip@28;shot:welcome;labels:welcome;tap:Skip;sleep:3;shot:afterSkip;labels:afterSkip;vcs CC_CRAWL=1 CC_CRAWL_AFTER=33 CC_CRAWL_MAX=34 CC_QUICK=1
 ```
 
 ## 转场期间的截图
@@ -44,3 +45,5 @@ CC_ROUTE=1 CC_ROUTE_SCRIPT=wait:Skip@26;shot:welcome;labels:welcome;tap:Skip;sle
 058_final 的遍历记录与旧运行一样包含 7 个欢迎页元素、11 个邮箱页元素，关闭并点击 Skip 后回到欢迎页。逐图比对发现 screen_1.png 和 screen_2.png 字节相同。第二张图未证明邮箱表单实际显示。该次已通过的 75 项状态检查和 4,545 项图标配置与截图独立。053_app 留有正常的两张不同截图。
 
 修改后，转场期间或新签名仍与上一帧完全相同时，不点下一项，最多额外等待 3 次，每次 1.5 秒。仍有重复帧时记为 stale-frame。结果核验独立比较连续新页面的文件内容，重复时流程报告失败。
+
+062_route 的第一次跳转触发了一次 `settle transition`。重新取图后，第一张为欢迎页，第二张显示未填写的邮箱输入框、关闭按钮和其他登录方式，最终图回到欢迎页。7 与 11 个元素的清单均与图像一致。三次操作均有完成记录。Skip 的 `unchanged-image` 符合 42.716 至 42.833 秒间回到 loggedOut 的记录。另一次脚本点按发生在 12.022 秒，12.086 至 12.170 秒间完成同一轮跳转。首次启动的 DeviceCheckError 在 8.710 秒出现，UserSessionBootstrapError 在 8.760 秒出现。没有未处理的未知消息、缺失函数或崩溃报告。

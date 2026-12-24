@@ -148,7 +148,7 @@ public func cc_selftest_scroll() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { run(n + 1) }
             }
         }
-        run(0)
+        log.afterInitialLayout(in: window) { run(0) }
     }
 }
 #endif
