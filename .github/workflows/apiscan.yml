@@ -1,35 +1,70 @@
 name: objc-api-scan
+# 1. SDK headers -> every ObjC method / property with the iOS version that introduced it (tools/objc_new_api.py)
+# 2. ground truth: the same query run inside an iOS 18 and an iOS 16.4 simulator runtime (shim/ObjCInventory.m built
+#    as a standalone tool), diffed by tools/objc_gap.py: what iOS 18 answers and iOS 16.4 does not, for the selectors
+#    the app references (data/objc_app_objc.tsv)
 on:
   workflow_dispatch:
+    inputs:
+      runtime: { description: 'diff the iOS 18 and iOS 16.4 simulator runtimes too (1/0)', default: '1' }
   push: { paths: ['tools/objc_new_api.py', '.github/workflows/apiscan.yml'] }
+concurrency: { group: "apiscan-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   scan:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path); echo "$SDK"; mkdir out
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - name: SDK headers
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path); echo "$SDK"; mkdir -p out res
           one() {
             fw=$1
-            h="$SDK/System/Library/Frameworks/$fw.framework/Headers/$fw.h"; [ -f "$h" ] || exit 0
             echo "#import <$fw/$fw.h>" > out/$fw.m
-            xcrun clang -fsyntax-only -x objective-c -fobjc-arc -target arm64-apple-ios18.0 -isysroot "$SDK" -w -Xclang -ast-dump -fno-color-diagnostics out/$fw.m 2>/dev/null \
-              | python3 tools/objc_new_api.py > out/$fw.tsv; rm out/$fw.m
+            xcrun clang -fsyntax-only -x objective-c -fobjc-arc -target arm64-apple-ios18.0 -isysroot "$SDK" -w -ferror-limit=0 \
+              -Xclang -ast-dump -fno-color-diagnostics out/$fw.m 2> out/$fw.err | python3 tools/objc_new_api.py --old-out out/$fw.old > out/$fw.tsv 2>> out/$fw.err
+            echo "$fw $(grep -c 'error:' out/$fw.err) errors $(wc -l < out/$fw.tsv) rows $(grep -c 'unparsed:' out/$fw.err) unparsed" >> out/log.txt; rm out/$fw.m
           }
           export -f one; export SDK
-          printf '%s\n' UIKit Foundation AVFoundation AVFAudio AVKit WebKit PhotosUI Photos StoreKit AuthenticationServices Contacts ContactsUI EventKit EventKitUI HealthKit \
-            CoreLocation MapKit UserNotifications UserNotificationsUI Intents IntentsUI CallKit PassKit CoreMotion CoreSpotlight CoreTelephony CoreMedia CoreImage Vision VisionKit PDFKit QuickLook QuickLookThumbnailing \
-            SafariServices LocalAuthentication LinkPresentation MetricKit MediaPlayer MediaAccessibility MessageUI Messages Metal MetalKit MetalPerformanceShaders NaturalLanguage Network NetworkExtension PencilKit QuartzCore ReplayKit Speech SoundAnalysis \
-            SpriteKit SceneKit GameController GameKit ScreenTime DeviceCheck BackgroundTasks AppTrackingTransparency AdServices ActivityKit CarPlay CoreBluetooth CoreData CoreHaptics CoreML CoreNFC CryptoTokenKit ExternalAccessory UniformTypeIdentifiers WatchConnectivity OSLog Accessibility PushKit CloudKit Security SensitiveContentAnalysis Translation SharedWithYou AVRouting ShazamKit AudioToolbox \
-            | xargs -P 4 -I{} bash -c 'one {}'
-          printf '#import <AVFoundation/AVFoundation.h>\n#import <UIKit/UIKit.h>\n#import <AuthenticationServices/AuthenticationServices.h>\n' > d.m
-          xcrun clang -fsyntax-only -x objective-c -fobjc-arc -target arm64-apple-ios18.0 -isysroot "$SDK" -w -Xclang -ast-dump -fno-color-diagnostics d.m 2>/dev/null > d.ast
-          for k in isVideoRotationAngleSupported: callbackWithCustomScheme: traitCollectionWithTraits: registerForTraitChanges:; do grep -m2 -B3 -A8 -F "$k" d.ast; echo ----; done > dbg.txt
-          grep -hE "imageDynamicRange|UISceneCaptureState|UIListEnvironment" -r "$SDK/System/Library/Frameworks/UIKit.framework/Headers/" | grep -E '=|Unspecified' >> dbg.txt; grep -hE 'UIImageDynamicRange[A-Z][A-Za-z]* *(=|,|NS)|UISceneCaptureState[A-Z]\w+ *(=|,)|UIListEnvironment[A-Z]\w+' -r "$SDK/System/Library/Frameworks/UIKit.framework/Headers/" >> dbg.txt || true
-          sort -u out/*.tsv > api.tsv; wc -l api.tsv; grep -c imageDynamicRange api.tsv
+          ls "$SDK/System/Library/Frameworks" | sed -n 's/\.framework$//p' | while read fw; do
+            if [ -f "$SDK/System/Library/Frameworks/$fw.framework/Headers/$fw.h" ]; then echo $fw; fi; done > out/fws.txt
+          wc -l < out/fws.txt
+          xargs -P 4 -I{} bash -c 'one {}' < out/fws.txt
+          sort -u out/*.tsv > res/api_all.tsv; sort -u out/*.old > res/api.tsv; sort out/log.txt > res/scan_log.txt
+          wc -l res/api_all.tsv res/api.tsv
+          echo "== frameworks with errors"; grep -v ' 0 errors' res/scan_log.txt | head -60 || true
+          echo "== unparsed lines"; cat out/*.err | grep 'unparsed:' | head -20 || true
+          echo "== spot checks"; T=$(printf '\t')
+          for k in isVideoRotationAngleSupported: callbackWithCustomScheme: traitCollectionWithTraits: registerForTraitChanges:withHandler: imageDynamicRange setSelectedTab: isTabBarHidden; do
+            grep -F "$T$k$T" res/api_all.tsv | head -4; done
+          gzip -9 res/api_all.tsv
+      - name: iOS 16.4 runtime
+        if: ${{ (github.event.inputs.runtime || '1') == '1' }}
+        run: xcrun simctl list runtimes | grep -q iOS-16-4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 2>&1 | tail -2
+      - name: Runtime diff (iOS 18 vs iOS 16.4)
+        if: ${{ (github.event.inputs.runtime || '1') == '1' }}
+        run: |
+          SIMSDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SIMSDK" -fno-objc-arc -fmodules -O1 -DGPTC_INV_MAIN \
+            shim/ObjCInventory.m -o objc_inv -framework Foundation
+          python3 tools/objc_gap.py ciquery res/api_all.tsv.gz data/objc_app_objc.tsv > query.txt
+          xcrun simctl list runtimes
+          NEW=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x.get("isAvailable") and x["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-18")]; print(sorted(r, key=lambda x: [int(p) for p in x["version"].split(".")])[-1]["identifier"])')
+          echo "new runtime: $NEW"
+          run_rt() {
+            U=$(xcrun simctl create "inv$2" "iPhone 14" "$1") || return 0
+            xcrun simctl boot $U; xcrun simctl bootstatus $U -b > /dev/null
+            xcrun simctl spawn $U "$PWD/objc_inv" "$PWD/query.txt" "$PWD/dump_$2.txt"; echo "objc_inv $2 exit $?"
+            xcrun simctl shutdown $U
+            tail -1 dump_$2.txt; grep -c . dump_$2.txt
+          }
+          run_rt "$NEW" new
+          run_rt com.apple.CoreSimulator.SimRuntime.iOS-16-4 old
+          python3 tools/objc_gap.py cidiff res/api_all.tsv.gz data/objc_app_objc.tsv dump_new.txt dump_old.txt res/rt
+          wc -l res/rt/*.tsv res/rt/*.txt
+          cp ~/Library/Logs/DiagnosticReports/objc_inv*.ips res/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: api
-          path: |
-            api.tsv
-            dbg.txt
+          path: res
