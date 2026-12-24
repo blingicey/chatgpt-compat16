@@ -165,5 +165,5 @@
   - **Map**（`shim/G_MapView.swift`）：iOS 17 写法的 Map 现在真的画出地图（原来 body 是空的）。
   - **图表防护**（`shim/ChartGuard.c`）：改到 `UIApplicationDidFinishLaunchingNotification` 就装，早于第一个界面。
   - Observation：根重建的尾刷新在订阅释放或被另一次全窗重建覆盖后取消；后台线程新建 WebKit 存储被拒时只记一行日志。
-- 没做 / 没验证：R2-SCR-11（长列表上的开销优化，只做了一部分）、R2-SCR-13（没有原生对照）；真实的滚动条拖动、点状态栏回顶、VoiceOver、iOS 16.6.1 真机行为都没验过。条件分支 `ForEach` 的路径依赖 iOS 16 的 `ForEach` 内部字段名，读不到就走原来的通用路径并在日志记一行 `scroll stack layout unavailable, using original container`。
+- 没做 / 没验证：R2-SCR-11（长列表上的开销优化，只做了一部分）、R2-SCR-13（没有原生对照）；真实的滚动条拖动、点状态栏回顶、VoiceOver、iOS 16.6.1 真机行为都没验过。条件分支 `ForEach` 的路径依赖 iOS 16 的 `ForEach` 内部字段名，读不到就走原来的通用路径（不记日志）。栈本身的 `root` / `content` 字段读不到时才整个交还原容器，并在日志记一行 `scroll stack layout unavailable, using original container`。
 - 真机日志多看两行：`[webstore] refused new off-main store`、`scroll stack layout unavailable, using original container`。
