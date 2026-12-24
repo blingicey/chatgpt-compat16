@@ -145,12 +145,10 @@ typedef struct { char phase; char tag[44]; uint32_t idx; } Pick;
 static Pick *g_pick; static int g_npick;
 static uint32_t *g_upick; static int g_nupick; static int g_upick_unit = -1;
 
-// a generic context <Self> used to resolve requirement-signature subjects ("Self.A.B") through the runtime
-static struct {
-    uint32_t flags; int32_t parent, name, accessor, fields; uint32_t nfields, fov;
-    int32_t icache, dpattern; uint16_t nparams, nreqs, nkey, gflags; uint8_t params[4];
-    char nm[8];
-} g_fakectx = { 17u | 0x80u | 0x40u, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, {0x80, 0, 0, 0}, "SurveyT" };
+// Use a real, single-parameter generic descriptor (Swift.Array<Element>)
+// when resolving inherited Self.A paths. A fabricated module-less context
+// makes iOS 16's buildDescriptorPath walk into a NULL parent.
+extern const char cc_generic_context __asm__("_$sSaMn");
 
 // ------------------------------------------------------------------------------------------------ utils
 static uint64_t now_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000; }
@@ -861,7 +859,7 @@ static void item_s3(AppImg *a, uint32_t i, Out *o) {
         if (!sub) {
             set_stage("aconf-subject:%.60s", an);
             const void *args[2] = { md, NULL };
-            sub = swift_getTypeByMangledNameInContext2(param, (size_t)L, &g_fakectx, args).a;
+            sub = swift_getTypeByMangledNameInContext2(param, (size_t)L, &cc_generic_context, args).a;
         }
         if (!sub) { st->aconf_skipped++; continue; }
         set_stage("aconf:%.60s", an);
@@ -936,7 +934,7 @@ static void on_fatal(int sig, siginfo_t *si, void *uctx) {
     save_address(0,pc); save_address(1,lr);
     st->f_valid = 1;
     uint64_t f = fp; uint32_t n = 0;
-    while (n < MAX_BT && f >= g_stk_lo && f <= g_stk_hi - 16 && !(f & 7)) {
+    while (n < MAX_BT && g_stk_hi > 16 && f >= g_stk_lo && f <= g_stk_hi - 16 && !(f & 7)) {
         uint64_t nf = ((const uint64_t *)(uintptr_t)f)[0], ra = ((const uint64_t *)(uintptr_t)f)[1];
         save_address(2+n,ra); st->f_bt[n++] = ra; st->f_nbt = n;
         if (nf <= f) break;
@@ -1302,16 +1300,20 @@ static void survey_main(void) {
         memset(st, 0, sizeof *st); st->magic = ST_MAGIC; st->version = ST_VERSION; st->cfg = cfg;
     }
     st->launches++;
-    slog("launch %u pid %d: %s; out=%s; state=%s; resume unit=%u item=%u", st->launches, getpid(), cfgs, g_out, statepath, st->unit, st->item);
+    slog("launch %u: %s; resume unit=%u item=%u", st->launches, cfgs, st->unit, st->item);
     if (st->done) { slog("already done"); status_write("DONE"); _exit(0); }
 
     slog("threads before the shim initializers: %u", thread_count());
     run_own_initializers();
-    g_fakectx.name = (int32_t)((const char *)g_fakectx.nm - (const char *)&g_fakectx.name);
     pair2 warm = swift_getTypeByMangledNameInContext2("Si", 2, NULL, NULL);
     slog("runtime check: Si -> %s; threads=%u", warm.a == (const void *)&cc_int_metadata ? "Swift.Int ok" : "UNEXPECTED", thread_count());
     if (warm.a != (const void *)&cc_int_metadata) { status_write("BROKEN"); _exit(4); }
 
+    const void *testargs[] = { &cc_int_metadata, NULL };
+    if (swift_getTypeByMangledNameInContext2("x", 1, &cc_generic_context, testargs).a != &cc_int_metadata) {
+        slog("Self context did not resolve; turning off inherited subject probing");
+        g_aconf = 0;
+    }
     images_scan(1);
     note_threads();
     slog("images: %d loaded, %d in the app bundle", g_nimg, g_napp);
