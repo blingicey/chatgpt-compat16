@@ -17,3 +17,8 @@ arm64 的返回值覆盖 x0、x1 和 v0 至 v3，可以返回 nil、零和 CGRec
 - 011_welcome、012_obs、016_explore 均在 Swift 接收引用时崩溃。各次日志中的 PC 和 LR 与系统报告的头两帧匹配。
 - 018_legacy 真实应用和 020_fixture 独立场景均完成 15 项检查中的 14 项。NSObject 实例和类、字符串、NSNull、双精度、CGRect、探测、KVC、performSelector、NSProxy、NSUndoManager 和 UIAppearance 的检查均符合预期。UIView 调用失败。018 中没有发现自测之外的缺失消息。
 - 针对 UIKit 独立的转发路径增加了 UIView 外层处理和测试，新增子类、tagged pointer、自定义快速及完整转发覆盖。024_components 的 `safety_test.txt` 为 21/21，含 UIView、子类、类对象、直接查询、小整数、浮点和 CGRect、自定义快速和完整转发。日志显示小整数为 NSConstantIntegerNumber，不能证明运行时使用了 tagged pointer。026_glyph 和 030_all 在应用进程中也通过 21/21。034_daily 增加动态短字符串，`string-class=NSTaggedPointerString`，22/22 通过。模拟器测试未验证真机的 UIKit 私有类、间接结构体、跨版本行为、日志轮转或外部异常处理器的安装顺序。
+
+
+## 轮转与并发写入
+
+042_fixture 的独立宿主按设备默认阈值 1 MiB 轮转，不调整模拟器阈值。4 个并行任务各写 264 行，上一份日志为 1,048,839 个字符，当前日志 56,442 个字符。复核两个文件中每行的任务号、序号、固定长度内容和行尾，1,056 行完整且编号无重复。轮转后仍有 FD_CLOEXEC 标志。此前 dup2 会清除该标志，现已显式恢复。该次安全网 22/22，通过的还有按钮形状、生命周期与会话测试，滚动因创建窗口超时而失败。未测试存储空间不足、文件系统拒绝写入和故障时恰好发生轮转的场景。

@@ -64,11 +64,15 @@ Standalone run `034_daily` repeated all 35 checks with the bulk inventory on a u
 
 The separate host in `036_border` finished its metadata pass in 2.636 seconds, its candidate phase in 2.889 seconds and its main-thread probes in 0.126 seconds. The host stopped during a subsequent test, before the later self-tests. Device-library build `038_device` still exported the replacement types without the simulator test entry points.
 
+Application run `041_all` enumerated 66,466 classes and 1,191,653 method entries. Its metadata pass took 14.863 seconds on a utility queue and the inventory reached the end of the candidate phase at 15.088 seconds. The UI smoke probes took 0.044 seconds on the main thread. The protocol pass took 0.509 seconds and matched the earlier 274 names. The measured background duration is significant. This opt-in diagnostic should be disabled for performance measurements.
+
 ### Lifetime regression
 
 Use `CC_SELFTEST=objclife` to exercise the replacement frame scheduler for about two seconds in the foreground. The first group creates 96 links, disables half of them explicitly and drops all 96 at a pool boundary. The test checks that none remain and no stray frames arrive. A separate link loses its view anchor while its handler retains an independent object. The test checks that the scheduler stops and releases the handler. Finally a background task queues a frame rate, callback and enable change. The callback adds another callback during the first frame. The expected order is three primary callbacks and two secondary callbacks, all on the main thread. The second callback stops the link. The expected result is `DONE objclife pass=8 fail=0`.
 
 This exercise checks bounded ownership and delivery. It does not exercise every application capture graph, a retained owner that also owns the view, device refresh-rate limits, long-running battery use or scene transitions under memory pressure.
+
+Both `041_all` in the application and `042_fixture` in the standalone host passed 8 of 8 lifetime checks. The application also passed 35 of 35 standard Objective-C checks and repeated the 19 reviewed gaps with no unreviewed gaps or encoding mismatches. Unrelated test failures kept both workflows from passing as a whole.
 
 ### Unmatched selector references
 
@@ -108,6 +112,8 @@ These names include callbacks and features beyond the scanned SDK. Check newer s
 ### UI code references
 
 The targeted scan in `030_all` counted 34 UIKit class references and 99 selector references in CGF, plus 14 class references and 17 selector references in XPLAT. These are static instruction matches, and the same API can have many references. The scan confirmed references to `imageDynamicRange`, three zoom-context `willBegin` references and three `zoomedViewController` references in CGF, plus seven `automaticStyle` references across the two images. It found no named availability stubs in either image. Consequently, the first pass could not establish which references have OS-version guards.
+
+In `041_all`, eight XPLAT calls matched a repeated unnamed check with arguments shaped like an iOS 26.0.0 comparison. A forward failure branch appeared to skip 12 references, including glass, automatic-style and scroll-edge API. Six more references had such a call nearby. The remaining 13 XPLAT references and all 133 CGF references were inconclusive. This is a prioritization aid only. The target's identity and all call paths remain unproved.
 
 ## Reproduction
 

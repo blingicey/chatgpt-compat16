@@ -227,6 +227,7 @@ private struct CCDailyHistory: View {
 @MainActor @_cdecl("cc_selftest_daily")
 public func ccSelftestDaily() {
     let log = CCRoundLog("daily"), conversation = CCDailyConversation()
+    let deadline = DispatchTime.now() + 7.35
     let state = CCComposerDrafts(conversation: conversation)
     guard let window = log.host(CCComposerScreen(state: state), staged: true) else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
@@ -246,8 +247,11 @@ public func ccSelftestDaily() {
         let expected = CCDailyConversation.lines.joined(separator: "\n")
         let question = "Plan a walk", draft = "Keep this", other = "Room two"
         let originalHeight = scroll.contentSize.height, viewport = scroll.bounds.height
+        @MainActor func bottomGap() -> CGFloat {
+            scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y
+        }
         @MainActor func tail(_ name: String, _ extra: Bool = true) {
-            let gap = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y
+            let gap = bottomGap()
             log.check(scroll.window === window && abs(gap) < 3 && extra, name, "bottom within 3 pt and expected sizes",
                       "gap=\(gap) content=\(scroll.contentSize.height) viewport=\(scroll.bounds.height)")
         }
@@ -258,27 +262,71 @@ public func ccSelftestDaily() {
             log.check(visible && label?.text == expected && (label?.bounds.height ?? 0) >= 250,
                       name, "visible completed reply", "visible=\(visible) length=\(label?.text?.count ?? -1) height=\(rect.height)")
         }
-        @MainActor func after(_ delay: Double, _ run: @escaping @MainActor () -> Void) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { run() }
+        // Queue only one transition. A busy main thread must never drain two
+        // overdue room changes without letting SwiftUI commit in between.
+        @MainActor func advance(_ stage: String, timeout: Double = 0.9,
+                                ready: @escaping @MainActor () -> Bool,
+                                action: @escaping @MainActor () -> Void) {
+            let until = DispatchTime.now() + timeout
+            @MainActor func poll() {
+                let now = DispatchTime.now()
+                if now >= deadline || now >= until {
+                    let scene = window.windowScene?.activationState.rawValue ?? -1
+                    log.trace("timeout \(stage)")
+                    log.check(false, stage, "foreground scene and committed UI before deadline",
+                              "scene=\(scene) room=\(state.room) editor=\(editor.text?.count ?? -1) draft=\(state.text.count) " +
+                              "reply=\(conversation.rendered?.window === window) height=\(scroll.contentSize.height) gap=\(bottomGap())")
+                    log.done()
+                } else if window.windowScene?.activationState == .foregroundActive && ready() {
+                    log.trace(stage)
+                    action()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { poll() }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { poll() }
         }
-        tail("history", originalHeight > 2000)
-        _ = editor.becomeFirstResponder()
-        editor.insertText(question)
-        state.lift = 96
-        after(0.45) {
-            log.check(editor.isFirstResponder && state.text == question && editor.text == question && send.isEnabled,
-                      "input", "editable draft and enabled send", "focus=\(editor.isFirstResponder) length=\(state.text.count)")
-            tail("keyboard", abs(viewport - scroll.bounds.height - 96) < 2)
-            send.performPrimaryAction()
+        @MainActor func replyVisible() -> Bool {
+            guard let label = conversation.rendered, label.window === window else { return false }
+            return label.text == expected && label.bounds.height >= 250 &&
+                label.convert(label.bounds, to: scroll).intersects(scroll.bounds) &&
+                scroll.contentSize.height > originalHeight + 260 && abs(bottomGap()) < 3
         }
-        after(1.25) {
-            log.check(state.pending?.text == question && conversation.sent == question && editor.text?.isEmpty == true &&
-                      send.currentTitle == "Stop", "pending", "submitted once and cleared", "pending=\(state.pending != nil)")
-            let partial = conversation.rendered?.text ?? ""
-            log.check(!partial.isEmpty && partial.count < expected.count && expected.hasPrefix(partial),
-                      "progress", "rendered partial reply", "length=\(partial.count)")
+        @MainActor func restored() {
+            log.check(state.room == 1 && state.text == draft && editor.text == draft &&
+                      state.drafts[2] == other && state.completed == 1,
+                      "restore", "both drafts and one send",
+                      "room=\(state.room) drafts=\(state.drafts.count) editor=\(editor.text?.count ?? -1)")
+            displayed("restoredReply")
+            tail("restoredEnd", scroll.contentSize.height > originalHeight + 260)
+            _ = editor.resignFirstResponder()
+            advance("resigned", ready: { !editor.isFirstResponder && !state.editing }) {
+                log.check(!editor.isFirstResponder && !state.editing, "blur", "focus released", "editing=\(state.editing)")
+                log.done()
+            }
         }
-        after(2.85) {
+        @MainActor func returnToFirst() {
+            log.check(editor.text == other && state.text == other && send.isEnabled, "otherDraft", "second draft", "length=\(state.text.count)")
+            state.select(1)
+            advance("roomOneRendered", ready: { editor.text == draft && replyVisible() }, action: restored)
+        }
+        @MainActor func fillSecond() {
+            log.check(state.room == 2 && editor.text?.isEmpty == true && state.text.isEmpty && !send.isEnabled &&
+                      conversation.rendered?.window == nil && abs(scroll.contentSize.height - originalHeight) < 2,
+                      "otherEmpty", "no reply or draft from first room", "length=\(editor.text?.count ?? -1)")
+            editor.insertText(other)
+            advance("secondInput", ready: { editor.text == other && send.isEnabled }, action: returnToFirst)
+        }
+        @MainActor func switchRooms() {
+            log.check(state.text == draft && editor.text == draft, "newDraft", "unsent text retained", "length=\(state.text.count)")
+            tail("dismiss", abs(viewport - scroll.bounds.height) < 2)
+            state.select(2)
+            advance("roomTwoRendered", ready: {
+                editor.text?.isEmpty == true && !send.isEnabled && conversation.rendered?.window == nil &&
+                    abs(scroll.contentSize.height - originalHeight) < 2
+            }, action: fillSecond)
+        }
+        @MainActor func complete() {
             log.check(state.completed == 1 && state.pending == nil && conversation.reply == expected &&
                       conversation.updates >= 4 && !send.isEnabled, "complete", "single local completion and multiple renders",
                       "commits=\(state.completed) renders=\(conversation.updates) count=\(conversation.count)")
@@ -287,31 +335,35 @@ public func ccSelftestDaily() {
             _ = editor.becomeFirstResponder()
             editor.insertText(draft)
             state.lift = 0
+            advance("draftRendered", ready: {
+                editor.text == draft && abs(viewport - scroll.bounds.height) < 2 && abs(bottomGap()) < 3
+            }, action: switchRooms)
         }
-        after(3.45) {
-            log.check(state.text == draft && editor.text == draft, "newDraft", "unsent text retained", "length=\(state.text.count)")
-            tail("dismiss", abs(viewport - scroll.bounds.height) < 2)
-            state.select(2)
+        @MainActor func progress() {
+            log.check(state.pending?.text == question && conversation.sent == question && editor.text?.isEmpty == true &&
+                      send.currentTitle == "Stop", "pending", "submitted once and cleared", "pending=\(state.pending != nil)")
+            let partial = conversation.rendered?.text ?? ""
+            log.check(!partial.isEmpty && partial.count < expected.count && expected.hasPrefix(partial),
+                      "progress", "rendered partial reply", "length=\(partial.count)")
+            advance("replyRendered", timeout: 2.75, ready: {
+                state.pending == nil && editor.isEditable && !send.isEnabled && replyVisible()
+            }, action: complete)
         }
-        after(4.05) {
-            log.check(editor.text?.isEmpty == true && state.text.isEmpty && !send.isEnabled && conversation.rendered?.window == nil,
-                      "otherEmpty", "no reply or draft from first room", "length=\(editor.text?.count ?? -1)")
-            editor.insertText(other)
-        }
-        after(4.65) {
-            log.check(editor.text == other && state.text == other && send.isEnabled, "otherDraft", "second draft", "length=\(state.text.count)")
-            state.select(1)
-        }
-        after(5.45) {
-            log.check(state.text == draft && editor.text == draft && state.drafts[2] == other && state.completed == 1,
-                      "restore", "both drafts and one send", "room=\(state.room) drafts=\(state.drafts.count)")
-            displayed("restoredReply")
-            tail("restoredEnd")
-            _ = editor.resignFirstResponder()
-        }
-        after(5.95) {
-            log.check(!editor.isFirstResponder && !state.editing, "blur", "focus released", "editing=\(state.editing)")
-            log.done()
+        tail("history", originalHeight > 2000)
+        _ = editor.becomeFirstResponder()
+        editor.insertText(question)
+        state.lift = 96
+        advance("inputRendered", ready: {
+            editor.isFirstResponder && send.isEnabled && abs(viewport - scroll.bounds.height - 96) < 2 && abs(bottomGap()) < 3
+        }) {
+            log.check(editor.isFirstResponder && state.text == question && editor.text == question && send.isEnabled,
+                      "input", "editable draft and enabled send", "focus=\(editor.isFirstResponder) length=\(state.text.count)")
+            tail("keyboard", abs(viewport - scroll.bounds.height - 96) < 2)
+            send.performPrimaryAction()
+            advance("replyStarted", ready: {
+                send.currentTitle == "Stop" && conversation.rendered?.window === window &&
+                    (conversation.rendered?.text?.isEmpty == false)
+            }, action: progress)
         }
     }
 }
