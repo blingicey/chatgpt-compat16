@@ -2,12 +2,15 @@
 #import <TargetConditionals.h>
 #if TARGET_OS_SIMULATOR
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 
 extern int32_t cc_traits_smoke(UIView *view);
+@interface CC16SmokeTrait : NSObject @end
+@implementation CC16SmokeTrait @end
 static void ccObjCLine(NSString *line, NSMutableString *output) {
     [output appendFormat:@"%@\n", line];
     fprintf(stderr, "[GPTCompat16][selftest:objc] %s\n", line.UTF8String);
@@ -28,7 +31,28 @@ static void ccObjCTests(FILE *smoke, void (^check)(NSString *, BOOL)) {
           && traits.imageDynamicRange == UIImageDynamicRangeUnspecified);
     if (smoke) fprintf(smoke, "traits imageDynamicRange=%ld sceneCaptureState=%ld listEnvironment=%ld\n",
                        (long)traits.imageDynamicRange, (long)traits.sceneCaptureState, (long)traits.listEnvironment);
+    UITraitCollection *base = [UITraitCollection traitCollectionWithTraits:^(id<UIMutableTraits> t) {
+        t.userInterfaceStyle = UIUserInterfaceStyleDark; t.displayScale = 2;
+    }];
+    check(@"traits.factory", base.userInterfaceStyle == UIUserInterfaceStyleDark && base.displayScale == 2);
+    Class customKey = [CC16SmokeTrait class];
+    SEL replace = sel_registerName("traitCollectionByReplacingObject:forTrait:");
+    SEL get = sel_registerName("objectForTrait:");
+    id updated = ((id (*)(id, SEL, id, Class))objc_msgSend)(base, replace, @"test", customKey);
+    id newValue = ((id (*)(id, SEL, Class))objc_msgSend)(updated, get, customKey);
+    id oldValue = ((id (*)(id, SEL, Class))objc_msgSend)(base, get, customKey);
+    check(@"traits.custom", !oldValue && [newValue isEqual:@"test"] && [updated displayScale] == 2);
+    UIImageView *image = [[[UIImageView alloc] init] autorelease];
+    check(@"image.range", [image respondsToSelector:@selector(imageDynamicRange)] && image.imageDynamicRange == UIImageDynamicRangeUnspecified);
+    AVSampleBufferDisplayLayer *layer = [AVSampleBufferDisplayLayer layer];
+    id renderer = layer.sampleBufferRenderer;
+    check(@"video.renderer", renderer == layer && [renderer respondsToSelector:@selector(enqueueSampleBuffer:)]
+           && [renderer respondsToSelector:@selector(flushWithRemovalOfDisplayedImage:completionHandler:)]);
     UITextView *text = [[[UITextView alloc] initWithFrame:CGRectMake(0, 0, 100, 50)] autorelease];
+    text.inlinePredictionType = UITextInlinePredictionTypeNo;
+    check(@"text.prediction", text.inlinePredictionType == UITextInlinePredictionTypeNo);
+    text.keyboardLayoutGuide.keyboardDismissPadding = 7.25;
+    check(@"keyboard.padding", text.keyboardLayoutGuide.keyboardDismissPadding == 7.25);
     CGAffineTransform transform = text.beginningOfDocument ? [text caretTransformForPosition:text.beginningOfDocument] : CGAffineTransformMakeScale(0, 0);
     check(@"text.transform", CGAffineTransformIsIdentity(transform));
     UIView *v = [[[UIView alloc] init] autorelease];

@@ -457,17 +457,74 @@ extension View {
 
 // MARK: - toolbar `if #available` content (iOS 17.5) and `.transaction(value:)` (iOS 17)
 
-/// SwiftUI.LimitedAvailabilityToolbarContent: what ToolbarContentBuilder.buildLimitedAvailability wraps an
-/// `if #available(...)` branch in. The app's minimum is iOS 18, so such branches are iOS 26-only and never
-/// taken here; the content is dropped and an empty item stands in.
+/// Retain the original item in the single reference field used by the frozen
+/// wrapper. Extract a typed view on the main actor only if this branch renders.
 @frozen public struct CCLimitedAvailabilityToolbarContent: ToolbarContent, CustomizableToolbarContent {
     @usableFromInline let storage: AnyObject
-    public init<C: ToolbarContent>(erasing content: C) { storage = CCToolbarBox() }
+    public init<C: ToolbarContent>(erasing content: C) { storage = CCToolbarBox(content) }
     @MainActor @preconcurrency public var body: some CustomizableToolbarContent {
-        ToolbarItem(id: "gptc.limitedAvailability", placement: .automatic) { EmptyView() }
+        let item = (storage as? CCToolbarBox)?.render() ?? CCToolbarDisplay()
+        ToolbarItem(id: item.id, placement: item.placement) { item.content }
     }
 }
-final class CCToolbarBox {}
+
+private struct CCToolbarDisplay {
+    var id = "gptc.limitedAvailability"
+    var placement: ToolbarItemPlacement = .automatic
+    var content = AnyView(EmptyView())
+}
+private protocol CCToolbarSource {
+    @MainActor func display() -> CCToolbarDisplay
+}
+// ToolbarItem does not publicly expose its view on 16. Limit reflection to
+// concrete system items, never evaluate an arbitrary ToolbarContent.body
+// (primitive types can have Body == Never), and never reinterpret memory.
+@MainActor private func ccToolbarItem<V: View>(_ item: Any, _ type: V.Type) -> CCToolbarDisplay {
+    var result = CCToolbarDisplay()
+    for field in Mirror(reflecting: item).children {
+        if let view = field.value as? V { result.content = AnyView(view) }
+        if let p = field.value as? ToolbarItemPlacement { result.placement = p }
+        if field.label == "id", let id = field.value as? String { result.id = id }
+    }
+    return result
+}
+extension ToolbarItem: CCToolbarSource {
+    @MainActor fileprivate func display() -> CCToolbarDisplay { ccToolbarItem(self, Content.self) }
+}
+extension ToolbarItemGroup: CCToolbarSource {
+    @MainActor fileprivate func display() -> CCToolbarDisplay { ccToolbarItem(self, Content.self) }
+}
+private final class CCToolbarBox {
+    let render: @MainActor () -> CCToolbarDisplay
+    init<C: ToolbarContent>(_ original: C) {
+        render = { (original as? CCToolbarSource)?.display() ?? CCToolbarDisplay() }
+    }
+}
+
+// Keep the last delivered value per mounted view, outside the frozen wrapper.
+// An unrelated child may start a transaction without reevaluating this body.
+private final class CCTransactionSample<V: Equatable> {
+    private let lock = NSLock()
+    private var previous: V?
+    func changed(_ value: V) -> Bool {
+        lock.lock()
+        let old = previous
+        previous = .some(value)
+        lock.unlock()
+        return old.map { $0 != value } ?? false
+    }
+}
+private struct CCTransactionObserver<V: Equatable>: ViewModifier {
+    let value: V
+    let transform: (inout Transaction) -> Void
+    @State private var sample = CCTransactionSample<V>()
+    func body(content: Content) -> some View {
+        let history = sample
+        return content.transaction { tx in
+            if history.changed(value) { transform(&tx) }
+        }.onAppear { _ = history.changed(value) }
+    }
+}
 
 @frozen public struct CC_ValueTransactionModifier<Value: Equatable>: ViewModifier {
     public var value: Value
@@ -476,5 +533,7 @@ final class CCToolbarBox {}
         self.value = value
         self.transform = transform
     }
-    public func body(content: Content) -> some View { content.transaction(transform) }
+    public func body(content: Content) -> some View {
+        content.modifier(CCTransactionObserver(value: value, transform: transform))
+    }
 }

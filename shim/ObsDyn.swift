@@ -18,6 +18,22 @@ private struct CCFieldMeta {
     var isVar = false
 }
 
+private func ccField(_ type: Any.Type, index: Int) -> (String, Int, Any.Type) {
+    var fm = CCFieldMeta()
+    let fieldType = ccFieldMetadata(type, index: index, fieldMetadata: &fm)
+    defer { fm.freeFunc?(fm.name) }
+    let name = fm.name.map { String(cString: $0) } ?? "?"
+    return (name, ccFieldOffset(type, index: index), fieldType)
+}
+
+#if targetEnvironment(simulator)
+func ccObservedFields(_ type: Any.Type) -> [(String, Int, Any.Type)] {
+    let n = ccFieldCount(type)
+    guard n > 0 && n < 4096 else { return [] }
+    return (0..<n).map { ccField(type, index: $0) }
+}
+#endif
+
 private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil
 
@@ -32,17 +48,14 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     if name.split(separator: "<", maxSplits: 1).first?.hasSuffix(".DynamicBody") == true {
         let n = ccFieldCount(t)
         var desc: [String] = []
+        guard n > 0 && n <= 32 else { ccDynOffsets[metadata] = -1; return -1 }
         for i in 0..<n {
-            var fm = CCFieldMeta()
-            let ft = ccFieldMetadata(t, index: i, fieldMetadata: &fm)
-            let fname = fm.name.map { String(cString: $0) } ?? "?"
-            fm.freeFunc?(fm.name)
-            let o = ccFieldOffset(t, index: i)
-            desc.append("\(fname)@\(o):\(_typeName(ft, qualified: false).prefix(40))")
+            let (fname, o, ft) = ccField(t, index: i)
+            if ccIsSim { desc.append("\(fname)@\(o):\(_typeName(ft, qualified: false).prefix(40))") }
             if fname == "_container" && o == 0 && _typeName(ft, qualified: false).hasPrefix("Attribute<") { off = o }
         }
         if ccIsSim && ccDynOffsets.count < 40 {
-            fputs("[GPTCompat16][obs] rule \(name.prefix(150)) size=\(MemoryLayout<Int>.size) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)
+            fputs("[GPTCompat16][obs] rule \(name.prefix(150)) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)
         }
     } else if ccIsSim && ccDynOffsets.count < 40 {
         fputs("[GPTCompat16][obs] rule \(name.prefix(150)) (not forced)\n", stderr)

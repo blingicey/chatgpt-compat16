@@ -16,6 +16,9 @@ CAR="$APP/Frameworks/ChatGPT.framework/Assets_Assets.bundle/Assets.car"
 [ -f "$CAR" ] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
 import json, sys, collections
 d = json.load(sys.stdin)
+with open("work/glyph_names.txt", "w") as f:
+    for name in sorted({x.get("Name", "") for x in d if x.get("AssetType") == "Vector Glyph"}):
+        if name.startswith("OpenAI/Symbols/"): print(name, file=f)
 print(dict(collections.Counter(x.get("AssetType", "?") for x in d)))
 for x in d:
     n = str(x.get("Name", ""))
@@ -24,6 +27,9 @@ vg = [x for x in d if "lyph" in str(x.get("AssetType", ""))]
 print("vector glyph renditions:", len(vg), "names:", len({x.get("Name") for x in vg}))
 print(collections.Counter(json.dumps({k: x.get(k) for k in ("Glyph Weight", "Glyph Size", "Template Mode", "DeploymentTarget", "Compression", "Scale")}) for x in vg).most_common(12))
 ' > $R/assets_logo.txt 2>&1
+if [ -f "$W/glyph_names.txt" ] && [[ " ${EXTRA_ENV:-} " == *" CC_GLYPH=1 "* ]]; then
+  cp "$W/glyph_names.txt" "$APP/cc_glyph_names.txt"
+fi
 codesign -d --entitlements :- "$APP/ChatGPT" > $W/ent.plist 2>/dev/null || true
 # simulator: drop entitlements that need provisioning
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1 || echo '<plist version="1.0"><dict/></plist>' > $W/ent.plist
@@ -131,6 +137,7 @@ xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
 
 for f in ~/Library/Logs/DiagnosticReports/ChatGPT*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md"; fi
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
 true

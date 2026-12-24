@@ -367,7 +367,7 @@ static NSArray<UIWindow *> *cc_windows(void) {
 
 // visit every accessibility element; stop when the block returns YES
 static BOOL cc_walk_ax(id e, int depth, NSHashTable *seen, BOOL (^visit)(id e, int depth)) {
-    if (!e || depth > 60 || [seen containsObject:e]) return NO;
+    if (!e || depth > 60 || seen.count >= 3000 || [seen containsObject:e]) return NO;
     [seen addObject:e];
     if (visit(e, depth)) return YES;
     NSArray *kids = nil;
@@ -384,6 +384,14 @@ static BOOL cc_walk_ax(id e, int depth, NSHashTable *seen, BOOL (^visit)(id e, i
     if ([e isKindOfClass:UIView.class])
         for (UIView *c in ((UIView *)e).subviews) if (cc_walk_ax(c, depth + 1, seen, visit)) return YES;
     return NO;
+}
+
+void cc_route_walk(id root, void (^visit)(id)) {
+    NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality | NSPointerFunctionsStrongMemory];
+    cc_walk_ax(root, 0, seen, ^BOOL(id item, int depth) {
+        visit(item);
+        return NO;
+    });
 }
 
 static NSString *cc_ax_text(id e) {

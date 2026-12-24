@@ -1,0 +1,28 @@
+# iOS 16.4 行为自测与兼容性审查
+
+本轮以源码和本工作树 .ci/results 下的构建产物为准。009_inventory 能在模拟器目标编译并导出 scroll、tabs、async、backfill、witness 五个入口。该证据只覆盖编译和链接。010_welcome 在额外 ABI 探针的 Swift SPI 导入处编译失败，未运行任何一项界面自测。
+
+## 变更
+
+1. Scroll.swift、SwiftUIView.swift。ScrollPosition 的每条程序命令获得独立序号，避免新值从相同计数开始时被判为重复。绑定发生变化时刷新探针回调和动画信息，取消过期命令。拖动清除待执行请求，键盘和内容尺寸变化仅在原位置贴边且没有手势时继续贴边。geometry 回调在主队列按布局合并，内容边距按差值更新并在拆卸时撤销。逐行可见性由行所属 UIScrollView 的视口和实际交集计算。VisualEffect 在变换之外测量，避免把自身偏移反馈给下一次布局。scroll 的 14 个检查包括底部、增长、手动回看、两次相同 ID 和边缘命令。键盘用改变视口高度模拟，没有调起真实输入法。
+2. Concurrency6.swift、AsyncIter.swift。旧实现等 body 返回才读取错误，body 等待其他任务取消时可能无法结束。现保留真实的单指针任务组供已内联的 addTask 使用，以一个等待信号的子任务保持组非空，唯一的并发读取者取得首错后调用 cancelAll。先完成读取者，再退出任务组作用域。该做法依赖 iOS 16 任务组运行时允许另一任务独占 next，超出 Swift 对结构化并发的静态保证，必须以模拟器和设备结果分别评价。旧 next 的错误通过条件转换向上传递，遇到无法表示的 Failure 则结束迭代。保留 37 个空描述符。async 使用实际 AsyncStream、AsyncThrowingStream 和泛型分派实现，未覆盖应用汇编跳板的全部寄存器排列。
+3. WitnessFill.c、T_WitnessStorage.c。弱终止项从遍历所在的翻译单元分离。逐表检查类型描述符、元数据、协议、容量、运行时一致性和槽位。超过 63 个要求时给出表名和诊断，拒绝截断。005_simcompile 构建日志列出 4 个常规表和 1 个 Charts 表，另查 ButtonBorderShape。witness 测试遍历本库的导出目录，方法槽须位于映像内，继承协议的见证表可能来自堆。检查不证明各方法调用语义或见证表前缀的私有存储正确。
+4. Tabs18.swift。三参数 builder 与计数 badge 直接生成旧 TabView 的标签、选项和值，沿用原有的存储布局。tabs 检查 UIKit 选中项和 SwiftUI 实际出现的页面，使用非连续标签 11、33、22、11。测试未覆盖带有自定义协议一致性的跨模块动态 ForEach。客户端导入的是 _identifiedView 分派入口，部分 Never body 仍不可求值。
+5. T_Backfill.swift、G_JavaScriptCore.m、G_vImage.m。使用不含 Int128 存储的 Codable 封装测试 64 位有符号边界、符号扩展和超范围拒绝。卷积在 8×8 四通道输入上比较两个不同长度滤波核和两次 Accelerate 浮点卷积，逐通道检查 256 个字节。JavaScriptCore 覆盖 5 组 64 位值、溢出回绕、非法字符串。
+6. 本轮未改变已有公开 frozen 结构体的存储顺序或原有重定向符号名。只读取本库的 Mach-O 异步指针二号字段，000_build 的 cc_next_isolation_implTu 为 80 字节，005_simcompile 为 144 字节。两者的 runtime2.s 跳板均预留 512 字节。未修改汇编或关联查找。
+
+## 验收记录
+
+模拟器入口由 CC_SELFTEST=scroll,tabs,backfill,witness,async 按 10 秒间隔运行，首项在启动约 12 秒后开始。单项在 7.7 秒有超时诊断。界面使用独立的低层级窗口，结束时隐藏并清空 rootViewController。分项与结束行均以 [GPTCompat16][selftest:测试名] 加空格为前缀，同时写入 stderr 和 cc_out/selftest_测试名.txt。每个分项必须有 PASS 加以下 ID 及对应实测值，任一 FAIL、缺失 DONE 或进程提前退出均不能判通过。
+
+| 名称 | 检查 ID | 准确的期望结束行 |
+| --- | --- | --- |
+| scroll | initial、append、grow、keyboard、restore、margin、manual、hidden、id1、id2、edge1、edge2、geometry、visible | DONE scroll pass=14 fail=0 |
+| tabs | count、badge、select0、select1、select2、select3 | DONE tabs pass=6 fail=0 |
+| backfill | insert、intersect、int128、overflow、relative、vImage、bigint | DONE backfill pass=7 fail=0 |
+| witness | generated、buttonBorder、exports | DONE witness pass=3 fail=0 |
+| async | rethrow、cancel-a、cancel-b、drain、stream、throwing、generic、streamCancel | DONE async pass=8 fail=0 |
+
+scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
+
+交接中的 Observation 对照实验显示 DynamicBody 在仅使属性失效时未重算，重置间接容器后能重算且保留状态。由此推测容器、环境或动态属性之一的变化参与 changed 判定，置信度中等。没有 SwiftUI 对应源码，不断言内部条件与顺序。

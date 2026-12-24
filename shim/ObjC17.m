@@ -8,6 +8,7 @@
 #import <AuthenticationServices/AuthenticationServices.h>
 #import <EventKit/EventKit.h>
 #import <WebKit/WebKit.h>
+#import <JavaScriptCore/JavaScriptCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <ctype.h>
@@ -156,6 +157,8 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
     if (self) {
         _weakInput = [ccWeak(input) retain]; _weakDelegate = [ccWeak(delegate) retain];
         _cursor = [[CC16Cursor alloc] initWithFrame:CGRectZero];
+        _handleViews = [@[] copy];
+        _highlightView = [[UIView alloc] initWithFrame:CGRectZero];
     }
     return self;
 }
@@ -456,11 +459,23 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 
 // Mutable object passed through the Objective-C trait factory. Keep iOS 16-representable
 // values in real collections, and preserve newer values alongside the merged collection.
+static char ccTraitValues;
+static NSDictionary *ccValues(id owner) { return objc_getAssociatedObject(owner, &ccTraitValues) ?: @{}; }
+static id ccTraitValue(id owner, Class key) {
+    return key ? ccValues(owner)[NSStringFromClass(key)] : nil;
+}
+static void ccWriteTrait(id owner, Class key, id value) {
+    if (!owner || !key) return;
+    NSMutableDictionary *values = [[ccValues(owner) mutableCopy] autorelease];
+    values[NSStringFromClass(key)] = value;
+    objc_setAssociatedObject(owner, &ccTraitValues, values, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
 @interface GPTCMutableTraits : NSObject {
     NSMutableDictionary *_parts;
 }
 @property(nonatomic, retain) UITraitCollection *base;
 @property(nonatomic) NSInteger imageDynamicRange, sceneCaptureState, listEnvironment, activeAppearance;
+@property(nonatomic) NSInteger toolbarItemPresentationSize;
 @property(nonatomic, copy) id typesettingLanguage;
 - (UITraitCollection *)collection;
 @end
@@ -488,11 +503,19 @@ CCTRAIT(userInterfaceLevel, UserInterfaceLevel, UIUserInterfaceLevel)
 CCTRAIT(layoutDirection, LayoutDirection, UITraitEnvironmentLayoutDirection)
 CCTRAIT(accessibilityContrast, AccessibilityContrast, UIAccessibilityContrast)
 CCTRAIT(legibilityWeight, LegibilityWeight, UILegibilityWeight)
+CCTRAIT(forceTouchCapability, ForceTouchCapability, UIForceTouchCapability)
 CCTRAIT(preferredContentSizeCategory, PreferredContentSizeCategory, UIContentSizeCategory)
 #undef CCTRAIT
+- (id)objectForTrait:(Class)key { return ccTraitValue(self, key); }
+- (CGFloat)valueForCGFloatTrait:(Class)key { return [ccTraitValue(self, key) doubleValue]; }
+- (NSInteger)valueForNSIntegerTrait:(Class)key { return [ccTraitValue(self, key) integerValue]; }
+- (void)setObject:(id)value forTrait:(Class)key { ccWriteTrait(self, key, value); }
+- (void)setCGFloatValue:(CGFloat)value forTrait:(Class)key { ccWriteTrait(self, key, @(value)); }
+- (void)setNSIntegerValue:(NSInteger)value forTrait:(Class)key { ccWriteTrait(self, key, @(value)); }
 - (UITraitCollection *)collection {
     NSArray *parts = [@[_base] arrayByAddingObjectsFromArray:_parts.allValues];
     UITraitCollection *tc = [UITraitCollection traitCollectionWithTraitsFromCollections:parts];
+    objc_setAssociatedObject(tc, &ccTraitValues, ccValues(self), OBJC_ASSOCIATION_COPY_NONATOMIC);
     objc_setAssociatedObject(tc, @selector(imageDynamicRange), @(_imageDynamicRange), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(tc, @selector(sceneCaptureState), @(_sceneCaptureState), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(tc, @selector(listEnvironment), @(_listEnvironment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -503,7 +526,23 @@ CCTRAIT(preferredContentSizeCategory, PreferredContentSizeCategory, UIContentSiz
 - (void)dealloc { [_parts release]; [_base release]; [_typesettingLanguage release]; [super dealloc]; }
 @end
 
+static GPTCMutableTraits *ccMutableTraits(UITraitCollection *base) {
+    GPTCMutableTraits *mutable = [[[GPTCMutableTraits alloc] init] autorelease];
+    if (base) {
+        mutable.base = base;
+        mutable.imageDynamicRange = base.imageDynamicRange;
+        mutable.sceneCaptureState = base.sceneCaptureState;
+        mutable.listEnvironment = base.listEnvironment;
+        mutable.activeAppearance = base.activeAppearance;
+        mutable.typesettingLanguage = base.typesettingLanguage;
+        objc_setAssociatedObject(mutable, &ccTraitValues, ccValues(base), OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return mutable;
+}
+
 static id r_nil(id s, SEL c) { return objc_getAssociatedObject(s, c); }
+static NSUInteger r_u0(id s, SEL c) { return [objc_getAssociatedObject(s, c) unsignedIntegerValue]; }
+static CGFloat r_f1(id s, SEL c) { NSNumber *n = objc_getAssociatedObject(s, c); return n ? n.doubleValue : 1; }
 static NSInteger r_0(id s, SEL c) { return [objc_getAssociatedObject(s, c) integerValue]; }
 static NSInteger r_m1(id s, SEL c) { NSNumber *n = objc_getAssociatedObject(s, c); return n ? n.integerValue : -1; }
 static CGFloat r_f0(id s, SEL c) { return [objc_getAssociatedObject(s, c) doubleValue]; }
@@ -522,6 +561,7 @@ static void storeProperty(id s, SEL c, id value) {
     objc_setAssociatedObject(s, sel_registerName(key), value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 static void v_i(id s, SEL c, NSInteger v) { storeProperty(s, c, @(v)); }
+static void v_u(id s, SEL c, NSUInteger v) { storeProperty(s, c, @(v)); }
 static void v_b(id s, SEL c, BOOL v) { storeProperty(s, c, @(v)); }
 static void v_f(id s, SEL c, CGFloat v) { storeProperty(s, c, @(v)); }
 static void v_o(id s, SEL c, id v) { storeProperty(s, c, v); }
@@ -541,22 +581,34 @@ typedef struct { const char *cls, *sel; IMP imp; const char *types; } Entry;
 #define GN(c, s) {c, s, (IMP)r_nil, "@@:"}
 #define GF(c, s) {c, s, (IMP)r_f0, "d@:"}
 #define SI(c, s) {c, s, (IMP)v_i, "v@:q"}
+#define GU(c, s) {c, s, (IMP)r_u0, "Q@:"}
+#define SU(c, s) {c, s, (IMP)v_u, "v@:Q"}
 #define SO(c, s) {c, s, (IMP)v_o, "v@:@"}
 #define SB(c, s) {c, s, (IMP)v_b, "v@:B"}
 #define SF(c, s) {c, s, (IMP)v_f, "v@:d"}
 #define V0(c, s) {c, s, (IMP)v_0, "v@:"}
 #define TRAITS(c) \
-    G0(c, "allowedWritingToolsResultOptions"), SI(c, "setAllowedWritingToolsResultOptions:"), \
+    GU(c, "allowedWritingToolsResultOptions"), SU(c, "setAllowedWritingToolsResultOptions:"), \
     G0(c, "writingToolsBehavior"), SI(c, "setWritingToolsBehavior:"), \
     G0(c, "inlinePredictionType"), SI(c, "setInlinePredictionType:"), \
     G0(c, "mathExpressionCompletionType"), SI(c, "setMathExpressionCompletionType:"), \
     GB(c, "supportsAdaptiveImageGlyph"), SB(c, "setSupportsAdaptiveImageGlyph:")
 
 static const Entry kSimple[] = {
+    {"UIImageView", "imageDynamicRange", (IMP)r_m1, "q@:"},
+    {"UIListContentConfiguration", "alpha", (IMP)r_f1, "d@:"}, SF("UIListContentConfiguration", "setAlpha:"),
+    GN("UIListContentImageProperties", "strokeColor"), SO("UIListContentImageProperties", "setStrokeColor:"),
+    G0("ASAuthorizationPlatformPublicKeyCredentialAssertion", "attachment"),
+    G0("ASAuthorizationPlatformPublicKeyCredentialRegistration", "attachment"),
+    GN("AVPlayer", "videoOutput"), SO("AVPlayer", "setVideoOutput:"),
+    G0("HKWorkoutSession", "type"),
+    G0("UIContentUnavailableConfiguration", "alignment"), SI("UIContentUnavailableConfiguration", "setAlignment:"),
+    GN("UIContentUnavailableConfiguration", "background"), SO("UIContentUnavailableConfiguration", "setBackground:"),
     {"UITraitCollection", "imageDynamicRange", (IMP)r_m1, "q@:"},      // unspecified = -1
     {"UITraitCollection", "sceneCaptureState", (IMP)r_m1, "q@:"},      // unspecified = -1
     G0("UITraitCollection", "activeAppearance"), G0("UITraitCollection", "listEnvironment"), GN("UITraitCollection", "typesettingLanguage"),
-    TRAITS("UITextView"), TRAITS("UITextField"), TRAITS("UISearchBar"),
+    TRAITS("UITextInputTraits"), TRAITS("UITextView"), TRAITS("UITextField"), TRAITS("UISearchBar"),
+    GU("WKWebView", "allowedWritingToolsResultOptions"), G0("WKWebView", "writingToolsBehavior"),
     G0("UITextView", "borderStyle"), SI("UITextView", "setBorderStyle:"),
     G0("WKWebViewConfiguration", "writingToolsBehavior"), SI("WKWebViewConfiguration", "setWritingToolsBehavior:"),
     GB("WKWebViewConfiguration", "supportsAdaptiveImageGlyph"), SB("WKWebViewConfiguration", "setSupportsAdaptiveImageGlyph:"),
@@ -584,7 +636,7 @@ static const Entry kSimple[] = {
     SB("AVCapturePhotoOutput", "setResponsiveCaptureEnabled:"), SB("AVCapturePhotoOutput", "setZeroShutterLagEnabled:"),
     {"AVCaptureSession", "controls", (IMP)r_arr, "@@:"},
     G0("PHPickerConfiguration", "mode"), SI("PHPickerConfiguration", "setMode:"),
-    SI("PHPickerConfiguration", "setDisabledCapabilities:"), SI("PHPickerConfiguration", "setEdgesWithoutContentMargins:"),
+    SU("PHPickerConfiguration", "setDisabledCapabilities:"), SU("PHPickerConfiguration", "setEdgesWithoutContentMargins:"),
     GN("MKMapItem", "identifier"),
     GB("MXMetaData", "isTestFlightApp"), GB("MXMetaData", "lowPowerModeEnabled"), {"MXMetaData", "pid", (IMP)r_pid, "i@:"},
     GN("MXCrashDiagnostic", "exceptionReason"), GN("MXDiagnostic", "signpostData"),
@@ -597,6 +649,16 @@ static void add(const char *cls, const char *sel, BOOL meta, const char *types, 
     if (meta) c = object_getClass(c);
     SEL s = sel_registerName(sel);
     if (!class_getInstanceMethod(c, s)) class_addMethod(c, s, imp_implementationWithBlock(block), types);
+}
+
+static void ccBoolProperty(const char *cls, const char *getter, const char *setter, BOOL fallback) {
+    SEL key = sel_registerName(getter);
+    add(cls, getter, NO, "B@:", ^BOOL(id me) {
+        NSNumber *number = objc_getAssociatedObject(me, key); return number ? number.boolValue : fallback;
+    });
+    add(cls, setter, NO, "v@:B", ^(id me, BOOL value) {
+        objc_setAssociatedObject(me, key, @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
 }
 
 static AVCaptureVideoOrientation cc_orientation(CGFloat a) {
@@ -615,18 +677,78 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
         SEL s = sel_registerName(kSimple[i].sel);
         if (!class_getInstanceMethod(c, s)) class_addMethod(c, s, kSimple[i].imp, kSimple[i].types);
     }
+    ccBoolProperty("HKActivitySummary", "isPaused", "setPaused:", NO);
+    ccBoolProperty("UIContentUnavailableView", "isScrollEnabled", "setScrollEnabled:", YES);
+    ccBoolProperty("GCVirtualControllerConfiguration", "isHidden", "setHidden:", NO);
+    add("UIContentUnavailableConfiguration", "setDirectionalLayoutMargins:", NO, "v@:{NSDirectionalEdgeInsets=dddd}",
+        ^(id me, NSDirectionalEdgeInsets margins) {
+        NSValue *value = [NSValue valueWithBytes:&margins objCType:@encode(NSDirectionalEdgeInsets)];
+        objc_setAssociatedObject(me, @selector(directionalLayoutMargins), value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
+    add("UIContentUnavailableConfiguration", "directionalLayoutMargins", NO, "{NSDirectionalEdgeInsets=dddd}@:",
+        ^NSDirectionalEdgeInsets(id me) {
+        NSDirectionalEdgeInsets margins = NSDirectionalEdgeInsetsZero;
+        [objc_getAssociatedObject(me, @selector(directionalLayoutMargins)) getValue:&margins size:sizeof(margins)];
+        return margins;
+    });
+    add("CMOdometerData", "speed", NO, "d@:", ^double(id me) { return -1; });
+    add("CSUserQuery", "prepare", YES, "v@:", ^(Class me) {});
+    add("CPTabBarTemplate", "selectTemplate:", NO, "v@:@", ^(id me, id item) {});
+    add("CPTabBarTemplate", "selectTemplateAtIndex:", NO, "v@:q", ^(id me, NSInteger index) {});
+    add("AVAudioInputNode", "setMutedSpeechActivityEventListener:", NO, "B@:@?", ^BOOL(id me, id handler) { return NO; });
+    add("AVAudioInputNode", "setVoiceProcessingOtherAudioDuckingConfiguration:", NO,
+        "v@:{AVAudioVoiceProcessingOtherAudioDuckingConfiguration=Bq}", ^(id me, AVAudioVoiceProcessingOtherAudioDuckingConfiguration config) {
+        // No advanced ducking control on iOS 16. Retain the engine's default behavior.
+    });
+    // iOS 16 already implements AVQueuedSampleBufferRendering on the layer itself.
+    add("AVSampleBufferDisplayLayer", "sampleBufferRenderer", NO, "@@:", ^id(id me) { return me; });
+    add("AVSampleBufferDisplayLayer", "flushWithRemovalOfDisplayedImage:completionHandler:", NO, "v@:B@?",
+        ^(AVSampleBufferDisplayLayer *me, BOOL remove, void (^completion)(void)) {
+        if (remove) [me flushAndRemoveImage]; else [me flush];
+        if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+    });
+    add("JSValue", "toInt64", NO, "q@:", ^int64_t(JSValue *me) {
+        JSValueRef exception = NULL;
+        int64_t number = JSValueToInt64(me.context.JSGlobalContextRef, me.JSValueRef, &exception);
+        if (exception) me.context.exception = [JSValue valueWithJSValueRef:exception inContext:me.context];
+        return number;
+    });
+    for (NSString *name in @[@"UITextView", @"UITextField"]) {
+        add(name.UTF8String, "insertAdaptiveImageGlyph:replacementRange:", NO, "v@:@@",
+            ^(id<UITextInput> me, id glyph, UITextRange *range) {
+            if (![glyph respondsToSelector:@selector(contentDescription)]) return;
+            NSString *text = ((id (*)(id, SEL))objc_msgSend)(glyph, @selector(contentDescription));
+            if (range && text.length) [me replaceRange:range withText:text];
+        });
+    }
     add("UITraitCollection", "traitCollectionWithTraits:", YES, "@@:@?", ^id(Class me, void (^mutate)(id)) {
         GPTCMutableTraits *mutable = [[[GPTCMutableTraits alloc] init] autorelease];
         if (mutate) mutate(mutable);
         return mutable.collection;
     });
     add("UITraitCollection", "traitCollectionByModifyingTraits:", NO, "@@:@?", ^id(UITraitCollection *me, void (^mutate)(id)) {
-        GPTCMutableTraits *mutable = [[[GPTCMutableTraits alloc] init] autorelease];
-        mutable.base = me; mutable.imageDynamicRange = me.imageDynamicRange;
-        mutable.sceneCaptureState = me.sceneCaptureState; mutable.listEnvironment = me.listEnvironment;
-        mutable.activeAppearance = me.activeAppearance; mutable.typesettingLanguage = me.typesettingLanguage;
+        GPTCMutableTraits *mutable = ccMutableTraits(me);
         if (mutate) mutate(mutable);
         return mutable.collection;
+    });
+    add("UITraitCollection", "objectForTrait:", NO, "@@:#", ^id(id me, Class key) { return ccTraitValue(me, key); });
+    add("UITraitCollection", "valueForCGFloatTrait:", NO, "d@:#", ^CGFloat(id me, Class key) { return [ccTraitValue(me, key) doubleValue]; });
+    add("UITraitCollection", "valueForNSIntegerTrait:", NO, "q@:#", ^NSInteger(id me, Class key) { return [ccTraitValue(me, key) integerValue]; });
+    add("UITraitCollection", "traitCollectionByReplacingObject:forTrait:", NO, "@@:@#", ^id(UITraitCollection *me, id value, Class key) {
+        GPTCMutableTraits *mutable = ccMutableTraits(me);
+        [mutable setObject:value forTrait:key];
+        return mutable.collection;
+    });
+    add("UITraitCollection", "changedTraitsFromTraitCollection:", NO, "@@:@", ^id(UITraitCollection *me, UITraitCollection *old) {
+        NSDictionary *left = ccValues(me), *right = old ? ccValues(old) : @{};
+        NSMutableSet *keys = [NSMutableSet setWithArray:left.allKeys];
+        [keys addObjectsFromArray:right.allKeys];
+        NSMutableSet *changes = [NSMutableSet set];
+        for (NSString *name in keys) {
+            Class key = NSClassFromString(name);
+            if (key && ![left[name] isEqual:right[name]]) [changes addObject:key];
+        }
+        return [NSSet setWithSet:changes];
     });
     add("PKToolPicker", "delegate", NO, "@@:", ^id(id me) {
         return [objc_getAssociatedObject(me, @selector(delegate)) anyObject];
@@ -721,9 +843,13 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     for (NSString *c in @[@"UITextView", @"UITextField"])
         add(c.UTF8String, "caretTransformForPosition:", NO, "{CGAffineTransform=dddddd}@:@", ^CGAffineTransform(id me, UITextPosition *p) { return CGAffineTransformIdentity; });
     add("UITextSelectionRect", "transform", NO, "{CGAffineTransform=dddddd}@:", ^CGAffineTransform(id me) { return CGAffineTransformIdentity; });
-    for (NSString *c in @[@"UIView", @"UIBarButtonItem"])
+    add("UILayoutGuide", "frameInView:", NO, "{CGRect={CGPoint=dd}{CGSize=dd}}@:@", ^CGRect(UILayoutGuide *me, UIView *ref) {
+        return me.owningView ? [me.owningView convertRect:me.layoutFrame toView:ref] : CGRectNull;
+    });
+    for (NSString *c in @[@"UIView", @"UIBarButtonItem", @"UITabBarItem"])
         add(c.UTF8String, "frameInView:", NO, "{CGRect={CGPoint=dd}{CGSize=dd}}@:@", ^CGRect(id me, UIView *ref) {
-            UIView *v = [me isKindOfClass:UIView.class] ? me : [me respondsToSelector:@selector(view)] ? [me view] : [(UIBarButtonItem *)me customView];
+            UIView *v = [me isKindOfClass:UIView.class] ? me : [me respondsToSelector:@selector(view)] ? [me view] : nil;
+            if (!v && [me isKindOfClass:UIBarButtonItem.class]) v = [(UIBarButtonItem *)me customView];
             return v ? [v convertRect:v.bounds toView:ref] : CGRectNull;
         });
     }

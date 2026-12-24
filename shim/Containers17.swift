@@ -8,9 +8,14 @@ public protocol CCContainerValueKey {
     static var defaultValue: Self.Value { get }
 }
 
-// One trait per value type, holding [key type: value]; a later write of the same value type replaces it.
-struct CCCVTrait<V>: _ViewTraitKey {
-    static var defaultValue: [ObjectIdentifier: Any] { [:] }
+// A SwiftUI trait is identified by its key type. Two Bool-valued keys must
+// produce different traits or a later write replaces the earlier one.
+private struct CCCVTrait<Key: CCContainerValueKey>: _ViewTraitKey {
+    static var defaultValue: Key.Value { Key.defaultValue }
+}
+private struct CCCVEntry {
+    let value: Any
+    let apply: @MainActor (AnyView) -> AnyView
 }
 
 public struct CCContainerValues {
@@ -18,11 +23,15 @@ public struct CCContainerValues {
     var child: _VariadicView_Children.Element? = nil
     public subscript<Key: CCContainerValueKey>(key: Key.Type) -> Key.Value {
         get {
-            if let v = store[ObjectIdentifier(key)] as? Key.Value { return v }
-            if let c = child, let v = c[CCCVTrait<Key.Value>.self][ObjectIdentifier(key)] as? Key.Value { return v }
+            if let entry = store[ObjectIdentifier(key)] as? CCCVEntry, let v = entry.value as? Key.Value { return v }
+            if let c = child { return c[CCCVTrait<Key>.self] }
             return Key.defaultValue
         }
-        set { store[ObjectIdentifier(key)] = newValue }
+        set {
+            store[ObjectIdentifier(key)] = CCCVEntry(value: newValue) { view in
+                AnyView(view._trait(CCCVTrait<Key>.self, newValue))
+            }
+        }
     }
     public func tag<V: Hashable>(for type: V.Type) -> V? { nil }
     public func hasTag<V: Hashable>(_ tag: V) -> Bool { false }
@@ -38,7 +47,9 @@ public struct CCContainerValues {
     public func body(content: Content) -> some View {
         var cv = CCContainerValues()
         cv[keyPath: keyPath] = value
-        return content._trait(CCCVTrait<Value>.self, cv.store)
+        var result = AnyView(content)
+        for case let entry as CCCVEntry in cv.store.values { result = entry.apply(result) }
+        return result
     }
 }
 

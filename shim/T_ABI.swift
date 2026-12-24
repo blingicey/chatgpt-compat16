@@ -1,5 +1,4 @@
-#if targetEnvironment(simulator) && CC_ABI_DIAGNOSTICS
-@_spi(Reflection) import Swift
+#if targetEnvironment(simulator)
 import Darwin
 import SwiftUI
 import StoreKit
@@ -24,12 +23,9 @@ public func cc_selftest_abi() {
     // No storefront query or fabricated StoreKit transaction. Inspect field
     // metadata before relying on the tuple conversion in G_Storefront.swift.
     match("storeSize", (String, String).self, Storefront.self)
-    var fields = [String]()
-    let complete = _forEachField(of: Storefront.self) { field, offset, type, _ in
-        if type == String.self { fields.append("\(String(cString: field))@\(offset)") }
-        return true
-    }
-    log.check(complete && fields == ["countryCode@0", "id@16"], "storeFields",
+    let fields = ccObservedFields(Storefront.self).filter { $0.2 == String.self }
+        .map { "\($0.0)@\($0.1)" }
+    log.check(fields == ["countryCode@0", "id@16"], "storeFields",
               "countryCode@0,id@16", fields.joined(separator: ","))
     match("map", Map<_DefaultMapContent>.self, Map<CCMKContentView<Int, CCMKTuple<Int>>>.self)
     match("forEach", ForEach<[CCMapEntry], Int, EmptyView>.self, ForEach<[CCMapEntry], Int, CCMKTuple<Int>>.self)

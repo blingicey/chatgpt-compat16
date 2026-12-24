@@ -87,6 +87,11 @@ public func cc_selftest_lazy() {
         return raw.loadUnaligned(as: Int.self) == 2345 && raw.loadUnaligned(fromByteOffset: offset, as: UInt.self) == 0
     }
     log.check(bytes, "layout.value", "payload then empty location", "\(bytes)")
+    let missing = "cc_test_missing_asset"
+    let color = UIColor(resource: CCColorResource(name: missing, bundle: .main))
+    let image = UIImage(resource: CCImageResource(name: missing, bundle: .main))
+    log.check(color.cgColor.alpha == 0 && image.size == .zero, "missing", "clear and empty",
+              "alpha=\(color.cgColor.alpha) size=\(image.size)")
     guard log.host(CCLazyPair(probe: probe)) != nil else { return }
     @MainActor func snapshot(_ id: String, _ values: [String], _ generations: [Int]) {
         log.check(values == probe.values && generations == probe.generations, id,

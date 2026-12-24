@@ -61,19 +61,31 @@ struct CCLazyHost: View {
 
 protocol CCRootViewReplacing { func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool }
 
+// The iOS 16 scene controller hosts ModifiedContent<AnyView, RootModifier>.
+// Preserve its modifier via the public generic fields instead of rebinding
+// the first bytes of an arbitrary controller's rootView as an AnyView.
+private protocol CCErasedSceneRoot {
+    func replacingSceneContent(_ view: AnyView, ifStorageContains name: String) -> Any?
+}
+
+extension ModifiedContent: CCErasedSceneRoot where Content == AnyView {
+    fileprivate func replacingSceneContent(_ view: AnyView, ifStorageContains name: String) -> Any? {
+        guard String(describing: Modifier.self) == "RootModifier" else { return nil }
+        let fields = Mirror(reflecting: content).children
+        guard let storage = fields.first(where: { $0.label == "storage" })?.value else { return nil }
+        let current = String(describing: type(of: storage))
+        guard current != "AnyViewStorage<CCLazyHost>", current.contains(name) else { return nil }
+        return ModifiedContent(content: view, modifier: modifier)
+    }
+}
+
 extension UIHostingController: CCRootViewReplacing {
     func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool {
-        guard String(describing: Content.self).hasPrefix("ModifiedContent<AnyView, RootModifier") else { return false }
-        var root = rootView
-        let replaced: Bool = withUnsafeMutableBytes(of: &root) { raw in
-            let slot = raw.baseAddress!.assumingMemoryBound(to: AnyView.self)
-            let storage: AnyObject = unsafeBitCast(slot.pointee, to: AnyObject.self)
-            guard String(describing: type(of: storage)).contains(name) else { return false }
-            slot.pointee = v
-            return true
-        }
-        if replaced { rootView = root }
-        return replaced
+        guard Content.self is CCErasedSceneRoot.Type,
+              let root = rootView as? CCErasedSceneRoot,
+              let replacement = root.replacingSceneContent(v, ifStorageContains: name) as? Content else { return false }
+        rootView = replacement
+        return true
     }
 }
 
@@ -171,12 +183,25 @@ extension Image {
 
 extension UIColor {
     public convenience init(resource: CCColorResource) {
+        // A non-failable convenience initializer cannot delegate to UIKit's
+        // failable named constructor on a miss. Probe the same immutable
+        // catalog first, preserving dynamic colors on the normal path.
+        guard UIColor(named: resource.name, in: resource.bundle, compatibleWith: nil) != nil else {
+            self.init(white: 0, alpha: 0)
+            return
+        }
         self.init(named: resource.name, in: resource.bundle, compatibleWith: nil)!
     }
 }
 
 extension UIImage {
     public convenience init(resource: CCImageResource) {
+        // Keep the named initializer for valid assets (notably vector glyphs,
+        // resizable images and variants selected by trait collection).
+        guard UIImage(named: resource.name, in: resource.bundle, with: nil) != nil else {
+            self.init()
+            return
+        }
         self.init(named: resource.name, in: resource.bundle, with: nil)!
     }
 }
