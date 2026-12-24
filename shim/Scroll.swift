@@ -43,6 +43,19 @@ public struct CCScrollPhaseChangeContext {
     public var velocity: CGVector? { _velocity }
 }
 
+// A value can be built afresh or copied from an earlier binding. A per-value
+// increment loses the second command when both copies start at serial zero.
+private enum CCScrollCommand {
+    static let lock = NSLock()
+    static var counter = 0
+    static func issue() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        counter &+= 1
+        return counter
+    }
+}
+
 public struct CCScrollPosition: Sendable, Equatable {
     enum Target: Equatable, @unchecked Sendable {
         case none
@@ -56,15 +69,15 @@ public struct CCScrollPosition: Sendable, Equatable {
     var userPositioned = false
     var serial = 0                       // bumped on every programmatic scrollTo, so repeats still apply
 
-    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { target = .id(AnyHashable(id), anchor); rawID = id }
+    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { set(.id(AnyHashable(id), anchor)); rawID = id }
     public init(idType: (some Hashable & Sendable).Type = Never.self) {}
-    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { target = .edge(edge) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { target = .point(point) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { target = .point(CGPoint(x: x, y: y)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { target = .x(x) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { target = .y(y) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { set(.edge(edge)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { set(.point(point)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { set(.point(CGPoint(x: x, y: y))) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { set(.x(x)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { set(.y(y)) }
 
-    mutating func set(_ t: Target) { target = t; userPositioned = false; serial &+= 1 }
+    mutating func set(_ t: Target) { target = t; rawID = nil; userPositioned = false; serial = CCScrollCommand.issue() }
     public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { set(.id(AnyHashable(id), anchor)); rawID = id }
     public mutating func scrollTo(edge: Edge) { set(.edge(edge)) }
     public mutating func scrollTo(point: CGPoint) { set(.point(point)) }
@@ -199,6 +212,22 @@ final class CCScrollHook: NSObject {
     var onPhase: [(CCScrollPhase, CCScrollPhase, CCScrollPhaseChangeContext) -> Void] = []
     var onAttach: [(UIScrollView) -> Void] = []
     var onUserScroll: [() -> Void] = []
+    var onUpdate: [(UIScrollView) -> Void] = []
+    var onDetach: [(UIScrollView) -> Void] = []
+    var animated = false
+    func refresh(_ configure: (CCScrollHook) -> Void, animated: Bool) {
+        self.animated = animated
+        onGeometry.removeAll()
+        onPhase.removeAll()
+        onAttach.removeAll()
+        onUserScroll.removeAll()
+        onUpdate.removeAll()
+        onDetach.removeAll()
+        configure(self)
+        if let s = scrollView {
+            for f in onUpdate { f(s) }
+        }
+    }
     private var observations: [NSKeyValueObservation] = []
     private(set) var phase: CCScrollPhase = .idle
     private var link: CADisplayLink?
@@ -210,19 +239,24 @@ final class CCScrollHook: NSObject {
         observations.append(s.observe(\.contentOffset, options: [.new]) { [weak self] v, _ in self?.changed(v) })
         observations.append(s.observe(\.contentSize, options: [.new]) { [weak self] v, _ in self?.changed(v) })
         observations.append(s.observe(\.bounds, options: [.new]) { [weak self] v, _ in self?.changed(v) })
+        observations.append(s.observe(\.contentInset) { [weak self] v, _ in self?.changed(v) })
+        observations.append(s.observe(\.adjustedContentInset) { [weak self] v, _ in self?.changed(v) })
         s.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
         for f in onAttach { f(s) }
+        for f in onUpdate { f(s) }
         changed(s)
     }
     func detach() {
         observations.forEach { $0.invalidate() }; observations = []
         scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
         link?.invalidate(); link = nil
+        if let s = scrollView { for f in onDetach { f(s) } }
         scrollView = nil
+        phase = .idle
     }
     deinit { observations.forEach { $0.invalidate() }; link?.invalidate() }
 
-    private func changed(_ s: UIScrollView) { for f in onGeometry { f(s) } }
+    func changed(_ s: UIScrollView) { for f in onGeometry { f(s) } }
 
     private func setPhase(_ p: CCScrollPhase, velocity: CGVector? = nil) {
         guard p != phase, let s = scrollView else { return }
@@ -281,11 +315,11 @@ final class CCScrollProbeView: UIView {
     init(hook: CCScrollHook) { self.hook = hook; super.init(frame: .zero); isUserInteractionEnabled = false; isHidden = true }
     required init?(coder: NSCoder) { nil }
     private var tries = 0
-    override func didMoveToWindow() { super.didMoveToWindow(); tries = 0; setNeedsLayout() }
+    override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { hook.detach() }; tries = 0; setNeedsLayout() }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let w = window else { return }
-        if let s = hook.scrollView, s.window === w { return }      // attached: keep it (frames differ by safe area / keyboard)
+        if let s = hook.scrollView, s.window === w { hook.changed(s); return }      // attached: keep it (frames differ by safe area / keyboard)
         if let s = find(in: w) { tries = 0; hook.attach(s); return }
         guard tries < 20 else { return }                            // bounded retries with backoff, never spin the runloop
         tries += 1
@@ -324,10 +358,12 @@ struct CCScrollProbe: UIViewRepresentable {
     let configure: (CCScrollHook) -> Void
     func makeCoordinator() -> CCScrollHook { CCScrollHook() }
     func makeUIView(context: Context) -> CCScrollProbeView {
-        configure(context.coordinator)
         return CCScrollProbeView(hook: context.coordinator)
     }
-    func updateUIView(_ v: CCScrollProbeView, context: Context) {}
+    func updateUIView(_ v: CCScrollProbeView, context: Context) {
+        let t = context.transaction
+        v.hook.refresh(configure, animated: t.animation != nil && !t.disablesAnimations)
+    }
     static func dismantleUIView(_ v: CCScrollProbeView, coordinator: CCScrollHook) { coordinator.detach() }
 }
 
@@ -336,16 +372,25 @@ struct CCScrollProbe: UIViewRepresentable {
 struct CCScrollGeometryModifier<T: Equatable>: ViewModifier {
     let transform: (CCScrollGeometry) -> T
     let action: (T, T) -> Void
-    final class Box { var last: T?; var transform: ((CCScrollGeometry) -> T)?; var action: ((T, T) -> Void)? }
+    final class Box { var queued = false; var last: T?; var transform: ((CCScrollGeometry) -> T)?; var action: ((T, T) -> Void)? }
     @State private var box = Box()
     func body(content: Content) -> some View {
         box.transform = transform; box.action = action
         let b = box
         return content.background(CCScrollProbe { hook in
-            hook.onGeometry.append { s in
-                guard let tf = b.transform else { return }
-                let v = tf(CCScrollGeometry(s))
-                if let old = b.last { if old != v { b.last = v; b.action?(old, v) } } else { b.last = v }
+            hook.onAttach.append { s in b.last = b.transform?(CCScrollGeometry(s)) }
+            hook.onGeometry.append { [weak hook] s in
+                // KVO can run inside layout. Deliver only a settled value outside the update.
+                guard !b.queued else { return }
+                b.queued = true
+                DispatchQueue.main.async { [weak s] in
+                    b.queued = false
+                    guard let s, hook?.scrollView === s, let tf = b.transform else { return }
+                    let value = tf(CCScrollGeometry(s))
+                    let old = b.last
+                    b.last = value
+                    if let old, old != value { b.action?(old, value) }
+                }
             }
         })
     }
@@ -365,32 +410,54 @@ struct CCScrollPhaseModifier: ViewModifier {
 struct CCScrollPositionModifier: ViewModifier {
     @Binding var position: CCScrollPosition
     let anchor: UnitPoint?
-    final class Box { weak var hook: CCScrollHook?; var applied = -1; var writeBack: (() -> Void)? }
+    final class Box {
+        var applied: Int?
+        var pending: Int?
+    }
     @State private var box = Box()
     func body(content: Content) -> some View {
-        let b = box
-        b.writeBack = { [binding = $position] in
-            var p = binding.wrappedValue
-            if !p.userPositioned { p.userPositioned = true; p.target = .none; binding.wrappedValue = p }
-        }
+        let b = box, request = position, binding = $position, fallback = anchor
         return ScrollViewReader { proxy in
-            content
-                .background(CCScrollProbe { hook in
-                    b.hook = hook
-                    hook.onUserScroll.append { b.writeBack?() }
-                    hook.onAttach.append { _ in DispatchQueue.main.async { apply(proxy, b, animated: false) } }
-                })
-                .onChange(of: position) { _ in apply(proxy, b, animated: true) }
-        }
-    }
-    private func apply(_ proxy: ScrollViewProxy, _ b: Box, animated: Bool) {
-        guard b.applied != position.serial || !animated else { return }
-        b.applied = position.serial
-        switch position.target {
-        case .none: break
-        case .id(let id, let a):
-            if animated { withAnimation { proxy.scrollTo(id, anchor: a ?? anchor) } } else { proxy.scrollTo(id, anchor: a ?? anchor) }
-        default: b.hook?.scroll(to: position.target, animated: animated)
+            content.background(CCScrollProbe { hook in
+                hook.onAttach.append { _ in b.applied = nil; b.pending = nil }
+                hook.onUserScroll.append {
+                    b.pending = nil
+                    var p = binding.wrappedValue
+                    if !p.userPositioned {
+                        p.userPositioned = true
+                        p.target = .none
+                        p.rawID = nil
+                        binding.wrappedValue = p
+                    }
+                }
+                let apply: (UIScrollView) -> Void = { [weak hook] s in
+                    guard let hook else { return }
+                    if case .none = request.target { b.pending = nil; b.applied = nil; return }
+                    guard b.applied != request.serial, b.pending != request.serial,
+                          s.bounds.width > 0, s.bounds.height > 0, s.contentSize != .zero else { return }
+                    let animate = hook.animated
+                    b.pending = request.serial
+                    DispatchQueue.main.async { [weak s, weak hook] in
+                        guard let s, let hook, hook.scrollView === s,
+                              b.pending == request.serial else { return }
+                        b.pending = nil
+                        guard binding.wrappedValue == request else { return }
+                        b.applied = request.serial
+                        s.layoutIfNeeded()
+                        if case let .id(id, a) = request.target {
+                            func move<ID: Hashable>(_ key: ID) {
+                                if animate { withAnimation { proxy.scrollTo(key, anchor: a ?? fallback) } }
+                                else { proxy.scrollTo(key, anchor: a ?? fallback) }
+                            }
+                            if let key = request.rawID { move(key) } else { move(id) }
+                        } else {
+                            hook.scroll(to: request.target, animated: animate)
+                        }
+                    }
+                }
+                hook.onUpdate.append(apply)
+                hook.onGeometry.append(apply)
+            })
         }
     }
 }
@@ -400,8 +467,10 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
     let anchor: UnitPoint?
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
-            content.onChange(of: id) { new in
-                if let new { withAnimation { proxy.scrollTo(new, anchor: anchor) } }
+            content.onAppear {
+                if let id { DispatchQueue.main.async { if self.id == id { proxy.scrollTo(id, anchor: anchor) } } }
+            }.onChange(of: id) { new in
+                if let new { proxy.scrollTo(new, anchor: anchor) }
             }
         }
     }
@@ -412,8 +481,40 @@ struct CCHookModifier: ViewModifier {
     func body(content: Content) -> some View { content.background(CCScrollProbe(configure: configure)) }
 }
 
-/// defaultScrollAnchor: initial offset + keep pinned to the anchored edge while content grows.
-final class CCAnchorState { var didInitial = false; var lastSize: CGSize = .zero; var pinned = true }
+// Remember the offset relative to the *old* scrollable extent. An offset-only
+// notification also matters (accessibility, proxy, deceleration or a manual jump).
+private final class CCAnchorState {
+    var previous: CCScrollGeometry?
+    var pinnedX = false
+    var pinnedY = false
+    var adjusting = false
+    func update(_ s: UIScrollView, _ a: UnitPoint?, _ roles: Set<Int>) {
+        guard !adjusting, let a, s.bounds.width > 0, s.bounds.height > 0,
+              s.contentSize != .zero else { return }
+        let g = CCScrollGeometry(s), old = previous
+        guard g != old else { return }
+        let i = s.adjustedContentInset
+        let target = CGPoint(
+            x: -i.left + max(0, s.contentSize.width + i.left + i.right - s.bounds.width) * a.x,
+            y: -i.top + max(0, s.contentSize.height + i.top + i.bottom - s.bounds.height) * a.y)
+        let resized = old?.contentSize != g.contentSize || old?.containerSize != g.containerSize
+            || old?.contentInsets != g.contentInsets
+        var p = s.contentOffset
+        if resized && !s.isTracking && !s.isDragging && !s.isDecelerating {
+            let initial = old == nil && roles.contains(0)
+            if initial || (roles.contains(1) && pinnedX) { p.x = target.x }
+            if initial || (roles.contains(1) && pinnedY) { p.y = target.y }
+            if abs(p.x - s.contentOffset.x) > 0.5 || abs(p.y - s.contentOffset.y) > 0.5 {
+                adjusting = true
+                s.setContentOffset(p, animated: false)
+                adjusting = false
+            }
+        }
+        previous = CCScrollGeometry(s)
+        pinnedX = abs(s.contentOffset.x - target.x) <= 2
+        pinnedY = abs(s.contentOffset.y - target.y) <= 2
+    }
+}
 struct CCDefaultAnchorModifier: ViewModifier {
     let anchor: UnitPoint?
     let roles: Set<Int>
@@ -421,24 +522,8 @@ struct CCDefaultAnchorModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, anchor = anchor, roles = roles
         return content.background(CCScrollProbe { hook in
-            hook.onGeometry.append { [weak hook] s in
-                guard let a = anchor, let hook else { return }
-                let i = s.adjustedContentInset
-                let maxY = max(-i.top, s.contentSize.height + i.bottom - s.bounds.height)
-                let target = -i.top + (maxY + i.top) * a.y
-                if s.contentSize.height > 0, !st.didInitial, roles.contains(0) {
-                    st.didInitial = true; st.lastSize = s.contentSize
-                    if abs(s.contentOffset.y - target) > 0.5 { s.contentOffset.y = target }
-                    return
-                }
-                if s.contentSize != st.lastSize {
-                    let grew = s.contentSize.height != st.lastSize.height
-                    st.lastSize = s.contentSize
-                    if grew, roles.contains(1), st.pinned, !s.isTracking, a.y >= 0.999 { hook.scroll(to: .edge(.bottom), animated: false) }
-                } else if s.isTracking || s.isDecelerating {
-                    st.pinned = a.y >= 0.999 ? s.contentOffset.y >= maxY - 4 : false
-                }
-            }
+            hook.onAttach.append { _ in st.previous = nil; st.pinnedX = false; st.pinnedY = false }
+            hook.onGeometry.append { s in st.update(s, anchor, roles) }
         })
     }
 }
@@ -452,17 +537,32 @@ struct CCContentMarginsModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, insets = insets, placement = placement
         return content.background(CCScrollProbe { hook in
-            hook.onAttach.append { s in
-                if placement != 2 {
+            hook.onUpdate.append { s in
+                let next = placement == 2 ? UIEdgeInsets.zero : insets
+                if next != st.applied {
                     var c = s.contentInset
-                    c.top += insets.top - st.applied.top; c.left += insets.left - st.applied.left
-                    c.bottom += insets.bottom - st.applied.bottom; c.right += insets.right - st.applied.right
-                    s.contentInset = c; st.applied = insets
+                    c.top += next.top - st.applied.top; c.left += next.left - st.applied.left
+                    c.bottom += next.bottom - st.applied.bottom; c.right += next.right - st.applied.right
+                    st.applied = next; s.contentInset = c
                 }
-                if placement != 1 {
+                let indicator = placement == 1 ? UIEdgeInsets.zero : insets
+                if st.indicators != indicator {
                     var v = s.verticalScrollIndicatorInsets
-                    v.top += insets.top - st.indicators.top; v.bottom += insets.bottom - st.indicators.bottom
-                    s.verticalScrollIndicatorInsets = v; st.indicators = insets
+                    v.top += indicator.top - st.indicators.top; v.bottom += indicator.bottom - st.indicators.bottom
+                    st.indicators = indicator; s.verticalScrollIndicatorInsets = v
+                }
+            }
+            hook.onDetach.append { s in
+                if st.applied != .zero {
+                    var c = s.contentInset
+                    c.top -= st.applied.top; c.left -= st.applied.left
+                    c.bottom -= st.applied.bottom; c.right -= st.applied.right
+                    st.applied = .zero; s.contentInset = c
+                }
+                if st.indicators != .zero {
+                    var v = s.verticalScrollIndicatorInsets
+                    v.top -= st.indicators.top; v.bottom -= st.indicators.bottom
+                    st.indicators = .zero; s.verticalScrollIndicatorInsets = v
                 }
             }
         })
