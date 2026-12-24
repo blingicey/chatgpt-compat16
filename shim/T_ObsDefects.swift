@@ -114,6 +114,7 @@ private struct CCReadPath: Shape {
     let m: CCTModel
     let meter: CCRenderRecord
     var animatableData: Double
+    nonisolated var layoutDirectionBehavior: SwiftUI.LayoutDirectionBehavior { .fixed }
     func path(in rect: CGRect) -> Path {
         meter.observe(m.x, position: animatableData)
         return Path(ellipseIn: rect.insetBy(dx: CGFloat(animatableData)*6, dy: 3))

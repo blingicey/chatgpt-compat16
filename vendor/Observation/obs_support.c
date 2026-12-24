@@ -476,8 +476,7 @@ static void invalidate_list(struct ent *list) {
 // lock, also against its render thread. So the attributes to refresh are queued and handled where SwiftUI itself
 // would do it: in an action it runs on the main thread with that lock held. The shim's pump (cc_obs_pump, a tiny
 // view observing a counter) calls _cc_obs_drain from such an action; without a pump on screen the queue is
-// drained directly on the main queue. Either way the work happens outside any AttributeGraph update, however
-// deep inside one the property was changed.
+// drained directly on the main queue.
 static struct ent *pend_head;                 // under reg_lock
 static uint64_t drain_id, next_id;           // under reg_lock; 0 = idle
 static unsigned long stat_drain_pump, stat_drain_direct;
@@ -506,7 +505,7 @@ static void request_drain(uint64_t ticket) {
         if (!looked) { looked = 1; pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump"); if (getenv("CC_OBS_PUMP")) use_pump = atoi(getenv("CC_OBS_PUMP")); }
         if (use_pump && pump && pump()) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                drain(ticket);  // A late timeout must not drain a newer batch outside SwiftUI's lock.
+                drain(ticket);
             });
         } else drain(ticket);
     });

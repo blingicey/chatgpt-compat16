@@ -21,7 +21,7 @@ xcrun clang -target $T -isysroot "$SDK" -O2 -c vendor/Observation/obs_support.c 
   -Xfrontend -disable-implicit-string-processing-module-import \
   -emit-library -o $B/libswiftObservation.dylib \
   vendor/Observation/Locking.swift vendor/Observation/Observable.swift vendor/Observation/ObservationRegistrar.swift \
-  vendor/Observation/ObservationTracking.swift vendor/Observation/ThreadLocal.swift $B/obs_support.o \
+  vendor/Observation/ObservationTracking.swift vendor/Observation/ThreadLocal.swift $B/obs_support.o -framework CoreFoundation \
   -Xlinker -install_name -Xlinker @rpath/libswiftObservation.dylib
 
 echo '== Synchronization'

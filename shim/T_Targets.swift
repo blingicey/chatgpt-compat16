@@ -70,6 +70,17 @@ private struct CCStackScreen: View {
 @MainActor @_cdecl("cc_selftest_stackids")
 public func cc_selftest_stackids() {
     let log = CCRoundLog("stackids", afterHost: true), report = CCStackReport()
+    // Record only the layout of synthetic stacks when diagnosing SDK drift.
+    @MainActor func shape<V>(_ value: V) {
+        for field in Mirror(reflecting: value).children {
+            let parts = Mirror(reflecting: field.value).children.map { $0.label ?? "_" }
+            log.trace("\(String(describing: V.self).prefix(16)) \(field.label ?? "_") \(String(describing: type(of: field.value)).prefix(36)) \(parts)")
+        }
+    }
+    shape(LazyVStack(spacing: 0) { Text("A") })
+    shape(VStack(spacing: 0) { Text("A") })
+    shape(LazyHStack(spacing: 0) { Text("A") })
+    shape(HStack(spacing: 0) { Text("A") })
     _ = log.host(CCStackScreen(report: report), staged: true) { window in
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
             guard let s = CCRoundLog.find(UIScrollView.self, in: window) else {
