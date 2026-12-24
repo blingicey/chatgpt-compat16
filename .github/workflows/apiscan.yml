@@ -39,10 +39,10 @@ jobs:
             grep -F "$T$k$T" res/api_all.tsv | head -4; done
           gzip -9 res/api_all.tsv
       - name: iOS 16.4 runtime
-        if: ${{ github.event.inputs.runtime != '0' }}
+        if: ${{ (github.event.inputs.runtime || '1') == '1' }}
         run: xcrun simctl list runtimes | grep -q iOS-16-4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 2>&1 | tail -2
       - name: Runtime diff (iOS 18 vs iOS 16.4)
-        if: ${{ github.event.inputs.runtime != '0' }}
+        if: ${{ (github.event.inputs.runtime || '1') == '1' }}
         run: |
           SIMSDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SIMSDK" -fno-objc-arc -fmodules -O1 -DGPTC_INV_MAIN \

@@ -8,6 +8,7 @@ disassembly. Needs numpy + capstone (local analysis tool, not used by CI).
   selcallers.py <macho> --dis <addr>[-<end>] [--max N]
                                                 annotated disassembly of the function containing addr (or a range):
                                                 import names for stubs / GOT loads, selectors, C strings, class names
+  selcallers.py <macho> --sum <addr>...         the same, reduced to the lines that name an import, selector, string or class
   add --ctx N to the first three to print N instructions around every hit."""
 import sys, struct, bisect, os
 import numpy as np
@@ -35,6 +36,17 @@ class Bin(MachO):
                 if s: self.ostub[a + k] = self.cstr(s)
         self.selslot = {va: s for s, va in self.selrefs().items()}
         self._adrp = None
+        # branch islands: a `b` in __text whose target is a stub (far calls go through them)
+        ins, pcs = self.ins, self.pcs
+        isb = (ins & 0xFC000000) == 0x14000000
+        imm = (ins & 0x03FFFFFF).astype(np.int64); imm = np.where(imm & 0x02000000, imm - 0x04000000, imm)
+        tg = pcs + imm * 4
+        self.island = {}
+        for name, table in (('__stubs', self.stub), ('__objc_stubs', self.ostub)):
+            for a, sz, fo, _ in self.sects.get(name, []):
+                m = isb & (tg >= a) & (tg < a + sz)
+                for pc, t in zip(pcs[m].tolist(), tg[m].tolist()):
+                    if t in table: self.island[pc] = (name == '__objc_stubs', table[t])
     def _adrp_ldr(self, va, fo):
         a, l = struct.unpack_from('<II', self.b, fo)
         if (a & 0x9f000000) != 0x90000000: return None
@@ -99,7 +111,7 @@ class Bin(MachO):
         isb = (ins & 0x7C000000) == 0x14000000          # b / bl
         imm = (ins & 0x03FFFFFF).astype(np.int64); imm = np.where(imm & 0x02000000, imm - 0x04000000, imm)
         tg = pcs + imm * 4
-        return sorted(int(v) for v in pcs[isb & np.isin(tg, np.array(list(targets), dtype=np.int64))])
+        return sorted(int(v) for v in pcs[isb & np.isin(tg, np.array(list(targets), dtype=np.int64))] if int(v) not in self.island)
     def describe(self, t):
         """what lives at vmaddr t"""
         sn = self.secof(t)
@@ -116,6 +128,19 @@ class Bin(MachO):
         if sn == '__cfstring':
             p = self.tgt(t + 16); return 'CFSTR "%s"' % ((self.cstr(p) or '')[:100] if p else '')
         return sn
+    def summary(self, start, end, mark=()):
+        import io, contextlib, re
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): self.dis(start, end, mark)
+        out = []
+        for l in buf.getvalue().split('\n'):
+            if ';' not in l: continue
+            note = l.split(';', 1)[1].strip(); pc = l[2:].split()[0]
+            if re.match(r'^(sub_[0-9a-f]+|0x[0-9a-f]+ (__text|__const|__data|__bss|__common)?)$', note) and not l.startswith('>>'): continue
+            if re.match(r'^_(swift_(retain|release|bridgeObject(Retain|Release)|unknownObject(Retain|Release))|objc_(retain|release|autorelease|retainAutoreleasedReturnValue|retainAutoreleaseReturnValue|autoreleaseReturnValue))(_x\d+)?$', note): continue
+            note = re.sub(r'^0x[0-9a-f]+ ', '', note)
+            out.append(('>>' if l.startswith('>>') else '  ') + pc + ' ' + note)
+        print('\n'.join(out))
     def dis(self, start, end, mark=()):
         from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
         import re
@@ -134,6 +159,7 @@ class Bin(MachO):
                     t = int(i.op_str[1:], 16)
                     if t in self.stub: e = '; ' + self.stub[t]
                     elif t in self.ostub: e = '; objc_msgSend$' + self.ostub[t]
+                    elif t in self.island: e = '; ' + ('objc_msgSend$' if self.island[t][0] else '') + self.island[t][1]
                     elif i.mnemonic == 'bl' or not (start <= t < end): e = '; sub_%x' % t
                 d = i.op_str.split(', ')[0]
                 if i.mnemonic not in ('str', 'stp', 'cmp', 'cbz', 'cbnz', 'tbz', 'tbnz', 'b', 'bl') and d in reg and i.mnemonic != 'add': reg.pop(d, None)
@@ -160,22 +186,24 @@ if __name__ == '__main__':
         return default
     ctx = int(opt('--ctx', '0')); mx = int(opt('--max', '400'))
     mode = 'sel'
-    for k in ('--class', '--imp', '--dis'):
+    for k in ('--class', '--imp', '--dis', '--sum'):
         if k in av: mode = k[2:]; av.remove(k)
     if len(av) < 2: sys.exit(__doc__)
     B = Bin(av[0])
-    if mode == 'dis':
+    if mode in ('dis', 'sum'):
         for r in av[1:]:
             if '-' in r: a, e = (int(x, 16) for x in r.split('-'))
             else:
                 x = int(r, 16); a = B.func(x); e = min(B.func_end(x), a + mx * 4)
-            print('--- %#x-%#x' % (a, e)); B.dis(a, e, mark=(int(r.split('-')[0], 16),))
+            print('--- %#x-%#x%s' % (a, e, '' if '-' in r or e == B.func_end(int(r, 16)) else ' (truncated, function ends at %#x)' % B.func_end(int(r, 16))))
+            (B.dis if mode == 'dis' else B.summary)(a, e, mark=(int(r.split('-')[0], 16),))
     elif mode == 'sel':
         inv = {}
         for va, s in B.ostub.items(): inv.setdefault(s, []).append(va)
         sr = B.selrefs()
         for s in av[1:]:
-            hits = B.calls(inv.get(s, [])) if s in inv else []
+            tg = list(inv.get(s, [])) + [pc for pc, (o, n) in B.island.items() if o and n == s]
+            hits = B.calls(tg) if tg else []
             if s in sr: hits += B.loads(sr[s])
             report(B, s + ('' if s in sr else ' (no selref)'), sorted(hits), ctx)
     else:
@@ -186,6 +214,6 @@ if __name__ == '__main__':
                 if not slots: continue
                 hits = []
                 for sl in slots: hits += B.loads(sl)
-                hits += B.calls([st for st, v in B.stub.items() if v == nm])
+                hits += B.calls([st for st, v in B.stub.items() if v == nm] + [pc for pc, (o, n) in B.island.items() if not o and n == nm])
                 weak = any(B.binds[sl][1] for sl in slots)
                 report(B, '%s (%s, %d slot(s) in %s)' % (nm, 'weak' if weak else 'strong', len(slots), ','.join(sorted({B.secof(sl) or '?' for sl in slots}))), sorted(hits), ctx)
