@@ -194,7 +194,7 @@ runtime2.s 已将强导入 swift_getExtendedFunctionTypeMetadata 降级到旧版
 
 ## 联合回归复现
 
-通过 `sim.yml` 复现时，为每轮选择不同的 tag，关闭自动点按，设置 `taps=none`。以下各行是单独一次运行的 extra。第一行是 068_combined 的应用内组件测试，wait 为 260、dump_at 为 251。第二行是 070_hostgate 与 071_ordered 的独立宿主，wait 为 100、dump_at 为 91。宿主不需要原应用资源。
+通过 `sim.yml` 复现时，为每轮选择不同的 tag，关闭自动点按，设置 `taps=none`。以下各行是单独一次运行的 extra。第一行是 068_combined 的应用内组件测试，wait 为 260、dump_at 为 251。第二行是 070_hostgate 与 074_hostmain 的独立宿主，wait 为 100、dump_at 为 91。宿主不需要原应用资源。
 
 ```text
 CC_SELFTEST=lazy,lazyread,obs,obsnav,obssheet,tabrows,targets,tabs,async,backfill,abi,scroll,objc,modifiers,toolbar,witness,objclife,composer,daily,border CC_SAFETY_TEST=1 CC_QUICK=1
