@@ -1,36 +1,6 @@
-// SafetyNet.m - safety nets and self-reporting of the compatibility layer (device and simulator).
-// Compiled with -fno-objc-arc (tools/build.sh). Everything starts in +[GPTCSink load]: before every
-// constructor of this library and before any code of the app binaries that link against it.
-//
-// 1. Unknown-selector net. A message the receiver does not implement (an iOS 17/18 method that was
-//    not back-filled) used to raise NSInvalidArgumentException and kill the app. Now it answers
-//    zero / nil and is logged once per (class, +/-, selector) with its callers.
-//      L1  -/+[NSObject forwardingTargetForSelector:] is replaced. The original is asked first and a
-//          non-nil answer is respected. Otherwise, when the call really comes from CoreFoundation's
-//          ___forwarding___ (checked by return address, so explicit queries keep returning nil) and
-//          the class does not forward by itself, a shared sink object is returned whose class answers
-//          every selector with gptc_zero_imp (SafetyNetAsm.s).
-//      L2  -/+[NSObject forwardInvocation:] (its only job is to call doesNotRecognizeSelector:) is
-//          replaced by a version that zero-fills the typed return value. It serves the messages for
-//          which a method signature exists (super calls into a missing superclass method, protocol
-//          methods) and classes whose own forwardInvocation: gives up by calling super.
-//    Nothing is ever added to a real class: respondsToSelector:, instancesRespondToSelector:,
-//    class_getInstanceMethod and KVC (valueForUndefinedKey:) behave as before. Classes with their own
-//    forwardInvocation: (UIAppearance, NSUndoManager, UIKit view-service proxies, XPC proxies) are left
-//    alone whenever they have a signature for the selector; NSProxy subclasses are never touched.
-//    Not covered: classes that override forwardingTargetForSelector: without calling super and have
-//    no signature for the selector, NSProxy subclasses, pure Swift objects, explicit
-//    doesNotRecognizeSelector: calls. Those still raise (and are reported by 3).
-// 2. One log file, <container>/Documents/GPTCompat16.log (append, one write(2) per line, rotated to
-//    GPTCompat16.prev.log above 1 MB). API for the other shim files: gptc_log / gptc_logs / gptc_logc.
-// 3. Reports written to that file: swallowed selectors, thrown NSExceptions (once per kind), the
-//    uncaught NSException, fatal signals (async-signal-safe; then the previous disposition is
-//    restored so the system still writes its .ips), messages of the __crash_info sections (Swift
-//    fatal errors, the gpt_missing trap), main thread stalls with the main thread's stack, the
-//    app life cycle, and everything the process writes to stderr (NSLog of the other shims included).
-//
-// Switches: Info.plist key GPTCompat16Options or environment CC_SAFETY_OPTS, comma separated:
-//   nonet nostderr nosignals nohang nothrow.   Simulator only: CC_SAFETY_TEST, CC_SAFETY_CRASH.
+// MRC. Record compatibility failures only. Never capture app stderr or payloads.
+#import <execinfo.h>
+#import <TargetConditionals.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
@@ -65,9 +35,6 @@
 extern void gptc_zero_imp(void);                 // SafetyNetAsm.s
 extern uintptr_t gptc_strip_pac(uintptr_t);      // SafetyNetAsm.s
 
-static BOOL g_is_sim;
-static BOOL g_opt_net = YES, g_opt_tee = YES, g_opt_signals = YES, g_opt_hang = YES, g_opt_throw = YES;
-
 #pragma mark - string builder (async-signal-safe: no locks, no allocation)
 
 typedef struct { char *p, *e; } gptc_sb;
@@ -88,7 +55,7 @@ static void sb_hex(gptc_sb *b, uint64_t v) { sb_s(b, "0x"); sb_u(b, v, 16, 1); }
 #define GPTC_MAX_IMAGES 3072
 typedef struct {
     uintptr_t start, end;            // the image's __TEXT segment
-    const char *name;                // basename (string owned by dyld)
+    char name[96];                   // basename survives unload
     const uint64_t *crash_info;      // __DATA*,__crash_info section or NULL
     const uint8_t *uuid;             // LC_UUID bytes or NULL
     uint8_t is_main;                 // MH_EXECUTE
@@ -127,7 +94,8 @@ static void gptc_image_add(const struct mach_header *mh0, const char *path) {
     int n = atomic_load(&g_image_count), known = 0;
     for (int i = 0; i < n; i++) if (g_images[i].start == start) { known = 1; break; }
     if (!known && n < GPTC_MAX_IMAGES) {
-        gptc_image im = {start, start + text_size, name, ci, uuid, mh->filetype == MH_EXECUTE};
+        gptc_image im = {start, start + text_size, {0}, ci, uuid, mh->filetype == MH_EXECUTE};
+        strlcpy(im.name, name, sizeof im.name);
         g_images[n] = im;
         atomic_store(&g_image_count, n + 1);        // published only after the entry is complete
     }
@@ -173,8 +141,6 @@ static BOOL gptc_addr_in(uintptr_t a, const char *image) {
 
 #define GPTC_NOECHO 1                       // file only: not mirrored to os_log / the original stderr
 static int g_log_fd = -1;                   // never changes once opened (rotation dup2()s onto it)
-static int g_err_fd = -1;                   // the process's original stderr while stderr capture is on
-static BOOL g_tee_on;
 static _Atomic long g_log_size;
 static long g_log_limit = 1 << 20;
 static char g_log_path[1024], g_log_prev[1024];
@@ -201,7 +167,7 @@ static void gptc_log_open(void) {
     snprintf(g_log_prev, sizeof g_log_prev, "%s/GPTCompat16.prev.log", dir);
     struct stat st;
     if (stat(g_log_path, &st) == 0 && st.st_size > g_log_limit) rename(g_log_path, g_log_prev);
-    int fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    int fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd >= 0 && fd < 3) { int hi = fcntl(fd, F_DUPFD_CLOEXEC, 10); close(fd); fd = hi; }    // keep off the standard descriptors
     if (fd >= 0 && fstat(fd, &st) == 0) atomic_store(&g_log_size, (long)st.st_size);
     g_log_fd = fd;
@@ -212,7 +178,7 @@ static void gptc_log_rotate(void) {
     os_unfair_lock_lock(&g_rot_lock);
     if (atomic_load(&g_log_size) > g_log_limit) {
         rename(g_log_path, g_log_prev);
-        int fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        int fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
         if (fd >= 0) {
             dup2(fd, g_log_fd); close(fd);              // writers on other threads never see a closed descriptor
             static const char note[] = "---- rotated: the earlier part of this session is in GPTCompat16.prev.log ----\n";
@@ -250,7 +216,7 @@ static void gptc_write_line(const char *text, int flags) {
         t_in_echo = 1;
         line[n] = 0;
         os_log(OS_LOG_DEFAULT, "[GPTCompat16] %{public}s", body);
-        int efd = g_tee_on ? g_err_fd : 2;              // with capture on, fd 2 would come straight back as a [stderr] line
+        int efd = STDERR_FILENO;
         if (efd >= 0) {
             char e[2440]; gptc_sb eb = sb_make(e, sizeof e - 1);
             sb_s(&eb, "[GPTCompat16] "); sb_s(&eb, body); *eb.p++ = '\n';
@@ -269,29 +235,153 @@ __attribute__((visibility("default"))) void gptc_log(const char *fmt, ...) {
 __attribute__((visibility("default"))) void gptc_logc(const char *text) { gptc_write_line(text ?: "(null)", 0); }
 __attribute__((visibility("default"))) void gptc_logs(NSString *text) { gptc_write_line(text ? ([text UTF8String] ?: "(not UTF-8)") : "(nil)", 0); }
 
-#pragma mark - stack walking
 
-#define GPTC_FP_MASK 0x0000ffffffffffffULL      // drops the Swift async-frame marker (bit 60) and tag bits
+#pragma mark - unknown selectors
 
-// Return addresses found by following frame records from `fp`, innermost first. `top` = end of the
-// thread's stack (0 = unknown). Every step must move up the stack by a sane amount.
-static int gptc_walk(uintptr_t fp, uintptr_t top, uintptr_t *out, int max) {
-    int n = 0;
-    while (n < max) {
-        if (fp < 0x1000 || (fp & 7)) break;
-        if (top && fp < top && fp + 16 > top) break;
-        uintptr_t next = ((const uintptr_t *)fp)[0] & GPTC_FP_MASK, ra = ((const uintptr_t *)fp)[1];
-        if (!ra) break;
-        out[n++] = gptc_strip_pac(ra);
-        if (next <= fp || next - fp > 0x400000) break;
-        if (top && fp < top && next + 16 > top) break;
-        fp = next;
+// Only use the sink on the runtime forwarding path. A direct query of
+// forwardingTargetForSelector: must still return nil for an unknown selector.
+// Never take over a custom forwarding implementation or an advertised signature.
+@interface GPTCSink : NSObject
+@end
+@implementation GPTCSink
+@end
+
+typedef id (*Forward)(id, SEL, SEL);
+static Forward previousForward[2];
+static IMP defaultInvocation[2], defaultDNR[2];
+static GPTCSink *sink;
+static __thread int handling;
+static os_unfair_lock seenLock = OS_UNFAIR_LOCK_INIT;
+static struct { Class cls; SEL sel; } seen[2048];
+
+static void note_missing(Class cls, SEL sel, BOOL meta) {
+    unsigned slot = ((uintptr_t)cls >> 3 ^ (uintptr_t)sel) % 2048;
+    os_unfair_lock_lock(&seenLock);
+    for (int i = 0; i < 2048; ++i, slot = (slot+1) % 2048) {
+        if (seen[slot].cls == cls && seen[slot].sel == sel) {
+            os_unfair_lock_unlock(&seenLock);
+            return;
+        }
+        if (!seen[slot].cls) { seen[slot].cls = cls; seen[slot].sel = sel; break; }
     }
-    return n;
+    os_unfair_lock_unlock(&seenLock);
+    void *stack[12]; int n = backtrace(stack, 12);
+    char detail[760]; gptc_sb b = sb_make(detail, sizeof detail);
+    for (int i=1; i<n; i++) { sb_c(&b, ' '); sb_addr(&b, (uintptr_t)stack[i]); }
+    *b.p = 0;
+    gptc_log("missing selector %c[%s %s] caller%s", meta ? '+' : '-', class_getName(cls), sel_getName(sel), detail);
 }
 
-static void sb_frames(gptc_sb *b, const uintptr_t *ras, int from, int n, int max, const char *sep) {
-    int shown = 0;
-    for (int i = from; i < n && shown < max; i++, shown++) { if (shown) sb_s(b, sep); sb_addr(b, ras[i]); }
-    if (!shown) sb_s(b, "(no frames)");
+static id fallback(id obj, SEL cmd, SEL sel, int meta, uintptr_t from) {
+    id actual = previousForward[meta](obj, cmd, sel);
+    if (actual || !sel || handling || !sink || obj == sink) return actual;
+    if (!gptc_addr_in(from, "CoreFoundation") && !gptc_addr_in(from, "libobjc.A.dylib")) return nil;
+    Class cls = object_getClass(obj);
+    if (!cls || class_isMetaClass(cls) != meta ||
+        class_getMethodImplementation(cls, @selector(forwardInvocation:)) != defaultInvocation[meta] ||
+        class_getMethodImplementation(cls, @selector(doesNotRecognizeSelector:)) != defaultDNR[meta]) return nil;
+    handling++;
+    @try {
+        if ([obj methodSignatureForSelector:sel]) return nil;
+        // Unknown indirect struct returns cannot be reconstructed. The zero IMP
+        // leaves x8 untouched. Named struct-returning APIs need explicit adapters.
+        Class c = [GPTCSink class];
+        if (!class_addMethod(c, sel, (IMP)gptc_zero_imp, "@@:") &&
+            class_getMethodImplementation(c, sel) != (IMP)gptc_zero_imp) return nil;
+        note_missing(cls, sel, meta);
+        return sink;
+    } @finally { handling--; }
+}
+static id instance_target(id obj, SEL cmd, SEL sel) {
+    return fallback(obj, cmd, sel, 0, (uintptr_t)__builtin_return_address(0));
+}
+static id class_target(id obj, SEL cmd, SEL sel) {
+    return fallback(obj, cmd, sel, 1, (uintptr_t)__builtin_return_address(0));
+}
+static void install_net(void) {
+    sink = [GPTCSink new];
+    Class root = [NSObject class];
+    for (int i=0; i<2; i++) {
+        Class c = i ? object_getClass(root) : root;
+        SEL key = @selector(forwardingTargetForSelector:);
+        Method m = class_getInstanceMethod(c, key);
+        if (!m) continue;
+        defaultInvocation[i] = class_getMethodImplementation(c, @selector(forwardInvocation:));
+        defaultDNR[i] = class_getMethodImplementation(c, @selector(doesNotRecognizeSelector:));
+        previousForward[i] = (Forward)method_getImplementation(m);
+        // Install a separate metaclass method even when it was inherited from the root.
+        if (i && m == class_getInstanceMethod(root, key)) previousForward[i] = previousForward[0];
+        class_replaceMethod(c, key, (IMP)(i ? class_target : instance_target), method_getTypeEncoding(m));
+    }
+}
+
+#pragma mark - crash evidence
+
+static NSUncaughtExceptionHandler *previousException;
+static void record_exception(NSException *exception) {
+    @try {
+        char detail[1024]; gptc_sb b = sb_make(detail, sizeof detail);
+        for (NSNumber *addr in exception.callStackReturnAddresses) {
+            if (b.p == b.e) break;
+            sb_c(&b,' '); sb_addr(&b, addr.unsignedLongLongValue);
+        }
+        *b.p = 0;
+        // Exception reasons often include account data or text. Only record a
+        // fixed classification, the exception kind and symbolizable frames.
+        gptc_log("uncaught %s reason=%s frames%s", exception.name.UTF8String,
+                 [exception.reason containsString:@"unrecognized selector"] ? "unrecognized-selector" : "redacted", detail);
+    } @finally { if (previousException) previousException(exception); }
+}
+
+static void record_signal(int sig, siginfo_t *si, void *ctx) {
+    char line[512]; gptc_sb b = sb_make(line, sizeof line);
+    sb_s(&b,"fatal signal="); sb_u(&b,(unsigned)sig,10,1);
+    if (ctx && ((ucontext_t *)ctx)->uc_mcontext) {
+        const arm_thread_state64_t *ts = &((ucontext_t *)ctx)->uc_mcontext->__ss;
+        sb_s(&b," pc="); sb_addr(&b, (uintptr_t)ts->__pc);
+        sb_s(&b," lr="); sb_addr(&b, (uintptr_t)ts->__lr);
+    }
+    if (si) { sb_s(&b," address="); sb_hex(&b,(uintptr_t)si->si_addr); }
+    *b.p++ = '\n';
+    if (g_log_fd >= 0) (void)write(g_log_fd, line, (size_t)(b.p-line));
+    // No allocation, stack-pointer dereferences, Objective-C or dyld in this handler.
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+static void install_crash_reporting(void) {
+    previousException = NSGetUncaughtExceptionHandler();
+    NSSetUncaughtExceptionHandler(record_exception);
+    struct sigaction sa = {0}, old;
+    sa.sa_sigaction = record_signal; sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&sa.sa_mask);
+    const int sigs[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGABRT };
+    for (int i=0; i<sizeof sigs/sizeof *sigs; i++) {
+        if (!sigaction(sigs[i], NULL, &old) && old.sa_handler == SIG_DFL)
+            sigaction(sigs[i], &sa, NULL);
+    }
+}
+
+__attribute__((constructor)) static void gptc_start(void) {
+    @autoreleasepool {
+#if TARGET_OS_SIMULATOR
+        if (getenv("CC_SURVEY") && atoi(getenv("CC_SURVEY"))) return;
+#endif
+        NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+        NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+        gptc_log("launch build=%s app=%s os=%ld.%ld.%ld",
+                 [info[@"GPTCompat16Build"] UTF8String] ?: "dev",
+                 [info[@"CFBundleShortVersionString"] UTF8String] ?: "?",
+                 (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion);
+        gptc_images_init();
+        install_crash_reporting();
+        if (![info[@"GPTCompat16DisableNet"] boolValue]) install_net();
+#if TARGET_OS_SIMULATOR
+        if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_SAFETY_TEST") && atoi(getenv("CC_SAFETY_TEST"))) {
+            extern void cc_selftest_safety(void);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 9*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                cc_selftest_safety();
+            });
+        }
+#endif
+    }
 }

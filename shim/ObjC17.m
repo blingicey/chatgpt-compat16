@@ -582,38 +582,3 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
         });
     }
 }
-
-// ---- simulator self-check: selectors the app references that no loaded class implements on this iOS
-
-static void cc_collect(Class c, CFMutableSetRef set) {
-    unsigned n = 0; Method *m = class_copyMethodList(c, &n);
-    for (unsigned i = 0; i < n; i++) CFSetAddValue(set, method_getName(m[i]));
-    free(m);
-}
-
-void gptc_dump_unimplemented_selectors(void) {
-    CFMutableSetRef have = CFSetCreateMutable(NULL, 0, NULL);
-    unsigned n = 0; Class *cl = objc_copyClassList(&n);
-    for (unsigned i = 0; i < n; i++) { cc_collect(cl[i], have); cc_collect(object_getClass((id)cl[i]), have); }
-    free(cl);
-    NSMutableSet *miss = [NSMutableSet set]; NSUInteger total = 0;
-    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
-        const char *p = _dyld_get_image_name(i);
-        if (!strstr(p, "/ChatGPT.app/")) continue;
-        const struct mach_header_64 *mh = (const void *)_dyld_get_image_header(i);
-        for (int k = 0; k < 2; k++) {
-            unsigned long sz = 0; SEL *r = (SEL *)getsectiondata(mh, k ? "__DATA_CONST" : "__DATA", "__objc_selrefs", &sz);
-            for (unsigned long j = 0; r && j < sz / sizeof(SEL); j++) {
-                total++;
-                if (!CFSetContainsValue(have, r[j])) [miss addObject:[NSString stringWithFormat:@"%s\t%s", sel_getName(r[j]), strrchr(p, '/') + 1]];
-            }
-        }
-    }
-    CFRelease(have);
-    NSString *out = [[miss.allObjects sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"\n"];
-    [out writeToFile:[NSTemporaryDirectory() stringByAppendingPathComponent:@"unimplemented_sels.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    NSLog(@"[GPTCompat16] selector self-check: %lu refs, %lu unimplemented", (unsigned long)total, (unsigned long)miss.count);
-    // the crash seen on device (2026-12-24): these must all answer now
-    UITraitCollection *t = UITraitCollection.currentTraitCollection;
-    NSLog(@"[GPTCompat16] traits: idr=%ld scs=%ld le=%ld", (long)t.imageDynamicRange, (long)t.sceneCaptureState, (long)t.listEnvironment);
-}

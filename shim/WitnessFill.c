@@ -5,37 +5,59 @@
 // { buffer, our conformance descriptor } in gptc_wp_table. We look up the runtime table and copy it in.
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
+#include <dlfcn.h>
 
 typedef struct { void *wp; const int32_t *mc; } WPEntry;
-__attribute__((weak)) WPEntry gptc_wp_table[1] = {{0, 0}};
+extern WPEntry gptc_wp_table[];
 
 extern const void *const *swift_conformsToProtocol(const void *type, const void *proto);
 
-static const void *rel(const int32_t *p) { return (const char *)p + *p; }
+static const void *rel(const int32_t *p) { return *p ? (const char *)p + *p : NULL; }
 static const void *relind(const int32_t *p) {
     int32_t o = *p;
+    if (!o) return NULL;
     if (o & 1) return *(const void *const *)((const char *)p + (o & ~1));
     return (const char *)p + o;
 }
 
 typedef struct { const void *md; uintptr_t state; } MetadataResponse;
 
+static const char *fill(WPEntry *e, uint32_t *slots) {
+    const int32_t *mc = e->mc;
+    if (!mc) return "no conformance descriptor";
+    const uint32_t *proto = relind(&mc[0]);
+    if (!proto) return "no protocol descriptor";
+    uint32_t kind = ((uint32_t)mc[3] >> 3) & 7;
+    const int32_t *desc = rel(&mc[1]);
+    if (kind > 1) return "unsupported type reference";
+    if (desc && kind == 1) desc = *(const int32_t *const *)desc;
+    if (!desc) return "no type descriptor";
+    if ((uint32_t)desc[0] & 0x80) return "generic metadata requires arguments";
+    *slots = proto[4];
+    if (*slots > 63) return "table exceeds 512-byte buffer";
+    MetadataResponse (*acc)(uintptr_t) = (MetadataResponse (*)(uintptr_t))rel(&desc[3]);
+    if (!acc) return "no metadata accessor";
+    MetadataResponse result = acc(0);
+    if (!result.md || result.state != 0) return "incomplete metadata";
+    const void *const *wt = swift_conformsToProtocol(result.md, proto);
+    if (!wt || !wt[0]) return "unresolved conformance";
+    memcpy(e->wp, wt, (*slots + 1) * sizeof(void *));
+    for (uint32_t j = 1; j <= *slots; ++j) {
+        if (!wt[j]) return "null witness slot";
+    }
+    return NULL;
+}
+
 __attribute__((constructor)) static void gptc_fill_witness_tables(void) {
     for (WPEntry *e = gptc_wp_table; e->wp; e++) {
-        const int32_t *mc = e->mc;
-        const void *proto = relind(&mc[0]);
-        uint32_t kind = ((uint32_t)mc[3] >> 3) & 7;     // ConformanceFlags.TypeReferenceKind
-        const int32_t *desc;
-        if (kind == 0) desc = rel(&mc[1]);
-        else if (kind == 1) desc = *(const int32_t *const *)rel(&mc[1]);
-        else continue;
-        if ((uint32_t)desc[0] & 0x80) continue;             // generic type: accessor needs arguments
-        MetadataResponse (*acc)(uintptr_t) = (MetadataResponse (*)(uintptr_t))rel(&desc[3]);
-        const void *md = acc(0).md;
-        const void *const *wt = swift_conformsToProtocol(md, proto);
-        if (!wt) continue;
-        uint32_t n = *(const uint32_t *)((const char *)proto + 16);   // ProtocolDescriptor.NumRequirements
-        if (n > 63) n = 63;
-        memcpy(e->wp, wt, (n + 1) * sizeof(void *));
+        uint32_t slots = 0;
+        const char *problem = fill(e, &slots);
+        if (problem) {
+            Dl_info info = {0};
+            dladdr(e->wp, &info);
+            fprintf(stderr, "[GPTCompat16][witness] #%td %s slots=%u: %s\n",
+                    e - gptc_wp_table, info.dli_sname ?: "unknown", slots, problem);
+        }
     }
 }

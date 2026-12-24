@@ -630,7 +630,7 @@ static void scan_code(SB *o, uintptr_t at, int incl) {
 }
 
 // ------------------------------------------------------------------------------------------------ worker
-enum { R_OK = 0, R_FAIL = 1, R_SKIP = 2 };
+enum { SURVEY_OK = 0, R_FAIL = 1, R_SKIP = 2 };
 typedef struct { int r; const char *result; int skipcat; char detail[3000]; } Out;
 
 static void set_stage(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsnprintf(st->cur_stage, sizeof st->cur_stage, fmt, ap); va_end(ap); }
@@ -843,7 +843,7 @@ static void item_s3(AppImg *a, uint32_t i, Out *o) {
         set_stage("assoc:%s", an);
         pair2 t = swift_getAssociatedTypeWitness(0, wt, md, pi.reqs - 1, &pi.reqs[r]);
         st->assoc_done++;
-        if (!t.a && o->r == R_OK) o_fail(o, "ASSOCNULL", "associated type %s resolved to NULL", an);
+        if (!t.a && o->r == SURVEY_OK) o_fail(o, "ASSOCNULL", "associated type %s resolved to NULL", an);
         if (nam < 48) amd[nam] = t.a;
         nam++;
     }
@@ -886,7 +886,7 @@ static void item_s3(AppImg *a, uint32_t i, Out *o) {
         set_stage("aconf:%.60s", an);
         const void *w = swift_getAssociatedConformanceWitness(wt, md, sub, pi.reqs - 1, &pi.reqs[r]).a;
         st->aconf_done++;
-        if (!w && o->r == R_OK) o_fail(o, "ACONFNULL", "associated conformance of %s is NULL", an);
+        if (!w && o->r == SURVEY_OK) o_fail(o, "ACONFNULL", "associated conformance of %s is NULL", an);
     }
 }
 
@@ -1040,7 +1040,7 @@ static void worker(int ui, uint32_t from, uint32_t to) {
         st->cur_err_off = g_errfd >= 0 ? (uint64_t)lseek(g_errfd, 0, SEEK_END) : 0;
         st->cur_active = 1;
         alarm(g_timeout);
-        static Out o; o.r = R_OK; o.result = "OK"; o.skipcat = 0; o.detail[0] = 0;
+        static Out o; o.r = SURVEY_OK; o.result = "OK"; o.skipcat = 0; o.detail[0] = 0;
         switch (u->phase) {
             case 0: item_s0(i, &o); break;
             case 1: item_s1(&g_app[u->app], i, &o); break;
@@ -1062,7 +1062,7 @@ static void worker(int ui, uint32_t from, uint32_t to) {
             st->item = i + 1;
             _exit(EXIT_TAINT);
         }
-        if (o.r == R_OK) { c->ok++; if (g_verbose) { sb_puts(&d, "ok"); row(u, i, "OK", st->cur_name, det); } }
+        if (o.r == SURVEY_OK) { c->ok++; if (g_verbose) { sb_puts(&d, "ok"); row(u, i, "OK", st->cur_name, det); } }
         else if (o.r == R_FAIL) {
             c->fail++;
             sb_printf(&d, "stage=%s;%s", st->cur_stage, o.detail); detail_common(&d);
@@ -1205,7 +1205,7 @@ static void s0_candidates(void) {
         if (l > 10 && !strcmp(nm + l - 10, ".framework")) snprintf(path, sizeof path, "%s/%s/%.*s", dir, nm, (int)(l - 10), nm);
         else if (l > 6 && !strcmp(nm + l - 6, ".dylib")) snprintf(path, sizeof path, "%s/%s", dir, nm);
         free(list[i]);
-        if (!path[0] || access(path, R_OK)) continue;
+        if (!path[0] || access(path, SURVEY_OK)) continue;
         int loaded = 0;
         for (int k = 0; k < g_nlaunch; k++) if (!strcmp(g_app[k].rel, path + g_bundle_len + 1)) loaded = 1;
         if (!loaded && g_ns0 < MAX_S0) snprintf(g_s0_path[g_ns0++], sizeof g_s0_path[0], "%s", path);

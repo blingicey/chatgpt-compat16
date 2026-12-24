@@ -1,0 +1,117 @@
+// Objective-C compatibility smoke tests. The device build emits no test symbols.
+#import <TargetConditionals.h>
+#if TARGET_OS_SIMULATOR
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <dlfcn.h>
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
+static void ccObjCLine(NSString *line, NSMutableString *output) {
+    [output appendFormat:@"%@\n", line];
+    fprintf(stderr, "[GPTCompat16][selftest:objc] %s\n", line.UTF8String);
+    NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+    [NSFileManager.defaultManager createDirectoryAtPath:base withIntermediateDirectories:YES attributes:nil error:NULL];
+    [output writeToFile:[base stringByAppendingPathComponent:@"selftest_objc.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+static void ccObjCTests(FILE *smoke, void (^check)(NSString *, BOOL)) {
+    for (NSString *name in @[@"AVCaptureEventInteraction", @"MXSignpostRecord", @"UIStandardTextCursorView",
+          @"UITab", @"UITextItemMenuConfiguration", @"UITextSelectionDisplayInteraction", @"UIUpdateActionPhase",
+          @"UIUpdateLink", @"UIViewControllerTransition", @"UIZoomTransitionOptions"]) {
+        Class cls = objc_getClass(name.UTF8String);
+        Class sym = (Class)dlsym(RTLD_DEFAULT, [@"OBJC_CLASS_$_" stringByAppendingString:name].UTF8String);
+        check([@"class." stringByAppendingString:name], cls && cls == sym);
+    }
+    UITraitCollection *traits = UITraitCollection.currentTraitCollection;
+    check(@"traits.imageDynamicRange", [traits respondsToSelector:@selector(imageDynamicRange)]
+          && traits.imageDynamicRange == UIImageDynamicRangeUnspecified);
+    if (smoke) fprintf(smoke, "traits imageDynamicRange=%ld sceneCaptureState=%ld listEnvironment=%ld\n",
+                       (long)traits.imageDynamicRange, (long)traits.sceneCaptureState, (long)traits.listEnvironment);
+    UITextView *text = [[[UITextView alloc] initWithFrame:CGRectMake(0, 0, 100, 50)] autorelease];
+    CGAffineTransform transform = text.beginningOfDocument ? [text caretTransformForPosition:text.beginningOfDocument] : CGAffineTransformMakeScale(0, 0);
+    check(@"text.transform", CGAffineTransformIsIdentity(transform));
+    UIView *v = [[[UIView alloc] init] autorelease];
+    Class capture = objc_getClass("AVCaptureEventInteraction");
+    id<UIInteraction> interaction = [((id (*)(id, SEL, id))objc_msgSend)([capture alloc], sel_registerName("initWithEventHandler:"), ^(id e){}) autorelease];
+    if (interaction) [v addInteraction:interaction];
+    check(@"capture.attached", interaction.view == v);
+    if (interaction) [v removeInteraction:interaction];
+    check(@"capture.detached", interaction && !interaction.view);
+    id<UIInteraction> selection = [((id (*)(id, SEL, id))objc_msgSend)([objc_getClass("UITextSelectionDisplayInteraction") alloc], sel_registerName("initWithTextInput:"), text) autorelease];
+    if (selection) [text addInteraction:selection];
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(selection, sel_registerName("setActivated:"), YES);
+    id cursor = ((id (*)(id, SEL))objc_msgSend)(selection, sel_registerName("cursorView"));
+    check(@"selection.cursor", selection.view == text && [cursor isKindOfClass:objc_getClass("UIStandardTextCursorView")]);
+    if (selection) [text removeInteraction:selection];
+    id transition = [[[objc_getClass("UIViewControllerTransition") alloc] init] autorelease];
+    UIViewController *vc = [[[UIViewController alloc] init] autorelease];
+    vc.preferredTransition = transition;
+    check(@"transition.stored", transition && vc.preferredTransition == transition);
+    __block NSUInteger requested = 0;
+    NSMutableArray *tabs = [NSMutableArray array];
+    for (NSString *key in @[@"A", @"B", @"C"]) {
+        id tab = ((id (*)(id, SEL, id, id, id, id))objc_msgSend)([objc_getClass("UITab") alloc],
+            sel_registerName("initWithTitle:image:identifier:viewControllerProvider:"), key, nil, key,
+            ^UIViewController *(id item) { requested++; return [[[UIViewController alloc] init] autorelease]; });
+        if (tab) [tabs addObject:[tab autorelease]];
+    }
+    UITabBarController *host = [[[UITabBarController alloc] initWithTabs:tabs] autorelease];
+    check(@"tabs.providers", host.viewControllers.count == 3 && requested == 3);
+    if (tabs.count == 3) {
+        UITab *last = tabs.lastObject;
+        host.selectedTab = last;
+        last.badgeValue = @"5";
+        check(@"tabs.selection", host.selectedIndex == 2 && host.selectedTab == last && requested == 3);
+        check(@"tabs.badge", [host.selectedViewController.tabBarItem.badgeValue isEqualToString:@"5"]);
+    }
+}
+void gptc_objc17_smoke(FILE *output) {
+    if (!getenv("SIMULATOR_DEVICE_NAME") || !output) return;
+    ccObjCTests(output, ^(NSString *key, BOOL ok) {
+        fprintf(output, "%s %s\n", ok ? "PASS" : "FAIL", key.UTF8String); fflush(output);
+    });
+}
+
+void cc_selftest_objc(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME")) return;
+    NSMutableString *output = [NSMutableString string];
+    __block unsigned pass = 0, fail = 0;
+    void (^check)(NSString *, BOOL) = ^(NSString *key, BOOL ok) {
+        if (ok) pass++; else fail++;
+        ccObjCLine([NSString stringWithFormat:ok ? @"PASS %@ true" : @"FAIL %@ expected=true got=false", key], output);
+    };
+    void (^done)(void) = ^{ ccObjCLine([NSString stringWithFormat:@"DONE objc pass=%u fail=%u",pass,fail],output); };
+    @try {
+        ccObjCTests(NULL, check);
+        UIWindowScene *scene = nil;
+        for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes)
+            if ([candidate isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)candidate; break; }
+        if (!scene) { check(@"link.scene", NO); done(); return; }
+        __block unsigned ticks = 0, order = 0;
+        __block BOOL bad = NO;
+        UIUpdateLink *link = [(Class)objc_getClass("UIUpdateLink") updateLinkForWindowScene:scene];
+        [link addActionToPhase:[(Class)objc_getClass("UIUpdateActionPhase") afterUpdateComplete]
+                       handler:^(UIUpdateLink *sender, UIUpdateInfo *info) {
+            if (order != 1 || info.modelTime <= 0) bad = YES;
+            order = 0; ticks++;
+            if (ticks == 2) sender.enabled = NO;
+        }];
+        [link addActionToPhase:[(Class)objc_getClass("UIUpdateActionPhase") beforeCATransactionCommit]
+                       handler:^(UIUpdateLink *sender, UIUpdateInfo *info) {
+            if (order != 0) bad = YES;
+            order = 1;
+        }];
+        link.requiresContinuousUpdates = YES;
+        link.enabled = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            check(@"link.clock", !bad && ticks == 2);
+            check(@"link.disabled", !link.enabled);
+            link.enabled = NO;
+            done();
+        });
+    } @catch (NSException *exception) {
+        check([@"exception." stringByAppendingString:exception.name], NO);
+        done();
+    }
+}
+#endif

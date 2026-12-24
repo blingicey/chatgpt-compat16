@@ -40,6 +40,12 @@ extension Never: CCTabContent {
         where TabValue == C0.TabValue, C0.TabValue == C1.TabValue {
         MainActor.assumeIsolated { CC_TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView)>((c0._identifiedView, c1._identifiedView)) }
     }
+    @MainActor public static func buildBlock<C0: CCTabContent, C1: CCTabContent, C2: CCTabContent>(
+        _ c0: C0, _ c1: C1, _ c2: C2) -> some CCTabContent<TabValue>
+        where TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue {
+        CC_TupleTabContent<TabValue, (C0._IdentifiedView, C1._IdentifiedView, C2._IdentifiedView)>(
+            (c0._identifiedView, c1._identifiedView, c2._identifiedView))
+    }
 }
 
 @frozen @MainActor @preconcurrency public struct CC_TupleTabContent<T: Hashable, U>: CCTabContent {
@@ -81,6 +87,12 @@ extension CCTab: CCTabContent where Value: Hashable, Content: View, Label: View 
     public typealias TabValue = Value
     @MainActor @preconcurrency public var _identifiedView: some View { content.tabItem { label }.tag(value) }
     @MainActor @preconcurrency public var body: CCTab<Value, Content, Label> { return self }
+
+    // Carry the badge on the iOS 16 child view. No extra stored property on
+    // Tab, and no dependency on a newer SwiftUI tab representation.
+    @MainActor public func badge(_ count: Int) -> CCTab<Value, some View, Label> {
+        CCTab<Value, _, Label>(value: value, content: content.badge(count), label: label)
+    }
 
     public init(value: Value, @ViewBuilder content: () -> Content) where Label == EmptyView {
         self.init(value: value, content: content(), label: EmptyView())

@@ -1,0 +1,122 @@
+#if targetEnvironment(simulator)
+import SwiftUI
+import UIKit
+
+private struct CCOldLazyLayout<Value> {
+    var storage: CCLazyState<Value>.Storage
+    var location: AnyObject?
+}
+
+private final class CCLazyMarker {
+    let id: Int
+    init(_ id: Int) { self.id = id }
+}
+
+private final class CCLazyProbe: ObservableObject {
+    @Published var showFirst = true
+    @Published var revision = 0
+    var generations = [0, 0]
+    var values = ["", ""]
+    var actions: [Int: () -> Void] = [:]
+    weak var first: CCLazyMarker?
+
+    func make(_ row: Int) -> CCLazyMarker {
+        generations[row] += 1
+        let token = CCLazyMarker(generations[row])
+        if row == 0 && generations[0] == 1 { first = token }
+        return token
+    }
+}
+
+private struct CCLazyRow: View {
+    let probe: CCLazyProbe
+    let row: Int
+    let revision: Int
+    @CCLazyState var left: Int
+    @CCLazyState var right: Int
+    @CCLazyState var marker: CCLazyMarker
+
+    init(_ probe: CCLazyProbe, row: Int, revision: Int) {
+        self.probe = probe
+        self.row = row
+        self.revision = revision
+        _left = CCLazyState(wrappedValue: 10 * row + 1)
+        _right = CCLazyState(wrappedValue: 10 * row + 2)
+        _marker = CCLazyState(wrappedValue: probe.make(row))
+    }
+    var body: some View {
+        let value = "\(revision):\(left),\(right)#\(marker.id)"
+        probe.values[row] = value
+        let binding = $right
+        probe.actions[row] = {
+            left += 100
+            binding.wrappedValue += 200
+        }
+        return Text(verbatim: value)
+    }
+}
+
+private struct CCLazyPair: View {
+    @ObservedObject var probe: CCLazyProbe
+    var body: some View {
+        VStack {
+            if probe.showFirst { CCLazyRow(probe, row: 0, revision: probe.revision) }
+            CCLazyRow(probe, row: 1, revision: probe.revision)
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_lazy")
+public func cc_selftest_lazy() {
+    let log = CCRoundLog("lazy"), probe = CCLazyProbe()
+    func layout<T>(_ type: T.Type) {
+        typealias Old = CCOldLazyLayout<T>
+        typealias New = CCLazyState<T>
+        let old = [MemoryLayout<Old>.size, MemoryLayout<Old>.stride, MemoryLayout<Old>.alignment]
+        let new = [MemoryLayout<New>.size, MemoryLayout<New>.stride, MemoryLayout<New>.alignment]
+        log.check(old == new, "layout.\(T.self)", "\(old)", "\(new)")
+    }
+    layout(Int.self)
+    layout(CCLazyMarker.self)
+    layout(String?.self)
+    layout(CGRect.self)
+    let literal = State<CCLazyState<Int>.Storage>(initialValue: .value(2345))
+    let bytes = withUnsafeBytes(of: literal) { raw -> Bool in
+        guard let offset = MemoryLayout<CCOldLazyLayout<Int>>.offset(of: \.location),
+              offset + MemoryLayout<UInt>.size <= raw.count else { return false }
+        return raw.loadUnaligned(as: Int.self) == 2345 && raw.loadUnaligned(fromByteOffset: offset, as: UInt.self) == 0
+    }
+    log.check(bytes, "layout.value", "payload then empty location", "\(bytes)")
+    guard log.host(CCLazyPair(probe: probe)) != nil else { return }
+    func snapshot(_ id: String, _ values: [String], _ generations: [Int]) {
+        log.check(values == probe.values && generations == probe.generations, id,
+                  "\(values) inits=\(generations)", "\(probe.values) inits=\(probe.generations)")
+    }
+    let steps: [() -> Void] = [
+        {
+            snapshot("initial", ["0:1,2#1", "0:11,12#1"], [1, 1])
+            probe.actions[0]?()
+        }, {
+            snapshot("independent", ["0:101,202#1", "0:11,12#1"], [1, 1])
+            probe.actions[1]?()
+            probe.revision = 1
+        }, {
+            snapshot("rerender", ["1:101,202#1", "1:111,212#1"], [1, 1])
+            probe.actions[0] = nil
+            probe.showFirst = false
+        }, {
+            probe.revision = 2
+        }, {
+            log.check(probe.first == nil, "released", "removed value released", "alive=\(probe.first != nil)")
+            probe.showFirst = true
+        }, {
+            snapshot("reinsert", ["2:1,2#2", "2:111,212#1"], [2, 1])
+            probe.actions.removeAll()
+            log.done()
+        }
+    ]
+    for (index, step) in steps.enumerated() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(index + 1)) { step() }
+    }
+}
+#endif

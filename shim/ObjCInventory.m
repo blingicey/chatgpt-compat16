@@ -25,7 +25,7 @@ typedef int gptc_inv_unused;
 #import <dlfcn.h>
 #import <libgen.h>
 
-typedef struct { const char *cls; char kind; const char *sel; const char *ver; const char *src; } InvCand;
+typedef struct { const char *cls; char kind; const char *sel; const char *ver; const char *src; char need; } InvCand;
 typedef struct { const char *cls; const char *ver; char import; } InvClass;
 #if __has_include("ObjCInventoryData.inc")
 #include "ObjCInventoryData.inc"
@@ -200,7 +200,7 @@ static void inv_run(void) {
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
         FILE *prog = fopen([dir stringByAppendingPathComponent:@"objc_inv_progress.txt"].fileSystemRepresentation, "w");
 #define STEP(...) do { if (prog) { fprintf(prog, __VA_ARGS__); fputc('\n', prog); fflush(prog); } } while (0)
-        STEP("start appdir=%s os=%s", gAppDir, NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String);
+        STEP("start os=%s", NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String);
 
         // 1. every selector implemented by a class outside the app (+ our ObjC classes)
         CFMutableSetRef have = CFSetCreateMutable(NULL, 0, NULL);
@@ -217,13 +217,16 @@ static void inv_run(void) {
 
         // 2. candidate table
         FILE *o = fopen([dir stringByAppendingPathComponent:@"objc_gap.txt"].fileSystemRepresentation, "w");
-        unsigned long cnt[6] = {0}, unresolved = 0;      // SYS FILL DYN GAP NOCLASS weak-GAP
-        fprintf(o, "# status\tclass\tkind\tselector\tintroduced\tsource\towner\ttypes\n");
+        if (!o) { CFRelease(have); if (prog) fclose(prog); return; }
+        unsigned long cnt[6] = {0}, unresolved = 0, info = 0, mandatory = 0;
+        fprintf(o, "# status\tclass\tkind\tselector\tintroduced\tsource\towner\ttypes\tneed\n");
+        if (!kInvCand[0].cls) fprintf(o, "# ERROR missing ObjCInventoryData.inc\n");
         for (size_t i = 0; i < INV_N(kInvCand) && kInvCand[i].cls; i++) {
             const InvCand *k = &kInvCand[i];
             Class c = objc_getClass(k->cls);
             const char *st = "NOCLASS", *own = "", *ty = "";
-            BOOL weak = k->ver && (atof(k->ver) > 18.0);
+            BOOL weak = k->need == 'W';
+            if (k->need == 'M') mandatory++;
             if (c) {
                 Class t = k->kind == '+' ? object_getClass((id)c) : c, owner = Nil;
                 SEL s = sel_registerName(k->sel);
@@ -235,21 +238,25 @@ static void inv_run(void) {
                 }
             }
             int ix = !strcmp(st, "SYS") ? 0 : !strcmp(st, "FILL") ? 1 : !strcmp(st, "DYN") ? 2 : !strcmp(st, "GAP") ? 3 : 4;
-            if (ix == 3 && weak) ix = 5;
-            cnt[ix]++; if (ix == 3) unresolved++;
-            fprintf(o, "%s%s\t%s\t%c\t%s\t%s\t%s\t%s\t%s\n", st, ix == 5 ? "-WEAK" : "", k->cls, k->kind, k->sel, k->ver ?: "-", k->src ?: "", own, ty);
+            if (ix >= 3 && weak) ix = 5;
+            BOOL informational = ix >= 3 && k->need == 'I';
+            if (informational) info++;
+            else { cnt[ix]++; if (ix == 3 || ix == 4) unresolved++; }
+            fprintf(o, "%s%s\t%s\t%c\t%s\t%s\t%s\t%s\t%s\t%c\n", st, ix == 5 ? "-WEAK" : informational ? "-INFO" : "", k->cls, k->kind, k->sel, k->ver ?: "-", k->src ?: "", own, ty, k->need);
         }
-        unsigned long cmiss = 0, cfill = 0, csys = 0;
+        unsigned long cmiss = 0, cfill = 0, csys = 0, strongMiss = 0;
         for (size_t i = 0; i < INV_N(kInvClasses) && kInvClasses[i].cls; i++) {
             Class c = objc_getClass(kInvClasses[i].cls);
             const char *img = c ? class_getImageName(c) : NULL;
             const char *st = !c ? "MISSING" : (img && strstr(img, "libGPTCompat16")) ? "FILL" : "SYS";
             if (!c) cmiss++; else if (st[0] == 'F') cfill++; else csys++;
+            if (!c && kInvClasses[i].import == 'S') strongMiss++;
             fprintf(o, "CLASS-%s\t%s\t\t\t%s\t%c\t%s\t\n", st, kInvClasses[i].cls, kInvClasses[i].ver ?: "-", kInvClasses[i].import, c && class_getSuperclass(c) ? class_getName(class_getSuperclass(c)) : "");
         }
-        fprintf(o, "# summary: SYS=%lu FILL=%lu DYN=%lu GAP=%lu NOCLASS=%lu GAP-WEAK(>18.0, guarded)=%lu  classes: SYS=%lu FILL=%lu MISSING=%lu\n",
-                cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], csys, cfill, cmiss);
-        fprintf(o, "# unresolved pairs: %lu\n", unresolved);
+        fprintf(o, "# summary: SYS=%lu FILL=%lu DYN=%lu GAP=%lu NOCLASS=%lu GAP-WEAK=%lu INFO=%lu  classes: SYS=%lu FILL=%lu MISSING=%lu STRONG-MISSING=%lu\n",
+                cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], info, csys, cfill, cmiss, strongMiss);
+        if (mandatory) fprintf(o, "# unresolved pairs: %lu of %lu mandatory\n", unresolved, mandatory);
+        else fprintf(o, "# unresolved pairs: unknown (no mandatory entries)\n");
         fclose(o);
         STEP("candidates done: SYS=%lu FILL=%lu DYN=%lu GAP=%lu NOCLASS=%lu WEAK=%lu", cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5]);
         NSLog(@"[GPTCompat16][objcinv] candidates SYS=%lu FILL=%lu DYN=%lu GAP=%lu NOCLASS=%lu weakGAP=%lu; classes SYS=%lu FILL=%lu MISSING=%lu; unresolved=%lu",
@@ -258,6 +265,7 @@ static void inv_run(void) {
         // 3. selectors the app references that nobody implements
         size_t nd = INV_N(kInvAppDefined);
         o = fopen([dir stringByAppendingPathComponent:@"objc_unimpl.txt"].fileSystemRepresentation, "w");
+        if (!o) { CFRelease(have); if (prog) fclose(prog); return; }
         unsigned long total = 0, appdef = 0, miss = 0;
         NSMutableSet *seen = [NSMutableSet set];
         for (uint32_t i = 0; i < _dyld_image_count(); i++) {
@@ -288,6 +296,7 @@ static void inv_run(void) {
         void (*smoke)(FILE *) = dlsym(RTLD_DEFAULT, "gptc_objc17_smoke");      // shim/ObjC17.m (simulator builds)
         if (smoke) {
             o = fopen([dir stringByAppendingPathComponent:@"objc_smoke.txt"].fileSystemRepresentation, "w");
+            if (!o) { if (prog) fclose(prog); return; }
             STEP("smoke start");
             @try { smoke(o); } @catch (id e) { fprintf(o, "EXCEPTION %s\n", [[e description] UTF8String]); }
             fclose(o);
@@ -299,11 +308,18 @@ static void inv_run(void) {
     }
 }
 
+void gptc_dump_unimplemented_selectors(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME")) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ inv_run(); });
+}
 __attribute__((constructor)) static void inv_init(void) {
     const char *e = getenv("CC_OBJC_INV");
     if (!e || !*e || !strcmp(e, "0") || !getenv("SIMULATOR_DEVICE_NAME")) return;
     double at = getenv("CC_OBJC_INV_AT") ? atof(getenv("CC_OBJC_INV_AT")) : 32;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(at * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ inv_run(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(at * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ gptc_dump_unimplemented_selectors(); });
 }
 #endif
+#else
+void gptc_dump_unimplemented_selectors(void) {}
 #endif
