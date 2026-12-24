@@ -9,7 +9,7 @@
 
 typedef struct { void *wp; const int32_t *mc; } WPEntry;
 extern WPEntry gptc_wp_table[];
-extern const void *g16_border_wp[64];
+extern const void *const *cc_border_witness(void);
 extern const void *const *swift_conformsToProtocol(const void *, const void *);
 typedef struct { const void *md; uintptr_t state; } MetadataResponse;
 
@@ -26,7 +26,10 @@ static void problem(Check *r, const char *name, unsigned slot, const char *why) 
 
 static void inspect(Check *r, const char *name, const void *const *wt, unsigned cap) {
     ++r->tables;
-    if (!in_image(wt) || !in_image(wt[0])) return problem(r, name, 0, "header");
+    // The compiler's resilient border table can be allocated by Swift. Its
+    // descriptor must still be in an image, just like every function slot.
+    if (!wt || (!in_image(wt) && wt != cc_border_witness()) || !in_image(wt[0]))
+        return problem(r, name, 0, "header");
     const int32_t *mc = wt[0];
     if (!mc[0]) return problem(r, name, 0, "null protocol");
     const uint32_t *proto = (const uint32_t *)((const char *)mc + (mc[0] & ~1));
@@ -111,7 +114,7 @@ int32_t cc_round_witness(int32_t group, int32_t *tables, int32_t *slots) {
             dladdr(e->wp, &info);
             inspect(&r, info.dli_sname ?: "generated", e->wp, 63);
         }
-    } else if (group == 1) inspect(&r, "ButtonBorderShape", g16_border_wp, 63);
+    } else if (group == 1) inspect(&r, "ButtonBorderShape", cc_border_witness(), 63);
     else exports(&r);
     *tables = r.tables;
     *slots = r.slots;

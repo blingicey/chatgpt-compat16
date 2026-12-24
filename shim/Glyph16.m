@@ -30,6 +30,16 @@ static CGFloat designScale(id glyph) {
     CGFloat scale=[property(glyph,@"scale") doubleValue];
     return scale==2 || scale==3 || scale==1 ? 17./(100*scale) : 0;
 }
+static BOOL designBounds(CGRect r) {
+    if (CGRectIsEmpty(r) || CGRectIsInfinite(r)) return NO;
+    CGFloat side=MAX(r.size.width,r.size.height);
+    if (!(side>0 && side<150)) return NO;
+    // Some light/small marks are narrower than 40 units. Their *position*
+    // still lies outside the entire 22-point canvas, around (50,-35).
+    return side>40 || (CGRectGetMidX(r)>30 && CGRectGetMidX(r)<70 &&
+                       CGRectGetMidY(r)<-15 && CGRectGetMidY(r)>-55);
+}
+
 static int layerStats(id node, unsigned depth, CGRect *bounds) {
     if (!node || depth>4) return 0;
     if ([node isKindOfClass:NSDictionary.class]) {
@@ -79,8 +89,7 @@ static id layers(id g, SEL sel, int mode) {
         if (!candidate(g) || ![original isKindOfClass:NSDictionary.class]) return original;
         CGRect bbox=CGRectNull;
         if (!layerStats(original,0,&bbox) || CGRectIsEmpty(bbox)) return original;
-        CGFloat side=MAX(bbox.size.width,bbox.size.height);
-        if (!(side>40 && side<150)) return original;
+        if (!designBounds(bbox)) return original;
         // Layer coordinates at reference size are independent of display scale.
         // The glyph's y=0 is its baseline. CoreUI on 16 draws from the upper
         // left of the reference canvas. Keep the same origin across layers.
@@ -111,10 +120,10 @@ static CGPathRef correctedPath(id g, SEL sel) {
         if (!candidate(g)) return p;
         double pt = [property(g,@"pointSize") doubleValue];
         CGRect r = CGPathGetPathBoundingBox(p);
-        CGFloat ratio = MAX(r.size.width,r.size.height)/pt;
-        if (!(pt > 0 && ratio > 4 && ratio < 40)) return p;
         CGFloat factor=designScale(g);
-        if (!factor) return p;
+        if (!factor || !(pt>0)) return p;
+        CGFloat unit=factor*100/pt;
+        if (!designBounds(CGRectApplyAffineTransform(r,CGAffineTransformMakeScale(unit,unit)))) return p;
         CGAffineTransform t = CGAffineTransformMakeScale(factor,factor);
         CGPathRef fixed = CGPathCreateCopyByTransformingPath(p,&t);
         if (!fixed) return p;
@@ -359,6 +368,27 @@ static void verifyCatalog(NSArray *names, NSBundle *bundle, NSMutableString *log
     for (int j=0;j<9;j++) configs[j]=[UIImageSymbolConfiguration
         configurationWithPointSize:24 weight:weights[j/3] scale:scales[j%3]];
     CGContextTranslateCTM(cg,0,64); CGContextScaleCTM(cg,1,-1);
+    NSArray *indices=@[@112,@117,@299,@440];
+    NSMutableArray *spot=[NSMutableArray array];
+    for (NSNumber *index in indices) {
+        if (names.count<index.unsignedIntegerValue) continue;
+        NSString *label=names[index.unsignedIntegerValue-1];
+        UIImage *symbol=[UIImage imageNamed:label inBundle:bundle compatibleWithTraitCollection:nil];
+        for (int j=0;j<9;j++) {
+            UIImage *img=[[symbol imageWithConfiguration:configs[j]] imageWithTintColor:UIColor.blackColor];
+            if (img) [spot addObject:img];
+        }
+    }
+    if (spot.count==36) {
+        UIGraphicsImageRenderer *tiles=[[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(432,192)] autorelease];
+        NSData *data=[tiles PNGDataWithActions:^(UIGraphicsImageRendererContext *ctx){
+            [UIColor.whiteColor setFill]; UIRectFill(CGRectMake(0,0,432,192));
+            [spot enumerateObjectsUsingBlock:^(UIImage *img, NSUInteger i, BOOL *stop) {
+                [img drawAtPoint:CGPointMake(i%9*48+24-img.size.width/2,i/9*48+24-img.size.height/2)];
+            }];
+        }];
+        [data writeToFile:[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out/small_marks.png"] atomically:YES];
+    }
     UIGraphicsPushContext(cg);
     @try {
         for (NSString *name in names) @autoreleasepool {

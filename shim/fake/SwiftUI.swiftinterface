@@ -5,6 +5,8 @@
 // so the compiler lets us declare them. Every symbol referenced resolves against the real SwiftUI at link time.
 import Swift
 import CoreFoundation
+import CoreGraphics
+import _Concurrency
 public protocol VectorArithmetic : Swift.AdditiveArithmetic {
   mutating func scale(by rhs: Swift.Double)
   var magnitudeSquared: Swift.Double { get }
@@ -44,7 +46,7 @@ public struct KeyEquivalent {
   public init(_ character: Swift.Character)
 }
 // Existing iOS 16 values. Do not import the SDK's newer Shape conformance.
-public struct ButtonBorderShape {
+public struct ButtonBorderShape : Swift.Sendable {
 }
 public struct EmptyAnimatableData : SwiftUI.VectorArithmetic {
   public init()
@@ -54,4 +56,51 @@ public struct EmptyAnimatableData : SwiftUI.VectorArithmetic {
   public static func == (lhs: SwiftUI.EmptyAnimatableData, rhs: SwiftUI.EmptyAnimatableData) -> Swift.Bool
   public mutating func scale(by rhs: Swift.Double)
   public var magnitudeSquared: Swift.Double { get }
+}
+// Resilient iOS 16 declarations used only by GPTCompat16Conf. The graph
+// values and paths are forwarded untouched, never accessed by field.
+public struct _ViewInputs {}
+public struct _ViewOutputs {}
+public struct _ViewListInputs {}
+public struct _ViewListOutputs {}
+public struct _ViewListCountInputs {}
+@_Concurrency.MainActor @preconcurrency public protocol View {
+  nonisolated static func _makeView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+  nonisolated static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+  nonisolated static func _viewListCount(inputs: SwiftUI._ViewListCountInputs) -> Swift.Int?
+  associatedtype Body : SwiftUI.View
+  @_Concurrency.MainActor @preconcurrency var body: Self.Body { get }
+}
+extension SwiftUI.View {
+  nonisolated public static func _makeView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+  nonisolated public static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+  nonisolated public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs) -> Swift.Int?
+}
+extension Swift.Never : SwiftUI.View {
+  public typealias Body = Swift.Never
+  @_Concurrency.MainActor @preconcurrency public var body: Swift.Never { get }
+}
+public struct Path {}
+@frozen public struct ProposedViewSize {
+  public var width: CoreFoundation.CGFloat?
+  public var height: CoreFoundation.CGFloat?
+}
+public enum ShapeRole { case fill, stroke, separator }
+public protocol ShapeStyle {}
+public struct ForegroundStyle : SwiftUI.ShapeStyle {}
+public struct _ShapeView<Content, Style> : SwiftUI.View where Content : SwiftUI.Shape, Style : SwiftUI.ShapeStyle {
+  public typealias Body = Swift.Never
+  @_Concurrency.MainActor @preconcurrency public var body: Swift.Never { get }
+}
+public protocol Shape : Swift.Sendable, SwiftUI.Animatable, SwiftUI.View {
+  nonisolated func path(in rect: CGRect) -> SwiftUI.Path
+  nonisolated static var role: SwiftUI.ShapeRole { get }
+  nonisolated func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize) -> CGSize
+}
+extension SwiftUI.Shape {
+  nonisolated public static var role: SwiftUI.ShapeRole { get }
+  nonisolated public func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize) -> CGSize
+  nonisolated public static func _makeView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+  nonisolated public static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+  @_Concurrency.MainActor @preconcurrency public var body: SwiftUI._ShapeView<Self, SwiftUI.ForegroundStyle> { get }
 }

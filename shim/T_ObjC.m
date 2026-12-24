@@ -2,6 +2,7 @@
 #import <TargetConditionals.h>
 #if TARGET_OS_SIMULATOR
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
 #import <WebKit/WebKit.h>
 #import <objc/message.h>
@@ -182,6 +183,22 @@ void cc_selftest_objc(void) {
     }
 }
 
+// An independent native frame count distinguishes a stalled simulator from a
+// link that has stopped delivering while the native clock keeps advancing.
+@interface CC16FrameMeter : NSObject
+@property(nonatomic) unsigned frames;
+- (void)tick:(CADisplayLink *)sender;
+@end
+@implementation CC16FrameMeter
+- (void)tick:(CADisplayLink *)sender { _frames++; }
+@end
+static void ccPollFrameProgress(CFTimeInterval deadline, BOOL (^check)(BOOL)) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        BOOL expired = CACurrentMediaTime() >= deadline;
+        if (!check(expired) && !expired) ccPollFrameProgress(deadline, check);
+    });
+}
+
 // Exercise the replacement link's lifetime without a key window or process-wide
 // frame observers. These probes depend on the shim's main-queue serialization.
 void cc_selftest_objclife(void) {
@@ -204,7 +221,9 @@ void cc_selftest_objclife(void) {
     }
     Class cls = objc_getClass("UIUpdateLink");
     if (!scene || !cls) { check(@"scene", NO, 0); done(); return; }
-    __block unsigned stray = 0, primary = 0, late = 0;
+    CFTimeInterval start = CACurrentMediaTime();
+    __block CFTimeInterval queued = 0, firstTick = 0, lastTick = 0;
+    __block unsigned stray = 0, primary = 0, late = 0, stoppedAt = 0;
     __block BOOL wrongQueue = NO, wrongPhase = NO;
     NSHashTable *released = [NSHashTable weakObjectsHashTable];
     for (unsigned i = 0; i < 96; i++) {
@@ -236,6 +255,11 @@ void cc_selftest_objclife(void) {
     [orphan autorelease];
 
     UIUpdateLink *active = [cls updateLinkForWindowScene:scene];
+    active.requiresContinuousUpdates = YES;
+    CC16FrameMeter *meter = [[[CC16FrameMeter alloc] init] autorelease];
+    CADisplayLink *reference = [CADisplayLink displayLinkWithTarget:meter selector:@selector(tick:)];
+    reference.preferredFrameRateRange = CAFrameRateRangeMake(15, 30, 30);
+    [reference addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             active.enabled = NO;
@@ -244,26 +268,40 @@ void cc_selftest_objclife(void) {
                 if (!NSThread.isMainThread) wrongQueue = YES;
                 primary++;
                 if (primary != 1) return;
+                firstTick = CACurrentMediaTime() - start;
                 [sender addActionWithHandler:^(UIUpdateLink *next, UIUpdateInfo *update) {
                     if (!NSThread.isMainThread) wrongQueue = YES;
                     if (primary != late + 2) wrongPhase = YES;
-                    if (++late == 2) next.enabled = NO;
+                    if (++late == 2) {
+                        lastTick = CACurrentMediaTime() - start;
+                        stoppedAt = meter.frames;
+                        next.enabled = NO;
+                    }
                 }];
             }];
             active.enabled = YES;
+            dispatch_async(dispatch_get_main_queue(), ^{ queued = CACurrentMediaTime() - start; });
         }
     });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    ccPollFrameProgress(start + 6.5, ^BOOL(BOOL expired) {
+        BOOL settled = queued > 0 && late >= 2 && meter.frames >= stoppedAt + 2;
+        if (!expired && (!settled || orphan.enabled || resources.anyObject)) return NO;
+        [reference invalidate];
+        ccObjCReport(@"objclife", [NSString stringWithFormat:
+            @"FRAME native=%u stoppedAt=%u primary=%u appended=%u queued=%.3f first=%.3f last=%.3f elapsed=%.3f scene=%ld expired=%d",
+            meter.frames, stoppedAt, primary, late, queued, firstTick, lastTick, CACurrentMediaTime() - start,
+            (long)scene.activationState, expired],output);
         check(@"orphanStopped", !orphan.enabled, (unsigned)orphan.enabled);
         check(@"handlerReleased", !resources.anyObject, (unsigned)resources.allObjects.count);
         check(@"noStrayFrames", stray == 0, stray);
-        check(@"backgroundStart", primary == 3 && !wrongQueue && !active.enabled, primary);
+        check(@"backgroundStart", !expired && settled && primary == 3 && !wrongQueue && !active.enabled, primary);
         check(@"nextFrame", late == 2 && !wrongPhase, late);
         CAFrameRateRange range = active.preferredFrameRateRange;
         check(@"rate", range.minimum == 15 && range.maximum == 30 && range.preferred == 30, (unsigned)range.preferred);
         active.enabled = NO;
         orphan.enabled = NO;
         done();
+        return YES;
     });
 }
 

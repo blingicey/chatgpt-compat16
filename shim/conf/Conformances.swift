@@ -13,13 +13,22 @@ extension Double: Animatable {}
 extension CGFloat: Animatable {}
 
 #if targetEnvironment(simulator) && CC_BORDER_TEST
+import CoreGraphics
+
+@_silgen_name("cc_border_make_path")
+private func ccBorderMakePath(_ rect: CGRect) -> SwiftUI.Path
+
 // A dynamic Shape cast alone does not provide the metadata and private
 // associated-type cache required by SwiftUI's generic animation machinery.
 // Ask the compiler to emit a genuine conformance for the original SDK type.
-extension ButtonBorderShape: Animatable {
-    public var animatableData: EmptyAnimatableData {
+extension ButtonBorderShape: Shape {
+    public typealias Body = _ShapeView<ButtonBorderShape, ForegroundStyle>
+    public nonisolated var animatableData: EmptyAnimatableData {
         get { EmptyAnimatableData() }
         set {}
+    }
+    public nonisolated func path(in rect: CGRect) -> SwiftUI.Path {
+        ccBorderMakePath(rect)
     }
 }
 #endif

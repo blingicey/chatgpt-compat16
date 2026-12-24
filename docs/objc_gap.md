@@ -68,11 +68,13 @@ Application run `041_all` enumerated 66,466 classes and 1,191,653 method entries
 
 ### Lifetime regression
 
-Use `CC_SELFTEST=objclife` to exercise the replacement frame scheduler for about two seconds in the foreground. The first group creates 96 links, disables half of them explicitly and drops all 96 at a pool boundary. The test checks that none remain and no stray frames arrive. A separate link loses its view anchor while its handler retains an independent object. The test checks that the scheduler stops and releases the handler. Finally a background task queues a frame rate, callback and enable change. The callback adds another callback during the first frame. The expected order is three primary callbacks and two secondary callbacks, all on the main thread. The second callback stops the link. The expected result is `DONE objclife pass=8 fail=0`.
+Use `CC_SELFTEST=objclife` to exercise the replacement frame scheduler in the foreground. The first group creates 96 links, disables half of them explicitly and drops all 96 at a pool boundary. The test checks that none remain and no stray frames arrive. A separate link loses its view anchor while its handler retains an independent object. The test checks that the scheduler stops and releases the handler. Finally a background task queues a frame rate, callback and enable change. The callback adds another callback during the first frame. The expected order is three primary callbacks and two secondary callbacks, all on the main thread. The second secondary callback stops the link. The expected result is `DONE objclife pass=8 fail=0`.
 
 This exercise checks bounded ownership and delivery. It does not exercise every application capture graph, a retained owner that also owns the view, device refresh-rate limits, long-running battery use or scene transitions under memory pressure.
 
 Both `041_all` in the application and `042_fixture` in the standalone host passed 8 of 8 lifetime checks. The application also passed 35 of 35 standard Objective-C checks and repeated the 19 reviewed gaps with no unreviewed gaps or encoding mismatches. Unrelated test failures kept both workflows from passing as a whole.
+
+Run `045_webstore` recorded only one primary callback and no secondary callbacks by the original fixed two-second deadline. Six of the eight assertions passed. That run did not measure independent display frames, so it cannot distinguish simulator stalls from a delivery issue. The revised test logs the native CADisplayLink frame count, activation state, queue latency and callback times. It waits for both secondary callbacks and two additional native frames after disable, with a 6.5-second deadline. A timeout or an extra callback fails the test.
 
 ### Unmatched selector references
 
@@ -161,6 +163,8 @@ Each distinct UUID requests a separate `nonPersistentDataStore`. Equal UUID valu
 Use the factory on the main thread. The cache can return an existing object from a background lookup, but a **new UUID on a background thread returns nil**. This avoids waiting on a blocked main queue or substituting a shared profile. A caller assuming the SDK's nonoptional return may trap in this unsupported situation. Invalid identifiers and failure to create a distinct nonpersistent store also return nil. WebKit operations remain subject to the framework's thread requirements.
 
 Run `CC_TEST_HOST=1 CC_SELFTEST=webstore CC_OBJC_INV=1 CC_OBJC_INV_AT=5` with at least 35 seconds. The test first checks that all three method implementations point to the shim. It uses synthetic UUID values without logging them, compares object identity and persistence flags, checks rejection of off-main creation, and verifies that a removal request returns one unsupported error without changing either object. It never opens a web view or accesses a network, account, cookie, browser session or website data. These checks establish local object-level separation only. They cannot establish whether every app path handles the loss of persistent storage or a refused removal.
+
+The standalone host in `045_webstore` passed all eight WebKit checks. All three methods were attributed to the shim with the expected encodings. The inventory still reported 248 replacements, nine system methods, one dynamic result, 19 reviewed gaps, no unreviewed gaps and no ABI or inventory errors. The device-library export check in `046_checks` included all 13 strong classes and no WebKit fixture, Objective-C smoke or self-test entry points.
 
 ## Device checks
 

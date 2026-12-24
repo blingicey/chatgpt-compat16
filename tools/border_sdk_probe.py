@@ -40,7 +40,7 @@ def report_interface(text):
             continue
         head, decl = match.groups()
         bases = re.findall(r"\b(?:View|Animatable|Sendable|Copyable|Escapable|Equatable|Hashable)\b",
-                           head.split(proto, 1)[-1])
+                           head.split("public protocol " + proto, 1)[-1])
         order = []
         for line in decl.splitlines():
             m = re.search(r"\b(?:func|var|associatedtype) (\w+)", line)
