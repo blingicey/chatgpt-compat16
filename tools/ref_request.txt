@@ -1,0 +1,8 @@
+# Request for .github/workflows/ref.yml: pushing a change of this file to a wip/route* branch starts the
+# workflow (workflow_dispatch needs ref.yml on the default branch first). KEY=VALUE, last one wins.
+MODE=both
+WAIT=70
+IOS=18
+TL=0.5,36
+SCRIPT=wait:Skip@45;shot:welcome;labels:welcome;tap:Skip;sleep:3;shot:skip_3s;labels:skip_3s;sleep:6;shot:skip_9s;labels:skip_9s;vcs;dump:ChatGPT.RootViewModel@5;sleep:10;shot:skip_19s;labels:skip_19s
+EXTRA=

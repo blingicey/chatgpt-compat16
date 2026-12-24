@@ -1,0 +1,90 @@
+name: ref-run
+# Reference run of the ORIGINAL app on an iOS 18.x simulator (tools/ref_run.sh) and/or a fail-fast compile
+# check of the simulator build of the compat layer.
+#   - workflow_dispatch works once this file is on the default branch:
+#       gh workflow run ref.yml --ref <branch> -f mode=ref -f wait=70 -f script='wait:Skip@45;shot:welcome;tap:Skip;...'
+#   - before that: push a change of tools/ref_request.txt to a wip/route* branch (KEY=VALUE lines, same keys).
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'check (compile only) | ref (reference run) | both', default: '' }
+      wait: { description: 'seconds to let the app run', default: '' }
+      ios: { description: 'simulator runtime version prefix, e.g. 18 or 18.5', default: '' }
+      script: { description: 'CC_ROUTE_SCRIPT steps (see shim/SimRoute.m)', default: '' }
+      tl: { description: 'in-app timeline screenshots: interval,count', default: '' }
+      extra: { description: 'extra env for the app, space separated KEY=VALUE', default: '' }
+  push:
+    branches: ['wip/route*']
+    paths: ['tools/ref_request.txt']
+concurrency: { group: "ref-${{ github.ref }}", cancel-in-progress: true }
+env:
+  IN_MODE: ${{ github.event.inputs.mode }}
+  IN_WAIT: ${{ github.event.inputs.wait }}
+  IN_IOS: ${{ github.event.inputs.ios }}
+  IN_SCRIPT: ${{ github.event.inputs.script }}
+  IN_TL: ${{ github.event.inputs.tl }}
+  IN_EXTRA: ${{ github.event.inputs.extra }}
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.r.outputs.mode }}
+      wait: ${{ steps.r.outputs.wait }}
+      ios: ${{ steps.r.outputs.ios }}
+      script: ${{ steps.r.outputs.script }}
+      tl: ${{ steps.r.outputs.tl }}
+      extra: ${{ steps.r.outputs.extra }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          get() { grep -E "^$1=" tools/ref_request.txt 2>/dev/null | tail -1 | cut -d= -f2-; }
+          out() { v="$2"; [ -n "$v" ] || v="$(get "$1")"; [ -n "$v" ] || v="$3"; echo "$4=$v" >> "$GITHUB_OUTPUT"; echo "$4=$v"; }
+          out MODE "$IN_MODE" ref mode
+          out WAIT "$IN_WAIT" 70 wait
+          out IOS "$IN_IOS" 18 ios
+          out SCRIPT "$IN_SCRIPT" '' script
+          out TL "$IN_TL" '' tl
+          out EXTRA "$IN_EXTRA" '' extra
+  check:
+    needs: request
+    if: needs.request.outputs.mode != 'ref'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - name: Simulator build of the compat layer (fails on the first compile error)
+        run: |
+          mkdir -p build
+          rc=0
+          PLATFORM=iphonesimulator bash tools/build.sh > build/check_build.log 2>&1 || rc=$?
+          grep -nE 'error|undefined|Undefined' build/check_build.log | head -60 || true
+          tail -12 build/check_build.log
+          exit $rc
+      - name: Reference automation dylib builds too
+        run: REF_BUILD_ONLY=1 bash tools/ref_run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: check-log, path: build/check_build.log }
+  ref:
+    needs: request
+    if: needs.request.outputs.mode != 'check'
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+      REF_WAIT: ${{ needs.request.outputs.wait }}
+      REF_IOS: ${{ needs.request.outputs.ios }}
+      REF_SCRIPT: ${{ needs.request.outputs.script }}
+      REF_TL: ${{ needs.request.outputs.tl }}
+      EXTRA_ENV: ${{ needs.request.outputs.extra }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - name: Reference run (original app, iOS 18.x simulator)
+        run: bash tools/ref_run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ref-result
+          path: work/result
