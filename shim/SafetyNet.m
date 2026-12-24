@@ -56,8 +56,6 @@ static void sb_hex(gptc_sb *b, uint64_t v) { sb_s(b, "0x"); sb_u(b, v, 16, 1); }
 typedef struct {
     uintptr_t start, end;            // the image's __TEXT segment
     char name[96];                   // basename survives unload
-    const uint64_t *crash_info;      // __DATA*,__crash_info section or NULL
-    const uint8_t *uuid;             // LC_UUID bytes or NULL
     uint8_t is_main;                 // MH_EXECUTE
 } gptc_image;
 static gptc_image g_images[GPTC_MAX_IMAGES];
@@ -67,34 +65,21 @@ static os_unfair_lock g_image_lock = OS_UNFAIR_LOCK_INIT;      // writers only
 static void gptc_image_add(const struct mach_header *mh0, const char *path) {
     const struct mach_header_64 *mh = (const struct mach_header_64 *)mh0;
     if (!mh || mh->magic != MH_MAGIC_64) return;
-    uintptr_t start = (uintptr_t)mh, text_vm = 0, text_size = 0;
-    const uint64_t *ci = NULL; const uint8_t *uuid = NULL; BOOL have_text = NO;
+    uintptr_t start = (uintptr_t)mh, text_size = 0; BOOL have_text = NO;
     const struct load_command *lc = (const struct load_command *)(mh + 1);
     for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const struct load_command *)((const char *)lc + lc->cmdsize)) {
-        if (lc->cmd == LC_UUID) uuid = ((const struct uuid_command *)lc)->uuid;
         if (lc->cmd != LC_SEGMENT_64) continue;
         const struct segment_command_64 *sg = (const struct segment_command_64 *)lc;
-        if (!strcmp(sg->segname, "__TEXT")) { text_vm = sg->vmaddr; text_size = sg->vmsize; have_text = YES; }
+        if (!strcmp(sg->segname, "__TEXT")) { text_size = sg->vmsize; have_text = YES; }
     }
     if (!have_text) return;
-    uintptr_t slide = start - text_vm;
-    lc = (const struct load_command *)(mh + 1);
-    for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const struct load_command *)((const char *)lc + lc->cmdsize)) {
-        if (lc->cmd != LC_SEGMENT_64) continue;
-        const struct segment_command_64 *sg = (const struct segment_command_64 *)lc;
-        if (strncmp(sg->segname, "__DATA", 6)) continue;
-        const struct section_64 *sec = (const struct section_64 *)(sg + 1);
-        for (uint32_t j = 0; j < sg->nsects; j++)
-            if (!strncmp(sec[j].sectname, "__crash_info", 16) && sec[j].size >= 5 * sizeof(uint64_t))
-                ci = (const uint64_t *)(uintptr_t)(sec[j].addr + slide);
-    }
     const char *name = "?";
     if (path) { const char *s = strrchr(path, '/'); name = s ? s + 1 : path; }
     os_unfair_lock_lock(&g_image_lock);
     int n = atomic_load(&g_image_count), known = 0;
     for (int i = 0; i < n; i++) if (g_images[i].start == start) { known = 1; break; }
     if (!known && n < GPTC_MAX_IMAGES) {
-        gptc_image im = {start, start + text_size, {0}, ci, uuid, mh->filetype == MH_EXECUTE};
+        gptc_image im = {start, start + text_size, {0}, mh->filetype == MH_EXECUTE};
         strlcpy(im.name, name, sizeof im.name);
         g_images[n] = im;
         atomic_store(&g_image_count, n + 1);        // published only after the entry is complete
@@ -156,8 +141,10 @@ static void gptc_log_open(void) {
     else gettimeofday(&g_proc_start, NULL);
     time_t t = time(NULL); struct tm tm; memset(&tm, 0, sizeof tm);
     if (localtime_r(&t, &tm)) g_gmtoff = tm.tm_gmtoff;
+#if TARGET_OS_SIMULATOR
     const char *lim = getenv("CC_SAFETY_ROTATE");
-    if (lim && atol(lim) >= 4096) g_log_limit = atol(lim);
+    if (getenv("SIMULATOR_DEVICE_NAME") && lim && atol(lim) >= 4096) g_log_limit = atol(lim);
+#endif
     const char *home = getenv("HOME");
     char dir[900];
     if (home && *home) snprintf(dir, sizeof dir, "%s/Documents", home);

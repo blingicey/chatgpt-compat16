@@ -161,6 +161,9 @@ for off in offs:
 PY
 fi
 if [ -f "$R/objc_gap.txt" ]; then python3 tools/objc_gap.py verify data/objc_candidates.tsv "$R" > "$R/objc_verify.txt" 2>&1 || echo "inventory gaps detected"; fi
+if [ -f "$R/objc_protocols.tsv" ]; then
+  python3 tools/objc_gap.py unmatched data/objc_app_objc.tsv "$R" > "$R/objc_unmatched.txt" || exit 1
+fi
 if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md"; fi
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt

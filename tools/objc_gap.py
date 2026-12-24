@@ -14,6 +14,8 @@ Subcommands
         decision M (must be answered) / W (newer than the deployment target) / I (informational)
   verify <data/objc_candidates.tsv> <sim-result dir>
         cross-check manifest coverage, missing mandatory pairs and replacement method encodings
+  unmatched <data/objc_app_objc.tsv> <sim-result dir> [api_app.tsv.gz]
+        group unexplained selector references by code use and protocol declarations. Reports counts and SDK names only.
 See docs/objc_gap.md for the workflow."""
 import struct, sys, os, json, re, collections
 
@@ -589,6 +591,56 @@ def cmd_cand(argv):
     return rows, classes
 
 
+def cmd_unmatched(argv):
+    data, folder, *sdk = argv
+    hashes = read_data(data)[3]
+    def rows(name):
+        with open(os.path.join(folder, name), encoding='utf8') as stream:
+            for line in stream:
+                if line.strip() and not line.startswith('#'):
+                    yield line.rstrip('\n').split('\t')
+    refs = list(rows('objc_unimpl.txt'))
+    names = sorted(set(row[0] for row in refs))
+    if not names:
+        print('no application selector references to classify')
+        return
+    print('unmatched selector/image pairs=%d unique selectors=%d' % (len(refs), len(names)))
+    if len(set(map(fnv, names))) != len(names): raise ValueError('selector hash collision')
+    protocol = {}
+    if os.path.exists(os.path.join(folder, 'objc_protocols.tsv')):
+        protocol = {int(key, 16): int(flags) for key, flags in rows('objc_protocols.tsv')}
+        if set(protocol) != set(map(fnv, names)): raise ValueError('protocol scan does not match selector list')
+    else:
+        print('no runtime protocol scan supplied')
+    public = collections.defaultdict(list)
+    if sdk:
+        for method in read_api(sdk[0])[0]:
+            public[method[6]].append(method)
+    numbers = collections.Counter()
+    public_calls = []
+    for name in names:
+        h = fnv(name)
+        usage = 'unknown' if h not in hashes else ('direct' if 'c' in hashes[h] else 'indirect-or-list')
+        flags = protocol.get(h, 0)
+        counts = [usage]
+        if protocol:
+            counts.append(('undeclared', 'required', 'optional', 'required+optional')[flags & 3])
+            if flags & 16: counts.append('delegate-like')
+            if flags & 4: counts.append('bundled')
+            if flags & 8: counts.append('system')
+        if sdk:
+            members = public.get(name, [])
+            concrete = [m for m in members if m[3] in ('I', 'C')]
+            counts.append('SDK class' if concrete else 'SDK protocol' if members else 'outside SDK scan')
+            if members and usage == 'direct':
+                # Only the matched SDK declaration names may be printed.
+                sources = sorted(set(m[4] + '@' + m[1] for m in concrete or members))
+                public_calls.append(members[0][6] + ' ' + ','.join(sources))
+        numbers[' '.join(counts)] += 1
+    for key, number in sorted(numbers.items()): print('%s=%d' % (key, number))
+    for call in public_calls: print('SDK direct ' + call)
+
+
 def cmd_verify(argv):
     """Cross-check compiled simulator coverage, including the ABI of replacement methods."""
     manifest, folder = argv
@@ -646,6 +698,7 @@ def cmd_verify(argv):
     if gaps or issues: raise SystemExit(1)
 
 if __name__ == '__main__':
-    cmds = {'app': cmd_app, 'ciquery': cmd_ciquery, 'cidiff': cmd_cidiff, 'cand': cmd_cand, 'verify': cmd_verify}
+    cmds = {'app': cmd_app, 'ciquery': cmd_ciquery, 'cidiff': cmd_cidiff, 'cand': cmd_cand,
+            'verify': cmd_verify, 'unmatched': cmd_unmatched}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds: sys.exit(__doc__)
     cmds[sys.argv[1]](sys.argv[2:])

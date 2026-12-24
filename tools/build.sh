@@ -30,6 +30,10 @@ echo '== Synchronization'
   -Xlinker -install_name -Xlinker @rpath/libswiftSynchronization.dylib
 
 echo '== GPTCompat16 objects'
+# Simulator A/B only. Keep device builds independent of the workflow input.
+if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_LEGACY_LAZY=1 "* ]]; then
+  SW+=(-D CC_LEGACY_LAZY)
+fi
 # every shim/*.m, *.mm, *.c, *.cpp, *.s is compiled: a new source file needs no change here
 shopt -s nullglob
 COBJS=()

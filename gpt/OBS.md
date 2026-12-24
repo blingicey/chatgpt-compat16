@@ -25,4 +25,5 @@
 - `016_explore` 同样在启动时中止，但已记录一次根替换。 `018_legacy` 用旧双字段存储后到达登录界面，未出现相同崩溃。 `019_device` 证明对应设备库编译通过，未验证设备运行。
 - `018_legacy` 的 `obstest.txt` 中 600 次后台追加产生 2,400 字节，视图末次读取 2,400 字节，483 次不同读值、1,254 次动画插值，内容高度增加 1,059 pt，采样最大与最终贴底偏差均为 0，整窗重建与 ROOT 读取均为 0。基础测试的后台写入、无 pump、body 内写入均取得期望值，6 组间接属性无孤立记录。但第 3 至 7 步的中间值过期，与同一进程中 sheet 展示的时间重叠，连普通 State 写入也未及时显示。该次不能算整体通过。
 - `018_legacy` 的 `selftest_obs.txt` 显示 31 项通过、8 项失败。首次读取中 ForEach 对应 DynamicContainerInfo，LazyVStack 对应 RootGeometry，几何对应 GeometryReader.Child，修饰器对应 DynamicBody，按钮对应 StaticBody，List 对应 ListCoordinator。它们均在两轮变更后取得新值。task、onChange 无规则，只有改变触发条件才读到新值。导航目标对应 DynamicBody 并能刷新。TimelineView、CanvasDisplayList、PlatformViewChild 均未刷新，每项失败两次。sheet 初次内容未执行，两项失败。
-- 后续验证在独立壳运行 `CC_TEST_HOST=1 CC_SELFTEST=obs,lazy,obssheet CC_OBSTEST=1s CC_OBS_AFTER=29`，建议 wait 85，避免 UIKit 首次展示 sheet 时阻塞另一窗口的测试时间表。位置字段候选实现和三种新输入的强制刷新待验证。
+- `022_obsfixture` 在独立壳中验证了双字段位置方案的 14 个检查，包括实际 `State<Void>` 的大小为 8，位置偏移为 0，4 个值类型与旧版大小、步长、对齐和位置字段偏移一致。删除行后原对象释放，重插生成新对象，另一行状态保留。流测试 479 次不同读值，2,400 字节完整到达，最大及最终偏差与重建数均为 0。但最早启动的 obs 主要计时器在图更新前到期，包含首次 task 未运行，14 项通过、25 项失败。基础模式第 3 步过期。该次不能作为刷新整体通过的证据。
+- `025` 计划在独立壳运行 `CC_TEST_HOST=1 CC_SELFTEST=lazy,obs,obssheet CC_OBSTEST=1s CC_OBS_AFTER=29`，wait 85。首个窗口先加载基础组件以降低冷启动影响，单独安排 UIKit 首次展示 sheet 的测试时间。额外 Optional 与闭包状态、三种新输入的强制刷新及单独的基础模式均待验证。

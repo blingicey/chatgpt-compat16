@@ -120,7 +120,7 @@ static void attachGlyphMethods(void) {
         const char *type=method_getTypeEncoding(path);
         // CGPathRef is a pointer to an opaque const struct. Encodings on
         // older CoreUI builds may carry an explicit 'r' qualifier.
-        if (type && type[strspn(type,"rnNoORV")] == '^') {
+        if (type && (type[strspn(type,"rnNoORV")] == '^' || type[0] == '@')) {
             rawPath=(void *)method_getImplementation(path);
             method_setImplementation(path,(IMP)correctedPath);
         }
@@ -189,6 +189,37 @@ static NSData *sheet(NSArray *names, NSBundle *bundle, BOOL system) {
     }];
 }
 
+static NSData *pathSheet(NSArray *names, id catalog, NSMutableString *log) {
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat]; fmt.scale=2;
+    CGSize size = CGSizeMake(416,68*((names.count+3)/4));
+    UIGraphicsImageRenderer *r = [[[UIGraphicsImageRenderer alloc] initWithSize:size format:fmt] autorelease];
+    return [r PNGDataWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [UIColor.whiteColor setFill]; UIRectFill((CGRect){CGPointZero,size});
+        CGContextRef cg=ctx.CGContext;
+        CGContextSetRGBFillColor(cg,0,0,0,1);
+        NSUInteger count=0;
+        for (NSUInteger i=0;i<names.count;i++) for (int j=0;j<2;j++) @autoreleasepool {
+            double pt=j ? 34 : 17;
+            id g=((Lookup)objc_msgSend)(catalog,catalogLookup(),names[i],3,1,0,2,4,pt,nil);
+            SEL sel=NSSelectorFromString(@"CGPath");
+            if (!g || ![g respondsToSelector:sel]) continue;
+            CGPathRef original=rawPath ? rawPath(g,sel) : ((CGPathRef (*)(id,SEL))objc_msgSend)(g,sel);
+            if (!original) continue;
+            CGRect b=CGPathGetPathBoundingBox(original);
+            if (CGRectIsEmpty(b)) continue;
+            CGFloat ratio=MAX(b.size.width,b.size.height)/pt;
+            CGFloat scale=ratio>4 && ratio<40 ? 17./300 : 1;
+            CGContextSaveGState(cg);
+            CGContextTranslateCTM(cg,i%4*104+(j?69:20),i/4*68+34);
+            CGContextScaleCTM(cg,scale,scale);
+            CGContextTranslateCTM(cg,-CGRectGetMidX(b),-CGRectGetMidY(b));
+            CGContextAddPath(cg,original); CGContextFillPath(cg);
+            CGContextRestoreGState(cg); count++;
+        }
+        [log appendFormat:@"source-paths=%lu\n",(unsigned long)count];
+    }];
+}
+
 static void glyphTest(void) {
     NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
     [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -223,6 +254,8 @@ static void glyphTest(void) {
     if (![cat instancesRespondToSelector:make]) return;
     id c = ((id (*)(id,SEL,id,id,NSError **))objc_msgSend)([cat alloc],make,@"Assets",bundle,NULL);
     SEL lookup=NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:");
+    [pathSheet(names,c,log) writeToFile:[dir stringByAppendingPathComponent:@"paths.png"] atomically:YES];
+    [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     BOOL detailed = NO;
     for (NSString *name in names) for (NSNumber *pt in @[@17,@32,@120]) for (NSNumber *sc in @[@2,@3]) @autoreleasepool {
         long weight=pt.intValue==32 ? 7 : 4;
@@ -234,7 +267,19 @@ static void glyphTest(void) {
         if (!original || !now) continue;
         [log appendFormat:@"%@ pt=%@ scale=%@ w=%ld candidate=%d before=%@ now=%@\n",name,pt,sc,weight,candidate(g),
             NSStringFromCGRect(CGPathGetPathBoundingBox(original)),NSStringFromCGRect(CGPathGetPathBoundingBox(now))];
-        if (!detailed) { detailed=YES; metadata(log,g); [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]; }
+        if (!detailed) {
+            detailed=YES;
+            [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            metadata(log,g);
+            for (NSString *k in @[@"_rendition", @"rendition",@"referenceGlyph"]) {
+                id obj=property(g,k);
+                if (obj && obj!=g && [NSStringFromClass([obj class]) hasPrefix:@"CUI"]) {
+                    [log appendFormat:@"object %@\n",k];
+                    metadata(log,obj);
+                }
+            }
+            [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        }
     }
     [c release];
     [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
