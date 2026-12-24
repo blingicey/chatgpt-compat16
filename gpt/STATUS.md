@@ -8,27 +8,28 @@ STATE: WORKING
 
 | 编号 | 改动 | 修前与修后请求 |
 |---|---|---|
-| R2-SCR-3 | 只在首次出现执行初始 ID。再次出现不重放已报告的 ID。 | 098_before → 099_intent、100_rows 的 scrollintent |
-| R2-SCR-4 | 外部滚动离开前后两次布局的边缘时解除保持，后续尺寸变化不再拉回。保留边缘请求的原绑定。 | 098_before → 099_intent、100_rows 的 scrollintent 与 edgehold |
-| R2-SCR-2 | 初始和程序滚动不回写位置。仅在用户交互期间位移后采样。新命令和离开窗口取消旧采样。 | 098_before → 099_intent、100_rows 的 scrollintent 与 stackids |
-| R2-SCR-1 | 两种绑定从所属滚动视图的实际行框取锚点，扣除 adjustedContentInset。 | 098_before → 099_intent、100_rows 的 scrollintent |
-| R2-SCR-5 | 单个未知容器不做对齐，已知栈反射失败时只告警一次。 | 098_before → 100_rows 的 rowalign |
-| R2-SCR-6 | 补入两端的合法偏移。视口完全位于超大行内时保留位置。 | 098_before → 100_rows 的 rowalign |
-| R2-SCR-7 | 在行边界清空外层监听器，内层独立登记。 | 098_before → 100_rows 的 rowalign |
-| R2-SCR-9 | 栈结构和行探针不随 ID 类型或监听器有无而变化。 | 098_before → 100_rows 的 rowidentity |
-| R2-SCR-10 | 验证两种修饰顺序、另一类型的显式锚点和固定节头。 | 098_before → 100_rows 的 rowidentity |
-| R2-SCR-8 | 同一 UIScrollView 重新挂接时使用当前几何，不重放默认初始锚点。 | 098_before → 100_rows 的 scrollintent |
+| R2-SCR-3 | 只在首次出现执行初始 ID。再次出现不重放已报告的 ID。 | 098_before 返回后偏移变为 164、228。099_intent 第二次出现保持 291、282。 |
+| R2-SCR-4 | 外部滚动离开前后两次布局的边缘时解除保持，后续尺寸变化不再拉回。保留边缘请求的原绑定。 | 098_before 外部滚到 248 后内容增长，回弹至 1,128。099_intent 保持 248，edgehold 8/8。 |
+| R2-SCR-2 | 初始和程序滚动不回写位置。仅在用户交互期间位移后采样。新命令和离开窗口取消旧采样。 | 098_before 首次写入 0，将初值 12 改为 0 再改为 10，命令 25 被覆盖成 22。099_intent 首次不写，12 和 25 都保持，stackids 7/7。 |
+| R2-SCR-1 | 两种绑定从所属滚动视图的实际行框取锚点，扣除 adjustedContentInset。 | 098_before 两个锚点都报告首行 7。099_intent 改为 11、8，但手工写入的 inset 被系统重置为 0，未验证遮挡。101_anchor 用 SwiftUI 边距重测。 |
+| R2-SCR-5 | 单个未知容器不做对齐，已知栈反射失败时只告警一次。 | 098_before 带 padding 的栈从 130 被拉回 0。100_rows 复验。 |
+| R2-SCR-6 | 补入两端的合法偏移。视口完全位于超大行内时保留位置。 | 098_before 末端从 536 回弹至 486，宽行中间从 280 回弹至 160。100_rows 复验。 |
+| R2-SCR-7 | 在行边界清空外层监听器，内层独立登记。 | 098_before 外部先收到 100–103 再收到 103–106，均来自内层。100_rows 复验。 |
+| R2-SCR-9 | 栈结构和行探针不随 ID 类型或监听器有无而变化。 | 098_before 首次请求具体 ID 时挂载从 1 次增至 2 次，出现两份状态。100_rows 复验。 |
+| R2-SCR-10 | 验证两种修饰顺序、另一类型的显式锚点和固定节头。 | 098_before 两个顺序到达 224、256。String 锚点停在 0，节头滚动后消失。100_rows 和 101_anchor 分别复验原生和显式标签。 |
+| R2-SCR-8 | 同一 UIScrollView 重新挂接时使用当前几何，不重放默认初始锚点。 | 098_before 和 099_intent 从 215 回弹到 1,000。100_rows 复验。 |
 | R2-SCR-12 | 更新时断开无窗口的旧对象并重新查找，合并等待中的定时重试。 | 100_rows 的 scrollintent 为修前对照，待复验 |
 | R2-SCR-14 | 离开时补发活动阶段到 idle 的转换。 | 100_rows 的 scrollintent 为修前对照，待复验 |
 
 ### 其他项目
 
-- R2-OBS-4 在限流槽标记待刷新。订阅释放或后来的全窗重建覆盖写入后取消多余的刷新。098_before → 100_rows 的 rootcancel、trailing。
-- R2-OBJC-1、R2-OBJC-2 用实际 MKMapView 和 WebKit 后台拒绝路径复核，等待 098_before。
+- R2-OBS-4 在限流槽标记待刷新。订阅释放或后来的全窗重建覆盖写入后取消多余的刷新。098_before 的 rootcancel 2/4，释放后仍刷新 2 次，被另一键覆盖后仍多刷新 1 次。100_rows、101_anchor 复验。
+- R2-OBJC-1 返回原有地图内容。098_before 静态参数通过，实际 MKMapView 缺失。101_anchor 复验。
+- R2-OBJC-2 未命中缓存的后台请求只在首次拒绝时记日志，不记录 UUID。098_before 的 webstore 9/10 缺该行。101_anchor 复验。
 - R2-SCR-11 与 R2-SCR-13 取决于可测性。缺少新系统对照时不增加初次几何通知。
 
 ### 验证进度
 
-以上为运行中的请求，尚未判定通过。仅有 iOS 16.4 模拟器，手势用已安装的回调驱动，实际偏移与行框来自 UIKit。真实指示条拖动、状态栏点按和 iOS 17/18 语义未验证。以最终同版四轮回归及设备库导出检查判断能否替换 s8。
+尚在逐项复验。仅有 iOS 16.4 模拟器，手势用已安装的回调驱动，实际偏移与行框来自 UIKit。真实指示条拖动、状态栏点按和 iOS 17/18 语义未验证。以最终同版四轮回归及设备库导出检查判断能否替换 s8。
 
 [上一轮的逐项记录](STATUS_097.md)

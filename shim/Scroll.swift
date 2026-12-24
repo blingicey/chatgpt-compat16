@@ -834,7 +834,6 @@ private struct CCTargetConfiguration {
     let listener: CCTargetListener
     let threshold: Double
     let identify: (_VariadicView_Children.Element) -> AnyHashable?
-    var deliver: (([AnyHashable]) -> Void)? = nil
     var measure: ((ObjectIdentifier, UIScrollView?, CGRect) -> Void)? = nil
 }
 private final class CCTargetListener {
@@ -874,34 +873,49 @@ private final class CCTargetListener {
             self?.probes.allObjects.forEach { $0.schedule() }
         }
     }
+    // Variadic children can carry environment values captured before
+    // re-rooting. Only the nearest UIKit scroll view can own a measurement.
+    // Merge actual visible frames from all stacks in that scroll view.
+    private weak var owner: UIScrollView?
     private var deliver: (([AnyHashable]) -> Void)?
-    private var order: [AnyHashable] = []
-    private var active: Set<AnyHashable> = []
+    private var visible: [ObjectIdentifier: (AnyHashable, CGRect)] = [:]
     private var last: [AnyHashable]?
     private var queued = false
-    func arranged(_ keys: [AnyHashable], deliver: @escaping ([AnyHashable]) -> Void) {
-        // Keep the mutable ID sets on the same queue as row visibility.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.deliver = deliver
-            guard keys != self.order else { return }
-            self.order = keys
-            self.active.formIntersection(keys)
-            self.enqueue()
-        }
+    func attach(_ s: UIScrollView, deliver: @escaping ([AnyHashable]) -> Void) {
+        self.deliver = deliver
+        guard owner !== s else { return }
+        owner = s
+        visible.removeAll()
+        last = nil
+        probes.allObjects.forEach { $0.schedule() }
     }
-    func visibility(_ key: AnyHashable, _ shown: Bool) {
-        let changed = shown ? active.insert(key).inserted : active.remove(key) != nil
-        if changed { enqueue() }
+    func detach() {
+        deliver = nil
+        owner = nil
+        visible.removeAll()
     }
-    private func enqueue() {
+    func visibility(_ token: ObjectIdentifier, _ key: AnyHashable, _ view: UIScrollView?, _ frame: CGRect) {
+        guard deliver != nil else { return }
+        if let view, view === owner, !frame.isEmpty {
+            if let old = visible[token], old.0 == key, old.1 == frame { return }
+            visible[token] = (key, frame)
+        } else if visible.removeValue(forKey: token) == nil { return }
         guard !queued else { return }
         queued = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             queued = false
-            let ids = order.filter { self.active.contains($0) }
-            if ids != last { last = ids; deliver?(ids) }
+            guard let s = owner, let deliver else { return }
+            let horizontal = s.contentSize.width > s.bounds.width && s.contentSize.height <= s.bounds.height
+            let rtl = s.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let ordered = visible.values.sorted { a, b in
+                let x = rtl ? a.1.maxX > b.1.maxX : a.1.minX < b.1.minX
+                if horizontal { return x }
+                return a.1.minY == b.1.minY ? x : a.1.minY < b.1.minY
+            }
+            var unique: Set<AnyHashable> = []
+            let ids = ordered.compactMap { unique.insert($0.0).inserted ? $0.0 : nil }
+            if ids != last { last = ids; deliver(ids) }
         }
     }
 }
@@ -930,7 +944,8 @@ private struct CCTargetProbe: UIViewRepresentable {
     func updateUIView(_ view: CCVisibilityView, context: Context) {
         let token = ObjectIdentifier(view)
         for old in view.targetRows where !rows.contains(where: { $0.listener === old.listener && $0.key == old.key }) {
-            old.listener.visibility(old.key, false)
+            old.listener.probes.remove(view)
+            old.listener.visibility(token, old.key, nil, .zero)
             old.measure?(token, nil, .zero)
         }
         view.targetRows = rows
@@ -938,7 +953,7 @@ private struct CCTargetProbe: UIViewRepresentable {
         view.measured = { owner, frame, fraction in
             for row in rows {
                 row.measure?(token, owner, frame)
-                row.listener.visibility(row.key, fraction > 0 && fraction >= row.threshold)
+                row.listener.visibility(token, row.key, fraction > 0 && fraction >= row.threshold ? owner : nil, frame)
             }
         }
         view.schedule()
@@ -949,9 +964,6 @@ private struct CCTargetProbe: UIViewRepresentable {
 private struct CCTargetRows: _VariadicView_MultiViewRoot {
     let listeners: [CCTargetConfiguration]
     func body(children: _VariadicView.Children) -> some View {
-        for c in listeners {
-            if let deliver = c.deliver { c.listener.arranged(children.compactMap(c.identify), deliver: deliver) }
-        }
         return ForEach(children) { child in
             let rows = listeners.compactMap { c -> CCTargetRow? in
                 guard let key = c.identify(child) else { return nil }
@@ -1032,11 +1044,16 @@ private struct CCTargetVisibility<ID: Hashable>: ViewModifier {
     let action: ([ID]) -> Void
     @State private var listener = CCTargetListener()
     func body(content: Content) -> some View {
-        let report = action
-        let target = CCTargetConfiguration(listener: listener, threshold: threshold,
-            identify: { child in child.id(as: ID.self).map { AnyHashable($0) } },
-            deliver: { keys in report(keys.compactMap { $0.base as? ID }) })
+        let report = action, state = listener
+        let target = CCTargetConfiguration(listener: state, threshold: threshold,
+            identify: { child in child.id(as: ID.self).map { AnyHashable($0) } })
         return content.transformEnvironment(\.ccTargetListeners) { $0.append(target) }
+            .background(CCScrollProbe { hook in
+                hook.onUpdate.append { s in
+                    state.attach(s) { keys in report(keys.compactMap { $0.base as? ID }) }
+                }
+                hook.onDetach.append { _ in state.detach() }
+            })
     }
 }
 
