@@ -158,4 +158,85 @@ public func cc_selftest_lazy() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(index + 1)) { step() }
     }
 }
+
+// A button action can initialize a lazy property before any body has
+// read it. A weak attribute captured at that first access will be nil.
+// Both views must still subscribe once they appear.
+private final class CCLateProbe: ObservableObject {
+    @Published var show = false
+    var write: ((Int) -> Void)?
+    var direct = -1
+    var projected = -1
+}
+
+private struct CCLateDirect: View {
+    let probe: CCLateProbe
+    let read: () -> Int
+    var body: some View {
+        let value = read()
+        probe.direct = value
+        return Text(verbatim: "direct \(value)")
+    }
+}
+
+private struct CCLateProjected: View {
+    let probe: CCLateProbe
+    @Binding var value: Int
+    var body: some View {
+        let current = value
+        probe.projected = current
+        return Text(verbatim: "binding \(current)")
+    }
+}
+
+private struct CCLateRoot: View {
+    @ObservedObject var probe: CCLateProbe
+    @CCLazyState var value = 1
+    var body: some View {
+        probe.write = { value = $0 }
+        return VStack {
+            if probe.show {
+                CCLateDirect(probe: probe) { value }
+                CCLateProjected(probe: probe, value: $value)
+            }
+            CCObsPumpView()
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_lazyread")
+public func cc_selftest_lazyread() {
+    let log = CCRoundLog("lazyread"), probe = CCLateProbe()
+    let before = ccObsTestStats()
+    guard log.host(CCLateRoot(probe: probe)) != nil else { return }
+    @MainActor func check(_ tag: String, _ expected: Int) {
+        log.check(probe.direct == expected && probe.projected == expected, tag,
+                  "both \(expected)", "direct=\(probe.direct) projected=\(probe.projected)")
+    }
+    ccReadSteps([
+        (0.7, {
+            let owner = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
+                .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self)() }
+            log.check(owner == 0 && probe.write != nil, "first.write", "outside graph",
+                      "owner=\(owner ?? ~UInt64(0)) action=\(probe.write != nil)")
+            probe.write?(41)
+            probe.show = true
+        }),
+        (0.7, {
+            check("initial", 41)
+            probe.write?(42)
+        }),
+        (0.7, {
+            check("update", 42)
+            probe.write?(43)
+        }),
+        (0.7, {
+            check("repeat", 43)
+            let after = ccObsTestStats()
+            log.check(after[4] == before[4], "root", "no root reads", "\(after[4] - before[4])")
+            probe.write = nil
+            log.done()
+        })
+    ])
+}
 #endif

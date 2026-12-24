@@ -22,6 +22,76 @@ static BOOL candidate(id g) {
     return fabs([property(g,@"referencePointSize") doubleValue]-17) < .01;
 }
 
+// CoreUI's rasterizers use per-layer dictionaries directly. The combined
+// CGPath getter alone does not participate in UIImage drawing on iOS 16.
+// Copy the containers and the paths, without changing the catalog caches
+// shared with other renditions. Keep all layer IDs and rendering modes.
+static CGFloat designScale(id glyph) {
+    CGFloat scale=[property(glyph,@"scale") doubleValue];
+    return scale==2 || scale==3 || scale==1 ? 17./(100*scale) : 0;
+}
+static int layerStats(id node, unsigned depth, CGRect *bounds) {
+    if (!node || depth>4) return 0;
+    if ([node isKindOfClass:NSDictionary.class]) {
+        int count=0;
+        for (id key in node) count+=layerStats([node objectForKey:key],depth+1,bounds);
+        return count;
+    }
+    if (object_getClass(node)!=NSClassFromString(@"__NSCFType") ||
+        CFGetTypeID((CFTypeRef)node)!=CGPathGetTypeID()) return 0;
+    *bounds=CGRectUnion(*bounds,CGPathGetPathBoundingBox((CGPathRef)node));
+    return 1;
+}
+
+static id scaledLayers(id node, unsigned depth, const CGAffineTransform *t) {
+    if (depth>4 || !node) return node;
+    if ([node isKindOfClass:NSDictionary.class]) {
+        NSMutableDictionary *result=[[node mutableCopy] autorelease];
+        for (id key in node) {
+            id value=[node objectForKey:key];
+            id scaled=scaledLayers(value,depth+1,t);
+            if (scaled && value!=scaled) [result setObject:scaled forKey:key];
+        }
+        return result;
+    }
+    if (object_getClass(node)!=NSClassFromString(@"__NSCFType") ||
+        CFGetTypeID((CFTypeRef)node)!=CGPathGetTypeID()) return node;
+    CGPathRef p=CGPathCreateCopyByTransformingPath((CGPathRef)node,t);
+    return p ? [(id)p autorelease] : node;
+}
+
+typedef id (*GetLayers)(id,SEL);
+static GetLayers rawLayers[3];
+static char layerKeys[3];
+static __thread int readingLayers;
+static SEL layerSel(int i) {
+    return NSSelectorFromString(i==0 ? @"_referencePathsForTemplateMode" :
+                                i==1 ? @"_referencePathsForHierarchicalMode" : @"_referencePathsForMulticolorMode");
+}
+static id layers(id g, SEL sel, int mode) {
+    id original=rawLayers[mode](g,sel);
+    if (readingLayers || suppress || !original) return original;
+    if (!objc_getAssociatedObject(g,&nameKey) && ![g respondsToSelector:@selector(name)]) return original;
+    ++readingLayers;
+    @try {
+        NSArray *memo=objc_getAssociatedObject(g,&layerKeys[mode]);
+        if (memo && memo[0]==original) return memo[1];
+        if (!candidate(g) || ![original isKindOfClass:NSDictionary.class]) return original;
+        CGRect bbox=CGRectNull;
+        CGFloat factor=designScale(g);
+        if (!factor || !layerStats(original,0,&bbox) || CGRectIsEmpty(bbox)) return original;
+        CGFloat side=MAX(bbox.size.width,bbox.size.height);
+        if (!(side>40 && side<1500)) return original;
+        CGAffineTransform t=CGAffineTransformMakeScale(factor,factor);
+        id out=scaledLayers(original,0,&t);
+        if (out && out!=original) objc_setAssociatedObject(g,&layerKeys[mode],@[original,out],OBJC_ASSOCIATION_RETAIN);
+        return out ?: original;
+    } @finally { --readingLayers; }
+}
+static id templateLayers(id g, SEL s) { return layers(g,s,0); }
+static id hierarchyLayers(id g, SEL s) { return layers(g,s,1); }
+static id multicolorLayers(id g, SEL s) { return layers(g,s,2); }
+
 static CGPathRef correctedPath(id g, SEL sel) {
     CGPathRef p = rawPath(g,sel);
     if (!p || measuring || suppress) return p;
@@ -35,7 +105,9 @@ static CGPathRef correctedPath(id g, SEL sel) {
         CGRect r = CGPathGetPathBoundingBox(p);
         CGFloat ratio = MAX(r.size.width,r.size.height)/pt;
         if (!(pt > 0 && ratio > 4 && ratio < 40)) return p;
-        CGAffineTransform t = CGAffineTransformMakeScale(17.0/300,17.0/300);
+        CGFloat factor=designScale(g);
+        if (!factor) return p;
+        CGAffineTransform t = CGAffineTransformMakeScale(factor,factor);
         CGPathRef fixed = CGPathCreateCopyByTransformingPath(p,&t);
         if (!fixed) return p;
         NSArray *pair = @[(id)p,(id)fixed];
@@ -115,6 +187,13 @@ static void attachGlyphMethods(void) {
     if (!rawLookup && method && method_getNumberOfArguments(method)==10) {
         rawLookup=(Lookup)method_getImplementation(method);
         method_setImplementation(method,(IMP)markedLookup);
+    }
+    GetLayers replacements[]={templateLayers,hierarchyLayers,multicolorLayers};
+    for (int i=0;i<3;i++) {
+        Method m=class_getInstanceMethod(NSClassFromString(@"CUINamedVectorGlyph"),layerSel(i));
+        if (rawLayers[i] || !m || method_getNumberOfArguments(m)!=2 || method_getTypeEncoding(m)[0]!='@') continue;
+        rawLayers[i]=(GetLayers)method_getImplementation(m);
+        method_setImplementation(m,(IMP)replacements[i]);
     }
     if (!rawPath && path && method_getNumberOfArguments(path)==2) {
         const char *type=method_getTypeEncoding(path);
@@ -220,6 +299,38 @@ static NSData *pathSheet(NSArray *names, id catalog, NSMutableString *log) {
     }];
 }
 
+// The presence of a PNG is insufficient: an uncorrected sheet on iOS 16
+// contained only 26 nonempty tiles and the logo occupied a single quadrant.
+static void recordInk(NSData *sheetData, NSMutableString *log) {
+    CGImageRef image=[UIImage imageWithData:sheetData].CGImage;
+    if (!image || CGImageGetWidth(image)!=832 || CGImageGetHeight(image)!=816) return;
+    uint8_t *pixels=calloc(832*816,1);
+    if (!pixels) return;
+    CGColorSpaceRef gray=CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx=CGBitmapContextCreate(pixels,832,816,8,832,gray,kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    if (!ctx) { free(pixels); return; }
+    CGContextDrawImage(ctx,CGRectMake(0,0,832,816),image);
+    int nonempty=0, centered=0;
+    for (int i=0;i<24;i++) for (int j=0;j<2;j++) {
+        int x=(i%4)*208+40+98*j,y=(i/4)*136+68,r=28+24*j;
+        int x0=99,x1=-99,y0=99,y1=-99,n=0;
+        for (int v=-r;v<r;v++) for (int u=-r;u<r;u++) if (pixels[(y+v)*832+x+u]<182) {
+            x0=MIN(x0,u);x1=MAX(x1,u);y0=MIN(y0,v);y1=MAX(y1,v);n++;
+        }
+        if (n>8) nonempty++;
+        if (i==0) {
+            int diameter=34*(j+1);
+            if (x1-x0>=diameter*.8 && y1-y0>=diameter*.8 &&
+                x1-x0<=diameter*1.2 && y1-y0<=diameter*1.2 &&
+                abs(x0+x1)<=diameter*.3 && abs(y0+y1)<=diameter*.3) centered++;
+            [log appendFormat:@"logo-%d ink=%d bbox=%d,%d..%d,%d\n",diameter,n,x0,y0,x1,y1];
+        }
+    }
+    [log appendFormat:@"nonempty=%d/48 logo-centered=%d/2\n",nonempty,centered];
+    CGContextRelease(ctx); free(pixels);
+}
+
 static void glyphTest(void) {
     NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
     [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -247,7 +358,9 @@ static void glyphTest(void) {
     NSData *after=sheet(system,nil,YES);
     [after writeToFile:[dir stringByAppendingPathComponent:@"systems.png"] atomically:YES];
     [log appendFormat:@"system-render-equal=%d samples=%lu\n",[before isEqual:after],(unsigned long)names.count];
-    [sheet(names,bundle,NO) writeToFile:[dir stringByAppendingPathComponent:@"glyphs.png"] atomically:YES];
+    NSData *contact=sheet(names,bundle,NO);
+    [contact writeToFile:[dir stringByAppendingPathComponent:@"glyphs.png"] atomically:YES];
+    recordInk(contact,log);
     [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     Class cat = NSClassFromString(@"CUICatalog");
     SEL make = NSSelectorFromString(@"initWithName:fromBundle:error:");
@@ -263,13 +376,21 @@ static void glyphTest(void) {
         if (!g) { [log appendFormat:@"missing %@\n",name]; continue; }
         SEL sel=NSSelectorFromString(@"CGPath");
         CGPathRef now=((CGPathRef (*)(id,SEL))objc_msgSend)(g,sel);
+        suppress=YES;
         CGPathRef original=rawPath ? rawPath(g,sel) : now;
+        suppress=NO;
         if (!original || !now) continue;
         [log appendFormat:@"%@ pt=%@ scale=%@ w=%ld candidate=%d before=%@ now=%@\n",name,pt,sc,weight,candidate(g),
             NSStringFromCGRect(CGPathGetPathBoundingBox(original)),NSStringFromCGRect(CGPathGetPathBoundingBox(now))];
         if (!detailed) {
             detailed=YES;
             [log writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            for (int i=0;i<3;i++) if (rawLayers[i]) {
+                CGRect before=CGRectNull,after=CGRectNull;
+                int count=layerStats(rawLayers[i](g,layerSel(i)),0,&before);
+                layerStats(layers(g,layerSel(i),i),0,&after);
+                [log appendFormat:@"layer=%d paths=%d before=%@ corrected=%@\n",i,count,NSStringFromCGRect(before),NSStringFromCGRect(after)];
+            }
             metadata(log,g);
             for (NSString *k in @[@"_rendition", @"rendition",@"referenceGlyph"]) {
                 id obj=property(g,k);

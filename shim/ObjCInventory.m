@@ -61,9 +61,12 @@ static BOOL inv_compat_image(const char *p) { return inv_app_image(p) && strstr(
 // Every ObjC class of every loaded image outside the app bundle (+ the ObjC classes of our own dylib).
 // Swift classes are skipped: their names contain '.', realizing them may run metadata accessors.
 static void inv_each_class(void (^blk)(Class c, const char *name, const char *image)) {
-    uint32_t n = _dyld_image_count();
-    for (uint32_t i = 0; i < n; i++) {
-        const char *p = _dyld_get_image_name(i);
+    // Snapshot the images known to the ObjC runtime once. A live dyld image
+    // index can move while UIKit loads additional frameworks on the main thread.
+    unsigned n = 0;
+    const char **images = objc_copyImageNames(&n);
+    for (unsigned i = 0; i < n; i++) {
+        const char *p = images[i];
         if (!p || (inv_app_image(p) && !inv_compat_image(p))) continue;
         unsigned cn = 0; const char **names = objc_copyClassNamesForImage(p, &cn);
         for (unsigned k = 0; k < cn; k++) {
@@ -74,6 +77,7 @@ static void inv_each_class(void (^blk)(Class c, const char *name, const char *im
         }
         free((void *)names);
     }
+    free((void *)images);
 }
 
 // method-list walk up the superclass chain: no resolver, no +initialize
@@ -238,6 +242,7 @@ static void inv_protocols(NSString *dir, NSSet<NSString *> *names) {
 }
 static void inv_run(void) {
     @autoreleasepool {
+        CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
         inv_set_app_dir();
         NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -257,6 +262,7 @@ static void inv_run(void) {
             }
         });
         STEP("classes=%lu methods=%lu distinct selectors=%ld", nc, nm, (long)CFSetGetCount(have));
+        STEP("metadata seconds=%.3f main=%d", CFAbsoluteTimeGetCurrent() - start, [NSThread isMainThread]);
 
         // 2. candidate table
         FILE *o = fopen([dir stringByAppendingPathComponent:@"objc_gap.txt"].fileSystemRepresentation, "w");
@@ -277,7 +283,12 @@ static void inv_run(void) {
                 if (m) { st = inv_origin(m) == 'F' ? "FILL" : "SYS"; own = class_getName(owner); ty = method_getTypeEncoding(m) ?: ""; }
                 else {
                     STEP("resolver %s %c%s", k->cls, k->kind, k->sel);
-                    st = class_respondsToSelector(t, s) ? "DYN" : "GAP";
+                    // A custom resolver can enter UIKit. Only this message and
+                    // the actual smoke probes run on the main thread. Never
+                    // wait for the worker from the main queue.
+                    __block BOOL responds = NO;
+                    dispatch_sync(dispatch_get_main_queue(), ^{ responds = class_respondsToSelector(t, s); });
+                    st = responds ? "DYN" : "GAP";
                 }
             }
             int ix = !strcmp(st, "SYS") ? 0 : !strcmp(st, "FILL") ? 1 : !strcmp(st, "DYN") ? 2 : !strcmp(st, "GAP") ? 3 : 4;
@@ -302,6 +313,7 @@ static void inv_run(void) {
         else fprintf(o, "# unresolved pairs: unknown (no mandatory entries)\n");
         fclose(o);
         STEP("candidates done: SYS=%lu FILL=%lu DYN=%lu GAP=%lu NOCLASS=%lu WEAK=%lu", cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5]);
+        STEP("inventory elapsed seconds=%.3f", CFAbsoluteTimeGetCurrent() - start);
         NSLog(@"[GPTCompat16][objcinv] candidates SYS=%lu FILL=%lu DYN=%lu GAP=%lu NOCLASS=%lu weakGAP=%lu; classes SYS=%lu FILL=%lu MISSING=%lu; unresolved=%lu",
               cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], csys, cfill, cmiss, unresolved);
 
@@ -340,18 +352,22 @@ static void inv_run(void) {
         STEP("selrefs=%lu appdefined-only=%lu unexplained=%lu", total, appdef, miss);
         NSLog(@"[GPTCompat16][objcinv] selrefs=%lu, no system implementation: app-defined=%lu unexplained=%lu", total, appdef, miss);
 
-        // 4. call the back-fills once
-        void (*smoke)(FILE *) = dlsym(RTLD_DEFAULT, "gptc_objc17_smoke");      // shim/T_ObjC.m
-        if (smoke) {
-            o = fopen([dir stringByAppendingPathComponent:@"objc_smoke.txt"].fileSystemRepresentation, "w");
-            if (!o) { if (prog) fclose(prog); return; }
-            STEP("smoke start");
-            @try { smoke(o); } @catch (NSException *e) { fprintf(o, "EXCEPTION %s\n", e.name.UTF8String); }
-            fclose(o);
-            STEP("smoke done");
-        }
-        STEP("done");
-        if (prog) fclose(prog);
+        // 4. Only the representative UI calls require a main-thread context.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            CFAbsoluteTime uiStart = CFAbsoluteTimeGetCurrent();
+            void (*smoke)(FILE *) = dlsym(RTLD_DEFAULT, "gptc_objc17_smoke");      // shim/T_ObjC.m
+            if (smoke) {
+                FILE *out = fopen([dir stringByAppendingPathComponent:@"objc_smoke.txt"].fileSystemRepresentation, "w");
+                if (!out) { if (prog) fclose(prog); return; }
+                STEP("smoke start");
+                @try { smoke(out); } @catch (NSException *e) { fprintf(out, "EXCEPTION %s\n", e.name.UTF8String); }
+                fclose(out);
+                STEP("smoke done");
+            }
+            STEP("smoke seconds=%.3f main=%d", CFAbsoluteTimeGetCurrent() - uiStart, [NSThread isMainThread]);
+            STEP("done");
+            if (prog) fclose(prog);
+        });
         if (protocolNames.count) {
             NSSet *snapshot = [NSSet setWithSet:protocolNames];
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -365,7 +381,9 @@ static void inv_run(void) {
 void gptc_dump_unimplemented_selectors(void) {
     if (!getenv("SIMULATOR_DEVICE_NAME")) return;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ inv_run(); });
+    dispatch_once(&once, ^{
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ inv_run(); });
+    });
 }
 __attribute__((constructor)) static void inv_init(void) {
     const char *e = getenv("CC_OBJC_INV");

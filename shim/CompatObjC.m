@@ -1,5 +1,6 @@
 #import <dlfcn.h>
 #import <UIKit/UIKit.h>
+#import <TargetConditionals.h>
 // ObjC-side back-fills (compiled with -fno-objc-arc).
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
@@ -40,11 +41,24 @@ NSString *const CCAAMuteKey __asm__("_AVAudioApplicationMuteStateKey") = @"AVAud
 
 - (BOOL)isInputMuted { return NO; }
 
-- (BOOL)setInputMuted:(BOOL)muted error:(NSError **)outError { return YES; }
+- (BOOL)setInputMuted:(BOOL)muted error:(NSError **)outError {
+    // iOS 16 has no process-wide equivalent. Never indicate that a live
+    // input was muted when the underlying stream could still be active.
+    if (outError) *outError = [NSError errorWithDomain:NSCocoaErrorDomain
+                                                 code:NSFeatureUnsupportedError userInfo:nil];
+    return NO;
+}
+
++ (void)requestMicrophoneInjectionPermissionWithCompletionHandler:(void (^)(AVAudioApplicationMicrophoneInjectionPermission))response {
+    if (response) dispatch_async(dispatch_get_main_queue(), ^{
+        response(AVAudioApplicationMicrophoneInjectionPermissionDenied);
+    });
+}
 
 @end
 #pragma clang diagnostic pop
 
+#if TARGET_OS_SIMULATOR
 // ---- SwiftUI view-tree dump (sim diagnostic): find _UIHostingView._viewDebugData() and
 // _ViewDebug.serializedData(_:) in SwiftUI's symbol table, call them, log the JSON.
 #import <mach-o/dyld.h>
@@ -316,3 +330,4 @@ __attribute__((constructor)) static void cc_loaded(void) {
         cc_schedule_taps();
     }
 }
+#endif

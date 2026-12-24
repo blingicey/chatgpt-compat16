@@ -75,7 +75,10 @@ void cc_selftest_safety(void) {
     CHECK("view", integer(v,s) == 0)
     CHECK("view-introspection", ![v respondsToSelector:s] && !class_getInstanceMethod(UIView.class,s))
     CHECK("subview", integer([[[CCContainmentProbe alloc] init] autorelease],s) == 0)
-    CHECK("tagged", integer(@(17),s) == 0)
+    CHECK("number", integer(@(17),s) == 0)
+    NSString *shortString = [NSString stringWithFormat:@"%c%c", 'a', 'b'];
+    CHECK("short-string", integer(shortString,s) == 0)
+    [text appendFormat:@"string-class=%s\n",class_getName(object_getClass(shortString))];
     CHECK("double", ((double(*)(id,SEL))objc_msgSend)(a,sel_registerName("cc_missingDouble")) == 0)
     CHECK("rect", CGRectEqualToRect(((CGRect(*)(id,SEL))objc_msgSend)(a,sel_registerName("cc_missingRect")),CGRectZero))
     CHECK("introspection", ![a respondsToSelector:s] && ![NSObject instancesRespondToSelector:s] &&

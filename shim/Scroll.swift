@@ -379,9 +379,12 @@ struct CCScrollGeometryModifier<T: Equatable>: ViewModifier {
     final class Box { var queued = false; var last: T?; var transform: ((CCScrollGeometry) -> T)?; var action: ((T, T) -> Void)? }
     @State private var box = Box()
     func body(content: Content) -> some View {
-        box.transform = transform; box.action = action
-        let b = box
+        let b = box, transform = transform, action = action
         return content.background(CCScrollProbe { hook in
+            // Install the latest callbacks from updateUIView on the UIKit
+            // thread. A SwiftUI body evaluation can run on the render thread.
+            b.transform = transform
+            b.action = action
             hook.onAttach.append { s in b.last = b.transform?(CCScrollGeometry(s)) }
             hook.onGeometry.append { [weak hook] s in
                 // KVO can run inside layout. Deliver only a settled value outside the update.
@@ -405,9 +408,11 @@ struct CCScrollPhaseModifier: ViewModifier {
     final class Box { var action: ((CCScrollPhase, CCScrollPhase, CCScrollPhaseChangeContext) -> Void)? }
     @State private var box = Box()
     func body(content: Content) -> some View {
-        box.action = action
-        let b = box
-        return content.background(CCScrollProbe { hook in hook.onPhase.append { o, n, c in b.action?(o, n, c) } })
+        let b = box, action = action
+        return content.background(CCScrollProbe { hook in
+            b.action = action
+            hook.onPhase.append { o, n, c in b.action?(o, n, c) }
+        })
     }
 }
 
@@ -609,19 +614,28 @@ extension View {
 // hides them (for example a single opaque stack), keep the original layout
 // and do not invent IDs from row numbers. A separate listener is installed
 // per scroll view. Coalesce row changes into one ordered notification.
+private struct CCTargetConfiguration {
+    let listener: CCTargetListener
+    let threshold: Double
+    let identify: (_VariadicView_Children.Element) -> AnyHashable?
+    let deliver: ([AnyHashable]) -> Void
+}
 private final class CCTargetListener {
-    var threshold: Double = 0.5
-    var identify: ((_VariadicView_Children.Element) -> AnyHashable?)?
-    var deliver: (([AnyHashable]) -> Void)?
+    private var deliver: (([AnyHashable]) -> Void)?
     private var order: [AnyHashable] = []
     private var active: Set<AnyHashable> = []
     private var last: [AnyHashable]?
     private var queued = false
-    func arranged(_ keys: [AnyHashable]) {
-        guard keys != order else { return }
-        order = keys
-        active.formIntersection(keys)
-        enqueue()
+    func arranged(_ keys: [AnyHashable], deliver: @escaping ([AnyHashable]) -> Void) {
+        // Keep the mutable ID sets on the same queue as row visibility.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deliver = deliver
+            guard keys != self.order else { return }
+            self.order = keys
+            self.active.formIntersection(keys)
+            self.enqueue()
+        }
     }
     func visibility(_ key: AnyHashable, _ shown: Bool) {
         if shown { active.insert(key) } else { active.remove(key) }
@@ -639,22 +653,23 @@ private final class CCTargetListener {
     }
 }
 private struct CCTargetKey: EnvironmentKey {
-    static var defaultValue: CCTargetListener? { nil }
+    static var defaultValue: CCTargetConfiguration? { nil }
 }
 private extension EnvironmentValues {
-    var ccTargetListener: CCTargetListener? {
+    var ccTargetListener: CCTargetConfiguration? {
         get { self[CCTargetKey.self] }
         set { self[CCTargetKey.self] = newValue }
     }
 }
 private struct CCTargetRows: _VariadicView_MultiViewRoot {
-    let listener: CCTargetListener
+    let configuration: CCTargetConfiguration
     func body(children: _VariadicView.Children) -> some View {
-        let ids = children.compactMap { listener.identify?($0) }
-        listener.arranged(ids)
+        let listener = configuration.listener
+        let ids = children.compactMap { configuration.identify($0) }
+        listener.arranged(ids, deliver: configuration.deliver)
         return ForEach(children) { child in
-            if let id = listener.identify?(child) {
-                child.ccWatchVisibility(listener.threshold) { [weak listener] flag in
+            if let id = configuration.identify(child) {
+                child.ccWatchVisibility(configuration.threshold) { [weak listener] flag in
                     listener?.visibility(id, flag)
                 }
             } else { child }
@@ -667,7 +682,7 @@ struct CCScrollTargets<Base: View>: View {
     @Environment(\.ccTargetListener) private var listener
     var body: some View {
         if enabled, let listener {
-            _VariadicView.Tree(CCTargetRows(listener: listener)) { base }
+            _VariadicView.Tree(CCTargetRows(configuration: listener)) { base }
         } else { base }
     }
 }
@@ -676,10 +691,10 @@ private struct CCTargetVisibility<ID: Hashable>: ViewModifier {
     let action: ([ID]) -> Void
     @State private var listener = CCTargetListener()
     func body(content: Content) -> some View {
-        let target = listener, report = action
-        target.threshold = threshold
-        target.identify = { child in child.id(as: ID.self).map { AnyHashable($0) } }
-        target.deliver = { keys in report(keys.compactMap { $0.base as? ID }) }
+        let report = action
+        let target = CCTargetConfiguration(listener: listener, threshold: threshold,
+            identify: { child in child.id(as: ID.self).map { AnyHashable($0) } },
+            deliver: { keys in report(keys.compactMap { $0.base as? ID }) })
         return content.environment(\.ccTargetListener, target)
     }
 }

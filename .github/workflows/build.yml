@@ -36,6 +36,7 @@ jobs:
             exit 1
           fi
           tail -20 build/compile.txt
+          python3 tools/async_sdk_probe.py 2>&1 | tee -a build/compile.txt || echo "SDK probe inconclusive or failed"
           python3 -m unittest gpt.test_backfill gpt.test_plist gpt.test_sim_report gpt.test_evidence
           python3 gpt/check_exports.py build/"$PLATFORM"
       - uses: actions/upload-artifact@v4

@@ -56,7 +56,7 @@ Application run `018_legacy` finished the inventory, including 66,463 classes, 1
 
 Run `020_fixture` checked the same table in a standalone simulator scene. It reported 24 unresolved pairs because the standalone host did not load MetricKit. All five additional methods resolved in the real application. The host now links MetricKit explicitly. The first fixture detected failures of custom trait independence and style change delivery. The fixes separate one-element trait merges from their inputs and observe explicit style overrides on registered environments.
 
-In `024_components` the standalone host matched all 277 mandatory outcomes of the application inventory by count. Its Objective-C fixture passed all 29 assertions, including the custom trait, original collection independence and callback checks. The style went from light to dark, with one callback and no horizontal-size-class callback. The independent composer fixture passed 22 assertions. The combined workflow still failed a separate scroll test.
+In `024_components` the standalone host matched all 277 mandatory application rows exactly. Its Objective-C fixture passed all 29 assertions, including the custom trait, original collection independence and callback checks. The style went from light to dark, with one callback and no horizontal-size-class callback. The independent composer fixture passed 22 assertions. The combined workflow still failed a separate scroll test. Application run `026_glyph` subsequently passed the custom trait and original collection checks as well.
 
 ### Unmatched selector references
 
@@ -77,7 +77,21 @@ Of 16 directly referenced names in the SDK, 12 have iOS 18.4 declarations. They 
 * `exceptionName` belongs to a newer MetricKit exception object. The iOS 16 diagnostic shim returns nil for exceptionReason.
 * `willBegin` and `zoomedViewController` are provided by newer zoom transition context types. The presentation shim uses ordinary transitions without invoking those providers.
 
-The remaining non-SDK names include framework callbacks, application protocols and features beyond this SDK. Check newer scroll edge treatments, navigation pop gestures, tab-bar minimization, glass controls, corner configuration and web-view content insets during device testing. Some associated classes are weak imports. The setter or getter on an older receiver still needs a caller check. Avoid installing guessed methods on existing classes, especially where the return value could be a struct.
+The loaded framework set matters. In `023_route` the earlier scan saw 61,691 classes and 913 unmatched pairs, or 755 unique selectors. All 277 mandatory outcomes were identical to `018_legacy`. The 131 additional names were SDK protocol declarations, including 127 Metal methods, two UIApplicationDelegate methods and two UITabBarControllerDelegate methods. All 17 with direct code loads were Metal methods.
+
+### Registered protocol evidence
+
+Run `026_glyph` reproduced the 624 names in `018_legacy` exactly. A separate background scan of 13,337 registered Objective-C protocols took 0.437 seconds and matched 274 names. The following table uses the actual required/optional method lists from that process.
+
+| Runtime declaration | Direct code reference | No direct reference found |
+| --- | ---: | ---: |
+| Optional | 46 | 165 |
+| Required | 24 | 39 |
+| No declaration in the registered Objective-C protocols | 226 | 124 |
+
+All 70 directly referenced names that matched a runtime protocol had a declaration in the app bundle. Of these, 48 had a declaration on a protocol with a delegate-like name. A declaration does not identify the receiver, and a required declaration by itself does not verify a conformer's implementation. Of the 226 remaining directly referenced names, 16 were matched to the SDK as described above. That leaves **210 direct names without either kind of declaration**. By image, 60 are unique to CGF, 117 unique to XPLAT, 19 unique to the media framework and 14 shared by CGF and XPLAT.
+
+These names include callbacks and features beyond the scanned SDK. Check newer scroll edge treatments, navigation pop gestures, tab-bar minimization, glass controls, corner configuration and web-view content insets during device testing. Some associated classes are weak imports. The setter or getter on an older receiver still needs a caller check. Avoid installing guessed methods on existing classes, especially where the return value could be a struct.
 
 ## Reproduction
 
@@ -91,7 +105,7 @@ The remaining non-SDK names include framework callbacks, application protocols a
 3. Run `sim.yml` with `CC_SELFTEST=objc CC_OBJC_INV=1 CC_OBJC_INV_AT=32` and enough time after second 32. `selftest_objc.txt` checks class bindings, actual getters and interactions, tab selection, callbacks and the frame clock. `objc_gap.txt` records system, dynamic or shim ownership per pair. Each mandatory pair without a class or method is unresolved. The file reports unavailable inventory inputs as errors. `objc_unimpl.txt` additionally lists unmatched selector references after excluding app-defined methods. These can include optional protocol methods, methods on newer types, dynamically resolved messages and missing frameworks.
 4. Run `python3 tools/objc_gap.py verify data/objc_candidates.tsv sim-result`. This checks every table row, the strong class list, mandatory method results and replacement method encodings where a reference exists. It exits nonzero on a missing mandatory method, even if a documented exception applies. The standalone fixture checks unreviewed gaps and ABI errors separately. A signature match cannot prove ownership conventions, block argument signatures or functional behavior.
 5. Compare the launch screenshots, process status, exceptions and safety log. Workflow completion alone cannot establish that the app stayed alive.
-6. Add `CC_OBJC_PROTOCOLS=1` to an application inventory run to classify the unmatched set against registered Objective-C protocol declarations on a utility queue. `objc_protocols.tsv` contains selector hashes and declaration flags. It does not realize application classes. Run `python3 tools/objc_gap.py unmatched data/objc_app_objc.tsv sim-result rt/api_app.tsv.gz` to correlate the protocol evidence and the SDK. A standalone host has no application references to classify.
+6. Add `CC_OBJC_PROTOCOLS=1` to an application inventory run to classify the unmatched set against registered Objective-C protocol declarations on a utility queue. `objc_protocols.tsv` contains selector hashes and declaration flags. It does not realize application classes. Run `python3 tools/objc_gap.py unmatched data/objc_app_objc.tsv sim-result rt/api_app.tsv.gz` to correlate the protocol evidence and the SDK. A standalone host has no application references to classify. The bulk metadata scan also uses a utility queue. Dynamic method resolution and UI probes run on the main thread. Check `objc_inv_progress.txt` for separate timings and the final `done` marker.
 7. The optional read-only `tools/objc_ui.py` scan takes the original CGF and XPLAT paths before simulator processing. It reports a fixed list of public UI names. A `skip-N` result means that the nearby availability test appears to branch over that reference on older OS versions. `near-N` indicates only a nearby availability lookup. Neither proves that the check dominates all paths. Unknown results include caller guards, helper functions and inlined or indirect checks.
 
 ## Selectors that need special handling

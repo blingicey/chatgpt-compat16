@@ -10,6 +10,7 @@ private final class CCReadProbe {
     let model = CCTModel()
     private let lock = NSLock()
     private var last = -1, count = 0, rule = "unseen"
+    @MainActor weak var rendered: UILabel?
     private static let current = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_rule")
         .map { unsafeBitCast($0, to: (@convention(c) () -> UnsafeRawPointer?).self) }
 
@@ -30,6 +31,7 @@ private final class CCReadProbe {
         return x
     }
     func text() -> Text { Text(verbatim: "\(name) \(read())") }
+    @MainActor func presented() -> CCReadPresented { CCReadPresented(probe: self, value: read()) }
     func snapshot() -> (Int, Int, String) {
         lock.lock(); defer { lock.unlock() }
         return (last, count, rule)
@@ -37,6 +39,30 @@ private final class CCReadProbe {
     @MainActor func check(_ log: CCRoundLog, _ id: String, _ expected: Int) {
         let (value, runs, owner) = snapshot()
         log.check(value == expected, "\(id).\(name)", "\(expected)", "x=\(value) runs=\(runs) rule=\(owner)")
+    }
+    @MainActor func checkPresented(_ log: CCRoundLog, _ id: String, _ expected: Int) {
+        check(log, id, expected)
+        let text = rendered?.text ?? "unseen"
+        var visible = false
+        if let label = rendered, let window = label.window {
+            visible = !window.isHidden && !label.isHidden && label.alpha > 0 &&
+                label.convert(label.bounds, to: window).intersects(window.bounds)
+        }
+        log.check(visible && text == String(expected), "\(id).\(name).label",
+                  "mounted \(expected)", "mounted=\(visible) text=\(text)")
+    }
+}
+
+// The builder reads the model. A separate UILabel displays only the value
+// passed in, so a discarded evaluation cannot masquerade as a UI refresh.
+@available(iOS 17.0, *)
+private struct CCReadPresented: UIViewRepresentable {
+    let probe: CCReadProbe
+    let value: Int
+    func makeUIView(context: Context) -> UILabel { UILabel() }
+    func updateUIView(_ label: UILabel, context: Context) {
+        label.text = String(value)
+        probe.rendered = label
     }
 }
 
@@ -115,7 +141,7 @@ private struct CCReadRoot: View {
 // issue two writes and check both results before the first graph drain.
 // CCRoundLog's independent 7.7 s deadline still applies to every window.
 @MainActor
-private func ccReadSteps(_ steps: [(Double, () -> Void)], index: Int = 0) {
+func ccReadSteps(_ steps: [(Double, () -> Void)], index: Int = 0) {
     guard index < steps.count else { return }
     let (delay, step) = steps[index]
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -174,7 +200,7 @@ private struct CCReadNavigation: View {
         NavigationStack {
             Text("Navigation probe")
                 .background(CCObsPumpView())
-                .navigationDestination(isPresented: $suite.navigate) { suite.nav.text() }
+                .navigationDestination(isPresented: $suite.navigate) { suite.nav.presented() }
         }
     }
 }
@@ -187,15 +213,15 @@ public func cc_selftest_obsnav() {
     ccReadSteps([
         (0.5, { suite.navigate = true }),
         (1.5, {
-            suite.nav.check(log, "initial", 0)
+            suite.nav.checkPresented(log, "initial", 0)
             suite.nav.model.x = 4
         }),
         (0.7, {
-            suite.nav.check(log, "update", 4)
+            suite.nav.checkPresented(log, "update", 4)
             suite.nav.model.x = 5
         }),
         (0.7, {
-            suite.nav.check(log, "repeat", 5)
+            suite.nav.checkPresented(log, "repeat", 5)
             log.done()
         })
     ])
@@ -209,7 +235,7 @@ private struct CCReadSheet: View {
     var body: some View {
         Text("Sheet probe")
             .background(CCObsPumpView())
-            .sheet(isPresented: $suite.present) { suite.sheet.text() }
+            .sheet(isPresented: $suite.present) { suite.sheet.presented() }
     }
 }
 
@@ -223,15 +249,15 @@ public func cc_selftest_obssheet() {
         (2.4, {
             let presented = window.rootViewController?.presentedViewController != nil
             log.check(presented, "presentation", "sheet on screen", "\(presented)")
-            suite.sheet.check(log, "initial", 0)
+            suite.sheet.checkPresented(log, "initial", 0)
             suite.sheet.model.x = 3
         }),
         (0.8, {
-            suite.sheet.check(log, "update", 3)
+            suite.sheet.checkPresented(log, "update", 3)
             suite.sheet.model.x = 4
         }),
         (0.8, {
-            suite.sheet.check(log, "repeat", 4)
+            suite.sheet.checkPresented(log, "repeat", 4)
             suite.present = false
         }),
         (0.6, { log.done() })

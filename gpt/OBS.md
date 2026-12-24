@@ -4,7 +4,7 @@
 
 ## 实现
 
-1. 默认启用 `dyn_mode=1`，`CC_OBS_DYN=0` 可回退到单纯失效。仅对反射确认的 DynamicBody、偏移为 0 且类型为 Attribute 的 `_container` 做间接引用重定向。找不到字段时回退到普通失效。每秒最多在刷新队列中清扫一次失效弱引用。间接属性创建于拥有视图的 subgraph 中，模拟器通过弱引用检查这两个属性是否在拥有者失效后一并消失。
+1. 默认启用 `dyn_mode=1`，`CC_OBS_DYN=0` 可回退到单纯失效。重定向限于反射确认的 SwiftUI 规则和 AttributeGraph 输入字段。DynamicBody 使用偏移 0 的 `_container`，TimelineView.UpdateFilter、CanvasDisplayList、PlatformViewChild 分别使用偏移 0、4、0 的 `_view`，同时检查输入泛型。未知布局回退到普通失效。每秒最多在刷新队列中清扫一次失效弱引用。间接属性创建于拥有视图的 subgraph 中，模拟器通过弱引用检查这两个属性是否在拥有者失效后一并消失。
 2. 写入线程仅在锁内摘取订阅。主队列请求 SwiftUI 的 onChange 回调，在回调内处理失效。无宿主或回调超时 150 ms 时由主队列接管。每批使用独立序号，旧超时不能抢走较新批次。订阅种类与完整弱属性分开存储，一批内多项依赖指向同一视图时仅切换一次间接引用。registrar 销毁时清除对应订阅，跨线程访问次数使用原子计数。
 3. 普通属性失效、自定义 DynamicBody 重定向分别计数。无可归属属性的图内读取按 registrar 和 key path 限流，3 秒内第 3 次触发时冷却 3 秒，期间保留订阅，后续写入可重新触发。一次性 task 和 onChange 操作没有视图属性时不应订阅。
 4. `CCLazyState<Value>` 保留可由应用内联构造的两个原始字段 `storage: Storage`、`location: AnyObject?`，不改枚举和访问器签名。候选实现将位置字段注册成 SwiftUI 的 `State<Void>`。只有在其大小及对齐与单个可选对象引用相同且能取到字段偏移时才注册。首次取值时将缓存关联到系统分配的状态位置，移除视图时随位置释放。写入仍走弱属性失效队列。手动 update 不向位置字段插入其他对象。编译开关 `-D CC_LEGACY_LAZY` 保留原栈地址版本，仅供回归定位。
@@ -13,7 +13,7 @@
 ## 复验方法和判断标准
 
 - `CC_OBSTEST=01` 依次运行两组，`0` 是负对照，`1` 需要所有动态读者拿到最新值。检查 `obstest.txt` 中 `background` 的 x6、`offscreen` 的 x7、`body` 的 x8，以及 `state` 保持 s2、`leaf` 保持 v2 和 s7。offscreen 通过让 pump 报告不可用来模拟无宿主路径，不会隐藏或改动前台应用窗口。检查 pump 和 direct 均大于零、至少 4 个销毁记录、无存活的孤立间接属性，逐步检查不得有过期值。
-- `CC_SELFTEST=obs,lazy,obssheet` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点首次读取所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。导航目标在展示后单独写入。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。查看 `selftest_obssheet.txt` 是否实际展示了 sheet 及读值变化。
+- `CC_SELFTEST=lazy,obs,obsnav,obssheet` 在不同的低层级测试窗口分别运行。查看 `selftest_obs.txt` 的每个读点首次读取所属规则、初始值和两轮写入后读值。task 和 onChange 仅在触发值改变时读取最新状态。查看 `selftest_obsnav.txt` 的导航目标两次写入。查看 `selftest_lazy.txt` 的布局、同类型字段、两个实例、父视图刷新、移除和重插入结果。查看 `selftest_obssheet.txt` 是否实际展示了 sheet 及读值变化。若同时设置 `CC_OBSTEST=1s`，加上 `CC_OBS_AFTER=39` 并设置 wait 95，避免与冷启动时 UIKit 的第一次转场重叠。
 - `CC_OBSTEST=1s` 在常规测试后运行 20 秒流式测试，建议 wait 60。后台串行队列按 30 Hz 产生 600 份文本。最后一帧必须与完整文本一致，存在实际动画插值、内容高度增长、无整窗重建、滚动位置贴底。记录 200 ms 采样到的最大偏差，允许布局和滚动修正之间一行的偏差，最终偏差须小于 3 pt。每次写入都渲染不属于要求，允许按帧合并。
 
 ## 证据
@@ -26,4 +26,6 @@
 - `018_legacy` 的 `obstest.txt` 中 600 次后台追加产生 2,400 字节，视图末次读取 2,400 字节，483 次不同读值、1,254 次动画插值，内容高度增加 1,059 pt，采样最大与最终贴底偏差均为 0，整窗重建与 ROOT 读取均为 0。基础测试的后台写入、无 pump、body 内写入均取得期望值，6 组间接属性无孤立记录。但第 3 至 7 步的中间值过期，与同一进程中 sheet 展示的时间重叠，连普通 State 写入也未及时显示。该次不能算整体通过。
 - `018_legacy` 的 `selftest_obs.txt` 显示 31 项通过、8 项失败。首次读取中 ForEach 对应 DynamicContainerInfo，LazyVStack 对应 RootGeometry，几何对应 GeometryReader.Child，修饰器对应 DynamicBody，按钮对应 StaticBody，List 对应 ListCoordinator。它们均在两轮变更后取得新值。task、onChange 无规则，只有改变触发条件才读到新值。导航目标对应 DynamicBody 并能刷新。TimelineView、CanvasDisplayList、PlatformViewChild 均未刷新，每项失败两次。sheet 初次内容未执行，两项失败。
 - `022_obsfixture` 在独立壳中验证了双字段位置方案的 14 个检查，包括实际 `State<Void>` 的大小为 8，位置偏移为 0，4 个值类型与旧版大小、步长、对齐和位置字段偏移一致。删除行后原对象释放，重插生成新对象，另一行状态保留。流测试 479 次不同读值，2,400 字节完整到达，最大及最终偏差与重建数均为 0。但最早启动的 obs 主要计时器在图更新前到期，包含首次 task 未运行，14 项通过、25 项失败。基础模式第 3 步过期。该次不能作为刷新整体通过的证据。
-- `025` 计划在独立壳运行 `CC_TEST_HOST=1 CC_SELFTEST=lazy,obs,obssheet CC_OBSTEST=1s CC_OBS_AFTER=29`，wait 85。首个窗口先加载基础组件以降低冷启动影响，单独安排 UIKit 首次展示 sheet 的测试时间。额外 Optional 与闭包状态、三种新输入的强制刷新及单独的基础模式均待验证。
+- `023_route` 用双字段位置方案在应用内启动，完成登录页往返。第 1,500 次检测时记录了 26 次间接引用切换、2 个已回收记录和 0 次 ROOT 读取。该次工作流另有 safety、runtime、glyph 检查失败。
+- `025_readers` 的独立壳 LazyState 20 项全部通过，包括 8 种值布局、未挂载状态、Optional 闭包持久性、移除释放和重插入。基础模式通过，9 次 pump、1 次直接处理、4 组间接属性销毁、0 个孤立对象、0 次 ROOT 读取，各阶段均无过期值。流式测试 2,400 字节、526 次读值变更、1,292 次动画插值、内容高度增加 1,059 pt，采样和最终偏差均为 0，整窗重建与 ROOT 读取均为 0。
+- 同次 `selftest_obs.txt` 17 项通过、20 项失败。日志显示两轮写入和断言均早于第一次 force body，三个新增字段类型及偏移已定位，仍需独立复测。导航目标能够刷新。sheet 实际显示，初读属于 `HostPreferencesTransform<SheetPreference.Key>`，但变更后未取到新值，2 项通过、1 项失败。后续将导航和 sheet 分到独立窗口，每次执行后才安排下一个步骤，保留 7.7 秒总超时，防止主线程阻塞后定时器连续到期。sheet 仅在模拟器中探测输入布局。

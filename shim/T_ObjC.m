@@ -135,7 +135,8 @@ void cc_selftest_objc(void) {
         UIView *probe = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)] autorelease];
         [window.rootViewController.view addSubview:probe];
         check(@"traits.change", cc_traits_smoke(probe) == 1);
-        window.hidden = YES;
+        // Let UIKit finish the initial appearance before hiding this test-only window.
+        dispatch_async(dispatch_get_main_queue(), ^{ window.hidden = YES; });
         NSHashTable *released = [NSHashTable weakObjectsHashTable];
         __block unsigned orphanTicks = 0;
         @autoreleasepool {

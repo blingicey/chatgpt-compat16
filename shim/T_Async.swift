@@ -86,6 +86,52 @@ public func cc_selftest_async() {
                       "result=\(v) one=\(events.seen("one")) two=\(events.seen("two"))")
         } catch { log.check(false, "drain", "success", "threw") }
 
+        // A failing body must cancel outstanding work and remain the error
+        // observed by its caller, even if a sibling then throws cancellation.
+        var bodyError = false
+        do {
+            try await withThrowingDiscardingTaskGroup(returning: Void.self, isolation: nil) {
+                (d: inout CCThrowingDiscardingTaskGroup<any Error>) in
+                ccSubmit(&d) {
+                    do { try await Task.sleep(nanoseconds: 900_000_000) }
+                    catch {
+                        if Task.isCancelled { events.mark("body-child") }
+                        throw error
+                    }
+                }
+                throw CCChildError.sample
+            }
+        } catch CCChildError.sample { bodyError = true }
+        catch {}
+        let bodyCancelled = events.seen("body-child")
+        log.check(bodyError && bodyCancelled, "body", "sample and cancelled child",
+                  "sample=\(bodyError) cancelled=\(bodyCancelled)")
+
+        let parent = Task.detached { () -> Bool in
+            do {
+                try await withThrowingDiscardingTaskGroup(returning: Void.self, isolation: nil) {
+                    (d: inout CCThrowingDiscardingTaskGroup<any Error>) in
+                    ccSubmit(&d) {
+                        events.mark("waiting")
+                        do { try await Task.sleep(nanoseconds: 950_000_000) }
+                        catch { if Task.isCancelled { events.mark("parent-child") } }
+                    }
+                    try await Task.sleep(nanoseconds: 950_000_000)
+                }
+            } catch is CancellationError { return Task.isCancelled }
+            catch {}
+            return false
+        }
+        for _ in 0..<40 {
+            if events.seen("waiting") { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let started = events.seen("waiting")
+        parent.cancel()
+        let stopped = await parent.value, childStopped = events.seen("parent-child")
+        log.check(started && stopped && childStopped, "parent", "parent and child cancelled",
+                  "started=\(started) parent=\(stopped) child=\(childStopped)")
+
         let stream = AsyncStream<Int> { c in c.yield(42); c.finish() }
         var it = stream.makeAsyncIterator()
         let n = await it.next(isolation: nil)

@@ -25,7 +25,7 @@
 | tabrows | initial、change、reorder、last | DONE tabrows pass=4 fail=0 |
 | backfill | insert、intersect、int128、overflow、relative、vImage、bigint | DONE backfill pass=7 fail=0 |
 | witness | generated、buttonBorder、exports | DONE witness pass=3 fail=0 |
-| async | rethrow、cancel-a、cancel-b、drain、stream、throwing、generic、streamCancel | DONE async pass=8 fail=0 |
+| async | rethrow、cancel-a、cancel-b、drain、body、parent、stream、throwing、generic、streamCancel | DONE async pass=10 fail=0 |
 | abi | storeSize、storeFields、map、forEach、group、border、context | DONE abi pass=7 fail=0 |
 | modifiers | traits、initial、change、unrelated、changeAgain | DONE modifiers pass=5 fail=0 |
 | toolbar | toolbar、action | DONE toolbar pass=2 fail=0 |
@@ -58,6 +58,16 @@ scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometr
 024 的 scroll 初次挂载后触发截止，0 项功能断言执行。12.685 秒后下一个自测开始，同时出现 UIHostingController 的显示生命周期尚未结束的警告。先后两例超时均发生在首次业务检查前，缺少精确时序，不能排除模拟器调度阻塞。为区分测试宿主与功能逻辑，改为先挂载空的低层级窗口，再在下一次更新填入列表。各挂载阶段记录相对耗时，14 项断言与 7.7 秒截止不变，正常计划耗时约 4.9 秒。
 
 028_build 为真机目标的库编译，未上机。与 000_build 和 009_inventory 对比，1119 项实现与导出名称配对一致。224 个第一轮符号和 10 个 ObjC 类全部导出，34+3 个描述符与 201 项弱导入保持为空。无陷阱桩或模拟器自测入口，异步上下文实需 144 字节，预留 512 字节。
+
+026_glyph 在实际应用内的测试窗口中运行 tabrows，4/4。用 iOS 16 的 UIViewRepresentable 同时遵循 CCTabContent，构造可经 ForEach._identifiedView 转换的行。页面 34 切换到 55，重排后保留页面 55，索引从 2 变到 0，最后选中第 2 项的 34，每次均检查实际标签、绑定值和 UITabBar。未运行使用第三方一致性描述符的 iOS 18 跨模块调用。二参数 builder 的 MainActor.assumeIsolated 要求调用者位于主执行器。CGF 的重定向清单未列该 builder，本轮三参数与动态分派路径均在主执行器内。
+
+## 线程与异步上下文复审
+
+030_all 之后新增 async 的 body 与 parent 两项，之前的快照应报告 8 项。前者在主体抛错时检查子任务是否被取消且原错误仍向上传递，后者等子任务已开始等待再取消父任务，检查两层均已退出。时延取整数毫秒，报告的 0 表示不足一毫秒。任务组消费者在组内只负责读取结果、传播首错和取消，提交仍在原主体任务。取消仅能请求其他任务退出，不会中断不协作的任务或让任意阻塞主体自动返回。
+
+上下文容量通过已链接镜像中两个 Tu 符号偏移 4 的 UInt32 独立读取，512 是调用方分配的异步上下文容量，不是全部子调用的栈与临时内存上限。tools/async_sdk_probe.py 针对 iOS 18 生成原生泛型 SDK 调用，以 iOS 16 编译独立实现，输出 LLVM IR、arm64 传参与代理容量。独立编译的优化可能不同于完整模块，应以最终镜像容量为准。脚本不链接、不运行任何新增库。
+
+Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免从渲染线程执行的 body 改写 UIKit 队列已持有的数据。目标准入规则和回调以不可变环境值在图中传递，可见集合与列表顺序合并在主队列。UIKit 自身的 KVO 与手势通知依赖调用方遵守主线程要求。
 
 ## 013_survey 关联类型失败
 

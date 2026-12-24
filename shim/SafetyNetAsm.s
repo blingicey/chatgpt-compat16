@@ -12,10 +12,10 @@
 _gptc_zero_imp:
     mov x0, #0
     mov x1, #0
-    movi v0.2d, #0
-    movi v1.2d, #0
-    movi v2.2d, #0
-    movi v3.2d, #0
+    movi v0.16b, #0
+    movi v1.16b, #0
+    movi v2.16b, #0
+    movi v3.16b, #0
     ret
 
 // uintptr_t gptc_strip_pac(uintptr_t address)

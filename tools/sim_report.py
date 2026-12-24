@@ -59,6 +59,8 @@ def verify(folder, env):
     if env.get("CC_GLYPH") == "1":
         if "system-render-equal=1 samples=24" not in read("glyph.txt") or not (folder/"glyphs.png").is_file():
             errors.append("missing glyph comparison or system rendering changed")
+        if "nonempty=48/48 logo-centered=2/2" not in read("glyph.txt"):
+            errors.append("empty custom symbol or cropped logo in UIKit contact sheet")
     return summary, errors
 
 
