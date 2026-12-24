@@ -2,6 +2,12 @@
 // tools/gen_stubs.py). Records the symbol name in: the crash report (abort reason + __crash_info),
 // the unified log, and <app container>/Documents/GPTCompat16_missing.log — then terminates.
 #include <stdint.h>
+#include <TargetConditionals.h>
+#include "SafetyNet.h"
+#if TARGET_OS_SIMULATOR
+typedef struct { const void *a, *b; } pair2;
+int (*gptc_missing_hook)(const char *, pair2 *);
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +26,15 @@ static struct cr_annotations gCRAnnotations = {5, 0, 0, 0, 0, 0, 0, 0};
 
 __attribute__((noreturn, used, visibility("hidden")))
 void gpt_missing(const char *sym) {
+#if TARGET_OS_SIMULATOR
+    if (gptc_missing_hook) {
+        // A missing API is terminal for this survey item. Never invent a result ABI.
+        pair2 unused = {0};
+        gptc_missing_hook(sym, &unused);
+    }
+#endif
     static char msg[1200];
+    gptc_log("missing API: %s", sym);
     snprintf(msg, sizeof msg, "GPTCompat16 missing API: %s", sym);
     gCRAnnotations.message = (uint64_t)(uintptr_t)msg;
     os_log_fault(OS_LOG_DEFAULT, "%{public}s", msg);

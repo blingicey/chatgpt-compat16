@@ -48,6 +48,362 @@ static char kScheme, kHost;
 - (CGFloat)videoRotationAngleForHorizonLevelCapture { return 90; }
 @end
 
+
+// Use local type names with explicit runtime names. This emits both _OBJC_CLASS_$_ and
+// _OBJC_METACLASS_$_ definitions without referencing SDK-only protocol descriptors.
+// This compatibility library targets iOS 16 exclusively.
+static NSHashTable *ccWeak(id value) {
+    NSHashTable *result = [NSHashTable weakObjectsHashTable];
+    if (value) [result addObject:value];
+    return result;
+}
+
+__attribute__((objc_runtime_name("AVCaptureEventInteraction")))
+@interface CC16CaptureInteraction : NSObject <UIInteraction> {
+    NSHashTable *_weakView;
+}
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+@end
+@implementation CC16CaptureInteraction
+// iOS 16 has no shutter-event delivery. Do not consume the volume buttons.
+- (id)initWithEventHandler:(id)handler { self = [super init]; if (self) _enabled = YES; return self; }
+- (id)initWithPrimaryEventHandler:(id)primary secondaryEventHandler:(id)secondary {
+    return [self initWithEventHandler:primary];
+}
+- (UIView *)view { return [_weakView anyObject]; }
+- (void)willMoveToView:(UIView *)view {}
+- (void)didMoveToView:(UIView *)view { [_weakView release]; _weakView = [ccWeak(view) retain]; }
+- (void)dealloc { [_weakView release]; [super dealloc]; }
+@end
+
+// No MXDiagnostic.signpostData is produced on iOS 16.
+__attribute__((objc_runtime_name("MXSignpostRecord")))
+@interface CC16Signpost : NSObject <NSSecureCoding>
+@end
+@implementation CC16Signpost
++ (BOOL)supportsSecureCoding { return YES; }
+- (id)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {}
+- (NSString *)signpostName { return @""; }
+- (NSString *)signpostCategory { return @""; }
+- (NSString *)subsystem { return @""; }
+- (NSDate *)timeStampBegin { return [NSDate distantPast]; }
+- (NSDate *)timeStampEnd { return [NSDate distantPast]; }
+@end
+
+__attribute__((objc_runtime_name("UIStandardTextCursorView")))
+@interface CC16Cursor : UIView
+@property(nonatomic, getter=isBlinking) BOOL blinking;
+@end
+@implementation CC16Cursor
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.backgroundColor = self.tintColor;
+        self.isAccessibilityElement = NO;
+    }
+    return self;
+}
+- (void)tintColorDidChange { [super tintColorDidChange]; self.backgroundColor = self.tintColor; }
+- (void)resetBlinkAnimation {} // steady cursor
+@end
+
+__attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
+@interface CC16Selection : NSObject <UIInteraction> {
+    NSHashTable *_weakView, *_weakInput, *_weakDelegate;
+    UIView *_cursor;
+}
+@property(nonatomic, getter=isActivated) BOOL activated;
+@end
+@implementation CC16Selection
+- (id)initWithTextInput:(id)input delegate:(id)delegate {
+    self = [super init];
+    if (self) {
+        _weakInput = [ccWeak(input) retain]; _weakDelegate = [ccWeak(delegate) retain];
+        _cursor = [[CC16Cursor alloc] initWithFrame:CGRectZero];
+    }
+    return self;
+}
+- (id)initWithTextInput:(id)input { return [self initWithTextInput:input delegate:nil]; }
+- (id)textInput { return [_weakInput anyObject]; }
+- (id)delegate { return [_weakDelegate anyObject]; }
+- (UIView *)view { return [_weakView anyObject]; }
+- (void)willMoveToView:(UIView *)view { [_cursor removeFromSuperview]; }
+- (void)didMoveToView:(UIView *)view {
+    [_weakView release]; _weakView = [ccWeak(view) retain];
+    [self setNeedsSelectionUpdate];
+}
+- (UIView *)cursorView { return _cursor; }
+- (void)setCursorView:(UIView *)cursor {
+    if (cursor == _cursor) return;
+    [_cursor removeFromSuperview]; [_cursor release]; _cursor = [cursor retain];
+    [self setNeedsSelectionUpdate];
+}
+- (void)setActivated:(BOOL)active {
+    _activated = active;
+    [self setNeedsSelectionUpdate];
+}
+- (void)setNeedsSelectionUpdate {
+    // UITextView and UITextField already supply an insertion point.
+    UIView *view = self.view; id<UITextInput> input = self.textInput;
+    if (!_activated || !view || !input || ![input isKindOfClass:[UIView class]] ||
+        [input isKindOfClass:[UITextView class]] || [input isKindOfClass:[UITextField class]]) {
+        [_cursor removeFromSuperview]; return;
+    }
+    UITextRange *selection = input.selectedTextRange;
+    _cursor.hidden = !selection || !selection.isEmpty;
+    if (_cursor && !_cursor.hidden) {
+        CGRect r = [input caretRectForPosition:selection.start];
+        if (!isfinite(r.origin.x) || !isfinite(r.origin.y) ||
+            !isfinite(r.size.width) || !isfinite(r.size.height)) { _cursor.hidden = YES; return; }
+        _cursor.frame = [(UIView *)input convertRect:r toView:view];
+        if (_cursor.superview != view) [view addSubview:_cursor];
+    }
+}
+- (void)dealloc {
+    [_cursor removeFromSuperview]; [_cursor release];
+    [_weakInput release]; [_weakView release]; [_weakDelegate release]; [super dealloc];
+}
+@end
+
+__attribute__((objc_runtime_name("UITextItemMenuConfiguration")))
+@interface CC16MenuConfiguration : NSObject
+@property(nonatomic, retain) UIMenu *menu;
+@end
+@implementation CC16MenuConfiguration
++ (instancetype)configurationWithPreview:(id)preview menu:(UIMenu *)menu {
+    CC16MenuConfiguration *result = [[[self alloc] init] autorelease]; result.menu = menu; return result;
+}
+- (void)dealloc { [_menu release]; [super dealloc]; }
+@end
+
+// UIKit 16 presents the standard transition. No invented zoom context is sent to the provider.
+__attribute__((objc_runtime_name("UIZoomTransitionOptions")))
+@interface CC16ZoomOptions : NSObject <NSCopying>
+@property(nonatomic, retain) UIColor *dimmingColor;
+@property(nonatomic, copy) id interactiveDismissShouldBeginHandler;
+@property(nonatomic, copy) id alignmentRectProvider;
+@end
+@implementation CC16ZoomOptions
+- (id)copyWithZone:(NSZone *)zone {
+    CC16ZoomOptions *copy = [[CC16ZoomOptions allocWithZone:zone] init];
+    copy.dimmingColor = self.dimmingColor;
+    copy.interactiveDismissShouldBeginHandler = self.interactiveDismissShouldBeginHandler;
+    copy.alignmentRectProvider = self.alignmentRectProvider;
+    return copy;
+}
+- (void)dealloc {
+    [_dimmingColor release]; [_interactiveDismissShouldBeginHandler release]; [_alignmentRectProvider release];
+    [super dealloc];
+}
+@end
+
+__attribute__((objc_runtime_name("UIViewControllerTransition")))
+@interface CC16Transition : NSObject <NSCopying>
+@end
+@implementation CC16Transition
++ (instancetype)zoomWithOptions:(id)options sourceViewProvider:(id)provider { return [[[self alloc] init] autorelease]; }
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+@end
+
+__attribute__((objc_runtime_name("UITab")))
+@interface CC16Tab : NSObject {
+    UIViewController *(^_provider)(id);
+    UIViewController *_controller;
+    BOOL _loading;
+}
+@property(nonatomic, copy) NSString *identifier, *title, *badgeValue;
+@property(nonatomic, retain) UIImage *image;
+@property(nonatomic, getter=isHidden) BOOL hidden;
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+@property(nonatomic) BOOL allowsHiding;
+@property(nonatomic) NSInteger preferredPlacement;
+@property(nonatomic, readonly) UIViewController *viewController;
+@end
+@implementation CC16Tab
+- (id)initWithTitle:(NSString *)title image:(UIImage *)image identifier:(NSString *)identifier
+    viewControllerProvider:(UIViewController *(^)(id))provider {
+    self = [super init];
+    if (self) {
+        _title = [title copy]; _image = [image retain]; _identifier = [identifier copy];
+        _provider = [provider copy]; _enabled = YES;
+    }
+    return self;
+}
+- (UIViewController *)viewController {
+    if (!_controller && !_loading && _provider) {
+        _loading = YES;
+        @try { _controller = [_provider(self) retain]; }
+        @finally { _loading = NO; }
+        if (_controller) {
+            UITabBarItem *item = _controller.tabBarItem;
+            item.title = _title; item.image = _image; item.badgeValue = _badgeValue; item.enabled = _enabled;
+        }
+    }
+    return _controller;
+}
+- (void)setBadgeValue:(NSString *)v {
+    if (v != _badgeValue) { [_badgeValue release]; _badgeValue = [v copy]; }
+    _controller.tabBarItem.badgeValue = v;
+}
+- (void)setEnabled:(BOOL)enabled { _enabled = enabled; _controller.tabBarItem.enabled = enabled; }
+- (void)setTitle:(NSString *)v {
+    if (v != _title) { [_title release]; _title = [v copy]; }
+    _controller.tabBarItem.title = v;
+}
+- (void)setImage:(UIImage *)v {
+    if (v != _image) { [_image release]; _image = [v retain]; }
+    _controller.tabBarItem.image = v;
+}
+- (void)dealloc {
+    [_title release]; [_badgeValue release]; [_image release]; [_identifier release];
+    [_provider release]; [_controller release]; [super dealloc];
+}
+@end
+
+static char ccTabsKey;
+static NSArray *ccTabs(UITabBarController *host) { return objc_getAssociatedObject(host, &ccTabsKey) ?: @[]; }
+static void ccSetTabs(UITabBarController *host, NSArray *tabs, BOOL animated) {
+    UIViewController *old = host.selectedViewController;
+    NSMutableArray *controllers = [NSMutableArray array];
+    for (CC16Tab *tab in tabs) {
+        if (![tab isKindOfClass:[CC16Tab class]] || tab.hidden) continue;
+        UIViewController *vc = tab.viewController;
+        if (vc && [controllers indexOfObjectIdenticalTo:vc] == NSNotFound) [controllers addObject:vc];
+    }
+    objc_setAssociatedObject(host, &ccTabsKey, tabs, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    [host setViewControllers:controllers animated:animated];
+    if (old && [controllers indexOfObjectIdenticalTo:old] != NSNotFound) host.selectedViewController = old;
+}
+
+
+__attribute__((objc_runtime_name("UIUpdateActionPhase")))
+@interface CC16Phase : NSObject <NSCopying>
+@property(nonatomic) NSInteger order;
+@end
+@implementation CC16Phase
++ (instancetype)ccPhase:(NSInteger)index {
+    static CC16Phase *phases[4];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (NSInteger i=0; i<4; i++) { phases[i] = [[CC16Phase alloc] init]; phases[i].order = i; }
+    });
+    return phases[index];
+}
++ (instancetype)afterUpdateScheduled { return [self ccPhase:0]; }
++ (instancetype)beforeCATransactionCommit { return [self ccPhase:1]; }
++ (instancetype)afterCATransactionCommit { return [self ccPhase:2]; }
++ (instancetype)afterUpdateComplete { return [self ccPhase:3]; }
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+@end
+
+__attribute__((objc_runtime_name("UIUpdateInfo")))
+@interface CC16UpdateInfo : NSObject
+@property(nonatomic) CFTimeInterval modelTime, estimatedPresentationTime, completionDeadlineTime;
+@end
+@implementation CC16UpdateInfo
+@end
+
+@interface CC16FrameProxy : NSObject
+@property(nonatomic, retain) NSHashTable *target;
+- (void)tick:(CADisplayLink *)sender;
+@end
+typedef void (^CC16FrameAction)(id, CC16UpdateInfo *);
+__attribute__((objc_runtime_name("UIUpdateLink")))
+@interface CC16UpdateLink : NSObject {
+    NSMutableArray *_groups[4];
+    NSHashTable *_anchor;
+    CADisplayLink *_displayLink;
+    CC16UpdateInfo *_current;
+}
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+@property(nonatomic) BOOL requiresContinuousUpdates, wantsLowLatencyEventDispatch, wantsImmediatePresentation;
+@property(nonatomic) CAFrameRateRange preferredFrameRateRange;
+- (void)addActionWithHandler:(CC16FrameAction)handler;
+- (void)tick:(CADisplayLink *)sender;
+@end
+
+@implementation CC16FrameProxy
+- (void)tick:(CADisplayLink *)sender {
+    CC16UpdateLink *target = [_target anyObject];
+    if (target) [target tick:sender]; else [sender invalidate];
+}
+- (void)dealloc { [_target release]; [super dealloc]; }
+@end
+
+@implementation CC16UpdateLink
++ (instancetype)ccLink:(id)anchor handler:(CC16FrameAction)handler {
+    CC16UpdateLink *link = [[[self alloc] init] autorelease];
+    link->_anchor = [ccWeak(anchor) retain];
+    if (handler) [link addActionWithHandler:handler];
+    return link;
+}
++ (instancetype)updateLinkForView:(UIView *)view { return [self ccLink:view handler:nil]; }
++ (instancetype)updateLinkForWindowScene:(UIWindowScene *)scene { return [self ccLink:scene handler:nil]; }
++ (instancetype)updateLinkForView:(UIView *)view actionHandler:(CC16FrameAction)handler {
+    return [self ccLink:view handler:handler];
+}
++ (instancetype)updateLinkForWindowScene:(UIWindowScene *)scene actionHandler:(CC16FrameAction)handler {
+    return [self ccLink:scene handler:handler];
+}
+- (void)ccConfigureDisplayLink {
+    BOOL any = NO;
+    for (int i=0; i<4; i++) if (_groups[i].count) any = YES;
+    if (!_enabled || !any || !_anchor.anyObject) {
+        [_displayLink invalidate]; [_displayLink release]; _displayLink = nil;
+    } else if (!_displayLink) {
+        CC16FrameProxy *proxy = [[[CC16FrameProxy alloc] init] autorelease];
+        proxy.target = ccWeak(self);
+        _displayLink = [[CADisplayLink displayLinkWithTarget:proxy selector:@selector(tick:)] retain];
+        _displayLink.preferredFrameRateRange = _preferredFrameRateRange;
+        [_displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    }
+}
+- (void)setEnabled:(BOOL)enabled { _enabled = enabled; [self ccConfigureDisplayLink]; }
+- (void)setPreferredFrameRateRange:(CAFrameRateRange)range {
+    _preferredFrameRateRange = range;
+    _displayLink.preferredFrameRateRange = range;
+}
+- (void)addActionToPhase:(CC16Phase *)phase handler:(CC16FrameAction)handler {
+    if (!handler) return;
+    NSInteger i = phase ? phase.order : 1;
+    if (i < 0 || i >= 4) return;
+    if (!_groups[i]) _groups[i] = [[NSMutableArray alloc] init];
+    [_groups[i] addObject:[[handler copy] autorelease]];
+    [self ccConfigureDisplayLink];
+}
+- (void)addActionWithHandler:(CC16FrameAction)handler { [self addActionToPhase:nil handler:handler]; }
+- (CC16UpdateInfo *)currentUpdateInfo { return _current; }
+- (void)tick:(CADisplayLink *)sender {
+    if (!_enabled || _current || sender != _displayLink) return;
+    id anchor = _anchor.anyObject;
+    if (!anchor) { self.enabled = NO; return; }
+    if ([anchor isKindOfClass:[UIView class]] && ![(UIView *)anchor window]) return;
+    if ([anchor isKindOfClass:[UIWindowScene class]] && [(UIWindowScene *)anchor activationState] == UISceneActivationStateBackground) return;
+    CC16UpdateInfo *info = [[[CC16UpdateInfo alloc] init] autorelease];
+    info.modelTime = sender.timestamp; info.estimatedPresentationTime = sender.targetTimestamp;
+    info.completionDeadlineTime = sender.targetTimestamp;
+    // All phases occur in order at display-link time. There is no public iOS 16 equivalent of
+    // the post-commit hooks. Snapshot every group so handlers added from a callback start next frame.
+    NSArray *groups[4];
+    for (int i=0; i<4; i++) groups[i] = [[_groups[i] copy] autorelease];
+    _current = info;
+    @try {
+        for (int i=0; i<4; i++) for (CC16FrameAction handler in groups[i]) {
+            if (!_enabled || sender != _displayLink) return;
+            handler(self, info);
+        }
+    } @finally { _current = nil; }
+}
+- (void)dealloc {
+    [_displayLink invalidate]; [_displayLink release]; [_anchor release];
+    for (int i=0; i<4; i++) [_groups[i] release];
+    [super dealloc];
+}
+@end
+
+
 // ---- generic implementations
 
 static id r_nil(id s, SEL c) { return nil; }
@@ -93,7 +449,6 @@ static const Entry kSimple[] = {
     SB("UIKeyboardLayoutGuide", "setUsesBottomSafeArea:"),
     GN("UIPageControl", "progress"), SO("UIPageControl", "setProgress:"),
     SO("UIViewController", "setPreferredTransition:"), V0("UIViewController", "updateTraitsIfNeeded"), V0("UIView", "updateTraitsIfNeeded"),
-    {"UITabBarController", "tabs", (IMP)r_arr, "@@:"}, GN("UITabBarController", "selectedTab"),
     G0("UITabBarController", "mode"), SI("UITabBarController", "setMode:"),
     GN("UIImageConfiguration", "locale"),
     GN("UIAccessibilityCustomAction", "category"), SO("UIAccessibilityCustomAction", "setCategory:"),
@@ -193,7 +548,26 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     });
     add("UIScrollView", "stopScrollingAndZooming", NO, "v@:", ^(UIScrollView *me) { [me setContentOffset:me.contentOffset animated:NO]; });
     add("UIControl", "performPrimaryAction", NO, "v@:", ^(UIControl *me) { [me sendActionsForControlEvents:UIControlEventPrimaryActionTriggered]; });
-    add("UITabBarController", "initWithTabs:", NO, "@@:@", ^id(UITabBarController *me, NSArray *tabs) { return [me init]; });
+    add("UITabBarController", "initWithTabs:", NO, "@@:@", ^id(UITabBarController *me, NSArray *tabs) {
+        me = [me init]; if (me) ccSetTabs(me, tabs, NO); return me;
+    });
+    add("UITabBarController", "tabs", NO, "@@:", ^id(UITabBarController *me) { return ccTabs(me); });
+    add("UITabBarController", "setTabs:", NO, "v@:@", ^(UITabBarController *me, NSArray *tabs) { ccSetTabs(me, tabs, NO); });
+    add("UITabBarController", "setTabs:animated:", NO, "v@:@B", ^(UITabBarController *me, NSArray *tabs, BOOL animated) { ccSetTabs(me, tabs, animated); });
+    add("UITabBarController", "selectedTab", NO, "@@:", ^id(UITabBarController *me) {
+        UIViewController *selected = me.selectedViewController;
+        for (CC16Tab *tab in ccTabs(me)) if (selected && !tab.hidden && tab.viewController == selected) return tab;
+        return nil;
+    });
+    add("UITabBarController", "setSelectedTab:", NO, "v@:@", ^(UITabBarController *me, CC16Tab *tab) {
+        if (!tab || [ccTabs(me) indexOfObjectIdenticalTo:tab] == NSNotFound) return;
+        UIViewController *vc = tab.viewController;
+        if (vc && [me.viewControllers indexOfObjectIdenticalTo:vc] != NSNotFound) me.selectedViewController = vc;
+    });
+    add("UITabBarController", "tabForIdentifier:", NO, "@@:@", ^id(UITabBarController *me, NSString *identifier) {
+        for (CC16Tab *tab in ccTabs(me)) if ([tab.identifier isEqual:identifier]) return tab;
+        return nil;
+    });
     add("UITabBarController", "isTabBarHidden", NO, "B@:", ^BOOL(UITabBarController *me) { return me.tabBar.hidden; });
     add("UITabBarController", "setTabBarHidden:animated:", NO, "v@:BB", ^(UITabBarController *me, BOOL h, BOOL a) { me.tabBar.hidden = h; });
     add("PHLivePhotoView", "contentsRect", NO, "{CGRect={CGPoint=dd}{CGSize=dd}}@:", ^CGRect(id me) { return CGRectMake(0, 0, 1, 1); });

@@ -23,15 +23,15 @@ private func ccClip(_ s: String, _ n: Int) -> String {
 public func ccRouteDescribeError(_ box: UnsafeRawPointer) -> UnsafeMutablePointer<CChar>? {
     let obj = Unmanaged<AnyObject>.fromOpaque(box).takeUnretainedValue()
     let err = unsafeBitCast(obj, to: Error.self)
-    return strdup(ccClip("\(type(of: err)) [\(err._domain) \(err._code)] " + String(reflecting: err), 900))
+    return strdup(ccClip("\(type(of: err)) [\(err._domain) \(err._code)]", 240))
 }
 
 // typed throw (swift_willThrowTypedImpl): the value is stored inline, `type` is its metadata
 @_cdecl("cc_route_describe_typed")
 public func ccRouteDescribeTyped(_ value: UnsafeRawPointer, _ type: UnsafeRawPointer) -> UnsafeMutablePointer<CChar>? {
     let t = unsafeBitCast(type, to: Any.Type.self)
-    func open<T>(_: T.Type) -> String { String(reflecting: value.assumingMemoryBound(to: T.self).pointee) }
-    return strdup(ccClip("\(t) " + _openExistential(t, do: open), 900))
+    // Values can include server data. Log types only.
+    return strdup(ccClip("\(t)", 240))
 }
 
 // MARK: live objects of the app (heap scan by class name, then Mirror)

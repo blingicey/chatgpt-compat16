@@ -1,0 +1,121 @@
+#if targetEnvironment(simulator)
+import SwiftUI
+import UIKit
+
+private final class CCRows: ObservableObject {
+    @Published var count = 60
+    @Published var growth: CGFloat = 0
+    @Published var position = CCScrollPosition(idType: Int.self)
+    @Published var inset: CGFloat = 0
+    @Published var keyboard: CGFloat = 0
+    var reported: CGPoint?
+    var callbacks = 0
+    var tailVisible: Bool?
+}
+
+private struct CCChatList: View {
+    @ObservedObject var rows: CCRows
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<rows.count, id: \.self) { i in
+                    Text("Row \(i)").frame(height: 48).id(i)
+                }
+                Color.gray.frame(height: 72 + rows.growth)
+                    .onScrollVisibilityChange(threshold: 0.2) { rows.tailVisible = $0 }
+            }.scrollTargetLayout(isEnabled: true)
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollPosition($rows.position, anchor: .top)
+        .onScrollGeometryChange(for: CGPoint.self, of: { (g: CCScrollGeometry) in g.contentOffset }) { _, p in
+            rows.reported = p
+            rows.callbacks += 1
+        }
+        .contentMargins(.bottom, rows.inset, for: CCContentMarginPlacement.scrollContent)
+        .padding(.bottom, rows.keyboard)
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_scroll")
+public func cc_selftest_scroll() {
+    let log = CCRoundLog("scroll"), rows = CCRows()
+    guard let window = log.host(CCChatList(rows: rows)) else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+        guard let s = CCRoundLog.find(UIScrollView.self, in: window) else {
+            log.check(false, "scrollView", "UIScrollView", "none")
+            log.done()
+            return
+        }
+        var oldHeight: CGFloat = 0, oldViewport: CGFloat = 0
+        let initialInset = s.contentInset.bottom
+        var manual: CGFloat = 0
+        func bottom() -> CGFloat { s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height }
+        func atEnd(_ name: String, _ extra: Bool = true) {
+            log.check(bottom() > 500 && abs(s.contentOffset.y - bottom()) < 3 && extra, name,
+                      "y=\(bottom()) and expected size change",
+                      "y=\(s.contentOffset.y) end=\(bottom()) size=\(s.contentSize.height) bounds=\(s.bounds.height)")
+        }
+        func manualMove() {
+            manual = max(100, bottom() - 430)
+            s.setContentOffset(CGPoint(x: 0, y: manual), animated: false)
+        }
+        func checkID(_ id: String) {
+            let expected = CGFloat(15 * 48) - s.adjustedContentInset.top
+            log.check(abs(s.contentOffset.y - expected) < 4, id, "y=\(expected)", "y=\(s.contentOffset.y)")
+        }
+        let steps: [() -> Void] = [
+            {
+                atEnd("initial")
+                oldHeight = s.contentSize.height
+                rows.count += 3
+            }, {
+                atEnd("append", s.contentSize.height > oldHeight + 120)
+                oldHeight = s.contentSize.height
+                rows.growth += 140
+            }, {
+                atEnd("grow", s.contentSize.height > oldHeight + 110)
+                oldViewport = s.bounds.height
+                rows.keyboard = 130
+            }, {
+                atEnd("keyboard", s.bounds.height < oldViewport - 100)
+                rows.keyboard = 0
+            }, {
+                atEnd("restore", abs(s.bounds.height - oldViewport) < 2)
+                rows.inset = 36
+            }, {
+                atEnd("margin", abs(s.contentInset.bottom - initialInset - 36) < 2)
+                manualMove()
+            }, {
+                rows.count += 3
+            }, {
+                log.check(abs(s.contentOffset.y - manual) < 3, "manual", "y=\(manual)", "y=\(s.contentOffset.y)")
+                log.check(rows.tailVisible == false, "hidden", "false", "\(String(describing: rows.tailVisible))")
+                rows.position = CCScrollPosition(id: 15, anchor: .top)
+            }, {
+                checkID("id1")
+                manualMove()
+            }, {
+                rows.position = CCScrollPosition(id: 15, anchor: .top)
+            }, {
+                checkID("id2")
+                rows.position.scrollTo(edge: .bottom)
+            }, {
+                atEnd("edge1")
+                manualMove()
+            }, {
+                rows.position.scrollTo(edge: .bottom)
+            }, {
+                atEnd("edge2")
+                let last = rows.reported?.y ?? -9999
+                log.check(rows.callbacks >= 3 && abs(last - s.contentOffset.y) < 2, "geometry",
+                          "y=\(s.contentOffset.y)", "y=\(last) events=\(rows.callbacks)")
+                log.check(rows.tailVisible == true, "visible", "true", "\(String(describing: rows.tailVisible))")
+                log.done()
+            }
+        ]
+        for (n, step) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42 * Double(n)) { step() }
+        }
+    }
+}
+#endif

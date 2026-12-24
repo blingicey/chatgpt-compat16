@@ -226,6 +226,7 @@ final class CCScrollHook: NSObject {
         configure(self)
         if let s = scrollView {
             for f in onUpdate { f(s) }
+            changed(s)
         }
     }
     private var observations: [NSKeyValueObservation] = []
@@ -256,7 +257,10 @@ final class CCScrollHook: NSObject {
     }
     deinit { observations.forEach { $0.invalidate() }; link?.invalidate() }
 
-    func changed(_ s: UIScrollView) { for f in onGeometry { f(s) } }
+    func changed(_ s: UIScrollView) {
+        guard s === scrollView else { return }
+        for f in onGeometry { f(s) }
+    }
 
     private func setPhase(_ p: CCScrollPhase, velocity: CGVector? = nil) {
         guard p != phase, let s = scrollView else { return }
@@ -424,6 +428,7 @@ struct CCScrollPositionModifier: ViewModifier {
                     b.pending = nil
                     var p = binding.wrappedValue
                     if !p.userPositioned {
+                        b.applied = p.serial
                         p.userPositioned = true
                         p.target = .none
                         p.rawID = nil
@@ -438,10 +443,10 @@ struct CCScrollPositionModifier: ViewModifier {
                     let animate = hook.animated
                     b.pending = request.serial
                     DispatchQueue.main.async { [weak s, weak hook] in
-                        guard let s, let hook, hook.scrollView === s,
-                              b.pending == request.serial else { return }
+                        guard b.pending == request.serial else { return }
                         b.pending = nil
-                        guard binding.wrappedValue == request else { return }
+                        guard let s, let hook, hook.scrollView === s,
+                              !s.isTracking, !s.isDragging, binding.wrappedValue == request else { return }
                         b.applied = request.serial
                         s.layoutIfNeeded()
                         if case let .id(id, a) = request.target {
@@ -489,7 +494,8 @@ private final class CCAnchorState {
     var pinnedY = false
     var adjusting = false
     func update(_ s: UIScrollView, _ a: UnitPoint?, _ roles: Set<Int>) {
-        guard !adjusting, let a, s.bounds.width > 0, s.bounds.height > 0,
+        guard let a else { previous = nil; pinnedX = false; pinnedY = false; return }
+        guard !adjusting, s.bounds.width > 0, s.bounds.height > 0,
               s.contentSize != .zero else { return }
         let g = CCScrollGeometry(s), old = previous
         guard g != old else { return }
@@ -513,6 +519,76 @@ private final class CCAnchorState {
         previous = CCScrollGeometry(s)
         pinnedX = abs(s.contentOffset.x - target.x) <= 2
         pinnedY = abs(s.contentOffset.y - target.y) <= 2
+    }
+}
+
+// A row belongs to the enclosing scroll view, unlike a modifier around the scroll
+// view itself. Measure after layout, against the viewport in content coordinates.
+// Lazy rows that are evicted send their last falling edge on detach.
+private final class CCVisibilityView: UIView {
+    private weak var owner: UIScrollView?
+    private var watches: [NSKeyValueObservation] = []
+    private var queued = false
+    private var visible: Bool?
+    var threshold: CGFloat = 0.5
+    var action: ((Bool) -> Void)?
+
+    override func didMoveToWindow() { super.didMoveToWindow(); schedule() }
+    override func layoutSubviews() { super.layoutSubviews(); schedule() }
+    func schedule() {
+        guard !queued else { return }
+        queued = true
+        DispatchQueue.main.async { [weak self] in self?.measure() }
+    }
+    private func measure() {
+        queued = false
+        var parent = superview
+        while let view = parent, !(view is UIScrollView) { parent = view.superview }
+        let s = window == nil ? nil : parent as? UIScrollView
+        if owner !== s {
+            watches.removeAll()
+            owner = s
+            if let s {
+                watches = [
+                    s.observe(\.bounds) { [weak self] _, _ in self?.schedule() },
+                    s.observe(\.contentOffset) { [weak self] _, _ in self?.schedule() },
+                    s.observe(\.contentSize) { [weak self] _, _ in self?.schedule() }
+                ]
+            }
+        }
+        var next = false
+        if let s, bounds.width > 0, bounds.height > 0 {
+            let rect = convert(bounds, to: s), part = rect.intersection(s.bounds)
+            next = !part.isNull && part.width > 0 && part.height > 0 &&
+                part.width * part.height >= rect.width * rect.height * threshold
+        }
+        if next != visible { visible = next; action?(next) }
+    }
+    func stop() {
+        watches.removeAll()
+        if visible == true, let f = action { DispatchQueue.main.async { f(false) } }
+        action = nil
+        owner = nil
+    }
+}
+private struct CCVisibilityProbe: UIViewRepresentable {
+    let threshold: Double
+    let action: (Bool) -> Void
+    func makeUIView(context: Context) -> CCVisibilityView {
+        let v = CCVisibilityView()
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ view: CCVisibilityView, context: Context) {
+        view.threshold = CGFloat(min(1, max(0, threshold)))
+        view.action = action
+        view.schedule()
+    }
+    static func dismantleUIView(_ view: CCVisibilityView, coordinator: ()) { view.stop() }
+}
+extension View {
+    func ccWatchVisibility(_ threshold: Double, _ action: @escaping (Bool) -> Void) -> some View {
+        background(CCVisibilityProbe(threshold: threshold, action: action))
     }
 }
 struct CCDefaultAnchorModifier: ViewModifier {
@@ -710,13 +786,13 @@ struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
     let effect: @Sendable (CCEmptyVisualEffect, GeometryProxy) -> E
     @State private var proxy: GeometryProxy?
     func body(content: Content) -> some View {
-        let base = content.background(GeometryReader { p in
-            Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global)))
+        let base = AnyView(content)
+        let applied = proxy.flatMap { effect(CCEmptyVisualEffect(), $0) as? CCVisualEffectApplying }
+        // Read the layout frame outside the visual transform. Measuring an
+        // offset inside itself can feed the offset back into the next update.
+        return (applied?.ccApply(base) ?? base).background(GeometryReader { p in
+            Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global).integral))
         }).onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
-        if let p = proxy, let e = effect(CCEmptyVisualEffect(), p) as? CCVisualEffectApplying {
-            return e.ccApply(AnyView(base))
-        }
-        return AnyView(base)
     }
 }
 

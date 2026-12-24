@@ -284,6 +284,7 @@ public struct ObservationRegistrar: Sendable {
     }
 
     deinit {
+      _ccObsForget(UInt(bitPattern: context.id))
       context.cancelAll()
     }
   }
@@ -398,6 +399,7 @@ extension ObservationRegistrar: Hashable {
 // GPTCompat16 SwiftUI bridge (obs_support.c)
 @_silgen_name("_cc_obs_active") func _ccObsActive() -> Int32
 @_silgen_name("_cc_obs_has_any") func _ccObsHasAny() -> Int32
+@_silgen_name("_cc_obs_forget") func _ccObsForget(_ ctx: UInt)
 @_silgen_name("_cc_obs_access") func _ccObsAccess(_ ctx: UInt, _ kp: Int)
 @_silgen_name("_cc_obs_mutated") func _ccObsMutated(_ ctx: UInt, _ kp: Int)
 @_silgen_name("_cc_obs_root_pending") func _ccObsRootPending() -> Int32

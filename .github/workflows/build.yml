@@ -1,20 +1,52 @@
 name: build-compat
 on:
-  workflow_dispatch:   # device build only when needed (sim-run builds the simulator variant itself)
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'iphoneos or iphonesimulator'
+        default: 'iphoneos'
+      api_run:
+        description: 'Optional source run of the SDK/runtime inventory'
+        default: ''
 jobs:
   build:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - name: Generate inventory from an explicit scanner result
+        if: inputs.api_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.api_run }}
+        run: |
+          [[ "$SOURCE" =~ ^[0-9]+$ ]]
+          mkdir -p build/inventory
+          gh run download "$SOURCE" -n api -D "$RUNNER_TEMP/sdkapi"
+          python3 tools/objc_gap.py cand "$RUNNER_TEMP/sdkapi/rt/api_app.tsv.gz" "$RUNNER_TEMP/sdkapi/rt" data/objc_app_objc.tsv --inc build/inventory/ObjCInventoryData.inc --tsv build/inventory/objc_candidates.tsv
       - name: Build
-        run: bash tools/build.sh
+        env:
+          PLATFORM: ${{ inputs.platform || 'iphoneos' }}
+        run: |
+          [[ "$PLATFORM" == iphoneos || "$PLATFORM" == iphonesimulator ]]
+          mkdir -p build
+          if ! bash tools/build.sh >build/compile.txt 2>&1; then
+            grep -A 4 -E 'error:|Undefined symbols|undefined reference' build/compile.txt || true
+            tail -30 build/compile.txt
+            exit 1
+          fi
+          tail -20 build/compile.txt
+          python3 -m unittest gpt.test_backfill
+          python3 gpt/check_exports.py build/"$PLATFORM" --local-scope
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: gptcompat16
           path: |
-            build/iphoneos/*.dylib
-            build/iphoneos/missing_exports.txt
-            build/iphoneos/stubs.s
-            build/iphoneos/exported.txt
-            build/iphoneos/missing_data.txt
+            build/inventory/*
+            build/compile.txt
+            build/${{ inputs.platform || 'iphoneos' }}/*.dylib
+            build/${{ inputs.platform || 'iphoneos' }}/missing_exports.txt
+            build/${{ inputs.platform || 'iphoneos' }}/stubs.s
+            build/${{ inputs.platform || 'iphoneos' }}/exported.txt
+            build/${{ inputs.platform || 'iphoneos' }}/missing_data.txt

@@ -31,7 +31,14 @@ jobs:
       - name: iOS 16.4 runtime
         run: xcrun simctl list runtimes | grep -q iOS-16-4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 2>&1 | tail -2
       - name: Build (simulator)
-        run: PLATFORM=iphonesimulator bash tools/build.sh 2>&1 | tail -20
+        run: |
+          mkdir -p work/result
+          if ! PLATFORM=iphonesimulator bash tools/build.sh > work/result/compile.txt 2>&1; then
+            grep -A 4 -E 'error:|Undefined symbols|undefined reference' work/result/compile.txt || true
+            tail -30 work/result/compile.txt
+            exit 1
+          fi
+          tail -20 work/result/compile.txt
       - name: Run on iOS 16.4 simulator
         run: bash tools/sim_run.sh
       - uses: actions/upload-artifact@v4

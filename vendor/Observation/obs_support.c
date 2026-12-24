@@ -208,7 +208,7 @@ void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
 // can still refresh the UI without needing a prior re-read.
 #define LOOPN 64
 static struct { uintptr_t ctx; intptr_t kp; int n; double t0, until; } loopt[LOOPN];
-static unsigned long stat_root_suppressed;
+static _Atomic unsigned long stat_root_suppressed;
 static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
 static int root_rebuild_allowed(uintptr_t ctx, intptr_t kp) {
     int i = 0, oldest = 0;
@@ -226,7 +226,6 @@ static int root_rebuild_allowed(uintptr_t ctx, intptr_t kp) {
     if (t - loopt[i].t0 >= 3.0) { loopt[i].t0 = t; loopt[i].n = 0; }
     if (++loopt[i].n >= 3) {
         loopt[i].until = t + 3.0;
-        if (sim()) fprintf(stderr, "[GPTCompat16][kp] root loop -> cooldown kp=%lx\n", (unsigned long)kp);
         return 0;
     }
     return 1;
@@ -319,16 +318,41 @@ static void request_render(void) {
 // attribute of the same value and retarget the indirect (between the real container and a second indirect of
 // it) whenever an observed property changes: AttributeGraph then reports the container as changed and the
 // body runs, with the view's identity and state untouched.
-struct dynrec { struct dynrec *next; ag_weak owner; ag_attr orig, ind, alt; int flip; };
+struct dynrec {
+    struct dynrec *next;
+    ag_weak owner;
+    ag_attr orig, ind, alt;
+    int flip;
+    ag_weak ind_check, alt_check;   // weak lifetime probes, only populated during simulator tests
+};
 #define DNB 1024
 static struct dynrec *dynb[DNB];
 static unsigned long stat_dyn_new, stat_dyn_flip, stat_dyn_log;
+static unsigned long stat_dyn_live, stat_dyn_freed, stat_dyn_checked, stat_dyn_orphans;
+static void dyn_sweep(void) {
+    if (!stat_dyn_live) return;
+    for (size_t b = 0; b < DNB; b++) {
+        for (struct dynrec **pp = &dynb[b]; *pp;) {
+            struct dynrec *r = *pp;
+            if (!AG_NIL(ag_weak_get(r->owner))) { pp = &r->next; continue; }
+            if (r->ind_check && r->alt_check) {
+                stat_dyn_checked++;
+                if (!AG_NIL(ag_weak_get(r->ind_check)) || !AG_NIL(ag_weak_get(r->alt_check))) stat_dyn_orphans++;
+            }
+            *pp = r->next;
+            free(r);
+            stat_dyn_live--; stat_dyn_freed++;
+        }
+    }
+}
 static long (*dyn_off_fn)(const void *);      // GPTCompat16: cc_dynbody_container_offset(rule metadata), -1 = not a DynamicBody
 static struct dynrec *dyn_get(ag_weak w) {
     size_t b = (size_t)((w * 0x9E3779B97F4A7C15ull) >> 54) % DNB;
     for (struct dynrec *r = dynb[b]; r; r = r->next) if (r->owner == w) return r;
     struct dynrec *r = calloc(1, sizeof *r);
+    if (!r) return NULL;
     r->owner = w; r->next = dynb[b]; dynb[b] = r;
+    stat_dyn_live++;
     return r;
 }
 static void force_body(ag_attr a, ag_weak w) {
@@ -341,16 +365,24 @@ static void force_body(ag_attr a, ag_weak w) {
         if (off >= 0 && info.body) {
             ag_attr *slot = (ag_attr *)((char *)info.body + off);
             struct dynrec *r = dyn_get(w);
+            if (!r || AG_NIL(*slot)) { ag_invalidate(a); return; }
             int fresh = 0;
             if (!r->ind || *slot != r->ind) {
                 ag_attr c = *slot;
                 void *sub = ag_attr_subgraph(a), *prev = ag_sub_current();
+                if (!sub) { ag_invalidate(a); return; }
                 ag_sub_set_current(sub);
                 r->orig = c; r->ind = ag_create_indirect(c); r->alt = ag_create_indirect(c); r->flip = 0;
                 ag_sub_set_current(prev);
+                if (AG_NIL(r->ind) || AG_NIL(r->alt)) { r->ind = 0; ag_invalidate(a); return; }
+                if (sim() && getenv("CC_OBSTEST")) {
+                    r->ind_check = ag_make_weak(r->ind);
+                    r->alt_check = ag_make_weak(r->alt);
+                }
                 *slot = r->ind;
                 ag_invalidate(a);
                 ag_get_value(a, 0, ((const void *const *)info.type)[1]);   // update once: the rule now has r->ind as an input
+                if (ag_weak_get(w) != a) return;                          // may have been removed by the update
                 stat_dyn_new++; fresh = 1;
             }
             r->flip ^= 1;
@@ -377,7 +409,7 @@ static void invalidate_list(struct ent *list) {
             log_kp("root-mutated", e->ctx, e->kp);
             static void (*rebuild)(void);
             if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
-            if (rebuild && root_rebuild_allowed(e->kp)) rebuild();
+            if (rebuild) rebuild();
             free(e); continue;
         }
         ag_attr a = ag_weak_get(e->w);
@@ -394,43 +426,62 @@ static void invalidate_list(struct ent *list) {
 // drained directly on the main queue. Either way the work happens outside any AttributeGraph update, however
 // deep inside one the property was changed.
 static struct ent *pend_head;                 // under reg_lock
-static int drain_requested;                   // under reg_lock
+static uint64_t drain_id, next_id;           // under reg_lock; 0 = idle
 static unsigned long stat_drain_pump, stat_drain_direct;
 static int use_pump = 1;
-void _cc_obs_drain(void) {                    // main thread
+static void drain(uint64_t ticket) {         // main thread
     os_unfair_lock_lock(&reg_lock);
-    struct ent *list = pend_head; pend_head = NULL; drain_requested = 0;
+    if (ticket && drain_id != ticket) { os_unfair_lock_unlock(&reg_lock); return; }
+    struct ent *list = pend_head; pend_head = NULL; drain_id = 0;
     os_unfair_lock_unlock(&reg_lock);
-    if (list) invalidate_list(list);
+    if (list) {
+        if (ticket) stat_drain_direct++; else stat_drain_pump++;
+        static double next_sweep;
+        double t = now_s();
+        if (t >= next_sweep) { dyn_sweep(); next_sweep = t + 1; }
+        invalidate_list(list);
+    }
 }
-static void request_drain(void) {
+void _cc_obs_drain(void) { drain(0); }
+static void request_drain(uint64_t ticket) {
     dispatch_async(dispatch_get_main_queue(), ^{
         static int (*pump)(void); static int looked;
+        os_unfair_lock_lock(&reg_lock);
+        int current = drain_id == ticket;
+        os_unfair_lock_unlock(&reg_lock);
+        if (!current) return;
         if (!looked) { looked = 1; pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump"); if (getenv("CC_OBS_PUMP")) use_pump = atoi(getenv("CC_OBS_PUMP")); }
         if (use_pump && pump && pump()) {
-            stat_drain_pump++;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                if (drain_requested) { stat_drain_direct++; _cc_obs_drain(); }     // SwiftUI did not come back (nothing on screen)
+                drain(ticket);  // A late timeout must not drain a newer batch outside SwiftUI's lock.
             });
-        } else { stat_drain_direct++; _cc_obs_drain(); }
+        } else drain(ticket);
     });
 }
 static void enqueue(struct ent *list) {       // any thread; takes ownership of the list
     struct ent *last = list; while (last->next) last = last->next;
     os_unfair_lock_lock(&reg_lock);
     last->next = pend_head; pend_head = list;
-    int need = !drain_requested; drain_requested = 1;
+    uint64_t ticket = 0;
+    if (!drain_id) ticket = drain_id = ++next_id;
     os_unfair_lock_unlock(&reg_lock);
-    if (need) request_drain();
+    if (ticket) request_drain(ticket);
 }
 
 void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
-    size_t b = bidx(ctx, kp);
+    size_t b = bidx(ctx);
     struct ent *hit = NULL;
     os_unfair_lock_lock(&reg_lock);
     for (struct ent **pp = &buckets[b]; *pp;) {
         struct ent *e = *pp;
-        if (e->ctx == ctx && e->kp == kp) { *pp = e->next; e->next = hit; hit = e; nentries--; }
+        if (e->ctx == ctx && e->kp == kp) {
+            if (e->w == ROOT_TAG && !root_rebuild_allowed(ctx, kp)) {
+                stat_root_suppressed++;
+                pp = &e->next;
+                continue;
+            }
+            *pp = e->next; e->next = hit; hit = e; nentries--;
+        }
         else pp = &e->next;
     }
     os_unfair_lock_unlock(&reg_lock);
@@ -443,19 +494,35 @@ void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
 
 // for GPTCompat16's LazyState stand-in: identify the attribute being updated, invalidate it later
 uint64_t _cc_obs_current_weak(void) {
-    if (!ag_resolve()) return 0;
+    if (!pthread_main_np() || !ag_resolve()) return 0;
     ag_attr a = cc_current(NULL);
     return AG_NIL(a) ? 0 : ag_make_weak(a);
 }
 void _cc_obs_invalidate_weak(uint64_t w) {
-    if (!w || !ag_resolve()) return;
+    if (!w) return;
     struct ent *e = malloc(sizeof *e);
+    if (!e) return;
     *e = (struct ent){0, 0, w, NULL};
     enqueue(e);
 }
 
 void _cc_obs_log_stats(void) {
     fprintf(stderr, "[GPTCompat16][obs] calls=%lu unmasked=%lu unmask_fail=%lu no_update=%lu root=%lu live=%ld sweeps=%lu swept=%lu "
-            "dyn_new=%lu dyn_flip=%lu drain_pump=%lu drain_direct=%lu\n", stat_calls, stat_unmask, stat_unmask_fail, stat_noupdate,
-            stat_root, (long)nentries, stat_sweeps, stat_swept, stat_dyn_new, stat_dyn_flip, stat_drain_pump, stat_drain_direct);
+            "dyn_new=%lu dyn_flip=%lu drain_pump=%lu drain_direct=%lu dyn_live=%lu dyn_freed=%lu checked=%lu orphan=%lu suppressed=%lu\n", stat_calls, stat_unmask, stat_unmask_fail, stat_noupdate,
+            stat_root, (long)nentries, stat_sweeps, stat_swept, stat_dyn_new, stat_dyn_flip, stat_drain_pump, stat_drain_direct,
+            stat_dyn_live, stat_dyn_freed, stat_dyn_checked, stat_dyn_orphans, stat_root_suppressed);
+}
+
+// Called by the simulator after the test window was removed. No pointer
+// leaves this library and no graph is kept alive by a test probe.
+void _cc_obs_test_stats(unsigned long *values, int sweep) {
+    if (!values || !pthread_main_np() || !sim()) return;
+    if (sweep) dyn_sweep();
+    values[0] = stat_drain_pump;
+    values[1] = stat_drain_direct;
+    values[2] = stat_dyn_checked;
+    values[3] = stat_dyn_orphans;
+    values[4] = stat_root;
+    values[5] = stat_dyn_flip;
+    _cc_obs_log_stats();
 }

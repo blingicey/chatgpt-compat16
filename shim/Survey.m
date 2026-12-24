@@ -16,10 +16,7 @@
 //   S0  dlopen of the bundle's Mach-Os that are not loaded at launch (their S1..S5 follow)
 // It starts from +load of this image, i.e. before the initializers of the shim and of the patched app images;
 // the shim's own initializers are then run by hand (except the simulator UI driver of CompatObjC.m).
-// Failures abort or fault, so the items run in forked workers (CC_SURVEY_FORK=1, default); the supervisor
-// never runs app code and stays single threaded. Progress lives in a file-backed MAP_SHARED mapping, so the
-// same code works without fork (CC_SURVEY_FORK=0): the process dies on a failing item, tools/survey_run.sh
-// relaunches it and the next launch resumes after that item.
+// Each failure is isolated by relaunch. iOS disallows fork, and Swift runtime locks must never be inherited.
 // Output (CC_SURVEY_DIR, default $HOME/tmp/cc_out): survey.tsv (one row per failing item), survey_summary.txt
 // (items per unit), survey_status.txt, survey_images.txt, survey_log.txt, survey_stderr.txt.
 // tools/survey_report.py classifies the rows offline.
@@ -1153,57 +1150,16 @@ static void finish(const char *what, int code) {
     _exit(code);
 }
 
-static int wait_child(pid_t pid, int *status) {
-    int kq = kqueue(), killed = 0, reg = -1;
-    if (kq >= 0) { struct kevent ev; EV_SET(&ev, pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL); reg = kevent(kq, &ev, 1, NULL, 0, NULL); }
-    uint64_t seen = ((uint64_t)st->cur_item << 32) | st->item, since = now_ms();
-    for (;;) {
-        if (reg == 0) {
-            struct timespec ts = {1, 0}; struct kevent out;
-            if (kevent(kq, NULL, 0, &out, 1, &ts) > 0) break;
-        } else {
-            pid_t r = waitpid(pid, status, WNOHANG);
-            if (r == pid || (r < 0 && errno != EINTR)) { if (kq >= 0) close(kq); return killed; }
-            usleep(2000);
-        }
-        uint64_t cur = ((uint64_t)st->cur_item << 32) | st->item, now = now_ms();
-        if (cur != seen) { seen = cur; since = now; }
-        else if (!killed && now - since > ((uint64_t)g_timeout + 20) * 1000) { kill(pid, SIGKILL); killed = 1; }
-    }
-    if (kq >= 0) close(kq);
-    while (waitpid(pid, status, 0) < 0 && errno == EINTR) {}
-    return killed;
-}
-
 static void run_units(int last) {
     while ((int)st->unit < last) {
         int ui = (int)st->unit; Unit *u = &g_units[ui];
-        uint64_t t0 = now_ms(); int idle = 0;
+        uint64_t t0 = now_ms();
         st->cnt[ui].total = u->count;
         slog("unit %d/%d S%d %s: %u items, from %u", ui, g_nunits, u->phase, u->app >= 0 ? g_app[u->app].tag : "-", u->count, st->item);
         while (st->item < u->count) {
             if ((now_ms() - g_t0) / 1000 > g_budget) { st->cnt[ui].ms += (uint32_t)(now_ms() - t0); finish("BUDGET", EXIT_BUDGET); }
             uint32_t from = st->item, to = u->count - from > g_chunk ? from + g_chunk : u->count;
-            if (!g_fork) { worker(ui, from, to); continue; }
-            st->forks++;
-            pid_t pid = fork();
-            if (pid == 0) { worker(ui, from, to); _exit(0); }
-            if (pid < 0) { slog("fork failed (errno %d): continuing in-process, relaunch mode", errno); g_fork = 0; continue; }
-            int status = 0, killed = wait_child(pid, &status);
-            int clean = WIFEXITED(status) && (WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == EXIT_TAINT);
-            if (st->cur_active || st->f_valid) harvest(1, status, killed);
-            else if (!clean) {
-                char det[200];
-                snprintf(det, sizeof det, "worker died outside an item;%s=%d;killed=%d", WIFSIGNALED(status) ? "wsig" : "wexit", WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status), killed);
-                row(u, st->item, "WORKERDIED", "", det);
-            }
-            if (st->item > from) idle = 0;
-            else if (++idle >= 3) {
-                char det[200];
-                snprintf(det, sizeof det, "3 workers in a row made no progress: %u items of this unit NOT RUN", u->count - st->item);
-                row(u, st->item, "UNITABORT", "", det); slog("unit %d aborted: %s", ui, det);
-                st->item = u->count;
-            }
+            worker(ui, from, to);
         }
         st->cnt[ui].ms += (uint32_t)(now_ms() - t0);
         Cnt *c = &st->cnt[ui];
@@ -1342,7 +1298,7 @@ static void survey_main(void) {
     snprintf(p, sizeof p, "%s/survey.tsv", g_out); g_tsvfd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0644);
     snprintf(p, sizeof p, "%s/survey_stderr.txt", g_out); g_errfd = open(p, O_RDWR | O_CREAT | O_APPEND, 0644);
 
-    g_fork = (int)env_u("CC_SURVEY_FORK", 1); g_soft = (int)env_u("CC_SURVEY_SOFT", 1); g_aconf = (int)env_u("CC_SURVEY_ACONF", 1);
+    g_fork = 0; g_soft = 0; g_aconf = (int)env_u("CC_SURVEY_ACONF", 1);
     g_verbose = (int)env_u("CC_SURVEY_VERBOSE", 0); g_skipnullref = (int)env_u("CC_SURVEY_SKIPNULLREF", 0);
     g_chunk = env_u("CC_SURVEY_CHUNK", 4000); if (!g_chunk) g_chunk = 1;
     g_timeout = env_u("CC_SURVEY_TIMEOUT", 30); g_limit = env_u("CC_SURVEY_LIMIT", 0); g_budget = env_u("CC_SURVEY_BUDGET", 1500);

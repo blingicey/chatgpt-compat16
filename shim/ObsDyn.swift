@@ -29,7 +29,7 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     let t = unsafeBitCast(metadata, to: Any.Type.self)
     let name = _typeName(t, qualified: true)
     var off = -1
-    if name.contains("DynamicBody<") {
+    if name.split(separator: "<", maxSplits: 1).first?.hasSuffix(".DynamicBody") == true {
         let n = ccFieldCount(t)
         var desc: [String] = []
         for i in 0..<n {
@@ -39,9 +39,8 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
             fm.freeFunc?(fm.name)
             let o = ccFieldOffset(t, index: i)
             desc.append("\(fname)@\(o):\(_typeName(ft, qualified: false).prefix(40))")
-            if fname == "_container" && MemoryLayout<UInt32>.size == 4 && _typeName(ft, qualified: false).hasPrefix("Attribute<") { off = o }
+            if fname == "_container" && o == 0 && _typeName(ft, qualified: false).hasPrefix("Attribute<") { off = o }
         }
-        if n == 0 { off = 0 }       // no field metadata: the accessor is empty, the container attribute comes first
         if ccIsSim && ccDynOffsets.count < 40 {
             fputs("[GPTCompat16][obs] rule \(name.prefix(150)) size=\(MemoryLayout<Int>.size) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)
         }
@@ -60,6 +59,9 @@ final class CCObsPump: ObservableObject {
     static let shared = CCObsPump()
     @Published var tick = 0
     var views = 0                               // pump views on screen (not published: bookkeeping only)
+    #if targetEnvironment(simulator)
+    var testOffscreen = false
+    #endif
 }
 
 private let ccObsDrainFn: (@convention(c) () -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_drain")
@@ -79,6 +81,9 @@ struct CCObsPumpView: View {
 @_cdecl("cc_obs_pump")
 public func cc_obs_pump() -> Int32 {
     let p = CCObsPump.shared
+    #if targetEnvironment(simulator)
+    if p.testOffscreen { return 0 }
+    #endif
     guard p.views > 0, ccObsDrainFn != nil else { return 0 }
     p.tick &+= 1
     return 1
@@ -86,13 +91,23 @@ public func cc_obs_pump() -> Int32 {
 
 // MARK: - self-test (simulator, CC_OBSTEST=<modes>, e.g. "01")
 
+#if targetEnvironment(simulator)
+func ccObsTestStats(sweep: Bool = false) -> [UInt] {
+    var values = [UInt](repeating: 0, count: 6)
+    if let fn = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_stats") {
+        unsafeBitCast(fn, to: (@convention(c) (UnsafeMutablePointer<UInt>, Int32) -> Void).self)(&values, sweep ? 1 : 0)
+    }
+    return values
+}
+
 @available(iOS 17.0, *)
 final class CCTModel: Observable {
     let reg = ObservationRegistrar()
+    private let lock = NSLock()
     private var _x = 0
     var x: Int {
-        get { reg.access(self, keyPath: \.x); return _x }
-        set { reg.withMutation(of: self, keyPath: \.x) { _x = newValue } }
+        get { reg.access(self, keyPath: \.x); lock.lock(); defer { lock.unlock() }; return _x }
+        set { reg.withMutation(of: self, keyPath: \.x) { lock.lock(); _x = newValue; lock.unlock() } }
     }
 }
 
@@ -100,6 +115,7 @@ enum CCTLog {
     static var counts: [String: Int] = [:]
     static var seen: [String: String] = [:]
     static var setS: [String: () -> Void] = [:]
+    static var inBody: (() -> Void)?
     static var lines: [String] = []
     static func bump(_ k: String, _ v: String = "") { counts[k, default: 0] += 1; seen[k] = v }
     static func emit(_ s: String) {
@@ -122,6 +138,7 @@ struct CCTState: View {                  // @State: DynamicBody
     @State private var s = 0
     var body: some View {
         CCTLog.bump(tag + ".state", "x\(m.x) s\(s)")
+        if let mutate = CCTLog.inBody { CCTLog.inBody = nil; mutate() }
         CCTLog.setS[tag] = { s += 1 }
         return Text("d\(m.x) \(s)")
     }
@@ -153,29 +170,29 @@ struct CCTRoot: View {
             CCTState(m: m, tag: tag)
             CCTEnv(m: m, tag: tag)
             CCTParent(m: m, m2: m2, tag: tag)
+            CCObsPumpView()
         }
     }
 }
 
 @available(iOS 17.0, *)
 enum CCTDriver {
-    static var windows: [UIWindow] = []
-    static let setMode: (@convention(c) (Int32) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_set_dyn_mode")
-        .map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Void).self) }
+    static let setMode: (@convention(c) (Int32) -> Int32)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_set_dyn_mode")
+        .map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Int32).self) }
 
     static func start(mode: Int32) {
         let tag = "m\(mode)"
-        setMode?(mode)
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             CCTLog.emit("mode=\(mode): no window scene"); return
         }
+        let previousMode = setMode?(mode) ?? 1
+        let before = ccObsTestStats()
         let m = CCTModel(), m2 = CCTModel()
         let w = UIWindow(windowScene: scene)
         w.frame = CGRect(x: 0, y: 0, width: 220, height: 260)
         w.windowLevel = UIWindow.Level(rawValue: -10)
         w.rootViewController = UIHostingController(rootView: CCTRoot(m: m, m2: m2, tag: tag))
         w.isHidden = false
-        windows.append(w)
         var last: [String: Int] = [:]
         let keys = ["root", "static", "state", "env", "parent", "leaf"]
         let snap: (String) -> Void = { step in
@@ -196,26 +213,46 @@ enum CCTDriver {
             ("x+=1 #4", { m.x += 1 }),
             ("parent value m2.x+=1 #2", { m2.x += 1 }),
             ("x+=1 #5", { m.x += 1 }),
+            ("background", { DispatchQueue.global().async { m.x = 6 } }),
+            ("offscreen", { CCObsPump.shared.testOffscreen = true; m.x = 7 }),
+            ("body", {
+                CCObsPump.shared.testOffscreen = false
+                CCTLog.inBody = { m.x = 8 }
+                CCTLog.setS[tag]?()
+            }),
         ]
         for (i, st) in steps.enumerated() {
-            let t = 0.8 + Double(i) * 0.6
+            let t = 0.65 + Double(i) * 0.5
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { st.1() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.45) { snap(st.0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.4) { snap(st.0) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + Double(steps.count) * 0.6 + 0.2) {
-            w.isHidden = true; setMode?(0)
-            CCTLog.emit("mode=\(mode) done")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.75) {
+            CCTLog.inBody = nil
+            CCTLog.setS[tag] = nil
+            CCObsPump.shared.testOffscreen = false
+            w.isHidden = true; w.rootViewController = nil; w.windowScene = nil
+            _ = setMode?(previousMode)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7.55) {
+            let delta = zip(ccObsTestStats(sweep: true), before).map { Int($0.0) - Int($0.1) }
+            let ok = CCTLog.seen[tag + ".state"] == "x8 s2" && CCTLog.seen[tag + ".leaf"] == "x8 v2 s7"
+                && CCTLog.seen[tag + ".env"] == "x8" && delta[0] > 0 && delta[1] > 0 && delta[2] >= 3 && delta[3] == 0
+            let verdict = mode == 0 ? "control" : (ok ? "PASS" : "FAIL")
+            CCTLog.emit("mode=\(mode) done \(verdict) pump=\(delta[0]) direct=\(delta[1]) checked=\(delta[2]) orphans=\(delta[3]) root=\(delta[4])")
         }
     }
 }
+#endif
 
 /// CC_OBSTEST="01": run the test with dyn mode 0, then with mode 1 (one digit per run).
 @available(iOS 17.0, *)
 @_cdecl("cc_obs_selftest")
 public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
-    let modes = String(cString: spec).compactMap { $0.wholeNumberValue }.map { Int32($0) }
+    #if targetEnvironment(simulator)
+    let modes = String(cString: spec).compactMap { $0.wholeNumberValue }.filter { $0 <= 1 }.map { Int32($0) }
     CCTLog.emit("start modes=\(modes)")
     for (i, mode) in modes.enumerated() {
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 8.0) { CCTDriver.start(mode: mode) }
     }
+    #endif
 }
