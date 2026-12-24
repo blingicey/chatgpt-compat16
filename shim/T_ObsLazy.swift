@@ -154,9 +154,16 @@ public func cc_selftest_lazy() {
             log.done()
         }
     ]
-    for (index, step) in steps.enumerated() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(index + 1)) { step() }
+    // During scene reactivation several absolute deadlines can expire
+    // together. Give each mutation one full interval to reach the next frame.
+    @MainActor func perform(_ index: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            log.trace("lazy step=\(index)")
+            steps[index]()
+            if index + 1 < steps.count { perform(index + 1) }
+        }
     }
+    perform(0)
 }
 
 // A button action can initialize a lazy property before any body has
