@@ -194,7 +194,7 @@ runtime2.s 已将强导入 swift_getExtendedFunctionTypeMetadata 降级到旧版
 
 ## 联合回归复现
 
-通过 `sim.yml` 复现时，为每轮选择不同的 tag，关闭自动点按，设置 `taps=none`。以下各行是单独一次运行的 extra。第一行是 068_combined 的应用内组件测试，wait 为 260、dump_at 为 251。第二行是 070_hostgate 的独立宿主，wait 为 100、dump_at 为 91。宿主不需要原应用资源。
+通过 `sim.yml` 复现时，为每轮选择不同的 tag，关闭自动点按，设置 `taps=none`。以下各行是单独一次运行的 extra。第一行是 068_combined 的应用内组件测试，wait 为 260、dump_at 为 251。第二行是 070_hostgate 与 071_ordered 的独立宿主，wait 为 100、dump_at 为 91。宿主不需要原应用资源。
 
 ```text
 CC_SELFTEST=lazy,lazyread,obs,obsnav,obssheet,tabrows,targets,tabs,async,backfill,abi,scroll,objc,modifiers,toolbar,witness,objclife,composer,daily,border CC_SAFETY_TEST=1 CC_QUICK=1
@@ -204,3 +204,5 @@ CC_TEST_HOST=1 CC_SELFTEST=rotation,webstore,objclife CC_SAFETY_TEST=1 CC_OBJC_I
 应用内 20 组用例预期 226 项，另加安全检查 24 项。独立宿主的轮转、存储、生命周期与安全检查预期分别为 1、8、8 和 24 项，另查 Objective-C 清单、状态刷新和完整流式输出。两轮的结果文件是 `checks.txt` 和 `fixture_checks.txt`。用例数须与指定测试清单对照。通用脚本核实每组报告的通过数与逐条记录一致、成功完成且没有失败，不在脚本中重复硬编码每个组件的预期项数。
 
 069_checks 的单元测试覆盖逐条记录缺失、计数不符、显式失败、重复和格式不全的完成标记、旧日志中的未审阅消息、场景启动不全及进程退出。自该次起，独立宿主也使用 `tools/sim_report.py`，按自己的场景和进程名称检查。此前轮次仍须回看逐项结果。
+
+068_combined 中 20 组用例加安全检查共 250/250 项通过，原始记录与预期分组数量、完成标志一致。滚动测得初始偏移和底部均为 2,142 pt。输入框与离线会话的最后一步分别在 5,818 ms 和 4,119 ms。见证表复核的三组槽位数为 20、5、379，无无效项。与 055、058 分轮结果有重复，不能把这些次数相加计算覆盖率。

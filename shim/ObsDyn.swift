@@ -338,7 +338,7 @@ public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
         if index < modes.count {
             CCTDriver.start(mode: modes[index]) { runMode(index + 1) }
         } else if stream {
-            CCObsStream.start()
+            DispatchQueue.main.async { CCObsStream.start() }
         }
     }
     DispatchQueue.main.asyncAfter(deadline: start) { runMode(0) }
