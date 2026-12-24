@@ -3,6 +3,13 @@ import UIKit
 import SwiftUI
 import Observation
 
+// Resolve the shim overload against the iOS 16 deployment target. At the
+// iOS 17 declaration site used to type-check Observation, the SDK has
+// another overload with precisely the same signature.
+private extension View {
+    func ccStreamAnchor() -> some View { defaultScrollAnchor(.bottom) }
+}
+
 @available(iOS 17.0, *)
 private final class CCStreamText: Observable, @unchecked Sendable {
     private let registrar = ObservationRegistrar()
@@ -86,7 +93,7 @@ private struct CCStreamRoot: View {
                     CCStreamRow(model: model, meter: meter).frame(minHeight: 40)
                 }
             }
-            .defaultScrollAnchor(.bottom)
+            .ccStreamAnchor()
             CCObsPumpView()
         }
     }
