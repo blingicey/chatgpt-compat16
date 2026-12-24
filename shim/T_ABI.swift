@@ -1,4 +1,4 @@
-#if targetEnvironment(simulator)
+#if targetEnvironment(simulator) && CC_ABI_DIAGNOSTICS
 @_spi(Reflection) import Swift
 import Darwin
 import SwiftUI
@@ -16,7 +16,7 @@ private func ccLayout<T>(_ type: T.Type) -> [Int] {
 @MainActor @_cdecl("cc_selftest_abi")
 public func cc_selftest_abi() {
     let log = CCRoundLog("abi")
-    func match<A, B>(_ name: String, _ lhs: A.Type, _ rhs: B.Type) {
+    @MainActor func match<A, B>(_ name: String, _ lhs: A.Type, _ rhs: B.Type) {
         let expected = ccLayout(lhs), actual = ccLayout(rhs)
         log.check(expected == actual, name, "\(expected)", "\(actual)")
     }

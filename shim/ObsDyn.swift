@@ -161,6 +161,16 @@ struct CCTParent: View {                 // StaticBody reading a second model, h
     var body: some View { CCTLog.bump(tag + ".parent", "v\(m2.x)"); return CCTLeaf(m: m, v: m2.x, tag: tag) }
 }
 @available(iOS 17.0, *)
+struct CCTPair: View {
+    let m: CCTModel; let m2: CCTModel; let tag: String
+    @State private var flag = false
+    var body: some View {
+        let result = "x\(m.x) v\(m2.x)"
+        CCTLog.bump(tag + ".pair", result)
+        return Text(verbatim: result).opacity(flag ? 0.5 : 1)
+    }
+}
+@available(iOS 17.0, *)
 struct CCTRoot: View {
     let m: CCTModel; let m2: CCTModel; let tag: String
     var body: some View {
@@ -170,6 +180,7 @@ struct CCTRoot: View {
             CCTState(m: m, tag: tag)
             CCTEnv(m: m, tag: tag)
             CCTParent(m: m, m2: m2, tag: tag)
+            CCTPair(m: m, m2: m2, tag: tag)
             CCObsPumpView()
         }
     }
@@ -194,12 +205,21 @@ enum CCTDriver {
         w.rootViewController = UIHostingController(rootView: CCTRoot(m: m, m2: m2, tag: tag))
         w.isHidden = false
         var last: [String: Int] = [:]
-        let keys = ["root", "static", "state", "env", "parent", "leaf"]
-        let snap: (String) -> Void = { step in
+        let keys = ["root", "static", "state", "env", "parent", "leaf", "pair"]
+        var stale: [String] = []
+        let snap: (Int, String) -> Void = { index, step in
             let parts = keys.map { k -> String in
                 let c = CCTLog.counts[tag + "." + k] ?? 0
                 let d = c - (last[k] ?? 0); last[k] = c
                 return "\(k)+\(d)[\(CCTLog.seen[tag + "." + k] ?? "")]"
+            }
+            let x = [0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8][index]
+            let v = index >= 7 ? 2 : (index >= 5 ? 1 : 0)
+            let s = index == 11 ? 2 : (index >= 3 ? 1 : 0)
+            let expected = ["static": "x\(x)", "state": "x\(x) s\(s)", "env": "x\(x)", "parent": "v\(v)",
+                            "leaf": "x\(x) v\(v) s7", "pair": "x\(x) v\(v)"]
+            for (key, value) in expected where CCTLog.seen[tag + "." + key] != value {
+                stale.append("\(index).\(key)")
             }
             CCTLog.emit("mode=\(mode) \(step): " + parts.joined(separator: " "))
         }
@@ -214,7 +234,9 @@ enum CCTDriver {
             ("parent value m2.x+=1 #2", { m2.x += 1 }),
             ("x+=1 #5", { m.x += 1 }),
             ("background", { DispatchQueue.global().async { m.x = 6 } }),
-            ("offscreen", { CCObsPump.shared.testOffscreen = true; m.x = 7 }),
+            // Two simultaneous dependency writes must not cancel out
+            // the container change for the view reading both models.
+            ("offscreen", { CCObsPump.shared.testOffscreen = true; m.x = 7; m2.x = 2 }),
             ("body", {
                 CCObsPump.shared.testOffscreen = false
                 CCTLog.inBody = { m.x = 8 }
@@ -224,7 +246,7 @@ enum CCTDriver {
         for (i, st) in steps.enumerated() {
             let t = 0.65 + Double(i) * 0.5
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { st.1() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.4) { snap(st.0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.4) { snap(i, st.0) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.75) {
             CCTLog.inBody = nil
@@ -235,10 +257,9 @@ enum CCTDriver {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 7.55) {
             let delta = zip(ccObsTestStats(sweep: true), before).map { Int($0.0) - Int($0.1) }
-            let ok = CCTLog.seen[tag + ".state"] == "x8 s2" && CCTLog.seen[tag + ".leaf"] == "x8 v2 s7"
-                && CCTLog.seen[tag + ".env"] == "x8" && delta[0] > 0 && delta[1] > 0 && delta[2] >= 3 && delta[3] == 0
+            let ok = stale.isEmpty && delta[0] > 0 && delta[1] > 0 && delta[2] >= 4 && delta[3] == 0
             let verdict = mode == 0 ? "control" : (ok ? "PASS" : "FAIL")
-            CCTLog.emit("mode=\(mode) done \(verdict) pump=\(delta[0]) direct=\(delta[1]) checked=\(delta[2]) orphans=\(delta[3]) root=\(delta[4])")
+            CCTLog.emit("mode=\(mode) done \(verdict) pump=\(delta[0]) direct=\(delta[1]) checked=\(delta[2]) orphans=\(delta[3]) root=\(delta[4]) stale=\(stale)")
         }
     }
 }

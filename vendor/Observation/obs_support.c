@@ -112,7 +112,8 @@ static ag_attr cc_current(int *in_update) {
     return a;
 }
 
-struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; };
+enum target { OBS_ATTRIBUTE, OBS_WINDOW, OBS_ROOT };
+struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; enum target kind; };
 #define NB 4096
 static struct ent *buckets[NB];
 static _Atomic long nentries;                 // read without the lock by _cc_obs_has_any (any thread)
@@ -129,11 +130,9 @@ static unsigned long stat_main, stat_nil;
 // WindowGroup lazy content (GPTCompat16 shim): reads while a token is active are recorded against the token,
 // a later change calls back into the shim (cc_lazy_refresh) to re-evaluate the content.
 static _Thread_local uint32_t lazy_token;
-#define LAZY_TAG (1ull << 63)
 // Reads inside an AttributeGraph update whose current attribute is nil (iOS 16 evaluates some bodies that
 // way) cannot be tied to an attribute: they are recorded as ROOT dependencies and a change rebuilds the
 // window content (cc_root_rebuild in the shim). Coarse, but correct.
-#define ROOT_TAG (1ull << 62)
 static _Thread_local int root_read;
 static const void *ag_base;
 static int inside_ag_update(void) {
@@ -207,25 +206,25 @@ void _cc_obs_log_kp_name(intptr_t kp, const char *name) {
 // key path. Keep the subscription while cooling down, so a later write
 // can still refresh the UI without needing a prior re-read.
 #define LOOPN 64
-static struct { uintptr_t ctx; intptr_t kp; int n; double t0, until; } loopt[LOOPN];
+struct throttle { uintptr_t ctx; intptr_t kp; int n; double t0, until; };
+static struct throttle loopt[LOOPN];
+static _Atomic int has_roots;
 static _Atomic unsigned long stat_root_suppressed;
 static double now_s(void) { return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
-static int root_rebuild_allowed(uintptr_t ctx, intptr_t kp) {
+static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t kp, double t) {
     int i = 0, oldest = 0;
     for (; i < LOOPN; i++) {
-        if (loopt[i].ctx == ctx && loopt[i].kp == kp) break;
-        if (loopt[i].t0 < loopt[oldest].t0) oldest = i;
+        if (table[i].ctx == ctx && table[i].kp == kp) break;
+        if (table[i].t0 < table[oldest].t0) oldest = i;
     }
-    double t = now_s();
     if (i == LOOPN) {
         i = oldest;
-        loopt[i].ctx = ctx; loopt[i].kp = kp; loopt[i].until = 0;
-        loopt[i].n = 0; loopt[i].t0 = t;
+        table[i] = (struct throttle){ctx, kp, 0, t, 0};
     }
-    if (t < loopt[i].until) return 0;
-    if (t - loopt[i].t0 >= 3.0) { loopt[i].t0 = t; loopt[i].n = 0; }
-    if (++loopt[i].n >= 3) {
-        loopt[i].until = t + 3.0;
+    if (t < table[i].until) return 0;
+    if (t - table[i].t0 >= 3.0) { table[i].t0 = t; table[i].n = 0; }
+    if (++table[i].n >= 3) {
+        table[i].until = t + 3.0;
         return 0;
     }
     return 1;
@@ -235,8 +234,11 @@ static long sweep_at = 8192;
 static void sweep_dead(void);
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
-    if (lazy_token) w = LAZY_TAG | lazy_token;
-    else if (root_read) { root_read = 0; w = ROOT_TAG; }
+    // The entire high word of an AGWeakAttribute belongs to its seed.
+    // Store target kind separately, including for long sessions with high seeds.
+    enum target kind = OBS_ATTRIBUTE;
+    if (lazy_token) { kind = OBS_WINDOW; w = lazy_token; }
+    else if (root_read) { root_read = 0; kind = OBS_ROOT; w = 0; }
     else {
         ag_attr a = cc_current(NULL);
         if (AG_NIL(a)) return;
@@ -245,25 +247,33 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     size_t b = bidx(ctx);
     os_unfair_lock_lock(&reg_lock);
     for (struct ent *e = buckets[b]; e; e = e->next)
-        if (e->ctx == ctx && e->kp == kp && e->w == w) { os_unfair_lock_unlock(&reg_lock); return; }
+        if (e->ctx == ctx && e->kp == kp && e->w == w && e->kind == kind) { os_unfair_lock_unlock(&reg_lock); return; }
     struct ent *e = malloc(sizeof *e);
     if (!e) { os_unfair_lock_unlock(&reg_lock); return; }
-    *e = (struct ent){ctx, kp, w, buckets[b]};
+    *e = (struct ent){ctx, kp, w, buckets[b], kind};
     buckets[b] = e; long live = ++nentries; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
     if (live > sweep_at) sweep_dead();
-    if (w == ROOT_TAG) log_kp("root-read", ctx, kp);
+    if (kind == OBS_ROOT) log_kp("root-read", ctx, kp);
 }
 
 int _cc_obs_has_any(void) { return nentries > 0; }
 
 void _cc_obs_forget(uintptr_t ctx) {          // registrar deinit, any thread
-    if (!nentries) return;
+    if (!nentries && !has_roots) return;
     os_unfair_lock_lock(&reg_lock);
     for (struct ent **pp = &buckets[bidx(ctx)]; *pp;) {
         struct ent *e = *pp;
         if (e->ctx == ctx) { *pp = e->next; free(e); nentries--; }
         else pp = &e->next;
+    }
+    if (has_roots) {
+        int remaining = 0;
+        for (int i = 0; i < LOOPN; i++) {
+            if (loopt[i].ctx == ctx) loopt[i] = (struct throttle){0};
+            remaining |= loopt[i].ctx != 0;
+        }
+        has_roots = remaining;
     }
     os_unfair_lock_unlock(&reg_lock);
 }
@@ -278,7 +288,7 @@ static void sweep_dead(void) {
     for (size_t b = 0; b < NB; b++)
         for (struct ent **pp = &buckets[b]; *pp;) {
             struct ent *e = *pp;
-            if (!(e->w & (LAZY_TAG | ROOT_TAG)) && AG_NIL(ag_weak_get(e->w))) { *pp = e->next; e->next = dead; dead = e; nentries--; }
+            if (e->kind == OBS_ATTRIBUTE && AG_NIL(ag_weak_get(e->w))) { *pp = e->next; e->next = dead; dead = e; nentries--; }
             else { pp = &e->next; kept++; }
         }
     os_unfair_lock_unlock(&reg_lock);
@@ -397,25 +407,40 @@ static void force_body(ag_attr a, ag_weak w) {
 }
 
 static void invalidate_list(struct ent *list) {
+    // A single view may read several keys that are then changed in the
+    // same run loop. Retargeting twice before body runs can undo the first
+    // flip. Combine duplicate targets, preserving the full weak identity.
+    ag_weak local[32] = {0}, *seen = local;
+    size_t n = 0, size = 32;
+    for (struct ent *e = list; e; e = e->next) n++;
+    while (size / 2 < n) size *= 2;
+    if (size > 32 && !(seen = calloc(size, sizeof *seen))) size = 0;
     for (struct ent *e = list, *n; e; e = n) {
         n = e->next;
-        if (e->w & LAZY_TAG) {
+        if (e->kind == OBS_WINDOW) {
             static void (*refresh)(uint32_t);
             if (!refresh) refresh = (void (*)(uint32_t))dlsym(RTLD_DEFAULT, "cc_lazy_refresh");
             if (refresh) refresh((uint32_t)e->w);
             free(e); continue;
         }
-        if (e->w == ROOT_TAG) {
+        if (e->kind == OBS_ROOT) {
             log_kp("root-mutated", e->ctx, e->kp);
             static void (*rebuild)(void);
             if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
             if (rebuild) rebuild();
             free(e); continue;
         }
+        if (size) {
+            size_t i = (size_t)((e->w * 0x9E3779B97F4A7C15ull) >> 16) & (size - 1);
+            while (seen[i] && seen[i] != e->w) i = (i + 1) & (size - 1);
+            if (seen[i]) { free(e); continue; }
+            seen[i] = e->w;
+        }
         ag_attr a = ag_weak_get(e->w);
         if (!AG_NIL(a)) { force_body(a, e->w); stat_inval++; }
         free(e);
     }
+    if (seen != local) free(seen);
     request_render();
 }
 
@@ -475,10 +500,13 @@ void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
     for (struct ent **pp = &buckets[b]; *pp;) {
         struct ent *e = *pp;
         if (e->ctx == ctx && e->kp == kp) {
-            if (e->w == ROOT_TAG && !root_rebuild_allowed(ctx, kp)) {
-                stat_root_suppressed++;
-                pp = &e->next;
-                continue;
+            if (e->kind == OBS_ROOT) {
+                has_roots = 1;
+                if (!root_rebuild_allowed(loopt, ctx, kp, now_s())) {
+                    stat_root_suppressed++;
+                    pp = &e->next;
+                    continue;
+                }
             }
             *pp = e->next; e->next = hit; hit = e; nentries--;
         }
@@ -492,7 +520,7 @@ void _cc_obs_stats(unsigned long *acc, unsigned long *inv, long *live) {
     *acc = stat_access; *inv = stat_inval; *live = nentries;
 }
 
-// for GPTCompat16's LazyState stand-in: identify the attribute being updated, invalidate it later
+// Retained for compatibility with callers of the original weak-attribute helpers.
 uint64_t _cc_obs_current_weak(void) {
     if (!pthread_main_np() || !ag_resolve()) return 0;
     ag_attr a = cc_current(NULL);
@@ -502,7 +530,7 @@ void _cc_obs_invalidate_weak(uint64_t w) {
     if (!w) return;
     struct ent *e = malloc(sizeof *e);
     if (!e) return;
-    *e = (struct ent){0, 0, w, NULL};
+    *e = (struct ent){0, 0, w, NULL, OBS_ATTRIBUTE};
     enqueue(e);
 }
 
@@ -533,4 +561,16 @@ const void *_cc_obs_test_rule(void) {
     if (AG_NIL(attr) || (attr & 1)) return NULL;
     ag_info_t info = ag_get_info(attr);
     return info.type ? *(const void *const *)info.type : NULL;
+}
+
+int _cc_obs_test_throttle(void) {
+    if (!pthread_main_np() || !sim()) return 0;
+    struct throttle temp[LOOPN] = {0};
+    return root_rebuild_allowed(temp, 1, 7, 1.0) &&
+           root_rebuild_allowed(temp, 1, 7, 1.1) &&
+          !root_rebuild_allowed(temp, 1, 7, 1.2) &&
+           root_rebuild_allowed(temp, 2, 7, 1.3) &&
+           root_rebuild_allowed(temp, 1, 8, 1.3) &&
+          !root_rebuild_allowed(temp, 1, 7, 4.1) &&
+           root_rebuild_allowed(temp, 1, 7, 4.3);
 }

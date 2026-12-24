@@ -21,7 +21,7 @@
 
 // ---- classes that do not exist on iOS 16
 
-static char kScheme, kHost;
+static char kScheme, kHost, kCallbackPath;
 @implementation ASWebAuthenticationSessionCallback
 + (instancetype)callbackWithCustomScheme:(NSString *)customScheme {
     id c = [class_createInstance(self, 0) autorelease];
@@ -31,19 +31,47 @@ static char kScheme, kHost;
 + (instancetype)callbackWithHTTPSHost:(NSString *)host path:(NSString *)path {
     id c = [class_createInstance(self, 0) autorelease];
     objc_setAssociatedObject(c, &kHost, host, OBJC_ASSOCIATION_COPY);
+    objc_setAssociatedObject(c, &kCallbackPath, path, OBJC_ASSOCIATION_COPY);
     return c;
 }
 - (BOOL)matchesURL:(NSURL *)url {
     NSString *s = objc_getAssociatedObject(self, &kScheme), *h = objc_getAssociatedObject(self, &kHost);
-    return s ? [url.scheme caseInsensitiveCompare:s] == NSOrderedSame : (h && [url.host isEqualToString:h]);
+    if (!url.scheme.length) return NO;
+    if (s.length) return [url.scheme caseInsensitiveCompare:s] == NSOrderedSame;
+    NSString *path = objc_getAssociatedObject(self, &kCallbackPath);
+    return h.length && path && url.host.length && [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame
+        && [url.host caseInsensitiveCompare:h] == NSOrderedSame && [url.path isEqualToString:path];
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:objc_getAssociatedObject(self, &kScheme) forKey:@"scheme"];
+    [coder encodeObject:objc_getAssociatedObject(self, &kHost) forKey:@"host"];
+    [coder encodeObject:objc_getAssociatedObject(self, &kCallbackPath) forKey:@"path"];
+}
+- (id)initWithCoder:(NSCoder *)coder {
+    self = [super init];
+    if (self) {
+        objc_setAssociatedObject(self, &kScheme, [coder decodeObjectOfClass:NSString.class forKey:@"scheme"], OBJC_ASSOCIATION_COPY);
+        objc_setAssociatedObject(self, &kHost, [coder decodeObjectOfClass:NSString.class forKey:@"host"], OBJC_ASSOCIATION_COPY);
+        objc_setAssociatedObject(self, &kCallbackPath, [coder decodeObjectOfClass:NSString.class forKey:@"path"], OBJC_ASSOCIATION_COPY);
+    }
+    return self;
 }
 @end
 
 // iOS 16 has no rotation coordinator: the app is used in portrait -> 90 degrees.
+static NSHashTable *ccWeak(id value);
 @implementation AVCaptureDeviceRotationCoordinator
-- (instancetype)initWithDevice:(AVCaptureDevice *)device previewLayer:(CALayer *)previewLayer { return [super init]; }
-- (AVCaptureDevice *)device { return nil; }
-- (CALayer *)previewLayer { return nil; }
+- (instancetype)initWithDevice:(AVCaptureDevice *)device previewLayer:(CALayer *)previewLayer {
+    self = [super init];
+    if (self) {
+        objc_setAssociatedObject(self, @selector(device), ccWeak(device), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, @selector(previewLayer), ccWeak(previewLayer), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
+}
+- (AVCaptureDevice *)device { return [objc_getAssociatedObject(self, _cmd) anyObject]; }
+- (CALayer *)previewLayer { return [objc_getAssociatedObject(self, _cmd) anyObject]; }
 - (CGFloat)videoRotationAngleForHorizonLevelPreview { return 90; }
 - (CGFloat)videoRotationAngleForHorizonLevelCapture { return 90; }
 @end
@@ -66,8 +94,8 @@ __attribute__((objc_runtime_name("AVCaptureEventInteraction")))
 @end
 @implementation CC16CaptureInteraction
 // iOS 16 has no shutter-event delivery. Do not consume the volume buttons.
-- (id)initWithEventHandler:(id)handler { self = [super init]; if (self) _enabled = YES; return self; }
-- (id)initWithPrimaryEventHandler:(id)primary secondaryEventHandler:(id)secondary {
+- (id)initWithEventHandler:(void (^)(id))handler { self = [super init]; if (self) _enabled = YES; return self; }
+- (id)initWithPrimaryEventHandler:(void (^)(id))primary secondaryEventHandler:(void (^)(id))secondary {
     return [self initWithEventHandler:primary];
 }
 - (UIView *)view { return [_weakView anyObject]; }
@@ -84,11 +112,15 @@ __attribute__((objc_runtime_name("MXSignpostRecord")))
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)initWithCoder:(NSCoder *)coder { return [super init]; }
 - (void)encodeWithCoder:(NSCoder *)coder {}
-- (NSString *)signpostName { return @""; }
-- (NSString *)signpostCategory { return @""; }
+- (NSString *)name { return @""; }
+- (NSString *)category { return @""; }
 - (NSString *)subsystem { return @""; }
-- (NSDate *)timeStampBegin { return [NSDate distantPast]; }
-- (NSDate *)timeStampEnd { return [NSDate distantPast]; }
+- (NSDate *)beginTimeStamp { return [NSDate distantPast]; }
+- (NSDate *)endTimeStamp { return [NSDate distantPast]; }
+- (NSMeasurement *)duration { return [[[NSMeasurement alloc] initWithDoubleValue:0 unit:NSUnitDuration.seconds] autorelease]; }
+- (BOOL)isInterval { return NO; }
+- (NSDictionary *)dictionaryRepresentation { return @{}; }
+- (NSData *)JSONRepresentation { return [@"{}" dataUsingEncoding:NSUTF8StringEncoding]; }
 @end
 
 __attribute__((objc_runtime_name("UIStandardTextCursorView")))
@@ -115,6 +147,8 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
     UIView *_cursor;
 }
 @property(nonatomic, getter=isActivated) BOOL activated;
+@property(nonatomic, retain) UIView *highlightView;
+@property(nonatomic, copy) NSArray *handleViews;
 @end
 @implementation CC16Selection
 - (id)initWithTextInput:(id)input delegate:(id)delegate {
@@ -135,6 +169,7 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
     [self setNeedsSelectionUpdate];
 }
 - (UIView *)cursorView { return _cursor; }
+- (void)layoutManagedSubviews { [self setNeedsSelectionUpdate]; }
 - (void)setCursorView:(UIView *)cursor {
     if (cursor == _cursor) return;
     [_cursor removeFromSuperview]; [_cursor release]; _cursor = [cursor retain];
@@ -163,6 +198,7 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
 }
 - (void)dealloc {
     [_cursor removeFromSuperview]; [_cursor release];
+    [_highlightView release]; [_handleViews release];
     [_weakInput release]; [_weakView release]; [_weakDelegate release]; [super dealloc];
 }
 @end
@@ -170,31 +206,35 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
 __attribute__((objc_runtime_name("UITextItemMenuConfiguration")))
 @interface CC16MenuConfiguration : NSObject
 @property(nonatomic, retain) UIMenu *menu;
+@property(nonatomic, retain) id preview;
 @end
 @implementation CC16MenuConfiguration
 + (instancetype)configurationWithPreview:(id)preview menu:(UIMenu *)menu {
-    CC16MenuConfiguration *result = [[[self alloc] init] autorelease]; result.menu = menu; return result;
+    CC16MenuConfiguration *result = [[[self alloc] init] autorelease]; result.menu = menu; result.preview = preview; return result;
 }
-- (void)dealloc { [_menu release]; [super dealloc]; }
++ (instancetype)configurationWithMenu:(UIMenu *)menu { return [self configurationWithPreview:nil menu:menu]; }
+- (void)dealloc { [_menu release]; [_preview release]; [super dealloc]; }
 @end
 
 // UIKit 16 presents the standard transition. No invented zoom context is sent to the provider.
 __attribute__((objc_runtime_name("UIZoomTransitionOptions")))
 @interface CC16ZoomOptions : NSObject <NSCopying>
 @property(nonatomic, retain) UIColor *dimmingColor;
-@property(nonatomic, copy) id interactiveDismissShouldBeginHandler;
-@property(nonatomic, copy) id alignmentRectProvider;
+@property(nonatomic, retain) UIBlurEffect *dimmingVisualEffect;
+@property(nonatomic, copy) BOOL (^interactiveDismissShouldBegin)(id);
+@property(nonatomic, copy) CGRect (^alignmentRectProvider)(id);
 @end
 @implementation CC16ZoomOptions
 - (id)copyWithZone:(NSZone *)zone {
     CC16ZoomOptions *copy = [[CC16ZoomOptions allocWithZone:zone] init];
     copy.dimmingColor = self.dimmingColor;
-    copy.interactiveDismissShouldBeginHandler = self.interactiveDismissShouldBeginHandler;
+    copy.dimmingVisualEffect = self.dimmingVisualEffect;
+    copy.interactiveDismissShouldBegin = self.interactiveDismissShouldBegin;
     copy.alignmentRectProvider = self.alignmentRectProvider;
     return copy;
 }
 - (void)dealloc {
-    [_dimmingColor release]; [_interactiveDismissShouldBeginHandler release]; [_alignmentRectProvider release];
+    [_dimmingColor release]; [_dimmingVisualEffect release]; [_interactiveDismissShouldBegin release]; [_alignmentRectProvider release];
     [super dealloc];
 }
 @end
@@ -203,7 +243,7 @@ __attribute__((objc_runtime_name("UIViewControllerTransition")))
 @interface CC16Transition : NSObject <NSCopying>
 @end
 @implementation CC16Transition
-+ (instancetype)zoomWithOptions:(id)options sourceViewProvider:(id)provider { return [[[self alloc] init] autorelease]; }
++ (instancetype)zoomWithOptions:(id)options sourceViewProvider:(UIView *(^)(id))provider { return [[[self alloc] init] autorelease]; }
 - (id)copyWithZone:(NSZone *)zone { return [self retain]; }
 @end
 
@@ -213,7 +253,9 @@ __attribute__((objc_runtime_name("UITab")))
     UIViewController *_controller;
     BOOL _loading;
 }
-@property(nonatomic, copy) NSString *identifier, *title, *badgeValue;
+@property(nonatomic, copy) NSString *identifier, *title, *subtitle, *badgeValue, *accessibilityIdentifier;
+@property(nonatomic, retain) id userInfo;
+@property(nonatomic, getter=isHiddenByDefault) BOOL hiddenByDefault;
 @property(nonatomic, retain) UIImage *image;
 @property(nonatomic, getter=isHidden) BOOL hidden;
 @property(nonatomic, getter=isEnabled) BOOL enabled;
@@ -248,6 +290,11 @@ __attribute__((objc_runtime_name("UITab")))
     _controller.tabBarItem.badgeValue = v;
 }
 - (void)setEnabled:(BOOL)enabled { _enabled = enabled; _controller.tabBarItem.enabled = enabled; }
+- (UITabBarController *)tabBarController { return _controller.tabBarController; }
+- (id)parent { return nil; }
+- (id)managingTabGroup { return nil; }
+- (BOOL)hasVisiblePlacement { return !_hidden && _controller.tabBarController != nil; }
+- (CGRect)frameInView:(UIView *)reference { return CGRectNull; }
 - (void)setTitle:(NSString *)v {
     if (v != _title) { [_title release]; _title = [v copy]; }
     _controller.tabBarItem.title = v;
@@ -258,7 +305,7 @@ __attribute__((objc_runtime_name("UITab")))
 }
 - (void)dealloc {
     [_title release]; [_badgeValue release]; [_image release]; [_identifier release];
-    [_provider release]; [_controller release]; [super dealloc];
+    [_provider release]; [_controller release]; [_subtitle release]; [_userInfo release]; [_accessibilityIdentifier release]; [super dealloc];
 }
 @end
 

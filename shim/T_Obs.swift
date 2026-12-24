@@ -118,6 +118,9 @@ private struct CCReadRoot: View {
 @MainActor @_cdecl("cc_selftest_obs")
 public func cc_selftest_obs() {
     let log = CCRoundLog("obs"), suite = CCReadSuite()
+    let throttle = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_throttle")
+        .map { unsafeBitCast($0, to: (@convention(c) () -> Int32).self)() } ?? 0
+    log.check(throttle == 1, "cooldown", "temporary, isolated", "ok=\(throttle)")
     let before = ccObsTestStats()
     guard log.host(CCReadRoot(suite: suite)) != nil else { return }
     let steps: [(Double, () -> Void)] = [

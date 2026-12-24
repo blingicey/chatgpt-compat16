@@ -1,9 +1,11 @@
+#requires -Version 7.0
 # Assemble the iOS 16 test IPA: decrypted 1.2026.x payload + patched Mach-Os + shipped back-fill dylibs.
 param(
   [string]$Src = 'D:\AI\chatgpt\new\x\Payload',
   [string]$Patched = 'D:\AI\chatgpt\compat16\out',
   [string]$Dl = 'D:\AI\chatgpt\compat16\dl',
-  [string]$Tag = 's1',
+  [ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$Tag = 's1',
+  [ValidatePattern('^\d{4}-\d{2}-\d{2}$')][string]$BuildDate = (Get-Date -Format 'yyyy-MM-dd'),
   [string]$OutDir = 'D:\AI\chatgpt'
 )
 $ErrorActionPreference = 'Stop'
@@ -26,14 +28,8 @@ foreach ($l in 'libGPTCompat16.dylib', 'libswiftObservation.dylib', 'libswiftSyn
   Copy-Item (Join-Path $Dl $l) (Join-Path $app "Frameworks\$l") -Force
 }
 $plists = @(Join-Path $app 'Info.plist') + (Get-ChildItem (Join-Path $app 'Frameworks') -Directory | ForEach-Object { Join-Path $_.FullName 'Info.plist' } | Where-Object { Test-Path $_ })
-python -I -c @"
-import plistlib,sys
-for p in sys.argv[1:]:
-    raw=open(p,'rb').read(); fmt=plistlib.FMT_BINARY if raw.startswith(b'bplist') else plistlib.FMT_XML
-    d=plistlib.loads(raw)
-    if d.get('MinimumOSVersion') and float(d['MinimumOSVersion'].split('.')[0]) > 16:
-        d['MinimumOSVersion']='16.0'; open(p,'wb').write(plistlib.dumps(d,fmt=fmt)); print('MinimumOSVersion=16.0', p.split('Payload')[-1])
-"@ @plists
+python -I (Join-Path $PSScriptRoot 'compat_plist.py') $Tag $BuildDate @plists
+if ($LASTEXITCODE) { throw 'Staged plist update failed' }
 $ipa = Join-Path $OutDir "ChatGPT_1.2026.328_ios16compat_$Tag.ipa"
 if (Test-Path $ipa) { Remove-Item $ipa -Force }
 python -I -c @"
