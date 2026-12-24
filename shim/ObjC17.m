@@ -522,8 +522,18 @@ CCTRAIT(preferredContentSizeCategory, PreferredContentSizeCategory, UIContentSiz
 - (void)setCGFloatValue:(CGFloat)value forTrait:(Class)key { ccWriteTrait(self, key, @(value)); }
 - (void)setNSIntegerValue:(NSInteger)value forTrait:(Class)key { ccWriteTrait(self, key, @(value)); }
 - (UITraitCollection *)collection {
-    NSArray *parts = [@[_base] arrayByAddingObjectsFromArray:_parts.allValues];
+    // UIKit can return the input of a one-element merge unchanged. Include an
+    // empty collection when only the side-table traits changed, so writing an
+    // association cannot mutate a caller's existing collection.
+    NSArray *parts = _parts.count ? [@[_base] arrayByAddingObjectsFromArray:_parts.allValues]
+        : @[[UITraitCollection traitCollectionWithTraitsFromCollections:@[]], _base];
     UITraitCollection *tc = [UITraitCollection traitCollectionWithTraitsFromCollections:parts];
+    if (tc == _base) {
+        NSData *data = [NSKeyedArchiver archivedDataWithRootObject:_base requiringSecureCoding:YES error:nil];
+        UITraitCollection *copy = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:UITraitCollection.class fromData:data error:nil] : nil;
+        if (!copy || copy == _base) return _base;
+        tc = copy;
+    }
     objc_setAssociatedObject(tc, &ccTraitValues, ccValues(self), OBJC_ASSOCIATION_COPY_NONATOMIC);
     objc_setAssociatedObject(tc, @selector(imageDynamicRange), @(_imageDynamicRange), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(tc, @selector(sceneCaptureState), @(_sceneCaptureState), OBJC_ASSOCIATION_RETAIN_NONATOMIC);

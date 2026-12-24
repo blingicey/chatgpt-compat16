@@ -188,7 +188,15 @@ extension UITraitCollection {
     }
 
     static func cc_make(base: UITraitCollection?, _ o: CCUITraitOverrides) -> UITraitCollection {
-        let tc = UITraitCollection(traitsFrom: (base.map { [$0] } ?? []) + o.systemCollections)
+        var parts = (base.map { [$0] } ?? []) + o.systemCollections
+        if parts.count < 2 { parts.insert(UITraitCollection(traitsFrom: []), at: 0) }
+        var tc = UITraitCollection(traitsFrom: parts)
+        if let base, tc === base {
+            guard let data = try? NSKeyedArchiver.archivedData(withRootObject: base, requiringSecureCoding: true),
+                  let copy = try? NSKeyedUnarchiver.unarchivedObject(ofClass: UITraitCollection.self, from: data),
+                  copy !== base else { return base }
+            tc = copy
+        }
         var custom = base?.ccCustom ?? [:]
         for (k, v) in o.values { custom[k] = v }
         if !custom.isEmpty { objc_setAssociatedObject(tc, &ccCustomKey, custom, .OBJC_ASSOCIATION_RETAIN) }
@@ -296,24 +304,43 @@ private final class CCRegistrationList {
     var items: [CCTraitRegistration] = []
 }
 
+@MainActor private func ccTraitsChanged(_ owner: NSObject) {
+    guard let list = objc_getAssociatedObject(owner, &ccRegistrationKey) as? CCRegistrationList,
+          let env = owner as? UITraitEnvironment else { return }
+    for token in list.items { token.update(owner, env.traitCollection) }
+}
+
 // UIKit 16 notifies an environment via traitCollectionDidChange. Install only on the
 // two base classes, and only when the first registration is made. Subclasses which
 // don't call super cannot be observed here. Nothing is inserted in the view hierarchy.
 @MainActor private let ccObserveTraitChanges: Void = {
     let selector = NSSelectorFromString("traitCollectionDidChange:")
+    let styleSelector = NSSelectorFromString("setOverrideUserInterfaceStyle:")
     typealias Previous = @convention(c) (NSObject, Selector, UITraitCollection?) -> Void
+    typealias SetStyle = @convention(c) (NSObject, Selector, Int) -> Void
     for cls: AnyClass in [UIView.self, UIViewController.self] {
         guard let method = class_getInstanceMethod(cls, selector) else { continue }
         let original = unsafeBitCast(method_getImplementation(method), to: Previous.self)
         let hook: @convention(block) (NSObject, UITraitCollection?) -> Void = { owner, old in
             original(owner, selector, old)
-            guard let list = objc_getAssociatedObject(owner, &ccRegistrationKey) as? CCRegistrationList,
-                  let env = owner as? UITraitEnvironment else { return }
-            for token in list.items { token.update(owner, env.traitCollection) }
+            ccTraitsChanged(owner)
         }
         let imp = imp_implementationWithBlock(hook)
         if !class_addMethod(cls, selector, imp, method_getTypeEncoding(method)) {
             method_setImplementation(method, imp)
+        }
+        // UIKit 16 can skip traitCollectionDidChange: on a plain UIView.
+        // Observe explicit overrides too. The per-token previous collection
+        // suppresses duplicates if the normal callback already fired.
+        guard let setter = class_getInstanceMethod(cls, styleSelector) else { continue }
+        let setStyle = unsafeBitCast(method_getImplementation(setter), to: SetStyle.self)
+        let observe: @convention(block) (NSObject, Int) -> Void = { owner, style in
+            setStyle(owner, styleSelector, style)
+            ccTraitsChanged(owner)
+        }
+        let styleImp = imp_implementationWithBlock(observe)
+        if !class_addMethod(cls, styleSelector, styleImp, method_getTypeEncoding(setter)) {
+            method_setImplementation(setter, styleImp)
         }
     }
 }()
@@ -374,16 +401,21 @@ extension UIViewController {
 @MainActor @_cdecl("cc_traits_smoke")
 public func ccTraitsSmoke(_ view: UIView) -> Int32 {
     view.overrideUserInterfaceStyle = .light
+    view.window?.layoutIfNeeded()
+    let initial = view.traitCollection.userInterfaceStyle
     var style = 0, size = 0
     let token = ccRegister(view, [CCUITraitUserInterfaceStyle.self]) { (sender: UIView, old: UITraitCollection) in
         if sender === view && old.userInterfaceStyle == .light && sender.traitCollection.userInterfaceStyle == .dark { style += 1 }
     }
     let other = ccRegister(view, [CCUITraitHorizontalSizeClass.self]) { (_: UIView, _: UITraitCollection) in size += 1 }
     view.overrideUserInterfaceStyle = .dark
+    view.window?.layoutIfNeeded()
+    let updated = view.traitCollection.userInterfaceStyle
     ccUnregister(view, token)
     view.overrideUserInterfaceStyle = .light
     view.overrideUserInterfaceStyle = .dark
     ccUnregister(view, other)
+    NSLog("[GPTCompat16] traits initial=%ld updated=%ld changes=%ld unrelated=%ld", initial.rawValue, updated.rawValue, style, size)
     return style == 1 && size == 0 ? 1 : 0
 }
 #endif

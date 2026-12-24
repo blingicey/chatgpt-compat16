@@ -22,6 +22,7 @@ private final class CCLazyProbe: ObservableObject {
     @Published var revision = 0
     var generations = [0, 0]
     var values = ["", ""]
+    var callbacks = [-1, -1]
     var actions: [Int: () -> Void] = [:]
     weak var first: CCLazyMarker?
 
@@ -40,6 +41,7 @@ private struct CCLazyRow: View {
     @CCLazyState var left: Int
     @CCLazyState var right: Int
     @CCLazyState var marker: CCLazyMarker
+    @CCLazyState var callback: (() -> Int)?
 
     init(_ probe: CCLazyProbe, row: Int, revision: Int) {
         self.probe = probe
@@ -48,10 +50,12 @@ private struct CCLazyRow: View {
         _left = CCLazyState(wrappedValue: 10 * row + 1)
         _right = CCLazyState(wrappedValue: 10 * row + 2)
         _marker = CCLazyState(wrappedValue: probe.make(row))
+        _callback = CCLazyState<(() -> Int)?>(wrappedValue: { row * 10 + revision })
     }
     var body: some View {
         let value = "\(revision):\(left),\(right)#\(marker.id)"
         probe.values[row] = value
+        probe.callbacks[row] = callback?() ?? -1
         let binding = $right
         probe.actions[row] = {
             left += 100
@@ -85,7 +89,11 @@ public func cc_selftest_lazy() {
                   "\(old) @\(expected ?? -1)", "\(new) @\(position ?? -1)")
     }
     layout(Int.self)
+    layout(Bool.self)
     layout(CCLazyMarker.self)
+    layout(CCLazyMarker?.self)
+    layout(Task<Void, Never>?.self)
+    layout(Optional<() -> Int>.self)
     layout(String?.self)
     layout(CGRect.self)
     var literal = CCLazyState(wrappedValue: 0)
@@ -131,6 +139,7 @@ public func cc_selftest_lazy() {
             probe.revision = 1
         }, {
             snapshot("rerender", ["1:101,202#1", "1:111,212#1"], [1, 1])
+            log.check(probe.callbacks == [0, 10], "callback.persist", "[0, 10]", "\(probe.callbacks)")
             probe.actions[0] = nil
             probe.showFirst = false
         }, {
@@ -140,6 +149,7 @@ public func cc_selftest_lazy() {
             probe.showFirst = true
         }, {
             snapshot("reinsert", ["2:1,2#2", "2:111,212#1"], [2, 1])
+            log.check(probe.callbacks == [2, 10], "callback.replace", "[2, 10]", "\(probe.callbacks)")
             probe.actions.removeAll()
             log.done()
         }

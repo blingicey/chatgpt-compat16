@@ -247,7 +247,8 @@ __attribute__((visibility("default"))) void gptc_logs(NSString *text) { gptc_wri
 @end
 
 typedef id (*Forward)(id, SEL, SEL);
-static Forward previousForward[2];
+static Forward previousForward[2], previousView;
+static IMP viewInvocation, viewDNR;
 static IMP defaultInvocation[2], defaultDNR[2];
 static GPTCSink *sink;
 static __thread int handling;
@@ -272,17 +273,25 @@ static void note_missing(Class cls, SEL sel, BOOL meta) {
     gptc_log("missing selector %c[%s %s] caller%s", meta ? '+' : '-', class_getName(cls), sel_getName(sel), detail);
 }
 
-static id fallback(id obj, SEL cmd, SEL sel, int meta, uintptr_t from) {
-    id actual = previousForward[meta](obj, cmd, sel);
+static id fallback(id obj, SEL sel, int meta, uintptr_t from, id actual) {
     if (actual || !sel || handling || !sink || obj == sink) return actual;
     // Do not change explicit private forwarding and memory-management probes.
     const char *name = sel_getName(sel);
     if (!name || name[0]=='_' || !strcmp(name,"dealloc") || !strcmp(name,"retain") || !strcmp(name,"release")) return nil;
+    // Let callers detect unsupported security and rights operations. Silence
+    // here would make an unavailable policy look as though it took effect.
+    if (!strcmp(name,"setExcludedCredentials:") || !strcmp(name,"revoke")) return nil;
     if (!gptc_addr_in(from, "CoreFoundation") && !gptc_addr_in(from, "libobjc.A.dylib")) return nil;
     Class cls = object_getClass(obj);
-    if (!cls || class_isMetaClass(cls) != meta ||
-        class_getMethodImplementation(cls, @selector(forwardInvocation:)) != defaultInvocation[meta] ||
-        class_getMethodImplementation(cls, @selector(doesNotRecognizeSelector:)) != defaultDNR[meta]) return nil;
+    if (!cls || class_isMetaClass(cls) != meta) return nil;
+    IMP inv = class_getMethodImplementation(cls, @selector(forwardInvocation:));
+    IMP dnr = class_getMethodImplementation(cls, @selector(doesNotRecognizeSelector:));
+    if (inv != defaultInvocation[meta] || dnr != defaultDNR[meta]) {
+        if (meta || inv != viewInvocation || dnr != viewDNR) return nil;
+        Class ancestor = cls;
+        while (ancestor && ancestor != UIView.class) ancestor = class_getSuperclass(ancestor);
+        if (!ancestor) return nil;
+    }
     handling++;
     @try {
         if ([obj methodSignatureForSelector:sel]) return nil;
@@ -296,10 +305,13 @@ static id fallback(id obj, SEL cmd, SEL sel, int meta, uintptr_t from) {
     } @finally { handling--; }
 }
 static id instance_target(id obj, SEL cmd, SEL sel) {
-    return fallback(obj, cmd, sel, 0, (uintptr_t)__builtin_return_address(0));
+    return fallback(obj, sel, 0, (uintptr_t)__builtin_return_address(0), previousForward[0](obj,cmd,sel));
 }
 static id class_target(id obj, SEL cmd, SEL sel) {
-    return fallback(obj, cmd, sel, 1, (uintptr_t)__builtin_return_address(0));
+    return fallback(obj, sel, 1, (uintptr_t)__builtin_return_address(0), previousForward[1](obj,cmd,sel));
+}
+static id view_target(id obj, SEL cmd, SEL sel) {
+    return fallback(obj, sel, 0, (uintptr_t)__builtin_return_address(0), previousView(obj,cmd,sel));
 }
 static void install_net(void) {
     sink = [GPTCSink new];
@@ -315,6 +327,17 @@ static void install_net(void) {
         // Install a separate metaclass method even when it was inherited from the root.
         if (i && m == class_getInstanceMethod(root, key)) previousForward[i] = previousForward[0];
         class_replaceMethod(c, key, (IMP)(i ? class_target : instance_target), method_getTypeEncoding(m));
+    }
+    // On UIKit's distinct forwarding path a call to super originates in
+    // UIKitCore. Inspect the original result only at the outermost entry.
+    Class view = UIView.class;
+    viewInvocation = class_getMethodImplementation(view,@selector(forwardInvocation:));
+    viewDNR = class_getMethodImplementation(view,@selector(doesNotRecognizeSelector:));
+    SEL selector = @selector(forwardingTargetForSelector:);
+    Method m = class_getInstanceMethod(view,selector);
+    if (m && method_getImplementation(m) != (IMP)instance_target) {
+        previousView = (Forward)method_getImplementation(m);
+        class_replaceMethod(view,selector,(IMP)view_target,method_getTypeEncoding(m));
     }
 }
 

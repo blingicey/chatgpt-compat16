@@ -10,6 +10,8 @@
 typedef struct { void *wp; const int32_t *mc; } WPEntry;
 extern WPEntry gptc_wp_table[];
 extern const void *g16_border_wp[64];
+extern const void *const *swift_conformsToProtocol(const void *, const void *);
+typedef struct { const void *md; uintptr_t state; } MetadataResponse;
 
 typedef struct { int tables, slots, bad; } Check;
 static int in_image(const void *p) {
@@ -32,6 +34,27 @@ static void inspect(Check *r, const char *name, const void *const *wt, unsigned 
     if (mc[0] & 1) proto = *(const uint32_t *const *)proto;
     if (!in_image(proto) || proto[3] > 512 || proto[4] > cap)
         return problem(r, name, 0, "protocol or count");
+    // The compiler emits an immutable pattern for non-generic types with
+    // resilient inherited conformances, e.g. CCVisualEffect : Animatable.
+    // A missing base slot is filled by the runtime instantiator. Inspect
+    // the full instantiated table and require the same conformance record.
+    // Never substitute a runtime table for the generated public buffers.
+    if ((mc[3] & 0x20000) && mc[2] &&
+        (const char *)&mc[2] + mc[2] == (const char *)wt &&
+        !strncmp(name, "_$s11GPTCompat16", sizeof("_$s11GPTCompat16")-1)) {
+        if ((mc[3] & 0x38) || !mc[1]) return problem(r, name, 0, "type reference");
+        const int32_t *desc = (const void *)((const char *)&mc[1] + mc[1]);
+        if (!in_image(desc) || (desc[0] & 0x80) || !desc[3])
+            return problem(r, name, 0, "type requires metadata arguments");
+        MetadataResponse (*accessor)(uintptr_t) =
+            (MetadataResponse (*)(uintptr_t))((const char *)&desc[3] + desc[3]);
+        if (!in_image(accessor)) return problem(r, name, 0, "accessor");
+        MetadataResponse response = accessor(0);
+        if (!response.md || response.state) return problem(r, name, 0, "metadata");
+        wt = swift_conformsToProtocol(response.md, proto);
+        if (!wt || wt[0] != mc) return problem(r, name, 0, "instantiation");
+        fprintf(stderr, "[GPTCompat16][selftest:witness] runtime pattern %s\n", name);
+    }
     // The six-word protocol header is followed by 12-byte generic requirements
     // and then 8-byte protocol requirements. Only method/accessor slots must
     // point to code. Base protocol tables may be allocated by the runtime.

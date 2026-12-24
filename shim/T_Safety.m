@@ -15,6 +15,30 @@
     NSInteger n = 47; [inv setReturnValue:&n];
 }
 @end
+@interface CCReply : NSObject
+@end
+@implementation CCReply
+- (NSInteger)cc_reply { return 71; }
+@end
+@interface CCFastReceiver : NSObject
+@end
+@implementation CCFastReceiver
+- (id)forwardingTargetForSelector:(SEL)s {
+    if (s == @selector(cc_reply)) return [[[CCReply alloc] init] autorelease];
+    return [super forwardingTargetForSelector:s];
+}
+@end
+@interface CCSignatureReceiver : NSObject
+@end
+@implementation CCSignatureReceiver
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+    if (s == @selector(cc_reply)) return [CCReply instanceMethodSignatureForSelector:s];
+    return [super methodSignatureForSelector:s];
+}
+- (void)forwardInvocation:(NSInvocation *)inv {
+    [inv invokeWithTarget:[[[CCReply alloc] init] autorelease]];
+}
+@end
 @interface CCContainmentProbe : UIView
 @end
 @implementation CCContainmentProbe
@@ -46,7 +70,12 @@ void cc_selftest_safety(void) {
     CHECK("class", integer([NSObject class],s) == 0)
     CHECK("string", integer(@"ab",s) == 0)
     CHECK("null", integer(NSNull.null,s) == 0)
-    CHECK("view", integer([[[UIView alloc] init] autorelease],s) == 0)
+    UIView *v = [[[UIView alloc] init] autorelease];
+    CHECK("view-query", [v forwardingTargetForSelector:s] == nil)
+    CHECK("view", integer(v,s) == 0)
+    CHECK("view-introspection", ![v respondsToSelector:s] && !class_getInstanceMethod(UIView.class,s))
+    CHECK("subview", integer([[[CCContainmentProbe alloc] init] autorelease],s) == 0)
+    CHECK("tagged", integer(@(17),s) == 0)
     CHECK("double", ((double(*)(id,SEL))objc_msgSend)(a,sel_registerName("cc_missingDouble")) == 0)
     CHECK("rect", CGRectEqualToRect(((CGRect(*)(id,SEL))objc_msgSend)(a,sel_registerName("cc_missingRect")),CGRectZero))
     CHECK("introspection", ![a respondsToSelector:s] && ![NSObject instancesRespondToSelector:s] &&
@@ -57,6 +86,8 @@ void cc_selftest_safety(void) {
     check(@"kvc", kvc);
     CCForwardProbe *probe = [CCForwardProbe alloc];
     CHECK("proxy", integer(probe,s) == 47)
+    CHECK("fast", integer([[[CCFastReceiver alloc] init] autorelease],@selector(cc_reply)) == 71)
+    CHECK("signature", integer([[[CCSignatureReceiver alloc] init] autorelease],@selector(cc_reply)) == 71)
     [probe release];
     @try {
         NSUndoManager *u = [[[NSUndoManager alloc] init] autorelease];

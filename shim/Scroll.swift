@@ -493,6 +493,19 @@ private final class CCAnchorState {
     var pinnedX = false
     var pinnedY = false
     var adjusting = false
+    weak var scheduled: UIScrollView?
+    func schedule(_ s: UIScrollView, _ a: UnitPoint?, _ roles: Set<Int>) {
+        guard !adjusting, scheduled !== s else { return }
+        scheduled = s
+        // During a safe-area change SwiftUI can restore the pre-layout
+        // offset after sending bounds/inset KVO. Compare consecutive
+        // settled geometries, not transient notifications in between.
+        DispatchQueue.main.async { [weak self, weak s] in
+            guard let self, let s, self.scheduled === s else { return }
+            self.scheduled = nil
+            self.update(s, a, roles)
+        }
+    }
     func update(_ s: UIScrollView, _ a: UnitPoint?, _ roles: Set<Int>) {
         guard let a else { previous = nil; pinnedX = false; pinnedY = false; return }
         guard !adjusting, s.bounds.width > 0, s.bounds.height > 0,
@@ -679,13 +692,54 @@ struct CCDefaultAnchorModifier: ViewModifier {
         let st = state, anchor = anchor, roles = roles
         return content.background(CCScrollProbe { hook in
             hook.onAttach.append { _ in st.previous = nil; st.pinnedX = false; st.pinnedY = false }
-            hook.onGeometry.append { s in st.update(s, anchor, roles) }
+            hook.onGeometry.append { s in st.schedule(s, anchor, roles) }
+            hook.onDetach.append { _ in st.scheduled = nil }
         })
     }
 }
 
-/// contentMargins: added on top of whatever inset SwiftUI already applies (we remember our share).
-final class CCMarginState { var applied = UIEdgeInsets.zero; var indicators = UIEdgeInsets.zero }
+/// iOS 16 SwiftUI writes its own insets while laying out the ScrollView.
+/// Apply our contribution after that write and only undo it when still present.
+private final class CCMarginState {
+    private var content = Share()
+    private var vertical = Share()
+    private var horizontal = Share()
+    private var revision = 0
+    struct Share {
+        var written: UIEdgeInsets?
+        var original = UIEdgeInsets.zero
+        mutating func resolve(_ current: UIEdgeInsets, _ extra: UIEdgeInsets) -> UIEdgeInsets {
+            if current != written { original = current }
+            let value = UIEdgeInsets(top: original.top + extra.top, left: original.left + extra.left,
+                                     bottom: original.bottom + extra.bottom, right: original.right + extra.right)
+            written = extra == .zero ? nil : value
+            return value
+        }
+    }
+    func schedule(_ s: UIScrollView, _ insets: UIEdgeInsets, _ placement: Int) {
+        revision &+= 1
+        let token = revision
+        DispatchQueue.main.async { [weak self, weak s] in
+            guard let self, let s, self.revision == token else { return }
+            self.apply(s, insets, placement)
+        }
+    }
+    func clear(_ s: UIScrollView) {
+        revision &+= 1
+        apply(s, .zero, 0)
+    }
+    private func apply(_ s: UIScrollView, _ insets: UIEdgeInsets, _ placement: Int) {
+        let c = content.resolve(s.contentInset, placement == 2 ? .zero : insets)
+        if c != s.contentInset { s.contentInset = c }
+        let extra = placement == 1 ? UIEdgeInsets.zero : insets
+        let v = vertical.resolve(s.verticalScrollIndicatorInsets,
+                                 .init(top: extra.top, left: 0, bottom: extra.bottom, right: 0))
+        if v != s.verticalScrollIndicatorInsets { s.verticalScrollIndicatorInsets = v }
+        let h = horizontal.resolve(s.horizontalScrollIndicatorInsets,
+                                   .init(top: 0, left: extra.left, bottom: 0, right: extra.right))
+        if h != s.horizontalScrollIndicatorInsets { s.horizontalScrollIndicatorInsets = h }
+    }
+}
 struct CCContentMarginsModifier: ViewModifier {
     let insets: UIEdgeInsets
     let placement: Int
@@ -693,34 +747,8 @@ struct CCContentMarginsModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, insets = insets, placement = placement
         return content.background(CCScrollProbe { hook in
-            hook.onUpdate.append { s in
-                let next = placement == 2 ? UIEdgeInsets.zero : insets
-                if next != st.applied {
-                    var c = s.contentInset
-                    c.top += next.top - st.applied.top; c.left += next.left - st.applied.left
-                    c.bottom += next.bottom - st.applied.bottom; c.right += next.right - st.applied.right
-                    st.applied = next; s.contentInset = c
-                }
-                let indicator = placement == 1 ? UIEdgeInsets.zero : insets
-                if st.indicators != indicator {
-                    var v = s.verticalScrollIndicatorInsets
-                    v.top += indicator.top - st.indicators.top; v.bottom += indicator.bottom - st.indicators.bottom
-                    st.indicators = indicator; s.verticalScrollIndicatorInsets = v
-                }
-            }
-            hook.onDetach.append { s in
-                if st.applied != .zero {
-                    var c = s.contentInset
-                    c.top -= st.applied.top; c.left -= st.applied.left
-                    c.bottom -= st.applied.bottom; c.right -= st.applied.right
-                    st.applied = .zero; s.contentInset = c
-                }
-                if st.indicators != .zero {
-                    var v = s.verticalScrollIndicatorInsets
-                    v.top -= st.indicators.top; v.bottom -= st.indicators.bottom
-                    st.indicators = .zero; s.verticalScrollIndicatorInsets = v
-                }
-            }
+            hook.onUpdate.append { s in st.schedule(s, insets, placement) }
+            hook.onDetach.append { s in st.clear(s) }
         })
     }
 }

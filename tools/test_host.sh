@@ -43,12 +43,12 @@ EOF
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 # Force the fixture to link the shim even though its normal entry point is a constructor.
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
-  tools/test_host.m -framework UIKit -framework Foundation \
+  tools/test_host.m -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
   "$APP/Frameworks/libswiftObservation.dylib" "$APP/Frameworks/libswiftSynchronization.dylib" \
   "$APP/Frameworks/libGPTCompat16.dylib" -o "$APP/CompatFixture"
 codesign --force --sign - "$APP"
-otool -L "$APP/CompatFixture" | grep -E '@rpath/|UIKit.framework' > "$R/fixture_links.txt"
+otool -L "$APP/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.framework' > "$R/fixture_links.txt"
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
 WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }

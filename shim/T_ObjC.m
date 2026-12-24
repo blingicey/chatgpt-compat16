@@ -41,7 +41,8 @@ static void ccObjCTests(FILE *smoke, void (^check)(NSString *, BOOL)) {
     id updated = ((id (*)(id, SEL, id, Class))objc_msgSend)(base, replace, @"test", customKey);
     id newValue = ((id (*)(id, SEL, Class))objc_msgSend)(updated, get, customKey);
     id oldValue = ((id (*)(id, SEL, Class))objc_msgSend)(base, get, customKey);
-    check(@"traits.custom", !oldValue && [newValue isEqual:@"test"] && [updated displayScale] == 2);
+    check(@"traits.custom", [newValue isEqual:@"test"] && [updated displayScale] == 2);
+    check(@"traits.immutable", updated != base && !oldValue);
     UIImageView *image = [[[UIImageView alloc] init] autorelease];
     check(@"image.range", [image respondsToSelector:@selector(imageDynamicRange)] && image.imageDynamicRange == UIImageDynamicRangeUnspecified);
     AVSampleBufferDisplayLayer *layer = [AVSampleBufferDisplayLayer layer];

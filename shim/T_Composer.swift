@@ -126,7 +126,10 @@ private struct CCComposerScreen: View {
             HStack(spacing: 6) {
                 CCComposerButton(state: state, send: false).frame(width: 50, height: 44)
                 CCComposerEditor(state: state).frame(height: state.text.contains("\n") ? 76 : 48)
-                CCComposerButton(state: state, send: true).frame(width: 56, height: 44)
+                // SwiftUI also writes UIControl.isEnabled from the representable's environment.
+                CCComposerButton(state: state, send: true)
+                    .disabled(state.pending == nil && state.text.isEmpty)
+                    .frame(width: 56, height: 44)
             }
         }
         .padding(.horizontal, 12)
@@ -193,6 +196,7 @@ public func ccSelftestComposer() {
                 state.select(2)
             }, {
                 checkText("secondEmpty", "")
+                log.check(!send.isEnabled, "secondDisabled", "disabled Send", "enabled=\(send.isEnabled)")
                 log.check(state.previewImage?.window == nil, "previewIsolation", "preview gone",
                           "visible=\(state.previewImage?.window != nil)")
                 editor.insertText("other")
