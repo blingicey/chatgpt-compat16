@@ -26,10 +26,7 @@ extension CCTabContent where Self._IdentifiedView == CC_TabContentBodyAdaptor<Se
 
 extension Never: CCTabContent {
     public typealias TabValue = Never
-    // SDK TabContent also supplies an opaque Never._IdentifiedView. Pin
-    // our associated type to the return type of our own witness.
-    public typealias _IdentifiedView = Never
-    @MainActor @preconcurrency public var _identifiedView: Never { switch self {} }
+    @MainActor @preconcurrency public var _identifiedView: Never { fatalError() }
 }
 
 @resultBuilder public struct CCTabContentBuilder<TabValue: Hashable> {

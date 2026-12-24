@@ -1,7 +1,6 @@
 #if targetEnvironment(simulator)
 import Darwin
 import SwiftUI
-import StoreKit
 import MapKit
 
 private struct CCMapEntry: Identifiable {
@@ -22,11 +21,7 @@ public func cc_selftest_abi() {
 
     // No storefront query or fabricated StoreKit transaction. Inspect field
     // metadata before relying on the tuple conversion in G_Storefront.swift.
-    match("storeSize", (String, String).self, Storefront.self)
-    let fields = ccObservedFields(Storefront.self).filter { $0.2 == String.self }
-        .map { "\($0.0)@\($0.1)" }
-    log.check(fields == ["countryCode@0", "id@16"], "storeFields",
-              "countryCode@0,id@16", fields.joined(separator: ","))
+    ccRoundStorefront(log)
     match("map", Map<_DefaultMapContent>.self, Map<CCMKContentView<Int, CCMKTuple<Int>>>.self)
     match("forEach", ForEach<[CCMapEntry], Int, EmptyView>.self, ForEach<[CCMapEntry], Int, CCMKTuple<Int>>.self)
     match("group", ThrowingTaskGroup<Void, any Error>.self, CCThrowingDiscardingTaskGroup<any Error>.self)

@@ -1,6 +1,20 @@
 import Foundation
 import StoreKit
 
+#if targetEnvironment(simulator)
+// Keep StoreKit and SwiftUI imports in separate files. Their SDK overlay
+// adds an unrelated Never._IdentifiedView associated type.
+@MainActor func ccRoundStorefront(_ log: CCRoundLog) {
+    let actual = [MemoryLayout<Storefront>.size, MemoryLayout<Storefront>.stride,
+                  MemoryLayout<Storefront>.alignment]
+    log.check(actual == [32, 32, 8], "storeSize", "[32,32,8]", "\(actual)")
+    let fields = ccObservedFields(Storefront.self).filter { $0.2 == String.self }
+        .map { "\($0.0)@\($0.1)" }
+    log.check(fields == ["countryCode@0", "id@16"], "storeFields",
+              "countryCode@0,id@16", fields.joined(separator: ","))
+}
+#endif
+
 extension StoreKit.Transaction {
     // The iOS 16 SDK exposes getters but no public initializer, and
     // Storefront.current is asynchronous and refers to the current user.

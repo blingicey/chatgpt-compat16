@@ -106,27 +106,63 @@ public func ccRootRebuild() {
     }
 }
 
+#if targetEnvironment(simulator)
+// Simulator artifacts are public. Do not serialize model contents, dictionary
+// keys or payloads of associated enum cases. Only report type names and a
+// small fixed vocabulary of lifecycle/variant names.
+private func ccSceneSummary(_ root: Any, includeTypes: Bool) {
+    let states: Set<String> = ["healthCheck", "loggedOut", "loggedIn", "noAuth", "loading",
+                               "authenticated", "unauthenticated", "initial", "idle", "ready",
+                               "control", "loginWithEmbeddedDisclosuresV2"]
+    var budget = includeTypes ? 2500 : 600
+    var visited = Set<ObjectIdentifier>()
+    var reported = Set<String>()
+    func walk(_ value: Any, depth: Int) {
+        guard depth > 0 && budget > 0 else { return }
+        budget -= 1
+        let type = Swift.type(of: value)
+        if type == String.self || type == Data.self || type == URL.self { return }
+        let mirror = Mirror(reflecting: value)
+        switch mirror.displayStyle {
+        case .collection, .dictionary, .set: return
+        case .class:
+            if !visited.insert(ObjectIdentifier(value as AnyObject)).inserted { return }
+        default: break
+        }
+        let name = String(describing: type)
+        if mirror.displayStyle == .enum && (name == "RootViewModelState" || name == "NoAuthLaunchVariant") {
+            let first = mirror.children.first
+            let label = first?.label ?? (first == nil ? String(describing: value) : "")
+            let status = states.contains(label) ? label : "other"
+            if name == "RootViewModelState" {
+                NSLog("[GPTCompat16][state] _state: %@.%@", String(reflecting: type), status)
+                if !includeTypes { budget = 0; return }
+            } else if includeTypes {
+                NSLog("[GPTCompat16][lazydump] %@.%@", name, status)
+            }
+        } else if includeTypes && (name.hasSuffix("ViewModel") || name.contains("NoAuth") || name.contains("WelcomeAccessFlow")),
+                  reported.insert(name).inserted {
+            NSLog("[GPTCompat16][lazydump] %@", String(name.prefix(150)))
+        }
+        for child in mirror.children {
+            if budget == 0 { break }
+            walk(child.value, depth: depth - 1)
+        }
+    }
+    walk(root, depth: includeTypes ? 17 : 12)
+}
+#endif
+
 @_cdecl("cc_lazy_dump")
 public func ccLazyDump() {
     #if targetEnvironment(simulator)
-    for box in CCLazyWindowContent.all.values {
-        var s = ""; dump(box.raw(), to: &s, maxDepth: 17, maxItems: 2500)
-        for line in s.split(separator: "\n") where !line.contains("pointerValue") && !line.contains("lock: 0x") {
-            NSLog("[GPTCompat16][lazydump] %@", String(line.prefix(300)))
-        }
-    }
+    for box in CCLazyWindowContent.all.values { ccSceneSummary(box.raw(), includeTypes: true) }
     #endif
 }
 
-// sim diagnostic: one line with the root view model state (first "_state:" in the content dump)
 func ccStateTrace() {
     #if targetEnvironment(simulator)
-    for box in CCLazyWindowContent.all.values {
-        var s = ""; dump(box.raw(), to: &s, maxDepth: 12, maxItems: 600)
-        if let l = s.split(separator: "\n").first(where: { $0.contains("_state:") }) {
-            NSLog("[GPTCompat16][state] %@", String(l.trimmingCharacters(in: .whitespaces).prefix(300)))
-        }
-    }
+    for box in CCLazyWindowContent.all.values { ccSceneSummary(box.raw(), includeTypes: false) }
     #endif
 }
 
