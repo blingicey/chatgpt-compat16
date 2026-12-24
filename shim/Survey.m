@@ -683,6 +683,45 @@ static void item_s2(AppImg *a, uint32_t i, Out *o) {
     if (r.b) { o_fail(o, "INCOMPLETE", "state=%lu", (unsigned long)(uintptr_t)r.b); return; }
 }
 
+// Compare textual encodings of a single Objective-C protocol reference.
+// This diagnostic does not change the runtime result, substitute a protocol,
+// or follow unrelated relative references in a copied name.
+static void protocol_probe(SB *out, const char *name, size_t len, const void *desc) {
+    if (len<5 || len>96) return;
+    int index=-1;
+    for (int i=0; i<(int)len; i++) {
+        unsigned c=(unsigned char)name[i];
+        if (c>=32) continue;
+        if (c!=12 || index>=0 || (size_t)i+5>len) return;
+        index=i; i+=4;
+    }
+    if (index<0) return;
+    int32_t off, delta;
+    memcpy(&off, name+index+1, 4);
+    const char *entry=name+index+1+off;
+    memcpy(&delta, entry, 4);
+    Protocol *p=*(Protocol *const *)(entry+(delta&~1));
+    if (!p) { sb_puts(out,"[protocol-absent]"); return; }
+    const char *raw=protocol_getName(p);
+    if (!raw) return;
+    size_t n=strlen(raw);
+    if (n>400) return;
+    char buf[640]; int mask=0;
+    for (int attempt=0; attempt<4; attempt++) {
+        if (attempt>=2 && (n<6 || strncmp(raw,"_TtP",4) || raw[n-1]!='_')) break;
+        memcpy(buf,name,index);
+        int wrote=attempt<2 ?
+            snprintf(buf+index,sizeof buf-index,"So%zu%s%s",n,raw,attempt==0?"P":"") :
+            snprintf(buf+index,sizeof buf-index,"%.*s%s",(int)n-5,raw+4,attempt==2?"P":"");
+        if (wrote<=0 || index+wrote+len>=sizeof buf) continue;
+        size_t k=index+wrote;
+        memcpy(buf+k,name+index+5,len-index-5);
+        k+=len-index-5; buf[k]=0;
+        if (swift_getTypeByMangledNameInContext2(buf,k,desc,NULL).a) mask|=1<<attempt;
+    }
+    sb_printf(out,"[protocol=%s,len=%zu,formats=%d]",!strncmp(raw,"_TtP",4)?"swift":strchr(raw,'.')?"qualified":"objc",n,mask);
+}
+
 static void item_s5(AppImg *a, uint32_t i, Out *o) {
     SB x; sb_init(&x, st->cur_aux, sizeof st->cur_aux);
     const int32_t *d = type_at(a, i, o, &x);
@@ -714,6 +753,7 @@ static void item_s5(AppImg *a, uint32_t i, Out *o) {
         if (!res.a) {
             if (nnull++) sb_puts(&nfb, ",");
             sb_printf(&nfb, "%.60s:%.160s", fname, rn);
+            if (getenv("CC_SURVEY_PROTO")) protocol_probe(&nfb,tn,(size_t)len,d);
             for (char *t = nb, *e; *t; t = e) {      // merge the NULL imports of this field
                 e = strchr(t, ','); size_t n = e ? (size_t)(e - t) : strlen(t);
                 char one[420]; if (n >= sizeof one) n = sizeof one - 1;
@@ -904,7 +944,10 @@ static void item_s4(AppImg *a, uint32_t i, Out *o) {
     if (nulls.len && g_skipnullref) { o_fail(o, "NULLREF", "not executed (CC_SURVEY_SKIPNULLREF)"); return; }
     set_stage("resolve");
     pair2 r = swift_getTypeByMangledNameInContext2(nm, (size_t)len, NULL, NULL);
-    if (!r.a) o_fail(o, "NULLRESULT", "swift_getTypeByMangledNameInContext returned NULL");
+    if (!r.a) {
+        if (getenv("CC_SURVEY_PROTO")) protocol_probe(&x,nm,(size_t)len,NULL);
+        o_fail(o, "NULLRESULT", "swift_getTypeByMangledNameInContext returned NULL");
+    }
 }
 
 // -------- fatal signals inside a worker

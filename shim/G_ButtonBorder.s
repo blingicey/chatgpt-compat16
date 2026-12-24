@@ -1,7 +1,7 @@
 // Non-generic static Swift conformance. Indirect protocol reference (+1)
 // and indirect type descriptor (TypeReferenceKind 1, shifted left 3).
-// The app references Mc directly. Do not register a global retroactive
-// conformance for other images.
+// The app references Mc directly. No eager __swift5_proto entry: the
+// optional simulator probe checks layout and slots before registration.
     .section __DATA,__data
     .p2align 3
 Lborder_proto:

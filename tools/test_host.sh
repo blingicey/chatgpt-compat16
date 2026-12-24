@@ -62,7 +62,7 @@ export SIMCTL_CHILD_CC_TEST_HOST=1 SIMCTL_CHILD_CC_DUMP_AT=3600
 read -r -a settings <<< "${EXTRA_ENV:-CC_TEST_HOST=1}"
 for kv in "${settings[@]}"; do
   case "$kv" in
-    CC_SELFTEST=*|CC_OBSTEST=*|CC_OBS_*=*|CC_OBJC_INV=*|CC_OBJC_INV_AT=*|CC_SAFETY_TEST=*|CC_SELCHECK=*)
+    CC_SELFTEST=*|CC_OBSTEST=*|CC_OBS_*=*|CC_OBJC_INV=*|CC_OBJC_INV_AT=*|CC_SAFETY_TEST=*|CC_SELCHECK=*|CC_BORDER_REGISTER=1)
       export "SIMCTL_CHILD_$kv" ;;
   esac
 done

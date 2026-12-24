@@ -30,6 +30,7 @@
 | modifiers | traits、initial、change、unrelated、changeAgain | DONE modifiers pass=5 fail=0 |
 | toolbar | toolbar、action | DONE toolbar pass=2 fail=0 |
 | targets | first、second | DONE targets pass=2 fail=0 |
+| border | 显式开启 CC_BORDER_REGISTER=1，lookup、cast、path、render | DONE border pass=4 fail=0 |
 
 scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometry 末次偏差小于 2 点。async 的两个兄弟任务均需在抛错后 200 ms 内记录取消，body 可额外等待至少 800 ms，以区分提前取消与退出时清理。witness 的计数包含导出别名，不表示相同数量的独立底层存储。
 
@@ -67,6 +68,8 @@ scroll 的贴底误差小于 3 点，ID 顶部定位误差小于 4 点，geometr
 
 上下文容量通过已链接镜像中两个 Tu 符号偏移 4 的 UInt32 独立读取，512 是调用方分配的异步上下文容量，不是全部子调用的栈与临时内存上限。tools/async_sdk_probe.py 针对 iOS 18 生成原生泛型 SDK 调用，以 iOS 16 编译独立实现，输出 LLVM IR、arm64 传参与代理容量。独立编译的优化可能不同于完整模块，应以最终镜像容量为准。脚本不链接、不运行任何新增库。
 
+032_compile 实际生成 TjTu 调用，先从该符号偏移 4 取分配长度。调用点把错误缓冲区、Self 元数据、迭代器见证传入 x3、x4、x5。实现接收顺序为 Self 元数据、见证、错误缓冲区。runtime2.s 以 x9 暂存 x3，再将 x4、x5、x9 分别写入 x3、x4、x5。结果地址 x0、执行器参数 x1/x2、swiftself 和异步上下文不变。独立实现 144 字节，代理 512 字节，与 028_build 的库一致。此项只证明当前 SDK 编译代码的传参和容量。
+
 Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免从渲染线程执行的 body 改写 UIKit 队列已持有的数据。目标准入规则和回调以不可变环境值在图中传递，可见集合与列表顺序合并在主队列。UIKit 自身的 KVO 与手势通知依赖调用方遵守主线程要求。
 
 ## 013_survey 关联类型失败
@@ -97,3 +100,23 @@ Scroll 的几何与阶段回调改为在 updateUIView 中更新引用，避免�
 | 60179 | StockWidgetChart，+0x9bcf9b8 | SwiftUI.View.Body，TypeDecoder.h:1312，Node kind 205 |
 
 前两项均通过元数据和协议一致性查询，在 Swift 运行时的关联类型慢路径中解码符号引用时崩溃。空的弱导入是候选原因，仅凭页面名称不能归因于特定工具栏实现。第三项的症状与前两种图表相同。tools/assoc_context.py 仅读取原始框架内五个指定 View.Body 的反射记录，统计参数包标记并列出公开导入清单命中项。静态 weak 标志需结合动态槽值判断，不能单独视为 NULL。用 019_device 库按相同布局核对，198 组记录共 316 项，恰到关联类型段末尾。具体应用记录以 CI 输出为准。
+
+## 027_universe 的关联类型证据
+
+027 完成全部 51 个单元。以下结论同时对照 assoc_context.txt 中未修改框架的反射记录和 survey.tsv 中运行时实际使用的见证类型。调查强制解析了界面可能不会调用的代码，工作流完成不代表这些异常已经消失。
+
+| S3/ChatGPT | 静态名称与引用 | 动态结果 |
+| --- | --- | --- |
+| 3713 | +0xa479e62，距名称开头 0xda 为强引用 BuilderTuple，1 个 QP | 同一名称，使用 CCChartTuple，Node kind 205 |
+| 3715 | +0xa47a0e4，0xd4 为同一引用，1 个 QP | 同上 |
+| 60179 | +0xad1fc14，0x84 为同一引用，2 个 QP | 同上 |
+| 12177 | +0xa692e98，0x6 为 View.buttonSizing 的弱导入不透明返回类型 | 同一名称，符号为空，另有 2 项相关 S4 NULLREF |
+| 32010 | +0xab0abe2，0x9f 为 ConcentricRectangle 的弱类型引用 | 同一名称，符号为空，另有 15 项相关 S4 NULLREF |
+
+MAIN/962 的 Specification 同样指向 +0x8cafa，与 S4/MAIN/322 完全相同。另有 41 个 S4 NULLRESULT 的显示名称包含 CCChartTuple。名称与参数包的直接关系现在已经确认。现有 iOS 16 运行时解码限制仍在，未改变任何参数包存储或解析器。OpenAIXPlat/36 的 GlassPillRow 另有两个弱依赖 GlassEffectContainer 与 glassEffect。未在 000_fetch_gptci4 的欢迎页视图树中发现上述历史工具栏、云浏览器、GlassPillRow 或 FloatingButtonStyle。没有依据确认登录态中的版本分支，不能宣称这些路径不可达。弱引用仍为空。
+
+### ButtonBorderShape
+
+S3/ChatGPT/109809 查询 FloatingButtonStyle.Body 报不满足 Shape 约束。14 项含 ButtonBorderShape 的 S4 NULLRESULT 中，最小实例 114891 和 114892 分别为 _ShapeView<ButtonBorderShape, Material> 与 _ShapeView<ButtonBorderShape, Color>。原实现直接导出 Mc 并填充 WP，未加入系统一致性目录。故即使程序按导入地址调用表可行，按 Shape 约束查表的运行时仍可能失败。另有 4 个含 FloatingButtonStyle 的上层名称独立依赖 Glass 或 _TaskValueModifier2，修复 Shape 不能消除后者。
+
+新增仅模拟器、显式 CC_BORDER_REGISTER=1 的验证。先完成原有布局比较和槽位填充，再核对静态描述符的协议、类型、见证地址与非空槽。发现已有系统一致性时保留原状。只有上述条件和相对地址宽度均满足，才请求注册这一条静态记录，并要求再次查询返回同一张 WP。border 通过动态 Shape 转换、路径边界与中心点、单独测试窗口的红色中心像素验证。注册会影响当前进程对该类型的一致性查询，不能证明其他继承协议的所有用途都正确。设备版本未开启。

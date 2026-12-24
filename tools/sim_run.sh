@@ -116,7 +116,9 @@ APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
 if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree
   sample $APID 2 -file $W/raw/sample.txt > /dev/null 2>&1
   SI=$(xcrun --find swift-inspect 2>/dev/null); echo "swift-inspect: ${SI:-none}" > $W/raw/concurrency.txt
-  [ -n "$SI" ] && sudo "$SI" dump-concurrency $APID >> $W/raw/concurrency.txt 2>&1
+  if [ -n "$SI" ] && [ "${SIMCTL_CHILD_CC_QUICK:-0}" != 1 ]; then
+    sudo "$SI" dump-concurrency $APID >> $W/raw/concurrency.txt 2>&1
+  fi
   vmmap $APID 2>/dev/null | grep -E '^__TEXT .*(ChatGPT|OpenAIXPlat|libGPTCompat16)' > $W/raw/images.txt
 fi
 DATA=$(xcrun simctl get_app_container $UDID com.openai.chat data 2>/dev/null)
