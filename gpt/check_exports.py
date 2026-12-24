@@ -87,7 +87,9 @@ def check(directory, rows):
         s = r["symbol"]
         state = "trap" if s in traps else "absent" if s in missing or s not in exports else "exported"
         owner = scope(r)
-        if owner.startswith("null-") and state == "exported":
+        # A missing export alone is ambiguous. Require positive evidence
+        # that the build listed each reserved descriptor as an empty slot.
+        if owner.startswith("null-") and (state != "absent" or s not in missing):
             state = "review-descriptor"
         yield owner, state, r
 

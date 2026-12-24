@@ -11,6 +11,20 @@ from tools.survey_report import report as survey_report, verify_totals
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_reserved_descriptors_require_positive_null_inventory(self):
+        from gpt.check_exports import check, inventory, scope
+        rows = [r for r in inventory() if scope(r).startswith("null-")]
+        self.assertEqual(len(rows), 37)
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            for f in ("stubs.s", "missing_data.txt", "exported.txt"):
+                (root/f).touch()
+            self.assertEqual({s for _, s, _ in check(root, rows)}, {"review-descriptor"})
+            (root/"missing_data.txt").write_text("\n".join(r["symbol"] for r in rows))
+            self.assertEqual({s for _, s, _ in check(root, rows)}, {"absent"})
+            (root/"stubs.s").write_text('    .globl "' + rows[0]["symbol"] + '"\n')
+            self.assertEqual(sum(s == "review-descriptor" for _, s, _ in check(root, rows)), 1)
+
     def test_survey_counts(self):
         summary = []
         rows = ["S2\tMAIN\t1\tNULLRESULT\tdemo\tstage=resolve"]

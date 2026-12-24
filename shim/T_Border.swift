@@ -31,8 +31,15 @@ private func ccBorderViewCast(_ value: Any) -> (any View)? {
 }
 
 @MainActor @inline(never)
+private func ccReadViewBody<V: View>(_ view: V) -> Any {
+    // Force View's associated type and witness. A Shape-only call can
+    // statically select the SDK's extension instead.
+    view.body
+}
+
+@MainActor @inline(never)
 private func ccBorderBody<S: Shape>(_ value: S) -> Bool {
-    value.body is _ShapeView<S, ForegroundStyle>
+    ccReadViewBody(value) is _ShapeView<S, ForegroundStyle>
 }
 
 @inline(never)
@@ -89,7 +96,8 @@ public func cc_selftest_border() {
     log.check(animation, "animation", "EmptyAnimatableData", "\(animation)")
     guard animation else { log.done(); return }
     let frame = CGRect(x: 0, y: 0, width: 80, height: 44)
-    log.check(ccBorderRole(shape), "role", "fill", "Shape.role")
+    let fills = ccBorderRole(shape)
+    log.check(fills, "role", "fill", fills ? "fill" : "non-fill")
     let size = shape.sizeThatFits(ProposedViewSize(frame.size))
     log.check(size == frame.size, "size", "80x44", "\(size)")
     let path = shape.path(in: frame)

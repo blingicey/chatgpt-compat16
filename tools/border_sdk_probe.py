@@ -60,7 +60,8 @@ def report_interface(text):
 def requirement(symbol):
     if symbol in ("cc_check_path", "cc_border_make_path"):
         return "path-bridge"
-    if not symbol.endswith("TW") or not ("BorderProbe" in symbol or "17ButtonBorderShape" in symbol):
+    # Exclude the existing CGFloat/Double witnesses in the very same module.
+    if not symbol.endswith("TW") or not ("ABIProbe" in symbol or "17ButtonBorderShape" in symbol):
         return None
     if "14animatableData" in symbol:
         return "animatableData" + symbol[-4:-2]
