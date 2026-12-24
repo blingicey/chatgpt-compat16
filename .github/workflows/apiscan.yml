@@ -28,6 +28,8 @@ jobs:
           grep -hE "imageDynamicRange|UISceneCaptureState|UIListEnvironment" -r "$SDK/System/Library/Frameworks/UIKit.framework/Headers/" | grep -E '=|Unspecified' >> dbg.txt; grep -hE 'UIImageDynamicRange[A-Z][A-Za-z]* *(=|,|NS)|UISceneCaptureState[A-Z]\w+ *(=|,)|UIListEnvironment[A-Z]\w+' -r "$SDK/System/Library/Frameworks/UIKit.framework/Headers/" >> dbg.txt || true
           sort -u out/*.tsv > api.tsv; wc -l api.tsv; grep -c imageDynamicRange api.tsv
       - uses: actions/upload-artifact@v4
-        with: { name: api, path: |
+        with:
+          name: api
+          path: |
             api.tsv
-            dbg.txt }
+            dbg.txt
