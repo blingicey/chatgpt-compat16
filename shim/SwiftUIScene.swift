@@ -20,7 +20,22 @@ func _ccObsLazyEnd() { ccLazyEndFn?() }
 final class CCLazyWindowContent: ObservableObject {
     static var all: [UInt32: CCLazyWindowContent] = [:]
     static var next: UInt32 = 1
-    static var timer: Timer?
+    static var observer: CFRunLoopObserver?
+    static var activation: NSObjectProtocol?
+    static func watchRepush() {
+        guard observer == nil else { return }
+        func repair() {
+            for b in CCLazyWindowContent.all.values where b.live { b.install() }
+        }
+        // SwiftUI sometimes puts back its initial AnyView. Restore the live
+        // content before the main loop hands the transaction to CoreAnimation.
+        let activity = CFRunLoopActivity.beforeWaiting.rawValue
+        let next = CFRunLoopObserverCreateWithHandler(nil, activity, true, -1000) { _, _ in repair() }
+        observer = next
+        CFRunLoopAddObserver(CFRunLoopGetMain(), next, .commonModes)
+        activation = NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification,
+            object: nil, queue: .main) { _ in repair() }
+    }
     let token: UInt32
     let make: () -> AnyView
     let raw: () -> Any
@@ -40,7 +55,7 @@ final class CCLazyWindowContent: ObservableObject {
         return content()
     }
     // Put CCLazyHost into every window still showing the init-time content. SwiftUI re-pushes the scene's
-    // stored (init-time) content now and then, so this is re-checked by a timer.
+    // stored (init-time) content now and then, so re-check before committing.
     func install() {
         var n = 0
         for scene in UIApplication.shared.connectedScenes {
@@ -173,11 +188,7 @@ public func ccLazyRefresh(_ token: UInt32) {
     if !box.live {
         box.live = true
         box.install()
-        if CCLazyWindowContent.timer == nil {
-            CCLazyWindowContent.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-                for b in CCLazyWindowContent.all.values where b.live { b.install() }
-            }
-        }
+        CCLazyWindowContent.watchRepush()
     }
 }
 

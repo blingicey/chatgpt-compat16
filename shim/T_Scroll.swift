@@ -151,4 +151,99 @@ public func cc_selftest_scroll() {
         log.afterInitialLayout(in: window) { run(0) }
     }
 }
+
+private final class CCEdgeModel: ObservableObject {
+    @Published var position = CCScrollPosition(idType: Int.self, edge: .bottom)
+    @Published var growth: CGFloat = 0
+    @Published var inset: CGFloat = 0
+    @Published var keyboard: CGFloat = 0
+}
+
+private struct CCEdgeScreen: View {
+    @ObservedObject var model: CCEdgeModel
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<48, id: \.self) { row in
+                    Text("Variable \(row)").frame(height: CGFloat(44 + (row % 3) * 8))
+                }
+                Color.gray.frame(height: 64 + model.growth)
+            }
+        }
+        .scrollPosition($model.position, anchor: nil)
+        .contentMargins(.bottom, model.inset, for: CCContentMarginPlacement.scrollContent)
+        .padding(.bottom, model.keyboard)
+    }
+}
+
+// No defaultScrollAnchor: only the persistent edge request can correct
+// previously estimated geometry. A point request must cancel that behaviour.
+@MainActor @_cdecl("cc_selftest_edgehold")
+public func cc_selftest_edgehold() {
+    let log = CCRoundLog("edgehold", afterHost: true), model = CCEdgeModel()
+    _ = log.host(CCEdgeScreen(model: model), staged: true) { window in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+            guard let s = CCRoundLog.find(UIScrollView.self, in: window) else {
+                log.check(false, "view", "UIScrollView", "missing")
+                log.done()
+                return
+            }
+            var h: CGFloat = 0, viewport: CGFloat = 0, inset: CGFloat = 0
+            @MainActor func check(_ name: String, _ changed: Bool) {
+                let target = s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height
+                log.check(target > 500 && abs(target - s.contentOffset.y) < 3 && changed,
+                          name, "pinned after resize", "y=\(s.contentOffset.y) end=\(target) h=\(s.contentSize.height) viewport=\(s.bounds.height) inset=\(s.adjustedContentInset.bottom)")
+            }
+            let steps: [@MainActor () -> Void] = [
+                {
+                    check("initial", true)
+                    h = s.contentSize.height
+                    model.growth = 144
+                }, {
+                    check("rowGrowth", s.contentSize.height > h + 120)
+                    viewport = s.bounds.height
+                    model.keyboard = 120
+                }, {
+                    check("viewport", s.bounds.height < viewport - 110)
+                    inset = s.adjustedContentInset.bottom
+                    model.inset = 54
+                }, {
+                    check("inset", s.adjustedContentInset.bottom > inset + 46)
+                    model.position.scrollTo(y: 220)
+                }, {
+                    log.check(abs(s.contentOffset.y - 220) < 3, "replace", "220", "\(s.contentOffset.y)")
+                    s.setContentOffset(CGPoint(x: 0, y: 360), animated: false)
+                    model.keyboard = 60
+                }, {
+                    log.check(abs(s.contentOffset.y - 360) < 3, "oneShot", "360", "\(s.contentOffset.y)")
+                    model.position.scrollTo(edge: .bottom)
+                }, {
+                    check("rearm", true)
+                    @MainActor func beginScroll(_ view: UIView) {
+                        if let probe = view as? CCScrollProbeView, probe.hook.scrollView === s {
+                            probe.hook.onUserScroll.forEach { $0() }
+                        }
+                        for child in view.subviews { beginScroll(child) }
+                    }
+                    beginScroll(window)
+                    s.setContentOffset(CGPoint(x: 0, y: 328), animated: false)
+                    model.keyboard = 0
+                }, {
+                    log.check(model.position.isPositionedByUser && model.position.edge == nil &&
+                              abs(s.contentOffset.y - 328) < 3, "release", "328 after user scroll",
+                              "user=\(model.position.isPositionedByUser) y=\(s.contentOffset.y)")
+                    log.done()
+                }
+            ]
+            @MainActor func run(_ index: Int) {
+                guard !window.isHidden else { return }
+                steps[index]()
+                if index + 1 < steps.count {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) { run(index + 1) }
+                }
+            }
+            log.afterInitialLayout(in: window) { run(0) }
+        }
+    }
+}
 #endif

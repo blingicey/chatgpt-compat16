@@ -62,6 +62,12 @@ def verify(folder, env, *, fixture=False):
             errors.append("missing " + marker)
         else:
             summary.append("observation " + label if fixture or key == "s" else marker)
+    if env.get("CC_SCENE_CYCLE") == "1":
+        events = read("lifecycle.txt")
+        if not re.search(r"background value=37 resets=0[\s\S]*active value=37 resets=0", events):
+            errors.append("scene failed to retain state through suspend/resume")
+        if "obs stats background" not in diagnostics:
+            errors.append("missing background observation statistics")
     if env.get("CC_CRAWL") == "1":
         log = read("crawl.log")
         screens = re.findall(r"(?m)^\d+\t[0-9a-f]+\tscreen\t(\d+)\t", log)

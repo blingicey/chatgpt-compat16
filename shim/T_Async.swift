@@ -23,12 +23,109 @@ private final class CCGroupEvents: @unchecked Sendable {
     }
 }
 
-// The app's addTask is inlined. Use the existing iOS 16 group ABI for the
-// test submissions as well. An unresponsive sibling has its own hard timeout.
+// Exercise the SDK's inlined submission path, including its discarding flag.
+@available(iOS 17, *)
 private func ccSubmit(_ d: inout CCThrowingDiscardingTaskGroup<any Error>,
                       _ operation: @escaping @Sendable () async throws -> Void) {
-    var g = unsafeBitCast(d, to: ThrowingTaskGroup<Void, any Error>.self)
+    var g = unsafeBitCast(d, to: ThrowingDiscardingTaskGroup<any Error>.self)
     g.addTask(operation: operation)
+}
+
+// The group retains a failed child's error until the result is removed.
+private final class CCLateError: Error, @unchecked Sendable {
+    let events: CCGroupEvents
+    let id: Int
+    init(_ events: CCGroupEvents, _ id: Int) {
+        self.events = events
+        self.id = id
+        events.mark("created-\(id)")
+    }
+    deinit { events.mark("released-\(id)") }
+}
+
+// Simulator control using the pre-fix drain. Run exactly the same SDK
+// submissions through both consumers, without a version switch on device.
+private struct CCPreviousGroupDrain: @unchecked Sendable {
+    let handle: CCThrowingDiscardingTaskGroup<any Error>
+    func run() async -> (any Error)? {
+        var group = unsafeBitCast(handle, to: ThrowingTaskGroup<Void, any Error>.self)
+        do {
+            while let _ = try await group.next() {}
+            return nil
+        } catch {
+            group.cancelAll()
+            return error
+        }
+    }
+}
+
+private func ccPreviousDiscardingGroup<GroupResult>(
+    returning returnType: GroupResult.Type,
+    isolation: isolated (any Actor)?,
+    body: (inout CCThrowingDiscardingTaskGroup<any Error>) async throws -> GroupResult) async throws -> GroupResult {
+    try await _unsafeInheritExecutor_withThrowingTaskGroup(of: Void.self, returning: returnType) { g in
+        var d = unsafeBitCast(g, to: CCThrowingDiscardingTaskGroup<any Error>.self)
+        var gate: AsyncStream<Void>.Continuation?
+        let keepAlive = AsyncStream<Void> { gate = $0 }
+        g.addTask {
+            var iterator = keepAlive.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        let consumer = CCPreviousGroupDrain(handle: d)
+        let drain = Task.detached { await consumer.run() }
+        let result: GroupResult
+        do { result = try await body(&d) }
+        catch {
+            g.cancelAll()
+            gate?.finish()
+            let childError = await drain.value
+            if error is CancellationError, let childError { throw childError }
+            throw error
+        }
+        gate?.finish()
+        if let childError = await drain.value { throw childError }
+        return result
+    }
+}
+
+@available(iOS 17, *)
+private func ccMeasureDrain(previous: Bool) async -> (created: Int, early: Int, first: Bool, rejected: Bool) {
+    let events = CCGroupEvents()
+    var created = 0, early = 0, retainedFirst = false, rejected = false
+    let submit: (inout CCThrowingDiscardingTaskGroup<any Error>) async throws -> Void = { d in
+        var sdk = unsafeBitCast(d, to: ThrowingDiscardingTaskGroup<any Error>.self)
+        sdk.addTask {
+            do { try await Task.sleep(nanoseconds: 1_200_000_000) }
+            catch { events.mark("cancelled") }
+        }
+        sdk.addTask { throw CCChildError.sample }
+        for _ in 0..<100 {
+            if events.seen("cancelled") { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        rejected = !sdk.addTaskUnlessCancelled { events.mark("unexpected") }
+        // Allow the cancelled keep-alive child to finish before the
+        // next batch. Results must drain even across this idle gap.
+        try await Task.sleep(nanoseconds: 80_000_000)
+        for i in 0..<16 {
+            sdk.addTask { throw CCLateError(events, i) }
+        }
+        for _ in 0..<100 {
+            early = (0..<16).filter { events.seen("released-\($0)") }.count
+            if early == 16 { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        created = (0..<16).filter { events.seen("created-\($0)") }.count
+    }
+    do {
+        if previous {
+            try await ccPreviousDiscardingGroup(returning: Void.self, isolation: nil, body: submit)
+        } else {
+            try await withThrowingDiscardingTaskGroup(returning: Void.self, isolation: nil, body: submit)
+        }
+    } catch CCChildError.sample { retainedFirst = true }
+    catch {}
+    return (created, early, retainedFirst, rejected && !events.seen("unexpected"))
 }
 
 @available(iOS 18, *)
@@ -41,6 +138,7 @@ private func ccSubmit(_ d: inout CCThrowingDiscardingTaskGroup<any Error>,
 public func cc_selftest_async() {
     let log = CCRoundLog("async"), events = CCGroupEvents()
     Task { @MainActor in
+        log.trace("sdk first")
         var firstError = false
         do {
             try await withThrowingDiscardingTaskGroup(returning: Void.self, isolation: nil) {
@@ -70,6 +168,16 @@ public func cc_selftest_async() {
             let ms = events.delay(key)
             log.check((0...200).contains(ms), "cancel-\(key)", "0...200 ms", "\(ms) ms")
         }
+
+        log.trace("sdk control")
+        let previous = await ccMeasureDrain(previous: true)
+        log.check(previous.created == 16 && previous.early == 0 && previous.first && previous.rejected,
+                  "sdkControl", "16 later errors retained until body exits", "\(previous)")
+        log.trace("sdk current")
+        let current = await ccMeasureDrain(previous: false)
+        log.check(current.rejected, "sdkReject", "cancelled", "rejected=\(current.rejected)")
+        log.check(current.created == 16 && current.early == 16 && current.first,
+                  "sdkDrain", "16 releases before body exit, original error", "\(current)")
 
         do {
             let v = try await withThrowingDiscardingTaskGroup(returning: Int.self, isolation: nil) {

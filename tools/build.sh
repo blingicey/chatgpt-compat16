@@ -21,7 +21,7 @@ xcrun clang -target $T -isysroot "$SDK" -O2 -c vendor/Observation/obs_support.c 
   -Xfrontend -disable-implicit-string-processing-module-import \
   -emit-library -o $B/libswiftObservation.dylib \
   vendor/Observation/Locking.swift vendor/Observation/Observable.swift vendor/Observation/ObservationRegistrar.swift \
-  vendor/Observation/ObservationTracking.swift vendor/Observation/ThreadLocal.swift $B/obs_support.o \
+  vendor/Observation/ObservationTracking.swift vendor/Observation/ThreadLocal.swift $B/obs_support.o -framework CoreFoundation \
   -Xlinker -install_name -Xlinker @rpath/libswiftObservation.dylib
 
 echo '== Synchronization'
@@ -71,6 +71,15 @@ grep -hE '^D	' data/report_*.txt | cut -f2 | sort -u | comm -23 - $B/exported.tx
 echo "data targets still NULL: $(wc -l < $B/missing_data.txt)"
 echo "missing exports: $(wc -l < $B/missing_exports.txt)"; head -20 $B/missing_exports.txt
 test ! -s $B/missing_exports.txt
+if [[ "$PLATFORM" == iphoneos ]]; then
+  nm -gUj "$B/libswiftObservation.dylib" > "$B/obs_exports.txt"
+  if grep -E '(_cc_selftest_|_cc_obs_selftest|_cc_obs_test_|_cc_obs_set_dyn_mode|_gptc_test_)' "$B/exported.txt" "$B/obs_exports.txt"; then
+    echo "error: device library exports simulator self-test symbols" >&2
+    exit 1
+  fi
+  grep -qx '__cc_obs_report' "$B/obs_exports.txt"
+  echo 'Device observation reporter present, no test entry points'
+fi
 for f in $B/libswiftObservation.dylib $B/libswiftSynchronization.dylib $B/libGPTCompat16.dylib; do
   codesign -f -s - $f; otool -L $f | head -12
 done

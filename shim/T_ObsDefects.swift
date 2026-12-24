@@ -1,0 +1,261 @@
+#if targetEnvironment(simulator)
+import UIKit
+import SwiftUI
+import Combine
+
+private let ccRootTestEvent = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_root")
+    .map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Void).self) }
+private func ccObservationLog() -> String {
+    let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("GPTCompat16.log")
+    return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+}
+@MainActor @_cdecl("cc_selftest_trailing")
+public func cc_selftest_trailing() {
+    let log = CCRoundLog("trailing")
+    guard let event = ccRootTestEvent, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
+        log.check(false,"fixture","fixture probe","unavailable"); log.done(); return
+    }
+    let box = CCLazyWindowContent { Text("Test") }
+    box.live = true
+    func burst() { for _ in 0..<6 { event(0); event(1) } }
+    let start = DispatchTime.now().uptimeNanoseconds
+    var changes: [UInt64] = []
+    let watcher = box.$rebuild.dropFirst().sink { _ in
+        changes.append((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+    }
+    burst()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { burst() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.6) {
+        watcher.cancel()
+        let immediate = changes.filter { $0 < 3000 }
+        let trailing = changes.filter { $0 >= 3000 }
+        log.check(!immediate.isEmpty, "initial", "initial burst delivered", "times_ms=\(changes)")
+        log.check(immediate.count == 1, "cooldown", "one early batch", "early=\(immediate.count)")
+        log.check(trailing.count == 1 && box.rebuild == 2, "last", "one trailing refresh", "late=\(trailing.count) total=\(box.rebuild)")
+        event(-1)
+        CCLazyWindowContent.all.removeValue(forKey: box.token)
+        log.done()
+    }
+}
+
+@available(iOS 17.0, *)
+private final class CCWriteProbe {
+    let model = CCTModel()
+    var writer = 0, sibling = -1
+    var running = false
+    var latest = -1
+}
+@available(iOS 17.0, *)
+private struct CCWriteBack: View {
+    let p: CCWriteProbe
+    @State private var marker = 0
+    var body: some View {
+        let x = p.model.x
+        p.latest = x
+        if p.running {
+            p.writer += 1
+            if p.writer < 12 { p.model.x = x }
+        }
+        return Text("\(x) \(marker)")
+    }
+}
+@available(iOS 17.0, *)
+private struct CCSibling: View {
+    let p: CCWriteProbe
+    var body: some View {
+        let x = p.model.x
+        p.sibling = x
+        return Text(String(x))
+    }
+}
+@available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_obsqueue")
+public func cc_selftest_obsqueue() {
+    let log = CCRoundLog("obsqueue", afterHost: true), p = CCWriteProbe()
+    guard let window = log.host(VStack { CCWriteBack(p:p); CCSibling(p:p) }) else { return }
+    log.afterInitialLayout(in: window) {
+        let before = ccObsTestStats()
+        CCObsPump.shared.testOffscreen = true
+        p.running = true
+        p.model.x = 8
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            CCObsPump.shared.testOffscreen = false
+            let at = ccObsTestStats()
+            log.check(at[1] == before[1] && p.latest == 0, "blocked","no unlocked drain","direct=\(at[1] - before[1]) x=\(p.latest)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            let after = ccObsTestStats()
+            log.check(p.latest == 8 && p.sibling == 8 && after[0] > before[0] && after[1] == before[1],
+                      "delivery","SwiftUI action", "reader=\(p.latest) sibling=\(p.sibling) pump=\(after[0]-before[0]) direct=\(after[1]-before[1])")
+            log.check(p.writer > 0 && p.writer <= 2, "self","no feedback loop", "runs=\(p.writer)")
+            p.running = false
+            p.model.x = 9
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.65) {
+                log.check(p.latest == 9 && p.sibling == 9, "rearm","both updated", "writer=\(p.latest) sibling=\(p.sibling)")
+                log.done()
+            }
+        }
+    }
+}
+
+private func ccWorkerStats() -> [UInt] {
+    var stats = [UInt](repeating: 0, count: 3)
+    if let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_test_workers") {
+        unsafeBitCast(p, to: (@convention(c) (UnsafeMutablePointer<UInt>) -> Void).self)(&stats)
+    }
+    return stats
+}
+
+private final class CCRenderRecord: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0, other = 0, last = -1, frames = 0
+    func observe(_ value: Int, position: Double = 0) {
+        lock.lock(); defer { lock.unlock() }
+        calls += 1
+        if !Thread.isMainThread { other += 1 }
+        if position > 0.001 && position < 0.999 { frames += 1 }
+        last = value
+    }
+    func snapshot() -> (Int, Int, Int, Int) {
+        lock.lock(); defer { lock.unlock() }
+        return (calls,other,last,frames)
+    }
+}
+@available(iOS 17.0, *)
+private struct CCReadPath: Shape {
+    let m: CCTModel
+    let meter: CCRenderRecord
+    var animatableData: Double
+    nonisolated var layoutDirectionBehavior: SwiftUI.LayoutDirectionBehavior { .fixed }
+    func path(in rect: CGRect) -> Path {
+        meter.observe(m.x, position: animatableData)
+        return Path(ellipseIn: rect.insetBy(dx: CGFloat(animatableData)*6, dy: 3))
+    }
+}
+private struct CCExplicit: AnimatableModifier {
+    let meter: CCRenderRecord
+    var animatableData: Double
+    func body(content: Content) -> some View {
+        meter.observe(animatableData >= 1 ? 1 : 0, position: animatableData)
+        return content.opacity(0.4 + animatableData * 0.5)
+    }
+}
+@available(iOS 17.0, *)
+private struct CCAnimationCase: View {
+    let m: CCTModel
+    let meter: CCRenderRecord
+    @State private var flag = false
+    var body: some View {
+        Rectangle().modifier(CCExplicit(meter:meter, animatableData: Double(m.x))).padding(flag ? 2 : 1)
+    }
+}
+@available(iOS 17.0, *)
+private struct CCRenderCase: View {
+    let a: CCTModel, b: CCTModel
+    let canvas: CCRenderRecord, shape: CCRenderRecord
+    @State private var animate = false
+    var body: some View {
+        VStack {
+            Canvas(rendersAsynchronously: true) { c, _ in
+                let x = a.x
+                canvas.observe(x)
+                c.draw(Text(verbatim: String(x)), at: CGPoint(x: 50, y: 20))
+            }.frame(height: 80)
+            CCReadPath(m:b, meter:shape, animatableData: animate ? 1 : 0)
+                .fill(Color.blue).frame(width: 90, height: 90)
+        }.onAppear {
+            withAnimation(.linear(duration:1).repeatForever(autoreverses:true)) { animate = true }
+        }
+    }
+}
+@available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_renderread")
+public func cc_selftest_renderread() {
+    let log = CCRoundLog("renderread", afterHost:true)
+    let a = CCTModel(), b = CCTModel(), model = CCTModel()
+    let canvas = CCRenderRecord(), shape = CCRenderRecord(), explicit = CCRenderRecord()
+    let before = ccWorkerStats()
+    _ = log.host(VStack {
+        CCRenderCase(a:a,b:b,canvas:canvas,shape:shape)
+        CCAnimationCase(m:model,meter:explicit).frame(height: 60)
+        CCObsPumpView()
+    }, staged:true, ready: { w in
+        w.layoutIfNeeded()
+        log.afterInitialLayout(in:w) {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                a.x = 7; b.x = 4
+                withAnimation(.linear(duration:0.7)) { model.x = 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now()+1.7) {
+                    let c = canvas.snapshot(), s = shape.snapshot(), e = explicit.snapshot()
+                    let counts = zip(ccWorkerStats(), before).map { Int($0.0) - Int($0.1) }
+                    let recorded = c.1 + s.1
+                    log.check(c.0 >= 2 && c.2 == 7,"canvas","updated","(calls,worker,last,frames)=\(c)")
+                    log.check(s.0 > 1 && s.2 == 4 && s.3 > 1,"path","animated and updated","\(s)")
+                    log.check(counts[0] >= recorded && counts[1] == counts[2] && (recorded == 0 || counts[2] > 0),
+                              "worker", "all worker graph reads registered",
+                              "draws=\(recorded) reads=\(counts[0]) owners=\(counts[1]) registered=\(counts[2])")
+                    log.check(e.0 > 1 && e.2 == 1,"explicit","final target","\(e)")
+                    log.done()
+                }
+            }
+        }
+    })
+}
+@available(iOS 17.0, *)
+private struct CCSharedRead: View {
+    let m: CCTModel
+    let i: Int
+    var body: some View {
+        Color.blue.frame(height:1).opacity(Double((m.x + i) % 10) / 10)
+    }
+}
+@available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_walk")
+public func cc_selftest_walk() {
+    let log = CCRoundLog("walk", afterHost:true), m = CCTModel()
+    guard let raw = dlsym(UnsafeMutableRawPointer(bitPattern:-2), "_cc_obs_test_metrics") else {
+        log.check(false,"metrics","available","missing"); log.done(); return
+    }
+    let metrics = unsafeBitCast(raw, to:(@convention(c) (UnsafeMutablePointer<UInt>?) -> Void).self)
+    metrics(nil)
+    guard let w = log.host(VStack(spacing:0) {
+        ForEach(0..<240) { i in CCSharedRead(m:m,i:i) }
+        CCObsPumpView()
+    }) else { return }
+    log.afterInitialLayout(in:w) {
+        for i in 1...60 { DispatchQueue.main.asyncAfter(deadline:.now()+Double(i)/30) { m.x = i } }
+        DispatchQueue.main.asyncAfter(deadline:.now()+3) {
+            var values = [UInt](repeating:0,count:4)
+            metrics(&values)
+            let mean = values[2] / max(1,values[1])
+            log.check(values[0] >= 200 && values[1] >= 5 && m.x == 60, "load","240 shared readers",
+                      "peak=\(values[0]) walks=\(values[1]) mean_ns=\(mean) max_ns=\(values[3])")
+            log.done()
+        }
+    }
+}
+@MainActor @_cdecl("cc_selftest_obsdiag")
+public func cc_selftest_obsdiag() {
+    let log = CCRoundLog("obsdiag")
+    if let fn = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "cc_obs_test_layout_warning") {
+        let test = unsafeBitCast(fn, to: (@convention(c) () -> Void).self)
+        test(); test()
+    }
+    let text = ccObservationLog()
+    for marker in ["obs resolve ", "obs stats launch", "obs layout dynamic=1 supported=0"] {
+        let count = text.components(separatedBy:marker).count - 1
+        log.check(count == 1, "logged", "once", "\(marker) count=\(count)")
+    }
+    log.done()
+}
+@MainActor @_cdecl("cc_selftest_obsswitch")
+public func cc_selftest_obsswitch() {
+    let log = CCRoundLog("obsswitch")
+    let text = ccObservationLog()
+    let parts = ["GPTCompat16ObsDyn","GPTCompat16ObsUnmask","GPTCompat16ObsPump"]
+    let disabled = parts.allSatisfy { (Bundle.main.object(forInfoDictionaryKey:$0) as? NSNumber)?.intValue == 0 }
+    log.check(disabled, "plist", "mixed boolean and integer zero", "disabled=\(disabled)")
+    log.check(text.contains("dyn_mode=0 unmask=0 pump=0"),"options","three switches off", "matched=\(text.contains("dyn_mode=0 unmask=0 pump=0"))")
+    log.done()
+}
+#endif

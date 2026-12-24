@@ -305,6 +305,129 @@ void cc_selftest_objclife(void) {
     });
 }
 
+
+@interface CCTextReply : NSObject @end
+@implementation CCTextReply
+- (NSInteger)cc_missingSafetyScalar { return 83; }
+@end
+@interface CCTextFast : UITextField @end
+@implementation CCTextFast
+- (id)forwardingTargetForSelector:(SEL)s {
+    id target = [super forwardingTargetForSelector:s];
+    if (!target && s == @selector(cc_missingSafetyScalar)) return [[[CCTextReply alloc] init] autorelease];
+    return target;
+}
+@end
+@interface CCTextFull : UITextView @end
+@implementation CCTextFull
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+    if (s == @selector(cc_missingSafetyScalar)) return [CCTextReply instanceMethodSignatureForSelector:s];
+    return [super methodSignatureForSelector:s];
+}
+- (void)forwardInvocation:(NSInvocation *)inv {
+    if (inv.selector == @selector(cc_missingSafetyScalar)) {
+        [inv invokeWithTarget:[[[CCTextReply alloc] init] autorelease]];
+    } else [super forwardInvocation:inv];
+}
+@end
+
+// Standalone fixture only. No requests, shared website store or real session.
+extern NSString *gptc_test_exception_reason(NSString *);
+extern NSString *gptc_test_callback_scheme(NSString *, NSString *, NSString *);
+extern int gptc_test_witness_refusal(void);
+static NSString *ccProbeLog(void) {
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/GPTCompat16.log"];
+    return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL] ?: @"";
+}
+
+// Record which public forwarding paths a receiver uses without logging private data.
+static void ccProbeReceiver(NSString *key, id receiver, SEL missing, NSMutableString *output,
+                            void (^check)(NSString *,BOOL)) {
+    Class kind = object_getClass(receiver);
+    SEL target = @selector(forwardingTargetForSelector:);
+    SEL invocation = @selector(forwardInvocation:);
+    SEL dnr = @selector(doesNotRecognizeSelector:);
+    NSString *(^owner)(SEL) = ^NSString *(SEL s) {
+        if (!kind) return @"absent";
+        Class cls = kind;
+        while (class_getSuperclass(cls) &&
+               class_getMethodImplementation(cls,s) == class_getMethodImplementation(class_getSuperclass(cls),s))
+            cls = class_getSuperclass(cls);
+        return NSStringFromClass(cls);
+    };
+    [output appendFormat:@"family %@ target=%@ invocation=%@ dnr=%@\n", key, owner(target), owner(invocation), owner(dnr)];
+    BOOL ok = NO;
+    @try {
+        ok = receiver && ![receiver respondsToSelector:missing] &&
+             ![receiver forwardingTargetForSelector:missing] &&
+             ((NSInteger(*)(id,SEL))objc_msgSend)(receiver,missing) == 0 &&
+             ![receiver respondsToSelector:missing] && !class_getInstanceMethod(kind,missing);
+    } @catch (NSException *exception) {
+        [output appendFormat:@"declined %@ isInvalidArgument=%d\n", key,
+             [exception.name isEqual:NSInvalidArgumentException]];
+    }
+    check(key,ok);
+}
+
+void cc_selftest_diagnostics(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME") || ![NSBundle.mainBundle.bundleIdentifier isEqual:@"org.compat16.fixture"]) return;
+    NSMutableString *output = [NSMutableString string];
+    __block unsigned pass = 0, fail = 0;
+    void (^check)(NSString *, BOOL) = ^(NSString *key, BOOL ok) {
+        if (ok) pass++; else fail++;
+        ccObjCReport(@"diagnostics", [NSString stringWithFormat:@"%@ %@",ok ? @"PASS" : @"FAIL",key],output);
+    };
+    check(@"instance", [gptc_test_exception_reason(@"-[UIView x:y:]: unrecognized selector sent to instance 0x123")
+                         isEqual:@"-[UIView x:y:]"]);
+    check(@"class", [gptc_test_exception_reason(@"+[Fixture.Widget methodName]: unrecognized selector sent to class 0x123")
+                      isEqual:@"+[Fixture.Widget methodName]"]);
+    NSString *oversized = [@"abc" stringByPaddingToLength:220 withString:@"x" startingAtIndex:0];
+    NSString *tooLong = [NSString stringWithFormat:@"-[UIView %@]: unrecognized selector", oversized];
+    BOOL redacted = [gptc_test_exception_reason(nil) isEqual:@"redacted"];
+    for (NSString *bad in @[@"unrecognized selector text", @"arbitrary: unrecognized selector",
+                @"-[UIView first\nsecond]: unrecognized selector", @"+[Foo text here]: unrecognized selector",
+                @"-[View name] extra: unrecognized selector", @"other reason", tooLong])
+        redacted &= [gptc_test_exception_reason(bad) isEqual:@"redacted"];
+    check(@"redacted",redacted);
+
+    NSUInteger start = ccProbeLog().length;
+    BOOL unchanged = gptc_test_witness_refusal();
+    NSString *scheme = gptc_test_callback_scheme(@"example.invalid", @"/sample/path?omitQuery#omitFragment",nil);
+    NSString *custom = gptc_test_callback_scheme(@"custom.invalid",@"/custom",@"custom");
+    gptc_test_callback_scheme(@"omitUser@example.invalid",@"/sample/omit\nLine",nil);
+    NSString *contents = ccProbeLog();
+    NSString *delta = contents.length >= start ? [contents substringFromIndex:start] : @"";
+    check(@"witness",unchanged && [delta containsString:@"[witness] #-1 unknown slots=0: no conformance descriptor"]);
+    check(@"https", !scheme && [delta containsString:@"[callback] unsupported https host=example.invalid path=/sample/path\n"]);
+    check(@"privacy", ![delta containsString:@"omit"] && ![delta containsString:@"#omitFragment"] &&
+          [custom isEqual:@"custom"] && ![delta containsString:@"custom.invalid"] &&
+          [delta componentsSeparatedByString:@"[callback] unsupported https "].count == 3);
+
+    SEL missing = sel_registerName("cc_missingSafetyScalar");
+    ccProbeReceiver(@"controller", [[[UIViewController alloc] init] autorelease],missing,output,check);
+    ccProbeReceiver(@"field", [[[UITextField alloc] initWithFrame:CGRectZero] autorelease],missing,output,check);
+    ccProbeReceiver(@"text", [[[UITextView alloc] initWithFrame:CGRectZero] autorelease],missing,output,check);
+    ccProbeReceiver(@"scroll", [[[UIScrollView alloc] initWithFrame:CGRectZero] autorelease],missing,output,check);
+    UICollectionViewFlowLayout *layout = [[[UICollectionViewFlowLayout alloc] init] autorelease];
+    ccProbeReceiver(@"collection", [[[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout] autorelease],
+                    missing,output,check);
+    WKWebViewConfiguration *config = [[[WKWebViewConfiguration alloc] init] autorelease];
+    config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    WKWebView *web = [[[WKWebView alloc] initWithFrame:CGRectZero configuration:config] autorelease];
+    ccProbeReceiver(@"web",web,missing,output,check);
+    ccProbeReceiver(@"layer",[CALayer layer],missing,output,check);
+    ccProbeReceiver(@"application",UIApplication.sharedApplication,missing,output,check);
+    for (Class c in @[CCTextFast.class, CCTextFull.class]) {
+        BOOL ok = NO;
+        @try {
+            id receiver = [[[c alloc] initWithFrame:CGRectZero] autorelease];
+            ok = ((NSInteger(*)(id,SEL))objc_msgSend)(receiver,missing) == 83;
+        } @catch (NSException *exc) { ok = NO; }
+        check(c == CCTextFast.class ? @"customFast" : @"customFull",ok);
+    }
+    ccObjCReport(@"diagnostics",[NSString stringWithFormat:@"DONE diagnostics pass=%u fail=%u",pass,fail],output);
+}
+
 // Synthetic identifiers only. No web view, requests, website data, cookies,
 // shared store or account objects are accessed by this fixture.
 void cc_selftest_webstore(void) {
@@ -321,6 +444,7 @@ void cc_selftest_webstore(void) {
     BOOL installed = gptc_webstore_shim_active() && NSThread.isMainThread;
     check(@"shim", installed);
     if (!installed) { done(); return; }
+    NSUInteger initialLength = ccProbeLog().length;
     NSUUID *first = NSUUID.UUID, *second = NSUUID.UUID, *other = NSUUID.UUID;
     NSUUID *equal = [[[NSUUID alloc] initWithUUIDString:first.UUIDString] autorelease];
     WKWebsiteDataStore *a = [WKWebsiteDataStore dataStoreForIdentifier:first];
@@ -347,6 +471,21 @@ void cc_selftest_webstore(void) {
         check(@"offMain", offMainRejected);
         check(@"unchanged", a && b && a == [WKWebsiteDataStore dataStoreForIdentifier:first] &&
               b == [WKWebsiteDataStore dataStoreForIdentifier:second]);
+        NSString *contents = ccProbeLog();
+        NSString *added = contents.length >= initialLength ? [contents substringFromIndex:initialLength] : @"";
+        NSMutableSet *entries = [NSMutableSet set];
+        NSUInteger count = 0;
+        for (NSString *line in [added componentsSeparatedByString:@"\n"]) {
+            NSRange tag = [line rangeOfString:@"[webstore] volatile store="];
+            if (tag.location == NSNotFound) continue;
+            count++;
+            NSString *event = [line substringFromIndex:NSMaxRange(tag)];
+            if ([event rangeOfString:@"^[1-9][0-9]* main=1$" options:NSRegularExpressionSearch].location != NSNotFound)
+                [entries addObject:event];
+        }
+        check(@"logged", count == 2 && entries.count == 2 &&
+              ![added containsString:first.UUIDString] && ![added containsString:second.UUIDString] &&
+              ![added containsString:other.UUIDString]);
         done();
     });
 }
