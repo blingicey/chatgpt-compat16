@@ -16,6 +16,8 @@ The inputs have different strengths. `data/objc_app_objc.tsv` stores 14,118 sele
 
 The merged baseline `000_build` had 28 missing Objective-C class targets. The simulator compile `005_simcompile` exported all ten strong ones in the following table. The missing-data count fell from 248 to 238, with the 37 reserved requirement and associated-type descriptors left null. The other three strong replacement classes were already present in the baseline (`AVAudioApplication`, `AVCaptureDeviceRotationCoordinator`, `ASWebAuthenticationSessionCallback`).
 
+The device-library export list in `019_device` contains all thirteen strong classes and no `_cc_selftest_*` or `_cc_traits_smoke` test entry point. A local text comparison found the same 969 method keys and classifications in the two generated inventory files. App run `016_explore` crashed in Swift reference counting before any inventory output was written, so it provides no evidence of selector coverage.
+
 | Class | Import and observed GOT loads | Behavior and limitations on iOS 16 |
 | --- | --- | --- |
 | AVCaptureEventInteraction (17.2) | CGF 1 | UIInteraction lifecycle and enabled state. No hardware shutter delivery. |

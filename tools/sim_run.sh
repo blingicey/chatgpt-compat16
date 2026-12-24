@@ -15,6 +15,7 @@ unzip -q $W/orig.ipa -d $W/x
 APP=$W/x/Payload/ChatGPT.app
 rm -rf "$APP/PlugIns" "$APP/Extensions"
 if [[ " ${EXTRA_ENV:-} " == *" CC_ROUTE=1 "* ]]; then
+  python3 tools/abi_context.py "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/abi_context.txt"
   python3 tools/route_preview.py "$APP/ChatGPT" "$APP/Frameworks/ChatGPT.framework/ChatGPT" > "$R/ui_entrypoints.txt"
 fi
 # diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
@@ -148,6 +149,17 @@ python3 tools/sim_evidence.py "$W/raw" "$R" || exit 1
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
 
 for f in ~/Library/Logs/DiagnosticReports/ChatGPT*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+if [ -f "$R/crash_summary.txt" ]; then
+  nm -an build/iphonesimulator/libGPTCompat16.dylib > "$W/raw/shim_nm.txt"
+  python3 - "$R/crash_summary.txt" "$W/raw/shim_nm.txt" > "$R/shim_frames.txt" <<'PY'
+import bisect, re, sys
+offs = sorted({int(x, 16) for x in re.findall(r"libGPTCompat16\.dylib\s*\+0x([\da-f]+)",open(sys.argv[1]).read())})
+syms = sorted((int(x[0],16),x[2]) for x in (line.split(None,2) for line in open(sys.argv[2])) if len(x)==3 and re.fullmatch(r'[\da-f]+',x[0]))
+for off in offs:
+    pos = bisect.bisect_right(syms,(off,chr(0x10ffff))) - 1
+    if pos >= 0: print(f"shim+{off:#x} {syms[pos][1].strip()} +{off-syms[pos][0]:#x}")
+PY
+fi
 if [ -f "$R/objc_gap.txt" ]; then python3 tools/objc_gap.py verify data/objc_candidates.tsv "$R" > "$R/objc_verify.txt" 2>&1 || echo "inventory gaps detected"; fi
 if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md"; fi
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null

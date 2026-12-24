@@ -232,10 +232,12 @@ __attribute__((constructor)) static void install_glyphs(void) {
             method_setImplementation(path,(IMP)correctedPath);
         }
 #if TARGET_OS_SIMULATOR
-        if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_GLYPH") && atoi(getenv("CC_GLYPH")))
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_GLYPH") && atoi(getenv("CC_GLYPH"))) {
+            double at=getenv("CC_GLYPH_AT") ? atof(getenv("CC_GLYPH_AT")) : 15;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(MAX(.1,MIN(at,300))*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 @try { glyphTest(); } @catch (NSException *e) { gptc_log("glyph test threw %s",e.name.UTF8String); }
             });
+        }
 #endif
     }
 }
