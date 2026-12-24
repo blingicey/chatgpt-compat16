@@ -4,6 +4,9 @@
 # Needs: build/iphonesimulator/*.dylib (PLATFORM=iphonesimulator tools/build.sh), iOS 16.4 runtime, GH_TOKEN.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
+  exec bash tools/test_host.sh
+fi
 W=work; R=$W/result; rm -rf $W; mkdir -p $R
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
 GH_TOKEN="${ASSETS_TOKEN:-${GH_TOKEN:-}}" gh release download orig -R "${ASSETS_REPO:-blingicey/chatgpt-compat16-assets}" \
@@ -97,9 +100,11 @@ START=$(date +%s)
 SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
-  sleep 10; xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
+  sleep 10
+  if ! pgrep -f 'ChatGPT.app/ChatGPT$' >/dev/null; then break; fi
+  xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
 done
-sleep $(( ${WAIT:-45} - t + 10 ))
+if (( t >= ${WAIT:-45} )); then sleep $(( ${WAIT:-45} - t + 10 )); fi
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 APID=$(pgrep -f 'ChatGPT.app/ChatGPT$' | head -1)
 if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree
@@ -119,6 +124,7 @@ SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/Cor
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
 if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)
   grep -ohE 'SwiftUI\+0x[0-9a-f]+' $R/stderr.txt | sort -u | sed 's/SwiftUI+//' > $R/sui_offs.txt
+  printf '%s\n' 0x5691a4 0x527b74 0xbe13a0 0x527aa4 0xbe1964 0x383a00 >> $R/sui_offs.txt
   nm -n "$SUI" 2>/dev/null | grep -E '^[0-9a-f]+ [tT] ' > $R/sui_nm.txt
   python3 - $R/sui_offs.txt $R/sui_nm.txt > $R/obsbt_swiftui.txt <<'PY' || true
 import sys, bisect, subprocess

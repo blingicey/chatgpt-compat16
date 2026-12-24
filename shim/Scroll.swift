@@ -620,7 +620,7 @@ private final class CCTargetListener {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             queued = false
-            let ids = order.filter { active.contains($0) }
+            let ids = order.filter { self.active.contains($0) }
             if ids != last { last = ids; deliver?(ids) }
         }
     }

@@ -103,27 +103,30 @@ extension EnvironmentValues {
 }
 
 // MARK: - SwiftUI.LazyState (iOS 18, SPI)  (aliased: SwiftUI.LazyState -> GPTCompat16.CCLazyState)
-// The app may construct this inline as (Storage, AnyObject?). iOS 16's
-// frozen State<Storage> contains exactly those fields (_value, _location).
-// Use the system DynamicProperty installation so the location belongs to
-// this field of this view, even outside a body tracked by Observation.
-// The simulator lazy test checks the old layout and inlined .value form.
-private final class CCLazyInitial<Value> {
-    private var storage: CCLazyState<Value>.Storage
-    private let lock = NSLock()
+// Keep the app's inlined tuple representation during the launch comparison.
+// The non-ABI cache is only used during DynamicProperty.update().
+private let ccCurWeakFn: (@convention(c) () -> UInt64)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_current_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) () -> UInt64).self) }
+private let ccInvalWeakFn: (@convention(c) (UInt64) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_cc_obs_invalidate_weak")
+    .map { unsafeBitCast($0, to: (@convention(c) (UInt64) -> Void).self) }
 
-    init(_ make: @escaping () -> Value) { storage = .initially(make) }
-    func get() -> Value {
-        lock.lock()
-        defer { lock.unlock() }
-        switch storage {
-        case .value(let value): return value
-        case .initially(let make):
-            let value = make()
-            storage = .value(value)      // also releases the original factory
-            return value
-        }
+final class CCLazyStateBox<Value> {
+    var value: Value
+    let owner: UInt64
+    init(_ v: Value, owner: UInt64) { value = v; self.owner = owner }
+}
+
+enum CCLazyStateStore {
+    struct Key: Hashable { let attr: UInt64; let addr: UInt }
+    static var boxes: [Key: AnyObject] = [:]
+    #if targetEnvironment(simulator)
+    static var left = 24
+    static func trace<V>(_ action: String, _ type: V.Type) {
+        guard Thread.isMainThread, left > 0 else { return }
+        left -= 1
+        fputs("[GPTCompat16][lazy] legacy \(action) type=\(V.self) size=\(MemoryLayout<CCLazyState<V>>.size)\n", stderr)
     }
+    #endif
 }
 
 @propertyWrapper
@@ -132,26 +135,51 @@ public struct CCLazyState<Value>: DynamicProperty {
         case value(Value)
         case initially(() -> Value)
     }
-
-    @State private var storage: Storage
+    var storage: Storage
+    var location: AnyObject?
 
     public init(wrappedValue: @autoclosure @escaping () -> Value) {
-        let initial = CCLazyInitial(wrappedValue)
-        _storage = State(initialValue: .initially(initial.get))
+        storage = .initially(wrappedValue)
+        location = nil
+        #if targetEnvironment(simulator)
+        CCLazyStateStore.trace("init", Value.self)
+        #endif
     }
 
-    // SwiftUI installs and updates the nested State first. Keep this
-    // explicit method for the existing direct update() symbol.
-    public mutating func update() {}
+    private var initialValue: Value {
+        switch storage {
+        case .value(let v): return v
+        case .initially(let f): return f()
+        }
+    }
+
+    public mutating func update() {
+        #if targetEnvironment(simulator)
+        CCLazyStateStore.trace("update", Value.self)
+        #endif
+        if location is CCLazyStateBox<Value> { return }
+        let attr = ccCurWeakFn?() ?? 0
+        let addr = withUnsafeMutablePointer(to: &self) { UInt(bitPattern: $0) }
+        let key = CCLazyStateStore.Key(attr: attr & 0xffff_ffff, addr: addr)
+        if let b = CCLazyStateStore.boxes[key] as? CCLazyStateBox<Value> { location = b; return }
+        let b = CCLazyStateBox(initialValue, owner: attr)
+        CCLazyStateStore.boxes[key] = b
+        location = b
+    }
 
     public var wrappedValue: Value {
         get {
-            switch storage {
-            case .value(let value): return value
-            case .initially(let make): return make()
-            }
+            #if targetEnvironment(simulator)
+            CCLazyStateStore.trace("get", Value.self)
+            #endif
+            if let b = location as? CCLazyStateBox<Value> { return b.value }
+            return initialValue
         }
-        nonmutating set { storage = .value(newValue) }
+        nonmutating set {
+            guard let b = location as? CCLazyStateBox<Value> else { return }
+            b.value = newValue
+            ccInvalWeakFn?(b.owner)
+        }
     }
 
     public var projectedValue: Binding<Value> {
