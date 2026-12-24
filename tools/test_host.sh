@@ -1,0 +1,90 @@
+#!/bin/bash
+# Standalone iOS 16.4 self-tests. This path uses only the freshly built simulator
+# libraries. It does not fetch, patch or inspect the application.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+B="$PWD/build/iphonesimulator"
+R="$PWD/work/result"
+mkdir -p "$R"
+TMP=$(mktemp -d "$PWD/work/test-host.XXXXXXXX")
+APP="$TMP/CompatFixture.app"
+ID=org.compat16.fixture
+mkdir -p "$APP/Frameworks"
+for f in libswiftObservation libswiftSynchronization libGPTCompat16; do
+  cp "$B/$f.dylib" "$APP/Frameworks/"
+  codesign --force --sign - "$APP/Frameworks/$f.dylib"
+done
+cat > "$APP/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.compat16.fixture</string>
+<key>CFBundleExecutable</key><string>CompatFixture</string>
+<key>CFBundleName</key><string>CompatFixture</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSceneManifest</key><dict>
+ <key>UIApplicationSupportsMultipleScenes</key><false/>
+ <key>UISceneConfigurations</key><dict>
+  <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+   <key>UISceneConfigurationName</key><string>Local</string>
+   <key>UISceneDelegateClassName</key><string>CCFixtureScene</string>
+  </dict></array>
+ </dict>
+</dict>
+</dict></plist>
+EOF
+SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+# Force the fixture to link the shim even though its normal entry point is a constructor.
+xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
+  tools/test_host.m -framework UIKit -framework Foundation \
+  -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
+  "$APP/Frameworks/libswiftObservation.dylib" "$APP/Frameworks/libswiftSynchronization.dylib" \
+  "$APP/Frameworks/libGPTCompat16.dylib" -o "$APP/CompatFixture"
+codesign --force --sign - "$APP"
+otool -L "$APP/CompatFixture" | grep -E '@rpath/|UIKit.framework' > "$R/fixture_links.txt"
+grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
+WAIT=${WAIT:-60}
+[[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
+UDID=$(xcrun simctl create compat-fixture "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
+xcrun simctl boot "$UDID"
+xcrun simctl bootstatus "$UDID" -b > /dev/null
+xcrun simctl install "$UDID" "$APP"
+# The compatibility constructor schedules CC_SELFTEST and CC_OBSTEST once. Disable
+# the app-specific dumps, automation, survey and route diagnostics in this fixture.
+export SIMCTL_CHILD_CC_TEST_HOST=1 SIMCTL_CHILD_CC_DUMP_AT=3600
+read -r -a settings <<< "${EXTRA_ENV:-}"
+for kv in "${settings[@]}"; do
+  case "$kv" in
+    CC_SELFTEST=*|CC_OBSTEST=*|CC_OBS_*=*|CC_OBJC_INV=*|CC_OBJC_INV_AT=*|CC_SAFETY_TEST=*|CC_SELCHECK=*)
+      export "SIMCTL_CHILD_$kv" ;;
+  esac
+done
+xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"
+for (( t=0; t<WAIT; t+=5 )); do
+  if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
+  xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
+  grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt" || break
+done
+xcrun simctl io "$UDID" screenshot "$R/screen.png" >/dev/null 2>&1 || true
+DATA=$(xcrun simctl get_app_container "$UDID" "$ID" data)
+shopt -s nullglob
+for f in "$DATA"/tmp/cc_out/*.{txt,tsv,log,json,png} "$DATA"/Documents/GPTCompat16*.log; do
+  [[ -f "$f" ]] && cp "$f" "$R/"
+done
+for f in "$HOME"/Library/Logs/DiagnosticReports/CompatFixture*.ips; do
+  python3 tools/ips_summary.py "$f" >> "$R/crash_summary.txt" || true
+done
+if [ -f "$R/objc_gap.txt" ]; then
+  python3 tools/objc_gap.py verify data/objc_candidates.tsv "$R" > "$R/objc_verify.txt" 2>&1 || true
+fi
+cat "$R/running.txt" "$R/test_host.txt" "$R/crash_summary.txt" 2>/dev/null || true
+grep -E 'DONE |FAIL |\[test-host\]|not found|Library not loaded|Symbol not found' "$R/stderr.txt" | tail -60 || true
+[ -s "$R/test_host.txt" ] && grep -q 'observation=1' "$R/test_host.txt" || { echo 'Fixture did not reach the scene'; exit 1; }
+grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt" || { echo 'Fixture exited prematurely'; exit 1; }
