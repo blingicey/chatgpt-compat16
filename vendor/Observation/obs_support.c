@@ -562,14 +562,29 @@ static void invalidate_list(struct ent *list) {
 static struct ent *pend_head;                 // under reg_lock
 static uint64_t drain_id, next_id;           // under reg_lock; 0 = idle
 static unsigned long stat_drain_pump, stat_drain_direct;
-static unsigned long stat_retries, stat_self;
+static unsigned long stat_retries, stat_self, stat_window;
+static int pump_stuck;                        // main thread: batches in a row that no SwiftUI action took (0..3)
+// Window-content and root entries only call back into the shim (a published counter, a root view assignment):
+// no graph storage is touched, so they need no SwiftUI action and are handed over at once. Waiting for the
+// pump here delayed the first screen after launch, because the pump view itself is part of that content.
+static void deliver_plain(void) {            // main thread
+    struct ent *take = NULL, **tail = &take;
+    os_unfair_lock_lock(&reg_lock);
+    for (struct ent **pp = &pend_head, *e; (e = *pp); ) {
+        if (e->kind == OBS_ATTRIBUTE) { pp = &e->next; continue; }
+        *pp = e->next; e->next = NULL; *tail = e; tail = &e->next;
+    }
+    if (!pend_head) drain_id = 0;
+    os_unfair_lock_unlock(&reg_lock);
+    if (take) { stat_window++; invalidate_list(take); }
+}
 static void drain(uint64_t ticket) {         // main thread
     os_unfair_lock_lock(&reg_lock);
     if (ticket && drain_id != ticket) { os_unfair_lock_unlock(&reg_lock); return; }
     struct ent *list = pend_head; pend_head = NULL; drain_id = 0;
     os_unfair_lock_unlock(&reg_lock);
     if (list) {
-        if (ticket) stat_drain_direct++; else stat_drain_pump++;
+        if (ticket) { stat_drain_direct++; if (pump_stuck < 3) pump_stuck++; } else { stat_drain_pump++; pump_stuck = 0; }
         static double next_sweep;
         double t = now_s();
         if (t >= next_sweep) {
@@ -588,14 +603,22 @@ static void attempt_pump(uint64_t ticket, unsigned attempt) {
     os_unfair_lock_unlock(&reg_lock);
     if (!current) return;
     if (!use_pump) { drain(ticket); return; } // explicit compatibility switch only
+    if (!attempt) {
+        deliver_plain();
+        os_unfair_lock_lock(&reg_lock);
+        current = drain_id == ticket;
+        os_unfair_lock_unlock(&reg_lock);
+        if (!current) return;
+    }
     // Last resort. Six tries (about 0.9 s) and no SwiftUI action has taken the batch: the pump is not being
-    // run. A screen that stops updating is worse than the unlocked delivery this path avoids, so hand this
-    // batch over directly and say so in the device log (at most once a minute; drain_direct counts all).
-    if (attempt >= 6) {
+    // run (app in the background, or the pump view does not work on this OS). A screen that stops updating is
+    // worse than the unlocked delivery this path avoids, so hand the batch over directly. After three such
+    // batches in a row wait only one period (150 ms) until a SwiftUI action takes a batch again.
+    if (attempt >= (pump_stuck >= 3 ? 1u : 6u)) {
         static double last_note;
         double t = now_s();
         obs_log_fn log = t - last_note > 60 ? obs_log() : NULL;
-        if (log) { last_note = t; log("obs: no SwiftUI action took a refresh after %u tries; delivered directly", attempt); }
+        if (log) { last_note = t; log("obs: no SwiftUI action took a refresh after %u tries; delivered directly (in a row: %d)", attempt, pump_stuck + 1); }
         drain(ticket);
         return;
     }
@@ -603,8 +626,7 @@ static void attempt_pump(uint64_t ticket, unsigned attempt) {
     if (!pump) pump = (int (*)(void))dlsym(RTLD_DEFAULT, "cc_obs_pump");
     if (pump) pump();
     // Retry only the original ticket. Never touch graph storage here.
-    int ms = 150;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         attempt_pump(ticket, attempt + 1);
     });
 }
@@ -696,11 +718,11 @@ void _cc_obs_report(int background) {
     obs_log_fn log = obs_log();
     if (log) log("obs stats %s unmask=%lu unmask_fail=%lu root=%lu suppressed=%lu trailing=%lu self=%lu "
                  "dyn_new=%lu dyn_flip=%lu plain=%lu drain_pump=%lu drain_direct=%lu retries=%lu "
-                 "worker=%lu graph=%lu registered=%lu",
+                 "worker=%lu graph=%lu registered=%lu window=%lu",
                  background ? "background" : "launch", stat_unmask, stat_unmask_fail, stat_root,
                  (unsigned long)stat_root_suppressed, stat_trailing, stat_self, stat_dyn_new, stat_dyn_flip,
                  stat_inval >= stat_dyn_flip ? stat_inval - stat_dyn_flip : 0,
-                 stat_drain_pump, stat_drain_direct, stat_retries, worker_reads, worker_owners, worker_registered);
+                 stat_drain_pump, stat_drain_direct, stat_retries, worker_reads, worker_owners, worker_registered, stat_window);
 }
 
 void _cc_obs_log_stats(void) {

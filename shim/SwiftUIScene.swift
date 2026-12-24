@@ -33,14 +33,23 @@ final class CCLazyWindowContent: ObservableObject {
         let next = CFRunLoopObserverCreateWithHandler(nil, activity, true, -1000) { _, _ in repair() }
         observer = next
         CFRunLoopAddObserver(CFRunLoopGetMain(), next, .commonModes)
+        // Once more right before CoreAnimation commits (its observer has order 2,000,000, before waiting and
+        // on exit): a re-push made by a later observer of the same pass would otherwise be laid out first.
+        let late = CFRunLoopObserverCreateWithHandler(nil, activity | CFRunLoopActivity.exit.rawValue, true, 1_999_999) { _, _ in repair() }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), late, .commonModes)
         activation = NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification,
             object: nil, queue: .main) { _ in repair() }
+        for name in [UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification, UIScene.willEnterForegroundNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in repair() }
+        }
     }
     let token: UInt32
     let make: () -> AnyView
     let raw: () -> Any
     let typeName: String
     var live = false                     // set once the content changed after init: window shows CCLazyHost
+    var installs = 0                     // for the device log: installs and how often the content was built anew.
+    var appeared = 0                     // appeared growing with installs = the screen was reset by a re-push
     @Published var generation = 0
     @Published var rebuild = 0           // bumped by cc_root_rebuild: new identity -> whole content rebuilt
     init<C: View>(_ content: @escaping () -> C) {
@@ -65,13 +74,17 @@ final class CCLazyWindowContent: ObservableObject {
                    r.ccReplaceRootAnyView(AnyView(CCLazyHost(box: self)), ifStorageContains: typeName) { n += 1 }
             }
         }
-        if n > 0 { NSLog("[GPTCompat16] lazy window content %u: host installed in %d windows", token, n) }
+        if n > 0 {
+            NSLog("[GPTCompat16] lazy window content %u: host installed in %d windows", token, n)
+            installs += 1
+            if installs <= 30 { "lazy window content \(token): host installed (\(installs)), content appeared \(appeared) times".withCString { ccCompatLog($0) } }
+        }
     }
 }
 
 struct CCLazyHost: View {
     @ObservedObject var box: CCLazyWindowContent
-    var body: some View { box.evaluate(box.make).id(box.rebuild).background(CCObsPumpView()) }
+    var body: some View { box.evaluate(box.make).id(box.rebuild).background(CCObsPumpView().onAppear { box.appeared += 1 }) }
 }
 
 protocol CCRootViewReplacing { func ccReplaceRootAnyView(_ v: AnyView, ifStorageContains name: String) -> Bool }

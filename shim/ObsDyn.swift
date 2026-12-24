@@ -122,7 +122,7 @@ struct CCObsPumpView: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onChange(of: pump.tick) { _ in ccObsDrainFn?() }
-            .onAppear { pump.views += 1 }
+            .onAppear { pump.views += 1; ccObsDrainFn?() }   // an action as well: take what was queued before the view existed
             .onDisappear { pump.views -= 1 }
     }
 }
@@ -131,10 +131,11 @@ struct CCObsPumpView: View {
 // root controller. The view is transparent and cannot intercept input.
 private var ccPumpHost: UIHostingController<CCObsPumpView>?
 private func ccEnsurePump() {
-    if let w = ccPumpHost?.viewIfLoaded?.window, !w.isHidden,
-       w.windowScene?.activationState == .foregroundActive { return }
-    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        .filter { $0.activationState == .foregroundActive }
+    // A foreground scene that is not active yet (launch, a system alert on top) renders and runs actions too.
+    func foreground(_ s: UIWindowScene?) -> Bool { s?.activationState == .foregroundActive || s?.activationState == .foregroundInactive }
+    if let w = ccPumpHost?.viewIfLoaded?.window, !w.isHidden, foreground(w.windowScene) { return }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.filter { foreground($0) }
+    let windows = (scenes.filter { $0.activationState == .foregroundActive } + scenes.filter { $0.activationState != .foregroundActive })
         .flatMap { $0.windows }.filter { !$0.isHidden && $0.rootViewController != nil }
     guard let w = windows.first(where: { $0.isKeyWindow }) ?? windows.first(where:{ $0.windowLevel == .normal }) else { return }
     ccPumpHost?.viewIfLoaded?.removeFromSuperview()
