@@ -37,8 +37,11 @@ class TestSimReport(TestCase):
             (p/"screen_1.png").touch()
             (p/"screen_1.txt").write_text("back")
             self.assertEqual(verify(p, env)[1], [])
-            for bad in (log.replace("edge", "missing"), log.replace("exhausted", "exception"),
-                        log + "1\tab\tanomaly\tsolid-window\n"):
+            (p/"screen_2.png").touch()
+            (p/"screen_2.txt").write_text("close")
+            duplicate = log.replace("1\tab\tdone", "1\tbb\tscreen\t2\tlabels=1\n1\tab\tdone")
+            for bad in (duplicate, log.replace("edge", "missing"), log.replace("exhausted", "exception"),
+                        log + "1\tab\tanomaly\tsolid-window\n", log + "1\tab\tanomaly\tstale-frame\n"):
                 (p/"crawl.log").write_text(bad)
                 self.assertTrue(verify(p, env)[1])
 

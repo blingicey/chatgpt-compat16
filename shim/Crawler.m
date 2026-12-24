@@ -13,7 +13,7 @@ static NSData *previous;
 static NSMutableDictionary *numbers, *paths, *graph;
 
 static NSMutableArray *queue;
-static int step, retries, limit, maxDepth;
+static int step, retries, limit, maxDepth, settling;
 static double until;
 static FILE *journal;
 
@@ -155,6 +155,19 @@ static void tick(void) {
     NSString *sig = signature(lines);
     BOOL blank=NO;
     NSData *png = snapshot(w,&blank);
+    // Accessibility can switch to the presented controller before the
+    // compositor replaces the preceding frame. Do not close it on that turn.
+    BOOL changed = beforeAction && ![sig isEqual:lastSig];
+    BOOL duplicate = changed && [previous isEqual:png];
+    if (beforeAction && (duplicate || vc.isBeingPresented || vc.isBeingDismissed ||
+                         [vc.transitionCoordinator isAnimated]) && settling<3) {
+        ++settling;
+        logLine(@"settle",duplicate ? @"previous-frame" : @"transition");
+        later();
+        return;
+    }
+    if (duplicate) logLine(@"anomaly",@"stale-frame");
+    settling=0;
     if (beforeAction) {
         logLine(@"edge",[NSString stringWithFormat:@"%@\t%@",beforeAction,sig]);
         if (![sig isEqual:lastSig]) {

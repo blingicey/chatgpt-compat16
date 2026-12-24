@@ -60,8 +60,11 @@ def verify(folder, env):
             errors.append("incomplete traversal")
         if any(not (folder/f"screen_{n}.png").is_file() or not read(f"screen_{n}.txt").strip() for n in screens):
             errors.append("missing screen image or accessibility labels")
-        if re.search(r"\tanomaly\t(?:solid-window|no-labels|missing-png)\b", log):
-            errors.append("empty screen in traversal")
+        elif any((folder/f"screen_{a}.png").read_bytes() == (folder/f"screen_{b}.png").read_bytes()
+                 for a, b in zip(screens, screens[1:])):
+            errors.append("identical images recorded for distinct screen inventories")
+        if re.search(r"\tanomaly\t(?:solid-window|no-labels|missing-png|stale-frame)\b", log):
+            errors.append("empty or stale screen in traversal")
     if env.get("CC_ROUTE") == "1" and env.get("CC_ROUTE_SCRIPT"):
         script = read("route.txt")
         failures = re.findall(r"(?m)\[(?:wait|script|tap|shot)\] [^\n]*(?:TIMEOUT|unknown step|exception in|not found|activated=0|no window)", script)
