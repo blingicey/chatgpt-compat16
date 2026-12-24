@@ -1,18 +1,18 @@
 // Metal shader libraries of the app on iOS 16.
 //
 // The six default.metallib files inside ChatGPT.framework were compiled for iOS 18.0 (library header: target
-// OS 18.0; every function: AIR 2.7, Metal language 3.2). Three places in the app load one of them with
-// -[MTLDevice newDefaultLibraryWithBundle:error:] (the voice background, the "orbit" animation and the
+// OS 18.0; every function is tagged AIR 2.7, Metal language 3.2). Three places in the app load one of them
+// with -[MTLDevice newDefaultLibraryWithBundle:error:] (the voice background, the "orbit" animation and the
 // avatar); the other three are used through SwiftUI shaders, which iOS 16 does not have at all.
-// Whether Metal of iOS 16 accepts such a library cannot be tested off the device (the simulator refuses a
-// device library for another reason). So this file does two things, both only after a load has FAILED:
-//   1. It retries the load with a copy of the file in memory whose header says "built for the running OS"
-//      (variant 1), and then with the per-function version tags lowered to AIR 2.5 / Metal 3.0 as well
-//      (variant 2). The compiled code itself is not touched. If a retry works the app gets that library;
-//      if none does, the app gets the original error, as before.
-//   2. It writes what happened to the device log.
-// Once per build it also tries the six libraries by itself a few seconds after launch and logs the result,
-// so that one run on the device answers the question without opening the voice screen.
+// Measured on the iOS 16.4 simulator: such a library loads, but every render pipeline made from it is
+// refused with "Function ... is using language version 3.2 which is incompatible with this OS". Metal of
+// iOS 16 knows language 3.0 (AIR 2.5) and of iOS 17 language 3.1 (AIR 2.6).
+// What this file does: when a library whose functions are tagged with a newer language than the running OS
+// knows is loaded, it loads a copy from memory instead, in which only those version tags (and the target OS
+// in the header) are lowered. The compiled code itself is not touched. If the copy does not load, the
+// original is loaded as before. Whether the shader compiler of an iOS 16 device then accepts the code can
+// only be seen on the device (in the simulator the Mac compiles it), so once per build the six libraries are
+// tried a few seconds after launch and the outcome is written to the device log.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
@@ -30,25 +30,31 @@ static const char *cs(NSString *s) { return s.UTF8String ?: "?"; }
 
 // Header of a Metal library: "MTLB", platform u16, file version 2 x u16, type u8, OS u8, OS version 2 x u16,
 // file size u64, then offset and size (u64 each) of the function list, two metadata blocks and the code.
-static BOOL cc_newer(NSData *d) {
-    const uint8_t *b = d.bytes;
-    return d.length >= 88 && !memcmp(b, "MTLB", 4)
-        && rd16(b + 12) > (NSUInteger)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+// Each function in the list carries a tag "VERS", u16 length 8, then AIR major, minor, language major, minor.
+static BOOL cc_cap(uint16_t *air, uint16_t *lang) {       // newest minor versions the running OS knows (AIR 2.x, Metal 3.x)
+    NSInteger os = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+    if (os == 16) { *air = 5; *lang = 0; return YES; }
+    if (os == 17) { *air = 6; *lang = 1; return YES; }
+    return NO;
 }
 
-static NSData *cc_variant(NSData *file, int variant, int os) {
-    NSMutableData *m = [NSMutableData dataWithData:file]; uint8_t *b = m.mutableBytes; uint64_t n = m.length;
-    NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
-    wr16(b + 12, (uint16_t)v.majorVersion); wr16(b + 14, (uint16_t)v.minorVersion);
-    if (os) b[11] = (uint8_t)os;
-    if (variant >= 2) {
-        uint64_t off, size; memcpy(&off, b + 24, 8); memcpy(&size, b + 32, 8);
-        if (off < n && size <= n - off)
-            for (uint64_t i = off; i + 14 <= off + size; i++)
-                if (!memcmp(b + i, "VERS", 4) && rd16(b + i + 4) == 8) {
-                    wr16(b + i + 6, 2); wr16(b + i + 8, 5); wr16(b + i + 10, 3); wr16(b + i + 12, 0); i += 13;
-                }
+// A copy with the version tags lowered to what the running OS knows, or nil if nothing needs to change.
+static NSData *cc_lowered(NSData *file) {
+    uint16_t air, lang; const uint8_t *src = file.bytes; uint64_t n = file.length;
+    if (n < 88 || memcmp(src, "MTLB", 4) || !cc_cap(&air, &lang)) return nil;
+    uint64_t off, size; memcpy(&off, src + 24, 8); memcpy(&size, src + 32, 8);
+    if (off >= n || size > n - off) return nil;
+    NSMutableData *m = [NSMutableData dataWithData:file]; uint8_t *b = m.mutableBytes; int changed = 0;
+    for (uint64_t i = off; i + 14 <= off + size; i++) {
+        if (memcmp(b + i, "VERS", 4) || rd16(b + i + 4) != 8) continue;
+        if (rd16(b + i + 10) == 3 && rd16(b + i + 12) > lang && rd16(b + i + 6) == 2) {
+            wr16(b + i + 8, air); wr16(b + i + 12, lang); changed++;
+        }
+        i += 13;
     }
+    if (!changed) return nil;
+    NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+    if (rd16(b + 12) > (NSUInteger)v.majorVersion) { wr16(b + 12, (uint16_t)v.majorVersion); wr16(b + 14, (uint16_t)v.minorVersion); }
     return m;
 }
 
@@ -59,54 +65,38 @@ static id cc_load(id device, NSData *data, NSError **error) NS_RETURNS_RETAINED 
     return lib;
 }
 
-static id cc_retry(id device, NSData *file, NSString *what) NS_RETURNS_RETAINED {
-    if (!file || !cc_newer(file)) return nil;
-    const uint8_t *b = file.bytes;
-    gptc_log("metal: %s is built for OS %u.%u (file format %u.%u); retrying with an edited header", cs(what),
-             rd16(b + 12), rd16(b + 14), rd16(b + 6), rd16(b + 8));
-    for (int variant = 1; variant <= 2; variant++) {
-        NSError *e = nil;
-        id lib = cc_load(device, cc_variant(file, variant, 0), &e);
-        gptc_log("metal: %s variant %d: %s", cs(what), variant, lib ? "loaded" : cs(e.localizedDescription));
-        if (lib) return lib;
-    }
-    return nil;
+// The lowered copy of a library file as a library, or nil (not needed, or it did not load).
+static id cc_replacement(id device, NSData *file, NSString *what) NS_RETURNS_RETAINED {
+    NSData *copy = file ? cc_lowered(file) : nil;
+    if (!copy) return nil;
+    NSError *e = nil;
+    id lib = cc_load(device, copy, &e);
+    gptc_log("metal: %s is tagged with a newer shader language than this OS knows; copy with lowered tags %s%s", cs(what),
+             lib ? "loaded" : "did not load: ", lib ? "" : cs(e.localizedDescription));
+    return lib;
 }
 
 static id cc_bundle(id self, SEL _cmd, NSBundle *bundle, NSError **error) {
-    NSError *e = nil;
-    id lib = gBundle(self, _cmd, bundle, &e);
-    if (lib) return lib;
-    NSString *what = bundle.bundlePath.lastPathComponent, *path = [bundle pathForResource:@"default" ofType:@"metallib"];
-    gptc_log("metal: default library of %s did not load: %s", cs(what), cs(e.localizedDescription));
-    lib = cc_retry(self, path ? [NSData dataWithContentsOfFile:path] : nil, what);
-    if (!lib && error) *error = e;
-    return lib;
+    NSString *path = [bundle pathForResource:@"default" ofType:@"metallib"];
+    id lib = cc_replacement(self, path ? [NSData dataWithContentsOfFile:path] : nil, bundle.bundlePath.lastPathComponent);
+    return lib ?: gBundle(self, _cmd, bundle, error);
 }
 
 static id cc_url(id self, SEL _cmd, NSURL *url, NSError **error) {
-    NSError *e = nil;
-    id lib = gURL(self, _cmd, url, &e);
-    if (lib) return lib;
-    NSString *what = url.lastPathComponent;
-    gptc_log("metal: library file %s did not load: %s", cs(what), cs(e.localizedDescription));
-    lib = cc_retry(self, url.isFileURL ? [NSData dataWithContentsOfURL:url] : nil, what);
-    if (!lib && error) *error = e;
-    return lib;
+    id lib = cc_replacement(self, url.isFileURL ? [NSData dataWithContentsOfURL:url] : nil, url.lastPathComponent);
+    return lib ?: gURL(self, _cmd, url, error);
 }
 
 static id cc_data(id self, SEL _cmd, dispatch_data_t data, NSError **error) {
-    NSError *e = nil;
-    id lib = gData(self, _cmd, data, &e);
-    if (lib || !data) { if (!lib && error) *error = e; return lib; }
-    const void *bytes = NULL; size_t size = 0;
-    dispatch_data_t map = dispatch_data_create_map(data, &bytes, &size);
-    NSData *file = bytes ? [NSData dataWithBytes:bytes length:size] : nil;
-    if (map) dispatch_release(map);
-    gptc_log("metal: library data (%zu bytes) did not load: %s", size, cs(e.localizedDescription));
-    lib = cc_retry(self, file, @"library data");
-    if (!lib && error) *error = e;
-    return lib;
+    NSData *file = nil;
+    if (data) {
+        const void *bytes = NULL; size_t size = 0;
+        dispatch_data_t map = dispatch_data_create_map(data, &bytes, &size);
+        if (bytes) file = [NSData dataWithBytes:bytes length:size];
+        if (map) dispatch_release(map);
+    }
+    id lib = cc_replacement(self, file, @"library data");
+    return lib ?: gData(self, _cmd, data, error);
 }
 
 static BOOL cc_install(void) {
@@ -198,32 +188,30 @@ __attribute__((constructor)) static void cc_metal16(void) {
 }
 
 #if TARGET_OS_SIMULATOR
-// CC_SELFTEST=metal16: the loaders are watched, and a failed load of each of the six libraries ends with the
-// original error and no exception. A device library never loads in the simulator, so as an extra (INFO) the
-// test marks a copy as a simulator library and reports whether the edited copy then loads and compiles.
+// CC_SELFTEST=metal16: the loaders are watched; each of the six libraries loads; the two libraries with a
+// real vertex + fragment pair are refused by this OS when loaded unchanged (the defect) and compile when
+// loaded through the watched loader (the lowered copy). In the simulator the Mac compiles the code, so this
+// shows that the version tags are what the OS checks, not that a device compiler accepts the code.
 void cc_selftest_metal16(void) {
     NSMutableString *out = [NSMutableString string]; __block int pass = 0, fail = 0;
     void (^line)(NSString *) = ^(NSString *l) { [out appendFormat:@"%@\n", l]; fprintf(stderr, "[GPTCompat16][selftest:metal16] %s\n", l.UTF8String); };
     void (^check)(NSString *, BOOL) = ^(NSString *n, BOOL ok) { ok ? pass++ : fail++; line([NSString stringWithFormat:@"%@ metal16.%@", ok ? @"PASS" : @"FAIL", n]); };
     check(@"watched", gData && gBundle && gURL);
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-    NSArray<NSBundle *> *bundles = cc_shader_bundles(); int consistent = 0;
+    NSArray<NSBundle *> *bundles = cc_shader_bundles(); int loaded = 0;
     for (NSBundle *b in bundles) {
         NSString *what = b.bundlePath.lastPathComponent; NSError *e = nil;
+        __block NSString *before = @"", *after = @"";
+        id<MTLLibrary> plain = (dev && gBundle) ? gBundle(dev, @selector(newDefaultLibraryWithBundle:error:), b, &e) : nil;
+        if (plain) { cc_describe(dev, plain, what, ^(NSString *l) { before = [l copy]; }); [plain release]; }
         id<MTLLibrary> lib = dev ? [dev newDefaultLibraryWithBundle:b error:&e] : nil;
-        consistent += (lib != nil) != (e != nil);
-        line([NSString stringWithFormat:@"INFO %@: %@", what, lib ? @"loaded" : e.localizedDescription]);
-        [lib release];
-        NSData *file = [NSData dataWithContentsOfFile:[b pathForResource:@"default" ofType:@"metallib"]];
-        for (int variant = 1; dev && gData && file && variant <= 2; variant++) {
-            NSError *e2 = nil;
-            id<MTLLibrary> sim = cc_load(dev, cc_variant(file, variant, 0x87), &e2);
-            line([NSString stringWithFormat:@"INFO %@ as a simulator library, variant %d: %@", what, variant, sim ? @"loaded" : e2.localizedDescription]);
-            if (sim) { cc_describe(dev, sim, what, line); [sim release]; break; }
-        }
+        if (lib) { loaded++; cc_describe(dev, lib, what, ^(NSString *l) { after = [l copy]; }); [lib release]; }
+        line([NSString stringWithFormat:@"INFO unchanged: %@", plain ? before : e.localizedDescription]);
+        line([NSString stringWithFormat:@"INFO watched:   %@", lib ? after : e.localizedDescription]);
+        if ([what hasPrefix:@"TibroCore_"])
+            check([what stringByDeletingPathExtension], [before containsString:@"language version"] && [after hasSuffix:@" compiled"]);
     }
-    check(@"six_libraries", bundles.count == 6);
-    check(@"error_or_library", dev && consistent == (int)bundles.count);
+    check(@"six_libraries", bundles.count == 6 && loaded == 6);
     [dev release];
     line([NSString stringWithFormat:@"DONE metal16 pass=%d fail=%d", pass, fail]);
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
