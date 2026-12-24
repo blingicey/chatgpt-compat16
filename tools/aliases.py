@@ -172,3 +172,80 @@ def g_pair_remaining():
     print('G additional aliases:', len(added))
 
 g_pair_remaining()
+
+SUBS.extend([
+    ('__C.UITextItem.Content', 'GPTCompat16.CCTextItemContent'),
+    ('__C.UITextItemMenuConfiguration.Preview', 'GPTCompat16.CCTextItemPreview'),
+    ('__C.PKPaymentRequest.ApplePayLaterAvailability', 'GPTCompat16.CCApplePayLaterAvailability'),
+    ('AuthenticationServices.ASAuthorizationPublicKeyCredentialPRFAssertionInput', 'GPTCompat16.CCPRFAssertionInput'),
+    ('AuthenticationServices.ASAuthorizationPublicKeyCredentialPRFRegistrationInput', 'GPTCompat16.CCPRFRegistrationInput'),
+    ('AuthenticationServices.ASAuthorizationPublicKeyCredentialPRFRegistrationOutput', 'GPTCompat16.CCPRFRegistrationOutput'),
+])
+g_pair_remaining()
+
+SUBS.extend(('AppIntents.' + n, 'GPTCompat16.CC' + n) for n in (
+    'AssistantIntent', 'AssistantEntity', 'AssistantEnum', 'AssistantSchemaIntent',
+    'AssistantSchemaEntity', 'AssistantSchemaEnum', 'LiveActivityIntent',
+    'AudioRecordingIntent', 'AudioPlaybackIntent', 'ControlConfigurationIntent',
+    '_IntentValueRepresentable',
+))
+SUBS.extend([
+    ('AppIntents.ResolverSpecificationBuilder.Specification', 'AppIntents.ResolverSpecificationBuilder.G16Specification'),
+    ('.Specification<', '.G16Specification<'),
+])
+g_pair_remaining()
+
+# Do not substitute Map or MapInteractionModes: both exist on 16.5.
+SUBS.extend(('_MapKit_SwiftUI.' + src, 'GPTCompat16.CCMK' + dst) for src, dst in (
+    ('MapCameraPosition', 'CameraPosition'), ('MapCameraUpdateContext', 'CameraUpdateContext'),
+    ('MapCameraUpdateFrequency', 'CameraUpdateFrequency'), ('MapCameraBounds', 'CameraBounds'),
+    ('MapCamera', 'Camera'), ('MapStyle', 'Style'), ('MapPolyline', 'Polyline'),
+    ('PointOfInterestCategories', 'PointOfInterestCategories'), ('TupleMapContent', 'Tuple'),
+    ('MapContentView', 'ContentView'), ('MapContent', 'Content'), ('Annotation', 'Annotation'),
+    ('UserAnnotation', 'UserAnnotation'),
+))
+SUBS.extend([
+    ('Charts.SectorMark', 'GPTCompat16.CCChartSector'),
+    ('Charts.AnnotationOverflowResolution', 'GPTCompat16.CCChartOverflow'),
+    ('Charts.BuilderTuple', 'GPTCompat16.CCChartTuple'),
+])
+g_pair_remaining()
+
+# A cross-module ChartContent conformance may only emit Mc. Append a
+# separate assembly table in the generated build output for the G shims.
+def g_extra_witnesses():
+    with open(out_defined) as f:
+        done = set(f.read().split())
+    extra = []
+    for target, desc in zip(need, need_dem):
+        if target in done or not target.endswith('WP'):
+            continue
+        key = norm(desc.replace('protocol witness table for ', 'protocol conformance descriptor for '), True)
+        if not key.startswith(('protocol conformance descriptor for GPTCompat16.CCMK',
+                               'protocol conformance descriptor for GPTCompat16.CCChart')):
+            continue
+        matches = [s for s in ours_by_norm.get(key, []) if s.endswith('Mc')]
+        if len(matches) == 1:
+            extra.append((target, matches[0]))
+    if not extra:
+        return
+    # Extend the existing WitnessFill table before its two null pointers.
+    path = os.path.join(os.path.dirname(out_alias), 'wp.s')
+    with open(path) as f:
+        assembly = f.read()
+    end = '    .quad 0\n    .quad 0\n'
+    assert assembly.endswith(end)
+    with open(path, 'w') as f, open(out_defined, 'a') as d:
+        f.write(assembly[:-len(end)])
+        for target, mc in extra:
+            f.write(f'    .quad "{target}"\n    .quad "{mc}"\n')
+        f.write(end)
+        for target, mc in extra:
+            f.write(f'    .globl "{target}"\n"{target}":\n    .space 512\n')
+            d.write(target + '\n')
+            print('  G_wp', target, '<-', mc)
+
+g_extra_witnesses()
+
+SUBS.append(('HealthKit.HKElectrocardiogramQueryDescriptor', 'GPTCompat16.CCECGDescriptor'))
+g_pair_remaining()
