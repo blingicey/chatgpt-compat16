@@ -90,6 +90,10 @@ public func cc_selftest_rootloop() {
     guard let event = ccRootTestEvent, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
         log.check(false,"fixture","fixture probe","unavailable"); log.done(); return
     }
+    // Run alone, this is the first SwiftUI code of the fixture process.
+    // AttributeGraph has no per-thread state before the first view graph.
+    let graph = UIHostingController(rootView: Text("Loop"))
+    graph.loadViewIfNeeded()
     let box = CCLazyWindowContent { Text("Loop") }
     box.live = true
     var mode = 1, count = 0
@@ -129,6 +133,7 @@ public func cc_selftest_rootloop() {
                                           "added=\(count - last)")
                                 watcher.cancel()
                                 event(-1)
+                                withExtendedLifetime(graph) {}
                                 CCLazyWindowContent.all.removeValue(forKey: box.token)
                                 log.done()
                             }
