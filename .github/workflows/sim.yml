@@ -6,9 +6,13 @@ on:
       taps: { description: 'CC_TAPS sec:label;...', default: '20:Skip' }
       dump_at: { description: 'UI dump time (s)', default: '50' }
       fake_dc: { description: 'fake DeviceCheck/AppAttest support (1/0)', default: '0' }
+      extra: { description: 'extra env for the app, space separated KEY=VALUE (each becomes SIMCTL_CHILD_KEY)', default: '' }
+      ent_keys: { description: 'entitlement keys copied from the original signature (SIM_ENT_KEYS)', default: '' }
+      tag: { description: 'label: runs with different tags do not cancel each other', default: 'default' }
   push:
+    branches: [main]
     paths: ['shim/**', 'vendor/**', 'tools/**', 'data/**', '.github/workflows/sim.yml']
-concurrency: { group: sim-run, cancel-in-progress: true }
+concurrency: { group: "sim-${{ github.ref }}-${{ github.event.inputs.tag || 'push' }}", cancel-in-progress: true }
 jobs:
   sim:
     runs-on: macos-15
@@ -19,6 +23,8 @@ jobs:
       CC_TAPS: ${{ github.event.inputs.taps || '20:Skip' }}
       CC_DUMP_AT: ${{ github.event.inputs.dump_at || '50' }}
       CC_FAKE_DC: ${{ github.event.inputs.fake_dc || '0' }}
+      EXTRA_ENV: ${{ github.event.inputs.extra || '' }}
+      SIM_ENT_KEYS: ${{ github.event.inputs.ent_keys || '' }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_16.4.app

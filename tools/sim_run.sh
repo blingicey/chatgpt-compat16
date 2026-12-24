@@ -70,6 +70,7 @@ codesign -d --entitlements :- "$APP" > $R/signed_ent.txt 2>&1
 UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID "$APP" 2>&1 | tee $R/install.txt
+for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
 START=$(date +%s)
 SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$R/stdout.txt --stderr=$PWD/$R/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt

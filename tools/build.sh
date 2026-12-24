@@ -30,16 +30,15 @@ echo '== Synchronization'
   -Xlinker -install_name -Xlinker @rpath/libswiftSynchronization.dylib
 
 echo '== GPTCompat16 objects'
-xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c shim/CompatObjC.m -o $B/objc.o
-xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c shim/ObjC17.m -o $B/objc17.o
-xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/missing.c -o $B/missing.o
-xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/mangled.c -o $B/mangled.o
-xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/KeychainCompat.c -o $B/keychain.o
-xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/ConcurrencyCompat.c -o $B/conc.o
-xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/WitnessFill.c -o $B/wfill.o
-xcrun clang -target $T -isysroot "$SDK" -O2 -c shim/Batch5.c -o $B/b5c.o
-xcrun clang -target $T -isysroot "$SDK" -c shim/runtime.s -o $B/runtime.o
-xcrun clang -target $T -isysroot "$SDK" -c shim/runtime2.s -o $B/runtime2.o
+# every shim/*.m, *.mm, *.c, *.cpp, *.s is compiled: a new source file needs no change here
+shopt -s nullglob
+COBJS=()
+for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.mm;  do o=$B/mm_$(basename "$f" .mm).o;   xcrun clang++ -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.c;   do o=$B/c_$(basename "$f" .c).o;     xcrun clang -target $T -isysroot "$SDK" -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.cpp; do o=$B/cpp_$(basename "$f" .cpp).o; xcrun clang++ -target $T -isysroot "$SDK" -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.s;   do o=$B/s_$(basename "$f" .s).o;     xcrun clang -target $T -isysroot "$SDK" -c "$f" -o "$o"; COBJS+=("$o"); done
+shopt -u nullglob
 "${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
 # iOS 17 conformances of iOS 16 types: compiled against a minimal fake SwiftUI interface (see shim/fake)
 TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
@@ -47,8 +46,8 @@ rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
 cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftinterface
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
   -c shim/conf/Conformances.swift -o $B/conf.o
-OBJS=($B/compat.o $B/conf.o $B/objc.o $B/objc17.o $B/missing.o $B/mangled.o $B/keychain.o $B/conc.o $B/wfill.o $B/b5c.o $B/runtime.o $B/runtime2.o)
-LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI)
+OBJS=($B/compat.o $B/conf.o "${COBJS[@]}")
+LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI -lc++)
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
 python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt data/report_*.txt

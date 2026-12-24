@@ -184,7 +184,7 @@ static void cc_dump_symbol(void) {
 // Stage-1 diagnostic (simulator only): dump windows / view tree 15 s after launch.
 extern void gptc_dump_unimplemented_selectors(void);
 static void cc_dump_ui(void) {
-    @try { gptc_dump_unimplemented_selectors(); } @catch (id e) { NSLog(@"[GPTCompat16] self-check exception %@", e); }
+    if (getenv("CC_SELCHECK")) @try { gptc_dump_unimplemented_selectors(); } @catch (id e) { NSLog(@"[GPTCompat16] self-check exception %@", e); }
     @try { cc_dump_symbol(); } @catch (id e) { NSLog(@"[GPTCompat16][sym] exception %@", e); }
     void (*st)(unsigned long *, unsigned long *, long *) = dlsym(RTLD_DEFAULT, "_cc_obs_stats");
     if (st) { unsigned long a, i; long l; st(&a, &i, &l); NSLog(@"[GPTCompat16][ui] obs bridge: access=%lu invalidated=%lu live=%ld", a, i, l); }
