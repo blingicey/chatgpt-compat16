@@ -85,4 +85,31 @@ public func cc_selftest_scene() {
         }
     }
 }
+
+// Disposable simulator only. Request display of the OS alert, leave it
+// unanswered and do not register for notifications. Schedule this last.
+import UserNotifications
+
+@MainActor @_cdecl("cc_selftest_sceneprompt")
+public func cc_selftest_sceneprompt() {
+    let report = CCRoundLog("sceneprompt")
+    guard getenv("CC_SCENE_CYCLE") != nil else {
+        report.check(false, "scope", "dedicated scene run", "flag missing")
+        report.done()
+        return
+    }
+    let center = NotificationCenter.default
+    let probe = SceneReadback()
+    let token = center.addObserver(forName: UIApplication.willResignActiveNotification, object:nil, queue:.main) { _ in
+        probe.resets += 1
+    }
+    UNUserNotificationCenter.current().requestAuthorization(options:[.alert]) { _,_ in }
+    DispatchQueue.main.asyncAfter(deadline:.now()+4.5) {
+        center.removeObserver(token)
+        let inactive = UIApplication.shared.applicationState == .inactive
+        report.check(probe.resets > 0 && inactive, "interrupt", "system alert interrupts scene",
+                     "resign=\(probe.resets) inactive=\(inactive)")
+        report.done()
+    }
+}
 #endif

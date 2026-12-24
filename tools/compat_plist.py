@@ -12,6 +12,8 @@ def update(raw, build=None):
     if build is not None:
         data.update(UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True,
                     GPTCompat16Build=build)
+        for key in ("GPTCompat16ObsDyn", "GPTCompat16ObsUnmask", "GPTCompat16ObsPump"):
+            data.setdefault(key, True)
     return plistlib.dumps(data, fmt=fmt, sort_keys=False)
 
 

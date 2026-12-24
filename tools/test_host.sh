@@ -40,6 +40,11 @@ cat > "$APP/Info.plist" <<'EOF'
 </dict>
 </dict></plist>
 EOF
+if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_OBS_SWITCH=1 "* ]]; then
+  plutil -insert GPTCompat16ObsDyn -integer 0 "$APP/Info.plist"
+  plutil -insert GPTCompat16ObsUnmask -bool NO "$APP/Info.plist"
+  plutil -insert GPTCompat16ObsPump -bool NO "$APP/Info.plist"
+fi
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 # Force the fixture to link the shim even though its normal entry point is a constructor.
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \

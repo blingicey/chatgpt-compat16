@@ -148,7 +148,7 @@ private func ccEnsurePump() {
     ccPumpHost = host
 }
 
-/// 1 when a pump view is on screen and will call _cc_obs_drain; 0 when the caller has to drain by itself.
+/// Return zero while no pump can run. The caller retries the same batch.
 @_cdecl("cc_obs_pump")
 public func cc_obs_pump() -> Int32 {
     let p = CCObsPump.shared
@@ -360,13 +360,11 @@ enum CCTDriver {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { run(0) }
     }
 }
-#endif
 
 /// CC_OBSTEST="01": control and DynamicBody. Append "s" for the 20 s stream.
 @available(iOS 17.0, *)
 @_cdecl("cc_obs_selftest")
 public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
-    #if targetEnvironment(simulator)
     let modes = String(cString: spec).compactMap { $0.wholeNumberValue }.filter { $0 <= 1 }.map { Int32($0) }
     // When several self-tests share a process, presenting a sheet can
     // pause transactions for other windows. Allow a separate time slot.
@@ -382,5 +380,5 @@ public func cc_obs_selftest(_ spec: UnsafePointer<CChar>) {
         }
     }
     DispatchQueue.main.asyncAfter(deadline: start) { runMode(0) }
-    #endif
 }
+#endif

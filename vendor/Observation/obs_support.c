@@ -50,11 +50,13 @@ static void *(*ag_sub_current)(void);                                // AGSubgra
 static void (*ag_sub_set_current)(void *);                           // AGSubgraphSetCurrent
 static ag_value_t (*ag_get_value)(ag_attr, uint32_t, const void *);  // AGGraphGetValue
 static int dyn_mode = 1;                      // 0 = plain invalidation, 1 = retarget an indirect container
+#if TARGET_OS_SIMULATOR
 int _cc_obs_set_dyn_mode(int m) {
     int previous = dyn_mode;
     if (getenv("SIMULATOR_DEVICE_NAME") && (m == 0 || m == 1)) dyn_mode = m;
     return previous;
 }
+#endif
 static const void *(*ag_clear_update)(void);  // AGGraphClearUpdate: returns the thread's update pointer, tags a live one "cleared"
 static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable

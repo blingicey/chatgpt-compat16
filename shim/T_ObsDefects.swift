@@ -228,4 +228,14 @@ public func cc_selftest_obsdiag() {
     }
     log.done()
 }
+@MainActor @_cdecl("cc_selftest_obsswitch")
+public func cc_selftest_obsswitch() {
+    let log = CCRoundLog("obsswitch")
+    let text = ccObservationLog()
+    let parts = ["GPTCompat16ObsDyn","GPTCompat16ObsUnmask","GPTCompat16ObsPump"]
+    let disabled = parts.allSatisfy { (Bundle.main.object(forInfoDictionaryKey:$0) as? NSNumber)?.intValue == 0 }
+    log.check(disabled, "plist", "mixed boolean and integer zero", "disabled=\(disabled)")
+    log.check(text.contains("dyn_mode=0 unmask=0 pump=0"),"options","three switches off", "matched=\(text.contains("dyn_mode=0 unmask=0 pump=0"))")
+    log.done()
+}
 #endif
