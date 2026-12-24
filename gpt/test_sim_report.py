@@ -18,6 +18,7 @@ class TestSimReport(TestCase):
             for value, passes in (
                 (prefix + ok * 4 + catalog, True),
                 (prefix + ok + catalog, False),
+                (prefix + ok * 4 + catalog.replace("offcenter=0", "offcenter=1"), False),
                 (prefix + ok * 4 + catalog.replace("empty=0", "empty=1"), False),
                 (prefix + ok.replace("48/48", "16/48") + ok * 3 + catalog, False),
             ):
@@ -50,7 +51,7 @@ class TestSimReport(TestCase):
             p = Path(path)
             (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
             (p/"screen.png").touch()
-            (p/"objc_gap.txt").write_text("STRONG-MISSING=0\n")
+            (p/"objc_gap.txt").write_text("STRONG-MISSING=0\nunresolved pairs: 0 of 2 mandatory\n")
             (p/"objc_smoke.txt").write_text("PASS image.range\n")
             env = {"CC_OBJC_INV": "1"}
             self.assertTrue(verify(p, env)[1])
@@ -98,3 +99,30 @@ class TestSimReport(TestCase):
             self.assertEqual(verify(p, script)[1], [])
             (p/"crash_summary.txt").write_text("fatal")
             self.assertTrue(verify(p, env)[1])
+
+    def test_fixture_requires_matching_process_and_each_assertion(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"running.txt").write_text("1 0 UIKitApplication:org.compat16.fixture[aa][bb]\n")
+            (p/"test_host.txt").write_text("standalone simulator scene ready, observation=1\n")
+            (p/"screen.png").touch()
+            log = p/"selftest_rotation.txt"
+            actual = "PASS previous=101 current=40 lines=2\n"
+            done = "DONE rotation pass=1 fail=0\n"
+            env = {"CC_SELFTEST": "rotation"}
+            log.write_text(actual + done)
+            self.assertTrue(verify(p, env)[1])
+            self.assertEqual(verify(p, env, fixture=True)[1], [])
+            for bad in (done, actual + actual + done, "FAIL missing\n" + actual + done,
+                        actual + done + done, actual + done + "DONE broken\n"):
+                log.write_text(bad)
+                self.assertTrue(verify(p, env, fixture=True)[1])
+            log.write_text(actual + done)
+            (p/"GPTCompat16.prev.log").write_text("missing selector -[UIView missingProperty]\n")
+            self.assertTrue(verify(p, env, fixture=True)[1])
+            (p/"GPTCompat16.prev.log").write_text("")
+            (p/"test_host.txt").write_text("incomplete\n")
+            self.assertTrue(verify(p, env, fixture=True)[1])
+            (p/"test_host.txt").write_text("observation=1\n")
+            (p/"running.txt").write_text("0 0 UIKitApplication:org.compat16.fixture[aa][bb]\n")
+            self.assertTrue(verify(p, env, fixture=True)[1])
