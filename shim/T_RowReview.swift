@@ -195,6 +195,15 @@ private struct CCIdentityCases: View {
 @MainActor @_cdecl("cc_selftest_rowidentity")
 public func cc_selftest_rowidentity() {
     let log = CCRoundLog("rowidentity", afterHost: true), report = CCRowIdentityReport()
+    let sample = ForEach(0..<2, id: \.self) { i in
+        if i == 0 { CCStatefulRow(report: report) }
+        else { Color.blue.frame(height: 32) }
+    }
+    for item in Mirror(reflecting: sample).children {
+        let child = Mirror(reflecting: item.value)
+        let names = child.children.prefix(2).map { $0.label ?? "_" }
+        log.trace("\(item.label ?? "_") \(String(describing:type(of:item.value)).prefix(80)) fields=\(names)")
+    }
     _ = log.host(CCIdentityCases(report: report), staged: true) { window in
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             log.afterInitialLayout(in: window) {

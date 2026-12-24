@@ -63,14 +63,16 @@ private struct CCIntentScreen: View {
     }
     var body: some View {
         VStack(spacing: 8) {
-            list.frame(height: 156)
+            // iOS 16 expands the scroll view by the safe-area inset. Keep
+            // its measured size fixed to isolate the obscured strip.
+            list.frame(height: 156 - m.inset)
                 .scrollPosition(id: Binding(get: { m.selected }, set: {
                     m.ids.append($0 ?? -1); m.selected = $0
                 }), anchor: .bottom)
                 .scrollPosition($m.position, anchor: .bottom)
                 .contentMargins(.bottom, m.inset, for: CCContentMarginPlacement.scrollContent)
                 .onAppear { m.appearances += 1 }
-            list.frame(height: 144)
+            list.frame(height: 144 - m.inset)
                 .scrollPosition(id: Binding(get: { m.preset }, set: {
                     m.initial.append($0 ?? -1); m.preset = $0
                 }), anchor: .center)
@@ -116,7 +118,8 @@ public func cc_selftest_scrollintent() {
                     move(c, 248); move(d, 215)
                     m.inset = 36
                 }, {
-                    log.check(abs(a.adjustedContentInset.bottom - 36) < 1 && abs(b.adjustedContentInset.top - 36) < 1,
+                    log.check(abs(a.bounds.height - 156) < 1 && abs(b.bounds.height - 144) < 1 &&
+                              abs(a.adjustedContentInset.bottom - 36) < 1 && abs(b.adjustedContentInset.top - 36) < 1,
                               "insets","36,36","\(a.adjustedContentInset.bottom),\(b.adjustedContentInset.top)")
                     m.growth = 140
                     ccBeginScrollTest(w,a); ccBeginScrollTest(w,b)
