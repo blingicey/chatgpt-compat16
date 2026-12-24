@@ -28,6 +28,16 @@ codesign -d --entitlements :- "$APP/ChatGPT" > $W/ent.plist 2>/dev/null || true
 # simulator: drop entitlements that need provisioning
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1 || echo '<plist version="1.0"><dict/></plist>' > $W/ent.plist
 
+case " ${EXTRA_ENV:-} " in
+  *" CC_SURVEY=1 "*)
+    # Classify against the original bind flags, before patching makes imports weak.
+    python3 tools/macho_scan.py "$APP" > "$W/import-summary.txt" || exit 1
+    mkdir -p "$W/imports"
+    find "$APP" -name '*.imports.txt' | while read -r file; do
+      mv "$file" "$W/imports/$(basename "$(dirname "$file")").imports.txt"
+    done ;;
+esac
+
 for kv in MAIN:ChatGPT CGF:Frameworks/ChatGPT.framework/ChatGPT XPLAT:Frameworks/OpenAIXPlat.framework/OpenAIXPlat \
           EXP:Frameworks/ExperianIDVerifySDK.framework/ExperianIDVerifySDK \
           FIN:Frameworks/ChatGPTFinanceExperianImplementation.framework/ChatGPTFinanceExperianImplementation; do

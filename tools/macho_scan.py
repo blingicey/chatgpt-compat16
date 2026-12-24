@@ -49,7 +49,8 @@ def scan(path):
                     v=u32(h,imp_off+i*8); lib=v&0xff; weak=(v>>8)&1; no=v>>9
                 else:
                     v=struct.unpack_from('<Q',h,imp_off+i*8)[0]; lib=v&0xffff; weak=(v>>16)&1; no=v>>32
-                nm=h[sym_off+no:].split(b'\0',1)[0].decode('utf8','replace')
+                start=sym_off+no
+                nm=h[start:h.index(b'\0',start)].decode('utf8','replace')
                 if (fmt!=3 and lib>=0xf0) or (fmt==3 and lib>=0xfff0): lib=lib-0x100 if fmt!=3 else lib-0x10000
                 info['imports'].append((lib,weak,nm))
         res.append(info)

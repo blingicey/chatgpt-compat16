@@ -41,5 +41,5 @@ done
 for f in "$D"/survey*.txt "$D"/survey.tsv; do
   [[ -f "$f" ]] && cp "$f" "$R/"
 done
-python3 tools/survey_report.py "$R" | tee "$R/survey.md"
+python3 tools/survey_report.py "$R" work/imports | tee "$R/survey.md"
 [[ "$status" == DONE* ]]
