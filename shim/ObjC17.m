@@ -10,8 +10,8 @@
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
-#import <mach-o/dyld.h>
-#import <mach-o/getsect.h>
+#import <ctype.h>
+
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
@@ -406,24 +406,96 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 
 // ---- generic implementations
 
-static id r_nil(id s, SEL c) { return nil; }
-static NSInteger r_0(id s, SEL c) { return 0; }
-static NSInteger r_m1(id s, SEL c) { return -1; }
-static CGFloat r_f0(id s, SEL c) { return 0; }
-static BOOL r_yes(id s, SEL c) { return YES; }
+
+// Mutable object passed through the Objective-C trait factory. Keep iOS 16-representable
+// values in real collections, and preserve newer values alongside the merged collection.
+@interface GPTCMutableTraits : NSObject {
+    NSMutableDictionary *_parts;
+}
+@property(nonatomic, retain) UITraitCollection *base;
+@property(nonatomic) NSInteger imageDynamicRange, sceneCaptureState, listEnvironment, activeAppearance;
+@property(nonatomic, copy) id typesettingLanguage;
+- (UITraitCollection *)collection;
+@end
+@implementation GPTCMutableTraits
+- (id)init {
+    self = [super init];
+    if (self) {
+        _parts = [[NSMutableDictionary alloc] init];
+        _base = [[UITraitCollection traitCollectionWithTraitsFromCollections:@[]] retain];
+        _imageDynamicRange = -1; _sceneCaptureState = -1;
+    }
+    return self;
+}
+#define CCTRAIT(name, cap, type) \
+- (type)name { UITraitCollection *traits = _parts[@#name] ?: _base; return traits.name; } \
+- (void)set##cap:(type)value { if (value || !__builtin_types_compatible_p(type, UIContentSizeCategory)) \
+    _parts[@#name] = [UITraitCollection traitCollectionWith##cap:value]; }
+CCTRAIT(userInterfaceStyle, UserInterfaceStyle, UIUserInterfaceStyle)
+CCTRAIT(userInterfaceIdiom, UserInterfaceIdiom, UIUserInterfaceIdiom)
+CCTRAIT(displayScale, DisplayScale, CGFloat)
+CCTRAIT(displayGamut, DisplayGamut, UIDisplayGamut)
+CCTRAIT(horizontalSizeClass, HorizontalSizeClass, UIUserInterfaceSizeClass)
+CCTRAIT(verticalSizeClass, VerticalSizeClass, UIUserInterfaceSizeClass)
+CCTRAIT(userInterfaceLevel, UserInterfaceLevel, UIUserInterfaceLevel)
+CCTRAIT(layoutDirection, LayoutDirection, UITraitEnvironmentLayoutDirection)
+CCTRAIT(accessibilityContrast, AccessibilityContrast, UIAccessibilityContrast)
+CCTRAIT(legibilityWeight, LegibilityWeight, UILegibilityWeight)
+CCTRAIT(preferredContentSizeCategory, PreferredContentSizeCategory, UIContentSizeCategory)
+#undef CCTRAIT
+- (UITraitCollection *)collection {
+    NSArray *parts = [@[_base] arrayByAddingObjectsFromArray:_parts.allValues];
+    UITraitCollection *tc = [UITraitCollection traitCollectionWithTraitsFromCollections:parts];
+    objc_setAssociatedObject(tc, @selector(imageDynamicRange), @(_imageDynamicRange), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tc, @selector(sceneCaptureState), @(_sceneCaptureState), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tc, @selector(listEnvironment), @(_listEnvironment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tc, @selector(activeAppearance), @(_activeAppearance), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tc, @selector(typesettingLanguage), _typesettingLanguage, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    return tc;
+}
+- (void)dealloc { [_parts release]; [_base release]; [_typesettingLanguage release]; [super dealloc]; }
+@end
+
+static id r_nil(id s, SEL c) { return objc_getAssociatedObject(s, c); }
+static NSInteger r_0(id s, SEL c) { return [objc_getAssociatedObject(s, c) integerValue]; }
+static NSInteger r_m1(id s, SEL c) { NSNumber *n = objc_getAssociatedObject(s, c); return n ? n.integerValue : -1; }
+static CGFloat r_f0(id s, SEL c) { return [objc_getAssociatedObject(s, c) doubleValue]; }
+static BOOL r_no(id s, SEL c) { return [objc_getAssociatedObject(s, c) boolValue]; }
+static BOOL r_yes(id s, SEL c) { NSNumber *n = objc_getAssociatedObject(s, c); return n ? n.boolValue : YES; }
 static id r_arr(id s, SEL c) { return @[]; }
 static void v_0(id s, SEL c) {}
-static void v_i(id s, SEL c, NSInteger v) {}      // also objects / BOOL
-static void v_f(id s, SEL c, CGFloat v) {}
+static void storeProperty(id s, SEL c, id value) {
+    const char *name = sel_getName(c);
+    size_t len = strlen(name);
+    if (len < 5 || len > 128) return;
+    char key[128];
+    memcpy(key, name + 3, len - 4);
+    key[len - 4] = 0;
+    key[0] = (char)tolower((unsigned char)key[0]);
+    objc_setAssociatedObject(s, sel_registerName(key), value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void v_i(id s, SEL c, NSInteger v) { storeProperty(s, c, @(v)); }
+static void v_b(id s, SEL c, BOOL v) { storeProperty(s, c, @(v)); }
+static void v_f(id s, SEL c, CGFloat v) { storeProperty(s, c, @(v)); }
+static void v_o(id s, SEL c, id v) { storeProperty(s, c, v); }
+static int r_pid(id s, SEL c) { return 0; }
+static BOOL ccScrollAnimating(UIScrollView *s, SEL c) {
+    if (s.isDragging || s.isTracking) return NO;
+    CALayer *p = s.layer.presentationLayer;
+    return s.isDecelerating || (p && !CGPointEqualToPoint(p.bounds.origin, s.layer.bounds.origin));
+}
+static BOOL ccZoomAnimating(UIScrollView *s, SEL c) {
+    return s.isZoomBouncing || (s.isZooming && s.pinchGestureRecognizer.state != UIGestureRecognizerStateChanged);
+}
 
 typedef struct { const char *cls, *sel; IMP imp; const char *types; } Entry;
 #define G0(c, s) {c, s, (IMP)r_0, "q@:"}
-#define GB(c, s) {c, s, (IMP)r_0, "B@:"}
+#define GB(c, s) {c, s, (IMP)r_no, "B@:"}
 #define GN(c, s) {c, s, (IMP)r_nil, "@@:"}
 #define GF(c, s) {c, s, (IMP)r_f0, "d@:"}
 #define SI(c, s) {c, s, (IMP)v_i, "v@:q"}
-#define SO(c, s) {c, s, (IMP)v_i, "v@:@"}
-#define SB(c, s) {c, s, (IMP)v_i, "v@:B"}
+#define SO(c, s) {c, s, (IMP)v_o, "v@:@"}
+#define SB(c, s) {c, s, (IMP)v_b, "v@:B"}
 #define SF(c, s) {c, s, (IMP)v_f, "v@:d"}
 #define V0(c, s) {c, s, (IMP)v_0, "v@:"}
 #define TRAITS(c) \
@@ -436,25 +508,27 @@ typedef struct { const char *cls, *sel; IMP imp; const char *types; } Entry;
 static const Entry kSimple[] = {
     {"UITraitCollection", "imageDynamicRange", (IMP)r_m1, "q@:"},      // unspecified = -1
     {"UITraitCollection", "sceneCaptureState", (IMP)r_m1, "q@:"},      // unspecified = -1
-    G0("UITraitCollection", "listEnvironment"), GN("UITraitCollection", "typesettingLanguage"),
+    G0("UITraitCollection", "activeAppearance"), G0("UITraitCollection", "listEnvironment"), GN("UITraitCollection", "typesettingLanguage"),
     TRAITS("UITextView"), TRAITS("UITextField"), TRAITS("UISearchBar"),
     G0("UITextView", "borderStyle"), SI("UITextView", "setBorderStyle:"),
     G0("WKWebViewConfiguration", "writingToolsBehavior"), SI("WKWebViewConfiguration", "setWritingToolsBehavior:"),
     GB("WKWebViewConfiguration", "supportsAdaptiveImageGlyph"), SB("WKWebViewConfiguration", "setSupportsAdaptiveImageGlyph:"),
     GN("WKWebsiteDataStore", "identifier"),
-    GB("UIScrollView", "isScrollAnimating"), GB("UIScrollView", "isZoomAnimating"),
+    {"UIScrollView", "isScrollAnimating", (IMP)ccScrollAnimating, "B@:"}, {"UIScrollView", "isZoomAnimating", (IMP)ccZoomAnimating, "B@:"},
+    {"UIScrollView", "bouncesHorizontally", (IMP)r_yes, "B@:"}, {"UIScrollView", "bouncesVertically", (IMP)r_yes, "B@:"},
     SB("UIScrollView", "setBouncesHorizontally:"), SB("UIScrollView", "setBouncesVertically:"),
+    GB("UIScrollView", "transfersHorizontalScrollingToParent"), GB("UIScrollView", "transfersVerticalScrollingToParent"),
     SB("UIScrollView", "setTransfersHorizontalScrollingToParent:"), SB("UIScrollView", "setTransfersVerticalScrollingToParent:"),
     GF("UIKeyboardLayoutGuide", "keyboardDismissPadding"), SF("UIKeyboardLayoutGuide", "setKeyboardDismissPadding:"),
-    SB("UIKeyboardLayoutGuide", "setUsesBottomSafeArea:"),
+    {"UIKeyboardLayoutGuide", "usesBottomSafeArea", (IMP)r_yes, "B@:"}, SB("UIKeyboardLayoutGuide", "setUsesBottomSafeArea:"),
     GN("UIPageControl", "progress"), SO("UIPageControl", "setProgress:"),
-    SO("UIViewController", "setPreferredTransition:"), V0("UIViewController", "updateTraitsIfNeeded"), V0("UIView", "updateTraitsIfNeeded"),
+    V0("UIViewController", "updateTraitsIfNeeded"), V0("UIView", "updateTraitsIfNeeded"),
     G0("UITabBarController", "mode"), SI("UITabBarController", "setMode:"),
     GN("UIImageConfiguration", "locale"),
     GN("UIAccessibilityCustomAction", "category"), SO("UIAccessibilityCustomAction", "setCategory:"),
     GN("UIMenuElement", "selectedImage"), SO("UIMenuElement", "setSelectedImage:"),
     GN("UIWindowSceneActivationRequestOptions", "placement"),
-    GN("PKToolPicker", "delegate"), SO("PKToolPicker", "setDelegate:"),
+
     G0("NSObject", "accessibilityExpandedStatus"),
     G0("AVAudioSession", "renderingMode"),
     V0("AVAudioFile", "close"), {"AVAudioFile", "isOpen", (IMP)r_yes, "B@:"},
@@ -465,7 +539,7 @@ static const Entry kSimple[] = {
     G0("PHPickerConfiguration", "mode"), SI("PHPickerConfiguration", "setMode:"),
     SI("PHPickerConfiguration", "setDisabledCapabilities:"), SI("PHPickerConfiguration", "setEdgesWithoutContentMargins:"),
     GN("MKMapItem", "identifier"),
-    GB("MXMetaData", "isTestFlightApp"), GB("MXMetaData", "lowPowerModeEnabled"), {"MXMetaData", "pid", (IMP)r_0, "i@:"},
+    GB("MXMetaData", "isTestFlightApp"), GB("MXMetaData", "lowPowerModeEnabled"), {"MXMetaData", "pid", (IMP)r_pid, "i@:"},
     GN("MXCrashDiagnostic", "exceptionReason"), GN("MXDiagnostic", "signpostData"),
 };
 
@@ -494,6 +568,25 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
         SEL s = sel_registerName(kSimple[i].sel);
         if (!class_getInstanceMethod(c, s)) class_addMethod(c, s, kSimple[i].imp, kSimple[i].types);
     }
+    add("UITraitCollection", "traitCollectionWithTraits:", YES, "@@:@?", ^id(Class me, void (^mutate)(id)) {
+        GPTCMutableTraits *mutable = [[[GPTCMutableTraits alloc] init] autorelease];
+        if (mutate) mutate(mutable);
+        return mutable.collection;
+    });
+    add("UITraitCollection", "traitCollectionByModifyingTraits:", NO, "@@:@?", ^id(UITraitCollection *me, void (^mutate)(id)) {
+        GPTCMutableTraits *mutable = [[[GPTCMutableTraits alloc] init] autorelease];
+        mutable.base = me; mutable.imageDynamicRange = me.imageDynamicRange;
+        mutable.sceneCaptureState = me.sceneCaptureState; mutable.listEnvironment = me.listEnvironment;
+        mutable.activeAppearance = me.activeAppearance; mutable.typesettingLanguage = me.typesettingLanguage;
+        if (mutate) mutate(mutable);
+        return mutable.collection;
+    });
+    add("PKToolPicker", "delegate", NO, "@@:", ^id(id me) {
+        return [objc_getAssociatedObject(me, @selector(delegate)) anyObject];
+    });
+    add("PKToolPicker", "setDelegate:", NO, "v@:@", ^(id me, id delegate) {
+        objc_setAssociatedObject(me, @selector(delegate), ccWeak(delegate), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
     add("ASWebAuthenticationSession", "initWithURL:callback:completionHandler:", NO, "@@:@@@?", ^id(ASWebAuthenticationSession *me, NSURL *url, id cb, id done) {
         NSString *scheme = cb ? objc_getAssociatedObject(cb, &kScheme) : nil;
         if (!scheme) NSLog(@"[GPTCompat16] ASWebAuthenticationSession: https callback is not supported on iOS 16");
@@ -514,7 +607,7 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
         return me.isVideoOrientationSupported && fmod(a, 90) == 0;
     });
     add("AVCaptureConnection", "setVideoRotationAngle:", NO, "v@:d", ^(AVCaptureConnection *me, CGFloat a) {
-        if (me.isVideoOrientationSupported) me.videoOrientation = cc_orientation(a);
+        if (me.isVideoOrientationSupported && isfinite(a) && fmod(a, 90) == 0) me.videoOrientation = cc_orientation(fmod(a, 360));
     });
     add("AVCaptureConnection", "videoRotationAngle", NO, "d@:", ^CGFloat(AVCaptureConnection *me) {
         switch (me.videoOrientation) {
@@ -548,6 +641,12 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     });
     add("UIScrollView", "stopScrollingAndZooming", NO, "v@:", ^(UIScrollView *me) { [me setContentOffset:me.contentOffset animated:NO]; });
     add("UIControl", "performPrimaryAction", NO, "v@:", ^(UIControl *me) { [me sendActionsForControlEvents:UIControlEventPrimaryActionTriggered]; });
+    add("UIViewController", "setPreferredTransition:", NO, "v@:@", ^(UIViewController *me, id transition) {
+        objc_setAssociatedObject(me, @selector(preferredTransition), transition, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
+    add("UIViewController", "preferredTransition", NO, "@@:", ^id(UIViewController *me) {
+        return objc_getAssociatedObject(me, @selector(preferredTransition));
+    });
     add("UITabBarController", "initWithTabs:", NO, "@@:@", ^id(UITabBarController *me, NSArray *tabs) {
         me = [me init]; if (me) ccSetTabs(me, tabs, NO); return me;
     });
@@ -570,14 +669,14 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     });
     add("UITabBarController", "isTabBarHidden", NO, "B@:", ^BOOL(UITabBarController *me) { return me.tabBar.hidden; });
     add("UITabBarController", "setTabBarHidden:animated:", NO, "v@:BB", ^(UITabBarController *me, BOOL h, BOOL a) { me.tabBar.hidden = h; });
-    add("PHLivePhotoView", "contentsRect", NO, "{CGRect={CGPoint=dd}{CGSize=dd}}@:", ^CGRect(id me) { return CGRectMake(0, 0, 1, 1); });
-    add("PHLivePhotoView", "setContentsRect:", NO, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}", ^(id me, CGRect r) {});
+    add("PHLivePhotoView", "contentsRect", NO, "{CGRect={CGPoint=dd}{CGSize=dd}}@:", ^CGRect(id me) { NSValue *rect = objc_getAssociatedObject(me, @selector(contentsRect)); return rect ? rect.CGRectValue : CGRectMake(0, 0, 1, 1); });
+    add("PHLivePhotoView", "setContentsRect:", NO, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}", ^(id me, CGRect r) { objc_setAssociatedObject(me, @selector(contentsRect), [NSValue valueWithCGRect:r], OBJC_ASSOCIATION_RETAIN_NONATOMIC); });
     for (NSString *c in @[@"UITextView", @"UITextField"])
         add(c.UTF8String, "caretTransformForPosition:", NO, "{CGAffineTransform=dddddd}@:@", ^CGAffineTransform(id me, UITextPosition *p) { return CGAffineTransformIdentity; });
     add("UITextSelectionRect", "transform", NO, "{CGAffineTransform=dddddd}@:", ^CGAffineTransform(id me) { return CGAffineTransformIdentity; });
     for (NSString *c in @[@"UIView", @"UIBarButtonItem"])
         add(c.UTF8String, "frameInView:", NO, "{CGRect={CGPoint=dd}{CGSize=dd}}@:@", ^CGRect(id me, UIView *ref) {
-            UIView *v = [me isKindOfClass:UIView.class] ? me : [me valueForKey:@"view"];
+            UIView *v = [me isKindOfClass:UIView.class] ? me : [me respondsToSelector:@selector(view)] ? [me view] : [(UIBarButtonItem *)me customView];
             return v ? [v convertRect:v.bounds toView:ref] : CGRectNull;
         });
     }

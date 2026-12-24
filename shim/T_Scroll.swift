@@ -49,21 +49,21 @@ public func cc_selftest_scroll() {
         var oldHeight: CGFloat = 0, oldViewport: CGFloat = 0
         let initialInset = s.contentInset.bottom
         var manual: CGFloat = 0
-        func bottom() -> CGFloat { s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height }
-        func atEnd(_ name: String, _ extra: Bool = true) {
+        @MainActor func bottom() -> CGFloat { s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height }
+        @MainActor func atEnd(_ name: String, _ extra: Bool = true) {
             log.check(bottom() > 500 && abs(s.contentOffset.y - bottom()) < 3 && extra, name,
                       "y=\(bottom()) and expected size change",
                       "y=\(s.contentOffset.y) end=\(bottom()) size=\(s.contentSize.height) bounds=\(s.bounds.height)")
         }
-        func manualMove() {
+        @MainActor func manualMove() {
             manual = max(100, bottom() - 430)
             s.setContentOffset(CGPoint(x: 0, y: manual), animated: false)
         }
-        func checkID(_ id: String) {
+        @MainActor func checkID(_ id: String) {
             let expected = CGFloat(15 * 48) - s.adjustedContentInset.top
             log.check(abs(s.contentOffset.y - expected) < 4, id, "y=\(expected)", "y=\(s.contentOffset.y)")
         }
-        let steps: [() -> Void] = [
+        let steps: [@MainActor () -> Void] = [
             {
                 atEnd("initial")
                 oldHeight = s.contentSize.height

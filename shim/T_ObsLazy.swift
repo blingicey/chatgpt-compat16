@@ -69,7 +69,7 @@ private struct CCLazyPair: View {
 @MainActor @_cdecl("cc_selftest_lazy")
 public func cc_selftest_lazy() {
     let log = CCRoundLog("lazy"), probe = CCLazyProbe()
-    func layout<T>(_ type: T.Type) {
+    @MainActor func layout<T>(_ type: T.Type) {
         typealias Old = CCOldLazyLayout<T>
         typealias New = CCLazyState<T>
         let old = [MemoryLayout<Old>.size, MemoryLayout<Old>.stride, MemoryLayout<Old>.alignment]
@@ -88,7 +88,7 @@ public func cc_selftest_lazy() {
     }
     log.check(bytes, "layout.value", "payload then empty location", "\(bytes)")
     guard log.host(CCLazyPair(probe: probe)) != nil else { return }
-    func snapshot(_ id: String, _ values: [String], _ generations: [Int]) {
+    @MainActor func snapshot(_ id: String, _ values: [String], _ generations: [Int]) {
         log.check(values == probe.values && generations == probe.generations, id,
                   "\(values) inits=\(generations)", "\(probe.values) inits=\(probe.generations)")
     }

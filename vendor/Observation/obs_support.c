@@ -526,3 +526,11 @@ void _cc_obs_test_stats(unsigned long *values, int sweep) {
     values[5] = stat_dyn_flip;
     _cc_obs_log_stats();
 }
+
+const void *_cc_obs_test_rule(void) {
+    if (!pthread_main_np() || !sim() || !ag_resolve() || !ag_get_info) return NULL;
+    ag_attr attr = cc_current(NULL);
+    if (AG_NIL(attr) || (attr & 1)) return NULL;
+    ag_info_t info = ag_get_info(attr);
+    return info.type ? *(const void *const *)info.type : NULL;
+}
