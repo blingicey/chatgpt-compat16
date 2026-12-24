@@ -705,7 +705,6 @@ static const Entry kSimple[] = {
     G0("UITextView", "borderStyle"), SI("UITextView", "setBorderStyle:"),
     G0("WKWebViewConfiguration", "writingToolsBehavior"), SI("WKWebViewConfiguration", "setWritingToolsBehavior:"),
     GB("WKWebViewConfiguration", "supportsAdaptiveImageGlyph"), SB("WKWebViewConfiguration", "setSupportsAdaptiveImageGlyph:"),
-    GN("WKWebsiteDataStore", "identifier"),
     {"UIScrollView", "isScrollAnimating", (IMP)ccScrollAnimating, "B@:"}, {"UIScrollView", "isZoomAnimating", (IMP)ccZoomAnimating, "B@:"},
     {"UIScrollView", "bouncesHorizontally", (IMP)r_yes, "B@:"}, {"UIScrollView", "bouncesVertically", (IMP)r_yes, "B@:"},
     SB("UIScrollView", "setBouncesHorizontally:"), SB("UIScrollView", "setBouncesVertically:"),
@@ -753,6 +752,63 @@ static void ccBoolProperty(const char *cls, const char *getter, const char *sett
         objc_setAssociatedObject(me, key, @(value), OBJC_ASSOCIATION_RETAIN);
     });
 }
+
+// UIKit-hosted WebKit expects store creation on the main thread. Do not wait
+// synchronously for that thread or substitute a shared persistent profile.
+static char ccStoreIdentifierKey;
+static id ccStoreIdentifier(id store, SEL command) {
+    return objc_getAssociatedObject(store, &ccStoreIdentifierKey);
+}
+static WKWebsiteDataStore *ccStoreForIdentifier(Class cls, SEL command, NSUUID *identifier) {
+    if (![identifier isKindOfClass:NSUUID.class]) return nil;
+    static NSMutableDictionary *stores;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ stores = [[NSMutableDictionary alloc] init]; });
+    @synchronized(stores) {
+        WKWebsiteDataStore *known = stores[identifier];
+        if (known) return known;
+    }
+    if (![NSThread isMainThread]) return nil;
+    WKWebsiteDataStore *store = [WKWebsiteDataStore nonPersistentDataStore];
+    if (!store || store.isPersistent || ccStoreIdentifier(store, NULL)) return nil;
+    objc_setAssociatedObject(store, &ccStoreIdentifierKey, identifier, OBJC_ASSOCIATION_COPY);
+    // The same UUID must keep its identity for the lifetime of this process.
+    // No WebKit method is called with the cache lock held.
+    @synchronized(stores) {
+        WKWebsiteDataStore *known = stores[identifier];
+        if (known) return known;
+        stores[identifier] = store;
+    }
+    return store;
+}
+static void ccRejectStoreRemoval(Class cls, SEL command, NSUUID *identifier, void (^completion)(NSError *)) {
+    if (!completion) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        completion([NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);
+    });
+}
+static void ccInstallIsolatedStores(void) {
+    if (@available(iOS 17, *)) return;
+    Class cls = objc_getClass("WKWebsiteDataStore");
+    if (!cls || class_getClassMethod(cls, @selector(dataStoreForIdentifier:)) ||
+        class_getClassMethod(cls, @selector(removeDataStoreForIdentifier:completionHandler:)) ||
+        class_getInstanceMethod(cls, @selector(identifier))) return;
+    Class meta = object_getClass(cls);
+    if (!class_addMethod(cls, @selector(identifier), (IMP)ccStoreIdentifier, "@@:")) return;
+    if (!class_addMethod(meta, @selector(removeDataStoreForIdentifier:completionHandler:), (IMP)ccRejectStoreRemoval, "v@:@@?")) return;
+    class_addMethod(meta, @selector(dataStoreForIdentifier:), (IMP)ccStoreForIdentifier, "@@:@");
+}
+#if TARGET_OS_SIMULATOR
+// Do not let a fixture issue a removal request to a system implementation.
+BOOL gptc_webstore_shim_active(void) {
+    Class cls = objc_getClass("WKWebsiteDataStore");
+    if (!cls || !getenv("SIMULATOR_DEVICE_NAME")) return NO;
+    Class meta = object_getClass(cls);
+    return class_getMethodImplementation(cls, @selector(identifier)) == (IMP)ccStoreIdentifier &&
+        class_getMethodImplementation(meta, @selector(dataStoreForIdentifier:)) == (IMP)ccStoreForIdentifier &&
+        class_getMethodImplementation(meta, @selector(removeDataStoreForIdentifier:completionHandler:)) == (IMP)ccRejectStoreRemoval;
+}
+#endif
 
 static AVCaptureVideoOrientation cc_orientation(CGFloat a) {
     switch (((int)a % 360 + 360) % 360) {
@@ -897,10 +953,7 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     add("UIPencilInteraction", "initWithDelegate:", NO, "@@:@", ^id(UIPencilInteraction *me, id<UIPencilInteractionDelegate> d) {
         me = [me init]; me.delegate = d; return me;
     });
-    add("WKWebsiteDataStore", "dataStoreForIdentifier:", YES, "@@:@", ^id(Class me, NSUUID *u) { return [WKWebsiteDataStore defaultDataStore]; });
-    add("WKWebsiteDataStore", "removeDataStoreForIdentifier:completionHandler:", YES, "v@:@@?", ^(Class me, NSUUID *u, void (^h)(NSError *)) {
-        h = [h copy]; dispatch_async(dispatch_get_main_queue(), ^{ if (h) h(nil); [h release]; });
-    });
+    ccInstallIsolatedStores();
     add("UIScrollView", "stopScrollingAndZooming", NO, "v@:", ^(UIScrollView *me) { [me setContentOffset:me.contentOffset animated:NO]; });
     add("UIControl", "performPrimaryAction", NO, "v@:", ^(UIControl *me) {
         if (me.enabled) [me sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];

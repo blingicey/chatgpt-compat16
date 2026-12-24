@@ -3,12 +3,14 @@
 #if TARGET_OS_SIMULATOR
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <WebKit/WebKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 
 extern int32_t cc_traits_smoke(UIView *view);
+extern BOOL gptc_webstore_shim_active(void);
 @interface CC16SmokeTrait : NSObject @end
 @implementation CC16SmokeTrait @end
 static void ccObjCReport(NSString *test, NSString *line, NSMutableString *output) {
@@ -261,6 +263,52 @@ void cc_selftest_objclife(void) {
         check(@"rate", range.minimum == 15 && range.maximum == 30 && range.preferred == 30, (unsigned)range.preferred);
         active.enabled = NO;
         orphan.enabled = NO;
+        done();
+    });
+}
+
+// Synthetic identifiers only. No web view, requests, website data, cookies,
+// shared store or account objects are accessed by this fixture.
+void cc_selftest_webstore(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME")) return;
+    NSMutableString *output = [NSMutableString string];
+    __block unsigned pass = 0, fail = 0;
+    void (^check)(NSString *, BOOL) = ^(NSString *key, BOOL ok) {
+        if (ok) pass++; else fail++;
+        ccObjCReport(@"webstore", [NSString stringWithFormat:@"%@ %@",ok ? @"PASS" : @"FAIL",key],output);
+    };
+    void (^done)(void) = ^{
+        ccObjCReport(@"webstore", [NSString stringWithFormat:@"DONE webstore pass=%u fail=%u",pass,fail],output);
+    };
+    BOOL installed = gptc_webstore_shim_active() && NSThread.isMainThread;
+    check(@"shim", installed);
+    if (!installed) { done(); return; }
+    NSUUID *first = NSUUID.UUID, *second = NSUUID.UUID, *other = NSUUID.UUID;
+    NSUUID *equal = [[[NSUUID alloc] initWithUUIDString:first.UUIDString] autorelease];
+    WKWebsiteDataStore *a = [WKWebsiteDataStore dataStoreForIdentifier:first];
+    WKWebsiteDataStore *b = [WKWebsiteDataStore dataStoreForIdentifier:second];
+    check(@"distinct", a && b && a != b);
+    check(@"same", a && a == [WKWebsiteDataStore dataStoreForIdentifier:equal]);
+    check(@"identifiers", [a.identifier isEqual:first] && [b.identifier isEqual:second]);
+    check(@"volatile", a && b && !a.isPersistent && !b.isPersistent);
+    __block unsigned calls = 0;
+    __block BOOL rejected = NO, offMainRejected = NO;
+    [WKWebsiteDataStore removeDataStoreForIdentifier:first completionHandler:^(NSError *error) {
+        calls++;
+        rejected = NSThread.isMainThread && [error.domain isEqual:NSCocoaErrorDomain] && error.code == NSFeatureUnsupportedError;
+    }];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            id result = ((id (*)(id,SEL,id))objc_msgSend)(WKWebsiteDataStore.class, @selector(dataStoreForIdentifier:), other);
+            BOOL refused = result == nil;
+            dispatch_async(dispatch_get_main_queue(), ^{ offMainRejected = refused; });
+        }
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        check(@"unsupported", calls == 1 && rejected);
+        check(@"offMain", offMainRejected);
+        check(@"unchanged", a && b && a == [WKWebsiteDataStore dataStoreForIdentifier:first] &&
+              b == [WKWebsiteDataStore dataStoreForIdentifier:second]);
         done();
     });
 }

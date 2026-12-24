@@ -1,11 +1,13 @@
 import io
 import struct
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from contextlib import redirect_stdout
 
 from tools.abi_context import report
 from tools.sim_evidence import evidence
-from tools.survey_report import verify_totals
+from tools.survey_report import report as survey_report, verify_totals
 
 
 class EvidenceTests(unittest.TestCase):
@@ -20,6 +22,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(verify_totals(summary, []))
         self.assertTrue(verify_totals(summary[:-1], rows))
         self.assertTrue(verify_totals(summary[1:], rows))
+        with TemporaryDirectory() as name, redirect_stdout(io.StringIO()) as output:
+            root = Path(name)
+            (root/"survey_summary.txt").write_text("\n".join(summary))
+            (root/"survey_status.txt").write_text("DONE unit=6/6\n")
+            (root/"survey.tsv").write_text("\n".join(rows))
+            survey_report(root)
+            self.assertIn("All phase totals agree", output.getvalue())
+            (root/"survey.tsv").write_text("")
+            with self.assertRaises(SystemExit):
+                survey_report(root)
 
     def test_omit_payload(self):
         rows = [

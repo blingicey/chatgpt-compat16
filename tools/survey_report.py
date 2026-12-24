@@ -77,8 +77,8 @@ def report(result, originals=None):
     print('\n' + '\n'.join(s for s in summary if s.startswith(('S3 ', 'S5 ', 'failed S2 '))))
     counts, symbols, kinds = Counter(), Counter(), Counter()
     examples = defaultdict(list)
-    details = lines('survey.tsv')
-    for line in details:
+    rows = lines('survey.tsv')
+    for line in rows:
         row = line.split('\t', 5)
         if len(row) != 6:
             kinds['malformed'] += 1
@@ -120,7 +120,7 @@ def report(result, originals=None):
 
 
     if any(s.startswith("DONE ") for s in lines("survey_status.txt")):
-        issues = verify_totals(summary, details)
+        issues = verify_totals(summary, rows)
         if issues:
             print("\nCoverage validation failed. " + ", ".join(issues))
             raise SystemExit(1)
