@@ -215,7 +215,7 @@ extension View {
 
     public func searchable(text: Binding<String>, isPresented: Binding<Bool>,
                            placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View {
-        background(CCSearchPresentation(request: isPresented))
+        background(CCSearchPresentation(request: isPresented.wrappedValue, binding: isPresented))
             .searchable(text: text, placement: placement, prompt: prompt)
     }
 
@@ -264,7 +264,8 @@ private final class CCSearchAnchor: UIView {
             }
             return
         }
-        requested = search.isActive
+        // Only SwiftUI's update may advance the rendered request. The
+        // binding setter can reject, defer or transform a proposed edit.
         binding.wrappedValue = search.isActive
     }
 
@@ -285,13 +286,18 @@ private final class CCSearchAnchor: UIView {
                 }
             }
             if let command, command == self.binding?.wrappedValue, search.isActive != command {
+                if search.isBeingPresented || search.isBeingDismissed {
+                    if attempt < 4 { self.connect(token, command: command, attempt: attempt + 1) }
+                    return
+                }
                 search.isActive = command
             }
         }
     }
 }
 private struct CCSearchPresentation: UIViewRepresentable {
-    @Binding var request: Bool
+    let request: Bool
+    let binding: Binding<Bool>
     func makeUIView(context: Context) -> CCSearchAnchor {
         let v = CCSearchAnchor()
         v.isUserInteractionEnabled = false
@@ -299,7 +305,7 @@ private struct CCSearchPresentation: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: CCSearchAnchor, context: Context) {
-        v.binding = $request
+        v.binding = binding
         let old = v.requested
         if old != request {
             v.requested = request
