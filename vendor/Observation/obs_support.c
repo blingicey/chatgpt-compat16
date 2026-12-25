@@ -398,6 +398,10 @@ void _cc_obs_test_metrics(unsigned long *out) {
 
 static long sweep_at = 8192;
 static void sweep_dead(void);
+// force_body watches one attribute while it updates it: a read registered for that attribute in the meantime
+// proves that the update evaluated the body.
+static _Thread_local ag_attr watch_attr;
+static _Thread_local int watch_hit;
 void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     ag_weak w;
     // The entire high word of an AGWeakAttribute belongs to its seed.
@@ -410,6 +414,7 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     else {
         if (AG_NIL(a)) a = cc_current(NULL);
         if (AG_NIL(a)) return;
+        if (a == watch_attr) watch_hit = 1;
         w = ag_make_weak(a);
     }
     const int worker = !pthread_main_np();
@@ -554,7 +559,7 @@ struct dynrec {
 };
 #define DNB 1024
 static struct dynrec *dynb[DNB];
-static unsigned long stat_dyn_new, stat_dyn_flip, stat_dyn_log;
+static unsigned long stat_dyn_new, stat_dyn_flip, stat_dyn_log, stat_dyn_once;
 static unsigned long stat_dyn_live, stat_dyn_freed, stat_dyn_checked, stat_dyn_orphans;
 static void dyn_sweep(void) {
     if (!stat_dyn_live) return;
@@ -610,9 +615,23 @@ static void force_body(ag_attr a, ag_weak w) {
                 }
                 *slot = r->ind;
                 ag_invalidate(a);
+                ag_attr outer = watch_attr; int outer_hit = watch_hit;
+                watch_attr = a; watch_hit = 0;
                 ag_get_value(a, 0, ((const void *const *)info.type)[1]);   // update once: the rule now has r->ind as an input
+                int evaluated = watch_hit;
+                watch_attr = outer; watch_hit = outer_hit;
                 if (ag_weak_get(w) != a) return;                          // may have been removed by the update
                 stat_dyn_new++; fresh = 1;
+                // That update already evaluated the body with the new value (the body registered a read for
+                // this attribute while it ran): retargeting and invalidating again would only run it a second
+                // time. When no read was seen, go on as for an attribute that is already set up.
+                if (evaluated) {
+                    stat_dyn_once++;
+                    if (stat_dyn_log++ < 12 && getenv("SIMULATOR_DEVICE_NAME"))
+                        fprintf(stderr, "[GPTCompat16][obs] force body attr=%u off=%ld container=%u ind=%u alt=%u flip=%d fresh=1 once=1\n",
+                                a, off, r->orig, r->ind, r->alt, r->flip);
+                    return;
+                }
             }
             r->flip ^= 1;
             ag_set_indirect(r->ind, r->flip ? r->alt : r->orig);
