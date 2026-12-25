@@ -1,0 +1,84 @@
+#if targetEnvironment(simulator)
+import SwiftUI
+import UIKit
+
+private final class CCTabEditButton: UIButton {
+    var edit: (() -> Void)?
+    var token: UUID?
+}
+
+// The selection alone cannot tell whether the SwiftUI state stayed with
+// the correct page. Edit one mounted page and track its state across moves.
+private struct CCTabEditPage: UIViewRepresentable, CCTabContent {
+    typealias TabValue = Int
+    let value: Int
+    @State private var edits = 0
+    @State private var token = UUID()
+
+    init(value: Int) { self.value = value }
+    func makeUIView(context: Context) -> CCTabEditButton {
+        let button = CCTabEditButton()
+        button.addAction(UIAction { [weak button] _ in button?.edit?() }, for: .touchUpInside)
+        return button
+    }
+    func updateUIView(_ button: CCTabEditButton, context: Context) {
+        button.token = token
+        button.edit = { edits += 1 }
+        button.setTitle("\(value)/\(edits)", for: .normal)
+    }
+    var _identifiedView: some View {
+        CCTab(value: value, content: { self }, label: { Text(String(value)) })._identifiedView
+    }
+}
+
+private final class CCTabEditState: ObservableObject {
+    @Published var values = [21,34,55]
+    @Published var selection = 34
+}
+
+private struct CCTabEditScreen: View {
+    @ObservedObject var model: CCTabEditState
+    var body: some View {
+        let rows = ForEach(model.values, id: \.self) { CCTabEditPage(value: $0) }
+        return TabView(selection: $model.selection) {
+            CCTabContentBuilder<Int>.Content(content: rows)
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_tabidentity")
+public func cc_selftest_tabidentity() {
+    let log = CCRoundLog("tabidentity", afterHost: true), model = CCTabEditState()
+    _ = log.host(CCTabEditScreen(model: model), staged: true) { w in
+        var original: UUID?
+        @MainActor func step(_ i: Int) {
+            guard !w.isHidden else { return }
+            let tests = [("initial",34,1,0), ("edit",34,1,1), ("move",34,0,1),
+                         ("neighbor",55,1,0), ("return",34,0,1)]
+            let (name,value,index,edits) = tests[i]
+            let bar = CCRoundLog.find(UITabBar.self, in: w)
+            let items = bar?.items ?? []
+            let selected = bar?.selectedItem.flatMap { items.firstIndex(of: $0) } ?? -1
+            let button = CCRoundLog.find(CCTabEditButton.self, in: w)
+            if i == 0 { original = button?.token }
+            let same = original != nil && original == button?.token
+            let title = button?.title(for: .normal) ?? "missing"
+            log.check(items.count == 3 && model.selection == value && selected == index &&
+                      same == (value == 34) && title == "\(value)/\(edits)", name,
+                      "\(value)/\(edits) index=\(index) original=\(value == 34)",
+                      "\(title) index=\(selected) original=\(same)")
+            switch i {
+            case 0: button?.sendActions(for: .touchUpInside)
+            case 1: model.values = [34,55,21]
+            case 2: model.selection = 55
+            case 3: model.selection = 34
+            default: log.done(); return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { step(i+1) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            log.afterInitialLayout(in: w) { step(0) }
+        }
+    }
+}
+#endif
