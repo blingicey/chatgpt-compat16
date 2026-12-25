@@ -210,3 +210,4 @@
   - `missing selector …`（兜底接住的缺失方法，逐条补）、`obs stats … root=`、`obs: 20 whole-window rebuilds`
 - 审计里记下、没改的：兜底网第一次上真机（缺方法返回 0 而不是崩，结构体返回值不填）；UIUpdateLink 替身每帧都跑；真机启动本身就要约 6 秒；推送 / CarPlay / 后台启动路径没验过；Observation 桥依赖的私有 AttributeGraph 行为只在 16.4 模拟器上证过。
 - main 还是 `0559091`。
+- 16:25 补充：沿 s7 崩溃点往后做了静态追踪（聊天页 `MessagesViewController` 的 viewDidLoad `+0x5c542f8..0x5c549b8`、其余生命周期方法、两处 UIUpdateLink、特征相关调用；脚本在 `scratch_p\audit\next_*`）。没有找到下一个会崩的点：用到的选择器 iOS 16 都有或已补，弱绑定为 NULL 的几个新符号都在 iOS 26 可用性判断后面。没覆盖：间接调用、稍后才跑的闭包。记下两条行为限制：(1) `registerForTraitChanges` 的回调只从 `traitCollectionDidChange:` 和 `setOverrideUserInterfaceStyle:` 两个钩子发，系统切深色 / 改字号时普通 UIView 上的回调可能不触发（聊天控制器自己那几个应该会触发）；(2) App 自定义的 trait 在 iOS 16 不向下传，也不和 SwiftUI 环境互通，读的一方拿到默认值（14 个自定义 trait 里 13 个是这种，含会话样式类的）。
