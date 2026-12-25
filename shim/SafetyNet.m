@@ -125,6 +125,10 @@ static BOOL gptc_addr_in(uintptr_t a, const char *image) {
 
 #pragma mark - log file
 
+#ifndef CC_BUILD_ID
+#define CC_BUILD_ID "local"
+#endif
+
 #define GPTC_NOECHO 1                       // file only: not mirrored to os_log / the original stderr
 static int g_log_fd = -1;                   // never changes once opened (rotation dup2()s onto it)
 static _Atomic long g_log_size;
@@ -134,6 +138,42 @@ static os_unfair_lock g_rot_lock = OS_UNFAIR_LOCK_INIT;
 static pthread_once_t g_log_once = PTHREAD_ONCE_INIT;
 static struct timeval g_proc_start;
 static long g_gmtoff;
+
+// The build label of this install (Info.plist, written when the package is made).
+static void gptc_build_tag(char *out, size_t size) {
+    @autoreleasepool {
+        const char *tag = [NSBundle.mainBundle.infoDictionary[@"GPTCompat16Build"] UTF8String] ?: "dev";
+        snprintf(out, size, "%s", tag);
+    }
+}
+// The label in the last "launch build=<label> app=..." line of a log's text. 0 = the text has no such line.
+static int gptc_last_launch_tag(const char *text, size_t len, char *out, size_t size) {
+    static const char key[] = "launch build=";
+    const size_t klen = sizeof key - 1;
+    const char *end = text + len, *last = NULL;
+    for (const char *p = text; (p = memmem(p, (size_t)(end - p), key, klen)); p += klen) last = p;
+    if (!last || !size) return 0;
+    const char *v = last + klen, *eol = memchr(v, '\n', (size_t)(end - v)) ?: end;
+    const char *stop = memmem(v, (size_t)(eol - v), " app=", 5) ?: eol;
+    size_t n = (size_t)(stop - v) < size - 1 ? (size_t)(stop - v) : size - 1;
+    memcpy(out, v, n); out[n] = 0;
+    return 1;
+}
+// Whether the log at this path was last written by an install with another build label. A log without any
+// launch line, or one that cannot be read, is kept.
+static int gptc_log_from_other_build(const char *path, const char *tag) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    struct stat st; int other = 0;
+    if (fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size < (16 << 20)) {
+        char *text = malloc((size_t)st.st_size), last[200];
+        ssize_t n = text ? read(fd, text, (size_t)st.st_size) : -1;
+        if (n > 0 && gptc_last_launch_tag(text, (size_t)n, last, sizeof last)) other = strcmp(last, tag) != 0;
+        free(text);
+    }
+    close(fd);
+    return other;
+}
 
 static void gptc_log_open(void) {
     struct kinfo_proc kp; size_t len = sizeof kp; int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
@@ -155,6 +195,11 @@ static void gptc_log_open(void) {
     snprintf(g_log_prev, sizeof g_log_prev, "%s/GPTCompat16.prev.log", dir);
     struct stat st;
     if (stat(g_log_path, &st) == 0 && st.st_size > g_log_limit) rename(g_log_path, g_log_prev);
+    // A new build starts its own file, so its first launch is the first line; launches of the same build keep
+    // appending. The other build's log is not lost: it becomes GPTCompat16.prev.log.
+    char tag[200];
+    gptc_build_tag(tag, sizeof tag);
+    if (gptc_log_from_other_build(g_log_path, tag)) rename(g_log_path, g_log_prev);
     int fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd >= 0 && fd < 3) { int hi = fcntl(fd, F_DUPFD_CLOEXEC, 10); close(fd); fd = hi; }    // keep off the standard descriptors
     if (fd >= 0 && fstat(fd, &st) == 0) atomic_store(&g_log_size, (long)st.st_size);
@@ -232,6 +277,52 @@ __attribute__((visibility("default"))) void gptc_logs(NSString *text) { gptc_wri
 
 
 #if TARGET_OS_SIMULATOR
+// The rule that starts a new log file for a new build, on throw-away files in the temporary directory.
+__attribute__((visibility("default"))) void cc_selftest_logtag(void) {
+    if (!getenv("SIMULATOR_DEVICE_NAME")) return;
+    NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *file=[dir stringByAppendingPathComponent:@"selftest_logtag.txt"];
+    NSString *sample=[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_logtag_sample.log"];
+    NSMutableString *report=[NSMutableString string];
+    __block int pass=0, fail=0;
+    void (^check)(BOOL, NSString *, NSString *) = ^(BOOL ok, NSString *name, NSString *detail) {
+        [report appendFormat:@"%s %@ %@\n", ok?"PASS":"FAIL", name, detail];
+        if (ok) pass++; else fail++;
+    };
+    int (^other)(NSString *, const char *) = ^(NSString *text, const char *tag) {
+        [text writeToFile:sample atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        return gptc_log_from_other_build(sample.fileSystemRepresentation, tag);
+    };
+    NSString *two=@"00:00:01.000 +0.100 M launch build=s11 2026-12-25 app=1.0 os=16.4.0\nline\n"
+                   "00:00:09.000 +0.100 M launch build=s12 2026-12-26 app=1.0 os=16.4.0 lib=a obs=b\nlast line\n";
+    char tag[200]="";
+    int found=gptc_last_launch_tag(two.UTF8String, strlen(two.UTF8String), tag, sizeof tag);
+    check(found && !strcmp(tag,"s12 2026-12-26"), @"last", [NSString stringWithFormat:@"found=%d tag=%s", found, tag]);
+    check(other(two,"s12 2026-12-26")==0, @"same", @"the same build keeps the file");
+    check(other(two,"s13 2026-12-27")==1, @"newer", @"another build starts a new file");
+    check(other(two,"s11 2026-12-25")==1, @"older", @"only the last launch counts");
+    check(other(@"no launch recorded\n","s12")==0, @"nolaunch", @"a file without a launch line is kept");
+    check(other(@"","s12")==0, @"empty", @"an empty file is kept");
+    check(other(@"00:00:01.000 +0.1 M launch build=dev","dev")==0 && other(@"00:00:01.000 +0.1 M launch build=dev","s1")==1,
+          @"cut", @"a line cut short still compares");
+    [NSFileManager.defaultManager removeItemAtPath:sample error:NULL];
+    check(gptc_log_from_other_build(sample.fileSystemRepresentation,"s12")==0, @"missing", @"no file, nothing to replace");
+    // This process's own log: opened for this build, so its first launch line carries this build's label.
+    char mine[200]="", first[200]="";
+    gptc_build_tag(mine, sizeof mine);
+    NSString *log=[NSString stringWithContentsOfFile:[NSString stringWithUTF8String:g_log_path] encoding:NSUTF8StringEncoding error:NULL] ?: @"";
+    NSRange r=[log rangeOfString:@"launch build="];
+    NSString *line=r.location==NSNotFound ? @"" : [log substringFromIndex:r.location];
+    line=[line componentsSeparatedByString:@"\n"].firstObject;
+    gptc_last_launch_tag(line.UTF8String, strlen(line.UTF8String), first, sizeof first);
+    BOOL ids=[line containsString:@" lib="] && [line containsString:@" obs="] && ![line containsString:@"obs=?"];
+    check(!strcmp(mine, first) && ids, @"launch", [NSString stringWithFormat:@"%@", line]);
+    [report appendFormat:@"DONE logtag pass=%d fail=%d\n", pass, fail];
+    [report writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    fputs(report.UTF8String, stderr);
+}
+
 // Only use the independent, freshly installed fixture. Never fill or rotate
 // the real application's logs as a side effect of selecting a self-test.
 __attribute__((visibility("default"))) void cc_selftest_rotation(void) {
@@ -690,10 +781,15 @@ __attribute__((constructor)) static void gptc_start(void) {
 #endif
         NSDictionary *info = NSBundle.mainBundle.infoDictionary;
         NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
-        gptc_log("launch build=%s app=%s os=%ld.%ld.%ld",
+        // lib = what this library was built from, obs = the same for libswiftObservation. They are compiled into
+        // the two libraries: when the label (from Info.plist) is new but one of these is not, the process is
+        // still running an older library. "?" = that library is too old to say.
+        const char *(*obsBuild)(void) = (const char *(*)(void))dlsym(RTLD_DEFAULT, "_cc_obs_build");
+        gptc_log("launch build=%s app=%s os=%ld.%ld.%ld lib=%s obs=%s",
                  [info[@"GPTCompat16Build"] UTF8String] ?: "dev",
                  [info[@"CFBundleShortVersionString"] UTF8String] ?: "?",
-                 (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion);
+                 (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion,
+                 CC_BUILD_ID " " __DATE__ " " __TIME__, obsBuild ? obsBuild() : "?");
         gptc_images_init();
         install_crash_reporting();
         if (![info[@"GPTCompat16DisableNet"] boolValue]) install_net();

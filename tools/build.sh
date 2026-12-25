@@ -14,9 +14,11 @@ for v in 5.0 5.1 5.2 5.3 5.4 5.5 5.6 5.7 5.8 5.9 5.10 6.0 6.1 6.2; do
   AVAIL+=(-Xfrontend -define-availability -Xfrontend "SwiftStdlib $v:macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, visionOS 1.0")
 done
 SW=(xcrun swiftc -target $T -sdk "$SDK" -parse-as-library -O -swift-version 5)
+# What the libraries are built from, compiled into libGPTCompat16 and libswiftObservation (launch line of the log).
+BID="-DCC_BUILD_ID=\"$(git rev-parse --short HEAD 2>/dev/null || echo nogit)\""
 
 echo '== Observation'
-xcrun clang -target $T -isysroot "$SDK" -O2 -c vendor/Observation/obs_support.c -o $B/obs_support.o
+xcrun clang -target $T -isysroot "$SDK" -O2 "$BID" -c vendor/Observation/obs_support.c -o $B/obs_support.o
 "${SW[@]}" -module-name Observation -enable-library-evolution "${AVAIL[@]}" \
   -Xfrontend -disable-implicit-string-processing-module-import \
   -emit-library -o $B/libswiftObservation.dylib \
@@ -38,7 +40,7 @@ fi
 # every shim/*.m, *.mm, *.c, *.cpp, *.s is compiled: a new source file needs no change here
 shopt -s nullglob
 COBJS=()
-for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.mm;  do o=$B/mm_$(basename "$f" .mm).o;   xcrun clang++ -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.c;   do o=$B/c_$(basename "$f" .c).o;     xcrun clang -target $T -isysroot "$SDK" -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.cpp; do o=$B/cpp_$(basename "$f" .cpp).o; xcrun clang++ -target $T -isysroot "$SDK" -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
@@ -89,6 +91,8 @@ if [[ "$PLATFORM" == iphoneos ]]; then
     exit 1
   fi
   grep -qx '__cc_obs_report' "$B/obs_exports.txt"
+  # Entries the shim looks up by name: the counters, the update-link marker and the build identity.
+  for s in __cc_obs_perf2 __cc_obs_in_link __cc_obs_build; do grep -qx "$s" "$B/obs_exports.txt" || { echo "error: $s not exported" >&2; exit 1; }; done
   echo 'Device observation reporter present, no test entry points'
 fi
 for f in $B/libswiftObservation.dylib $B/libswiftSynchronization.dylib $B/libGPTCompat16.dylib; do
