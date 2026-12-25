@@ -4,6 +4,7 @@
 #import <UserNotifications/UserNotifications.h>
 #import <objc/runtime.h>
 #import <TargetConditionals.h>
+#include <dlfcn.h>
 #include <stdatomic.h>
 #include "SafetyNet.h"
 
@@ -26,9 +27,41 @@ static const char *statusName(UNAuthorizationStatus s) {
     }
 }
 
+// The embedded signature alone doesn't establish the effective entitlement.
+// Keep the diagnostic optional, scoped to this task and to one public flag.
+static const char *apsEnvironment(void) {
+    CFTypeRef (*create)(CFAllocatorRef) = dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
+    CFTypeRef (*copy)(CFTypeRef, CFStringRef, CFErrorRef *) =
+        dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
+    CFTypeRef task = (create && copy) ? create(NULL) : NULL;
+    if (!task) return "unavailable";
+    CFErrorRef error = NULL;
+    CFTypeRef value = copy(task, CFSTR("aps-environment"), &error);
+    CFRelease(task);
+    const char *result = error ? "unreadable" : "absent";
+    if (value) {
+        result = CFEqual(value, CFSTR("production")) ? "production" :
+                 CFEqual(value, CFSTR("development")) ? "development" : "other";
+        CFRelease(value);
+    }
+    if (error) CFRelease(error);
+    return result;
+}
+
 static void settings(UNUserNotificationCenter *center) {
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *s) {
-        gptc_log("push: authorization=%s", s ? statusName(s.authorizationStatus) : "unavailable");
+        gptc_log("push: authorization=%s alert=%ld lock=%ld center=%ld sound=%ld badge=%ld",
+                 s ? statusName(s.authorizationStatus) : "unavailable", (long)s.alertSetting,
+                 (long)s.lockScreenSetting, (long)s.notificationCenterSetting,
+                 (long)s.soundSetting, (long)s.badgeSetting);
+    }];
+    // Alert-only pushes need not wake the process. This is a snapshot of
+    // notifications still present, never a count of events this launch.
+    [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> *notes) {
+        unsigned long remote = 0;
+        for (UNNotification *n in notes)
+            if ([n.request.trigger isKindOfClass:UNPushNotificationTrigger.class]) remote++;
+        gptc_log("push: delivered total=%lu remote=%lu", (unsigned long)notes.count, remote);
     }];
 }
 
@@ -200,6 +233,7 @@ __attribute__((constructor)) static void ccPushStart(void) {
             // Also catch delegates set internally, without the public setters.
             observeDelegate(app.delegate, YES);
             observeDelegate(center.delegate, NO);
+            gptc_log("push: aps-environment=%s", apsEnvironment());
             if (n.userInfo[UIApplicationLaunchOptionsRemoteNotificationKey])
                 gptc_log("push: remote launch");
             settings(center);
