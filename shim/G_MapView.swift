@@ -23,9 +23,22 @@ public struct CCMKContentView<SelectionValue: Hashable, Content: CCMKContent>: V
         // from a region to automatic or user-location mode. A stale gesture
         // must not replace a newer non-region request.
         self.region = Binding(get: { position.wrappedValue.region ?? initial }, set: { next, transaction in
-            guard position.wrappedValue.region != nil else { return }
+            guard let current = position.wrappedValue.region else { return }
+            guard !CCMapInput.isFit(next, of: current) else { return }
             position.transaction(transaction).wrappedValue = .region(next)
         })
+    }
+
+    // MKMapView widens the requested region to the shape of its view and the
+    // iOS 16 Map reports that back. It is the app's own region, not a move by
+    // the user: same centre, one span kept, the other one larger.
+    static func isFit(_ next: MKCoordinateRegion, of asked: MKCoordinateRegion) -> Bool {
+        let lat = asked.span.latitudeDelta, lon = asked.span.longitudeDelta
+        guard lat > 0, lon > 0 else { return false }
+        guard abs(next.center.latitude - asked.center.latitude) <= lat * 1e-3,
+              abs(next.center.longitude - asked.center.longitude) <= lon * 1e-3 else { return false }
+        let a = next.span.latitudeDelta / lat, b = next.span.longitudeDelta / lon
+        return min(a, b) >= 0.999 && min(a, b) <= 1.02
     }
 }
 
@@ -88,6 +101,18 @@ public func cc_selftest_map() {
     log.check(input.region?.wrappedValue.span.longitudeDelta == 8, "update", "new span", "region=\(input.region != nil)")
     input.region?.wrappedValue = a
     log.check(position == .region(a), "writeback", "position restored", "restored=\(position == .region(a))")
+    var fit = a
+    fit.span.longitudeDelta = 9
+    input.region?.wrappedValue = fit
+    log.check(position == .region(a), "fit", "widened copy of the app's region is not written", "kept=\(position == .region(a))")
+    var moved = a
+    moved.center.longitude = 2.5
+    input.region?.wrappedValue = moved
+    log.check(position == .region(moved), "pan", "moved centre is written", "written=\(position == .region(moved))")
+    var zoomed = moved
+    zoomed.span = .init(latitudeDelta: 1.5, longitudeDelta: 2)
+    input.region?.wrappedValue = zoomed
+    log.check(position == .region(zoomed), "zoom", "smaller span is written", "written=\(position == .region(zoomed))")
     position = .automatic
     input.region?.wrappedValue = b
     let automatic = CCMapInput(binding, [.zoom])
@@ -103,7 +128,7 @@ public func cc_selftest_map() {
                     let map = CCRoundLog.find(MKMapView.self, in: window)
                     log.check(map?.window === window && map?.bounds.isEmpty == false,
                               "mounted", "MKMapView with bounds", "present=\(map != nil)")
-                    log.check(first == writes.count && first < 10, "stable", "settled write count",
+                    log.check(first == 0 && writes.count == 0, "quiet", "no write without a touch",
                               "writes=\(first),\(writes.count)")
                     log.done()
                 }
