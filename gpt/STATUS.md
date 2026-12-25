@@ -8,14 +8,16 @@ STATE: WORKING
 
 - 01 left · CGF 图表 / 对话数据分析、股价、站点流量 · ChartGuard/ChartPlaceholder 的四类图表显示不可用提示，iOS 16 无法安全解码参数包。G_Charts 的扇形、角度查询、部分坐标轴与溢出策略仍缺失。
 - 02 fixed · CGF 列表分组 · Containers17 的 ForEach(subviews:/sections:) 现在分拆直接静态 TupleView，过滤空项，按槽位区分标识，分节核验三种字段类型后保留页眉、内容和页脚。131_before 失败 3 项 → 134_more 4/4 → 136_binding containerrows 6/6 含两项回退保护。
+- 02b fixed · CGF 列表分组 · 静态子项和分节在视图类型擦除前读取自身的 containerValue，保持页眉、内容、页脚相互独立。140_rowvalues 失败 6 项 → 141_replacement、142_interactions、143_visibility containervalues 6/6。
 - 03 left · CGF 其他容器 · 动态或不透明子树仍整体传入，无法可靠导出内部标识与容器属性。G_Layout 的新版 _makeLayoutView 显式默认入口给空输出，普通 iOS 16 Layout 仍由系统布局，CGF、EXP 的 UIViewRepresentable 布局选项为零。
 - 04 fixed · CGF 图片和卡片 · SwiftUIView.containerRelativeFrame 的三种重载按所在 UIScrollView 可用尺寸和指定轴计算，随容器调整尺寸。132_beforeui 失败 8 项 → 136_binding relativeframe 8/8。
 - 04b left · CGF 容器尺寸 · 滚动视图外仍沿用自然尺寸，未推测窗口、分栏或导航栈的可用边界。
-- 05 pending · CGF 动态标签页 · Tabs18 按 ForEach 的标识区分页，避免原位置的本地编辑串到新页。132_beforeui 串页 → 135_pages 相邻页正常，141_replacement 独立复现同位置替换。
+- 05 fixed · CGF 动态标签页 · Tabs18 通过原 ForEach 的类型匹配键路径区分页，防止同一位置的新页继承旧页编辑。132_beforeui 重排串页，141_replacement 换页失败 3 项 → 142_interactions tabreplacement 5/5、tabrows 4/4、tabs 6/6。
 - 05b left · CGF 动态标签页 · 138_native 的 tabidentity 与纯 iOS 16 tabnative 对照均在重排后丢本页局部状态（move、return）。已保留两个严格检查，无法在局部安全迁移 SwiftUI 内部状态。取不到类型匹配的键路径时仍沿用位置。
 - 06 fixed · CGF 消息链接 · Misc 的 URL 与 URLComponents 宽松模式只修复裸 %，保留已有转义和分隔符，严格模式拒绝空格与坏转义。131_before 失败 7 项 → 134_more 14/14 → 135_pages 新增严格空格用例失败 → 138_native links 24/24。
 - 07 fixed · CGF、XPLAT 无障碍 · SwiftUIView 条件标签、提示、值与标识符在关闭时不再覆盖原值，Animation17 的标签构建闭包支持 Text。136_binding 9 个兼容断言失败 → 137_labels labelinputs 26/26 含 9 个原生对照。
-- 07b left · CGF 无障碍 · 复合视图标签无法转成 Text，accessibilityHidden 关闭时仍显式设为 false。133_fixtures 的 spokenlabels 读不到系统无障碍树，原生按钮亦缺失。保留完整检查，已验证修饰符，未验证实际朗读。
+- 07b pending · CGF 无障碍 · 关闭 accessibilityHidden 时移除显式可见覆盖。143_visibility 两个 disabled 断言失败，待复测。
+- 07c left · CGF 无障碍 · 复合视图标签无法转成 Text。133_fixtures 的 spokenlabels 读不到系统无障碍树，原生按钮亦缺失。保留完整检查，已验证修饰符，未验证实际朗读。
 - 08 fixed · CGF 富文本 · G_TextItem 构造的菜单配置保留调用方的 UIMenu 和自定义 UIView 预览，默认预览不强加视图，和配置一起释放。134_more 失败 5 项 → 135_pages textmenu 7/7。
 - 08b left · CGF 富文本、图片 · iOS 16 缺 UITextItem 提供者，content 返回空 tag，系统不自动显示新版文本菜单。自适应图文符号只保留描述，Tabs18 的 textRenderer 按普通 Text 排版，定制绘制缺失。
 - 09 left · CGF 图片与按钮 · SwiftUIScene 缺资源时可能为空图或透明色，资源的环境适配不完整。Glyph16 只替换部分新系统图标，造型有差异。
@@ -27,7 +29,7 @@ STATE: WORKING
 
 - 12 fixed · CGF、XPLAT 输入区 · ObjC17 按自定义 UITextInput 给出的有效矩形绘制默认高亮，退选、停用、移除即收回，不接管原生控件。131_before 失败 2 项 → 133_fixtures selection 8/8。
 - 13 left · CGF 编辑区 · Misc17 的 TextField(selection:) 只同步文本，onKeyPress 不回调。自定义选区拖柄、写作工具、预测、数学输入与新键盘布局选项没有完整系统支持，不能安全指定通用第一响应者。
-- 14 pending · CGF 搜索 · SwiftUIView.searchable 的 isPresented 双向同步。132_beforeui 失败 4 项 → 136_binding 前三步通过后触及 8 秒时限，139_content 按原断言与时限复测。
+- 14 pending · CGF 搜索 · SwiftUIView.searchable 的 isPresented 双向同步。132_beforeui 失败 4 项，142_interactions 和 143_visibility 复现激活时同步过早，待复测。
 - 15 fixed · CGF 图片查看与拖动 · GestureRepresentable 的协调器和创建期转换器经同一弱锚点取得已安装手势，局部和全局位置、平移速度与位移可用。131_before 失败 4 项 → 133_fixtures gesturelocation 7/7。
 - 16 left · CGF 缩放和旋转 · GestureRepresentable 自定义命名坐标空间按局部处理，应用自设 delegate 时区域筛选有限。Misc17 手势起点、锚点与速度使用默认值。
 - 17 left · CGF 消息列表 · Scroll 对混合条件行的强类型 ID、尚未实例化的吸附目标及默认锚点只能尽力匹配。CoordinateSpaces 的滚动轴空间不独立，GeometryProxy.bounds(of:) 返回 nil。本轮冻结滚动代码。

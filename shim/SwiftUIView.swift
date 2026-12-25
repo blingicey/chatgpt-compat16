@@ -7,7 +7,7 @@ import UIKit
 
 extension View {
     public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityHidden(isEnabled ? hidden : false)
+        isEnabled ? accessibilityHidden(hidden) : accessibilityAddTraits([])
     }
     public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         isEnabled ? accessibilityIdentifier(identifier) : accessibilityAddTraits([])
@@ -249,6 +249,25 @@ private final class CCSearchAnchor: UIView {
         return nil
     }
 
+    // Updating SwiftUI while its controller is presenting can cause
+    // UIKit to dismiss the same search field in the next layout pass.
+    func sync(_ search: UISearchController, token: Int, attempt: Int = 0) {
+        guard revision == token, observed === search, current() === search,
+              let binding, binding.wrappedValue == requested,
+              search.isActive != requested else { return }
+        if search.isBeingPresented || search.isBeingDismissed {
+            // A controller can already be transitioning before UIKit
+            // exposes its coordinator. Bound the wait and drop stale work.
+            guard attempt < 20 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self, weak search] in
+                if let search { self?.sync(search, token: token, attempt: attempt + 1) }
+            }
+            return
+        }
+        requested = search.isActive
+        binding.wrappedValue = search.isActive
+    }
+
     func connect(_ token: Int, command: Bool?, attempt: Int = 0) {
         DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.1)) { [weak self] in
             guard let self, token == self.revision else { return }
@@ -259,12 +278,9 @@ private final class CCSearchAnchor: UIView {
             if self.observed !== search {
                 self.observed = search
                 self.observation = search.observe(\.isActive) { [weak self] sc, _ in
+                    guard let token = self?.revision else { return }
                     DispatchQueue.main.async { [weak self, weak sc] in
-                        guard let self, let sc, self.observed === sc, self.current() === sc,
-                              let binding = self.binding, binding.wrappedValue == self.requested,
-                              sc.isActive != self.requested else { return }
-                        self.requested = sc.isActive
-                        binding.wrappedValue = sc.isActive
+                        if let sc { self?.sync(sc, token: token) }
                     }
                 }
             }
