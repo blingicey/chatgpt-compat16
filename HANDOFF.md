@@ -295,7 +295,10 @@ Everything below is verified in the iOS 16.4 simulator only. No device build was
   f 51821983550 (15); g 51821986798 (6: sectionmenu, listspacing, push, obspressure, logtag, tabdescriptor; attempt 2,
   attempt 1: the first menu presentation of `sectionmenu` took 64 s on that machine, everything after it was normal).
   Logged-out app runs a / b / bare: launch line carries lib= and obs=, no fatal line, push hooks installed.
-- Run 51820475524 (`tabdescriptor,tabs,tabrows` in the test host) shows `tabrows` failing: the main thread was blocked for
-  31.8 s in one pass there (perf line, drain=0). It passes on the same code in b and in the host runs 51827264447 / 51827267694.
+- Open, test host only: `tabrows` as a later test of the standalone host sometimes blocks the main thread for seconds while
+  its window mounts (5.4 / 8.3 / 31.8 s in one pass, drain=0), then all its timed checks fire at once and three fail. Seen
+  after `tabdescriptor` (51820475524, 51827271041) and after `listspacing` without it (51828937672); passes alone
+  (51827264447, and 51826022583 on `a5209f8`), after `tabs` (51827267694), after `tabdescriptor` (51828934200) and in the
+  app-process group b. `tabrows` had not been run in the host before; cause not identified. Keep it in group b.
 - Not proven: any of this on iOS 16.6.1; whether back-pressure removes the lag (it only spaces refreshes; the cause is to
   be read from the `perf 10s mut` / `top` lines of the next device log); the real two-install sequence of the log rename.
