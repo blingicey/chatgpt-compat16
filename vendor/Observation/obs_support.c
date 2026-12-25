@@ -63,6 +63,7 @@ static void (*ag_set_update)(const void *);   // AGGraphSetUpdate
 static _Atomic int ag_state;                          // 0 unresolved, 1 ok, -1 unavailable
 
 static _Atomic int use_pump = 1;
+static int use_render = 1;                    // 0 = never walk the hosting views after a delivery (experiments only)
 static int obs_option(CFStringRef key, const char *name) {
     const char *override = getenv(name);
     if (override) return atoi(override) != 0;
@@ -102,6 +103,7 @@ static void resolve_symbols(void *unused) {
     ag_set_update = (void (*)(const void *))dlsym(RTLD_DEFAULT, "AGGraphSetUpdate");
     int unmask = obs_option(CFSTR("GPTCompat16ObsUnmask"), "CC_OBS_UNMASK");
     use_pump = obs_option(CFSTR("GPTCompat16ObsPump"), "CC_OBS_PUMP");
+    use_render = obs_option(CFSTR("GPTCompat16ObsRender"), "CC_OBS_RENDER");
     obs_log_fn log = obs_log();
     if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d",
         !!ag_current, !!ag_make_weak, !!ag_weak_get, !!ag_invalidate, !!ag_clear_update, !!ag_set_update,
@@ -162,9 +164,36 @@ void _cc_obs_test_workers(unsigned long *out) {
 }
 #endif
 
-// A registrar's properties share one bucket so that its destruction can retire
-// all outstanding subscriptions without walking the entire registry.
+// Entries are bucketed by registrar and key path: a read only walks the readers of that one property.
+// So that a registrar's destruction can retire all its subscriptions without walking the entire registry,
+// the key paths seen per registrar are kept in a second table (bucketed by registrar alone).
 static inline size_t bidx(uintptr_t c) { return (size_t)((c >> 4) * 31u) % NB; }
+static inline size_t bidx2(uintptr_t c, intptr_t kp) {
+    uint64_t h = ((uint64_t)(c >> 4) ^ ((uint64_t)kp * 0x9E3779B97F4A7C15ull)) * 0xFF51AFD7ED558CCDull;
+    return (size_t)(h >> 40) % NB;
+}
+struct cx { uintptr_t ctx; struct cx *next; unsigned n, cap; intptr_t *kps; };
+static struct cx *cxb[NB];                    // under reg_lock
+static _Atomic long ncx;                      // read without the lock by _cc_obs_forget
+static int cx_incomplete;                     // under reg_lock: an entry was linked without its note (out of memory)
+static int cx_note(uintptr_t ctx, intptr_t kp) {      // under reg_lock; 0 = out of memory
+    size_t b = bidx(ctx);
+    struct cx *c = cxb[b];
+    while (c && c->ctx != ctx) c = c->next;
+    if (!c) {
+        if (!(c = calloc(1, sizeof *c))) return 0;
+        c->ctx = ctx; c->next = cxb[b]; cxb[b] = c; ncx++;
+    }
+    for (unsigned i = 0; i < c->n; i++) if (c->kps[i] == kp) return 1;
+    if (c->n == c->cap) {
+        unsigned cap = c->cap ? c->cap * 2 : 4;
+        intptr_t *p = realloc(c->kps, cap * sizeof *p);
+        if (!p) return 0;
+        c->kps = p; c->cap = cap;
+    }
+    c->kps[c->n++] = kp;
+    return 1;
+}
 
 // Only the reading thread can recover its current graph attribute.
 static _Atomic unsigned long stat_calls;
@@ -187,6 +216,9 @@ static unsigned long stat_root;
 void _cc_obs_lazy_begin(uint32_t t) { lazy_token = t; }
 void _cc_obs_lazy_end(void) { lazy_token = 0; }
 static ag_attr stat_last_nil;
+// The attribute _cc_obs_active found, for the _cc_obs_access that follows it on the same thread (the
+// registrar calls them back to back): the second lookup would give the same answer. Consumed once.
+static _Thread_local ag_attr hint_attr;
 int _cc_obs_active(void) {
     stat_calls++;
     if (!ag_resolve()) return 0;
@@ -194,8 +226,10 @@ int _cc_obs_active(void) {
         // Rendering can evaluate Shape.path or Canvas on a worker. Never
         // turn an ordinary background read into a whole-window dependency.
         worker_reads++;
-        if (AG_NIL(cc_current(NULL))) return 0;
+        ag_attr wa = cc_current(NULL);
+        if (AG_NIL(wa)) return 0;
         worker_owners++;
+        hint_attr = wa;
         return 1;
     }
     stat_main++;
@@ -222,6 +256,7 @@ int _cc_obs_active(void) {
         }
         return 0;
     }
+    hint_attr = a;
     return 1;
 }
 
@@ -348,9 +383,10 @@ static int root_rebuild_allowed(struct throttle *table, uintptr_t ctx, intptr_t 
     return 1;
 }
 
+// The hosting-view walk (request_render): count, time, views visited, hosting views marked. Main thread.
+static unsigned long max_walk_ns, total_walk_ns, walks, walk_views, walk_hosts;
 #if TARGET_OS_SIMULATOR
 static _Atomic unsigned long peak_chain;
-static unsigned long max_walk_ns, total_walk_ns, walks;
 void _cc_obs_test_metrics(unsigned long *out) {
     if (out) {
         out[0] = peak_chain; out[1] = walks; out[2] = total_walk_ns; out[3] = max_walk_ns;
@@ -367,15 +403,17 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     // The entire high word of an AGWeakAttribute belongs to its seed.
     // Store target kind separately, including for long sessions with high seeds.
     enum target kind = OBS_ATTRIBUTE;
+    ag_attr a = hint_attr;
+    hint_attr = 0;
     if (lazy_token) { kind = OBS_WINDOW; w = lazy_token; }
     else if (root_read) { root_read = 0; kind = OBS_ROOT; w = 0; }
     else {
-        ag_attr a = cc_current(NULL);
+        if (AG_NIL(a)) a = cc_current(NULL);
         if (AG_NIL(a)) return;
         w = ag_make_weak(a);
     }
     const int worker = !pthread_main_np();
-    size_t b = bidx(ctx);
+    size_t b = bidx2(ctx, kp);
     os_unfair_lock_lock(&reg_lock);
 #if TARGET_OS_SIMULATOR
     unsigned long chain = 0;
@@ -392,6 +430,8 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     }
     struct ent *e = malloc(sizeof *e);
     if (!e) { os_unfair_lock_unlock(&reg_lock); return; }
+    // Without its note the entry is still linked (no update is lost); forget() then scans every bucket.
+    if (!cx_note(ctx, kp)) cx_incomplete = 1;
     *e = (struct ent){ctx, kp, w, buckets[b], kind};
     buckets[b] = e; long live = ++nentries; stat_access++;
     os_unfair_lock_unlock(&reg_lock);
@@ -403,13 +443,21 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
 int _cc_obs_has_any(void) { return nentries > 0; }
 
 void _cc_obs_forget(uintptr_t ctx) {          // registrar deinit, any thread
-    if (!nentries && !has_roots) return;
+    if (!nentries && !has_roots && !ncx) return;
     os_unfair_lock_lock(&reg_lock);
-    for (struct ent **pp = &buckets[bidx(ctx)]; *pp;) {
-        struct ent *e = *pp;
-        if (e->ctx == ctx) { *pp = e->next; free(e); nentries--; }
-        else pp = &e->next;
-    }
+    struct cx **cp = &cxb[bidx(ctx)];
+    while (*cp && (*cp)->ctx != ctx) cp = &(*cp)->next;
+    struct cx *c = *cp;
+    if (c) { *cp = c->next; ncx--; }
+    // Every bucket this registrar's entries can be in; all of them when a note is missing.
+    size_t count = cx_incomplete ? NB : c ? c->n : 0;
+    for (size_t i = 0; i < count; i++)
+        for (struct ent **pp = &buckets[cx_incomplete ? i : bidx2(ctx, c->kps[i])]; *pp;) {
+            struct ent *e = *pp;
+            if (e->ctx == ctx) { *pp = e->next; free(e); nentries--; }
+            else pp = &e->next;
+        }
+    if (c) { free(c->kps); free(c); }
     if (has_roots) {
         int remaining = 0, pending = 0;
         for (int i = 0; i < LOOPN; i++) {
@@ -442,36 +490,53 @@ static void sweep_dead(void) {
     sweep_at = kept * 2 > 8192 ? kept * 2 : 8192;
 }
 
-static void walk_hosting(id v, SEL sub, SEL lay, int depth) {
+static SEL s_subviews, s_layout, s_count, s_at;
+// Whether a class is a hosting view, remembered per class. A slot is trusted only for the class stored in
+// it, so a collision costs one more name check and never gives a wrong answer. Main thread only.
+#define HCN 256
+static struct { Class cls; int host; } hcache[HCN];
+static int is_hosting(Class c) {
+    size_t i = ((uintptr_t)c >> 4) & (HCN - 1);
+    if (hcache[i].cls != c) { hcache[i].host = strstr(class_getName(c), "_UIHostingView") != NULL; hcache[i].cls = c; }
+    return hcache[i].host;
+}
+static void walk_hosting(id v, int depth) {
     if (!v || depth > 64) return;
-    const char *n = class_getName(object_getClass(v));
-    if (strstr(n, "_UIHostingView")) ((void (*)(id, SEL))objc_msgSend)(v, lay);
-    id subs = ((id (*)(id, SEL))objc_msgSend)(v, sub);
-    long cnt = ((long (*)(id, SEL))objc_msgSend)(subs, sel_registerName("count"));
+    walk_views++;
+    if (is_hosting(object_getClass(v))) { walk_hosts++; ((void (*)(id, SEL))objc_msgSend)(v, s_layout); }
+    id subs = ((id (*)(id, SEL))objc_msgSend)(v, s_subviews);
+    long cnt = ((long (*)(id, SEL))objc_msgSend)(subs, s_count);
     for (long i = 0; i < cnt; i++)
-        walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(subs, sel_registerName("objectAtIndex:"), i), sub, lay, depth + 1);
+        walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(subs, s_at, i), depth + 1);
 }
 
-static int render_pending;
+static int render_pending;                    // main thread
+static double last_walk;                      // main thread
+static void render_walk(void) {
+    render_pending = 0;
+    last_walk = now_s();
+    uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (!s_count) {
+        s_subviews = sel_registerName("subviews"); s_layout = sel_registerName("setNeedsLayout");
+        s_at = sel_registerName("objectAtIndex:"); s_count = sel_registerName("count");
+    }
+    id app = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("UIApplication"), sel_registerName("sharedApplication"));
+    id wins = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"));
+    long cnt = ((long (*)(id, SEL))objc_msgSend)(wins, s_count);
+    for (long i = 0; i < cnt; i++)
+        walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(wins, s_at, i), 0);
+    unsigned long ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
+    walks++; total_walk_ns += ns; if (ns > max_walk_ns) max_walk_ns = ns;
+}
 static void request_render(void) {
-    if (render_pending) return;
+    if (!use_render || render_pending) return;
     render_pending = 1;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        render_pending = 0;
-#if TARGET_OS_SIMULATOR
-        uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-#endif
-        id app = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("UIApplication"), sel_registerName("sharedApplication"));
-        id wins = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"));
-        long cnt = ((long (*)(id, SEL))objc_msgSend)(wins, sel_registerName("count"));
-        for (long i = 0; i < cnt; i++)
-            walk_hosting(((id (*)(id, SEL, long))objc_msgSend)(wins, sel_registerName("objectAtIndex:"), i),
-                         sel_registerName("subviews"), sel_registerName("setNeedsLayout"), 0);
-#if TARGET_OS_SIMULATOR
-        unsigned long ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
-        walks++; total_walk_ns += ns; if (ns > max_walk_ns) max_walk_ns = ns;
-#endif
-    });
+    // At most one walk per frame. The first after an idle period is immediate, a later one is delayed, never dropped.
+    double wait = last_walk + 0.016 - now_s();
+    if (wait > 0)
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ render_walk(); });
+    else
+        dispatch_async(dispatch_get_main_queue(), ^{ render_walk(); });
 }
 
 // iOS 16 SwiftUI re-evaluates a view's `body` only when the DynamicBody rule sees its container (the view value)
@@ -686,7 +751,7 @@ static void enqueue(struct ent *list) {       // any thread; takes ownership of 
 }
 
 void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
-    size_t b = bidx(ctx);
+    size_t b = bidx2(ctx, kp);
     struct ent *hit = NULL;
     ag_attr evaluating = pthread_main_np() && ag_state > 0 ? cc_current(NULL) : 0;
     os_unfair_lock_lock(&reg_lock);
@@ -758,13 +823,31 @@ void _cc_obs_report(int background) {
     if (!pthread_main_np()) return;
     ag_resolve();
     obs_log_fn log = obs_log();
+    // Registry size: live entries, the longest bucket chain and the buckets in use.
+    long longest = 0, used = 0;
+    os_unfair_lock_lock(&reg_lock);
+    for (size_t b = 0; b < NB; b++) {
+        long n = 0;
+        for (struct ent *e = buckets[b]; e; e = e->next) n++;
+        if (n) used++;
+        if (n > longest) longest = n;
+    }
+    os_unfair_lock_unlock(&reg_lock);
     if (log) log("obs stats %s unmask=%lu unmask_fail=%lu root=%lu suppressed=%lu trailing=%lu self=%lu "
                  "dyn_new=%lu dyn_flip=%lu plain=%lu drain_pump=%lu drain_direct=%lu retries=%lu "
-                 "worker=%lu graph=%lu registered=%lu window=%lu",
+                 "worker=%lu graph=%lu registered=%lu window=%lu live=%ld chain=%ld buckets=%ld calls=%lu",
                  background ? "background" : "launch", stat_unmask, stat_unmask_fail, stat_root,
                  (unsigned long)stat_root_suppressed, stat_trailing, stat_self, stat_dyn_new, stat_dyn_flip,
                  stat_inval >= stat_dyn_flip ? stat_inval - stat_dyn_flip : 0,
-                 stat_drain_pump, stat_drain_direct, stat_retries, worker_reads, worker_owners, worker_registered, stat_window);
+                 stat_drain_pump, stat_drain_direct, stat_retries, worker_reads, worker_owners, worker_registered, stat_window,
+                 (long)nentries, longest, used, (unsigned long)stat_calls);
+}
+
+// Cumulative counters for the periodic device log line (8 slots). Main thread.
+void _cc_obs_perf(unsigned long *out) {
+    if (!out || !pthread_main_np()) return;
+    out[0] = stat_unmask; out[1] = stat_drain_pump; out[2] = stat_dyn_flip; out[3] = walks;
+    out[4] = total_walk_ns; out[5] = max_walk_ns; out[6] = walk_views; out[7] = walk_hosts;
 }
 
 void _cc_obs_log_stats(void) {
@@ -831,7 +914,7 @@ const void *_cc_obs_test_rule(void) {
 static int test_lazy_entries(uintptr_t ctx) {
     int count = 0;
     os_unfair_lock_lock(&reg_lock);
-    for (struct ent *e = buckets[bidx(ctx)]; e; e = e->next) {
+    for (struct ent *e = buckets[bidx2(ctx, 0)]; e; e = e->next) {   // the LazyState path reads with key path 0
         if (e->ctx == ctx) count++;
     }
     os_unfair_lock_unlock(&reg_lock);

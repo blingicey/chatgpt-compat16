@@ -481,6 +481,7 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 @property(nonatomic) CAFrameRateRange preferredFrameRateRange;
 - (void)addActionWithHandler:(CC16FrameAction)handler;
 - (void)tick:(CADisplayLink *)sender;
+- (void)ccRun:(CADisplayLink *)sender now:(CFTimeInterval)now target:(CFTimeInterval)target;
 @end
 
 @implementation CC16FrameProxy
@@ -491,6 +492,36 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 }
 - (void)dealloc { [_target release]; [super dealloc]; }
 @end
+
+// Links with requiresContinuousUpdates == NO ("passive"). UIKit runs their actions only when a UI update
+// happens for another reason. Here one run-loop observer runs them, at most once per frame, right before
+// CoreAnimation's commit observer (order 2000000). Main thread only; entries are weak.
+static NSHashTable *gCCPassive;
+static CFTimeInterval gCCPassiveLast;
+static BOOL gCCPassiveTrailing, gCCPassiveBusy;
+static unsigned long gCCLinkRuns;      // runs that reached the handlers, and the time spent in them
+static double gCCLinkSeconds;
+void cc_link_perf(unsigned long *runs, double *seconds);
+void cc_link_perf(unsigned long *runs, double *seconds) { *runs = gCCLinkRuns; *seconds = gCCLinkSeconds; }
+static void ccPassivePass(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *unused) {
+    if (gCCPassiveBusy || !gCCPassive.count) return;      // busy: a handler is spinning the run loop
+    CFTimeInterval now = CACurrentMediaTime(), wait = gCCPassiveLast + 1.0/60 - 0.002 - now;
+    if (wait > 0) {
+        if (!gCCPassiveTrailing) {
+            gCCPassiveTrailing = YES;      // the block only has to wake the loop; this observer then runs the actions
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wait + 0.002) * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ gCCPassiveTrailing = NO; });
+        }
+        return;
+    }
+    gCCPassiveBusy = YES;
+    @autoreleasepool {
+        NSArray *links = gCCPassive.allObjects;   // retains every live link for this pass
+        if (!links.count) [gCCPassive removeAllObjects]; else gCCPassiveLast = now;
+        @try { for (CC16UpdateLink *link in links) [link ccRun:nil now:now target:now + 1.0/60]; }
+        @finally { gCCPassiveBusy = NO; }
+    }
+}
 
 @implementation CC16UpdateLink
 @synthesize enabled = _enabled, preferredFrameRateRange = _preferredFrameRateRange;
@@ -511,9 +542,22 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 - (void)ccConfigureDisplayLink {
     // The display link and phase lists belong to the main run loop. The proxy
     // never owns this link. It retains it only for the duration of one tick.
+    // Only a continuous link owns a display link; a passive one is run by ccPassivePass.
     BOOL any = NO;
     for (int i=0; i<4; i++) if (_groups[i].count) any = YES;
-    if (!_enabled || !any || !_anchor.anyObject) {
+    BOOL run = _enabled && any && _anchor.anyObject;
+    if (run && !_requiresContinuousUpdates) {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            gCCPassive = [[NSHashTable weakObjectsHashTable] retain];
+            CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 1999000, ccPassivePass, NULL);
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, kCFRunLoopCommonModes);
+        });
+        [gCCPassive addObject:self];
+    } else {
+        [gCCPassive removeObject:self];
+    }
+    if (!run || !_requiresContinuousUpdates) {
         [_displayLink invalidate]; [_displayLink release]; _displayLink = nil;
     } else if (!_displayLink) {
         CC16FrameProxy *proxy = [[[CC16FrameProxy alloc] init] autorelease];
@@ -530,6 +574,17 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
         return;
     }
     @synchronized(self) { _enabled = enabled; }
+    [self ccConfigureDisplayLink];
+}
+- (void)setRequiresContinuousUpdates:(BOOL)value {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ self.requiresContinuousUpdates = value; });
+        return;
+    }
+    if (_requiresContinuousUpdates == value) return;
+    _requiresContinuousUpdates = value;
+    static int logged;
+    if (logged < 8) { logged++; gptc_log("update link %p continuous=%d enabled=%d", self, (int)value, (int)_enabled); }
     [self ccConfigureDisplayLink];
 }
 - (CAFrameRateRange)preferredFrameRateRange { @synchronized(self) { return _preferredFrameRateRange; } }
@@ -560,7 +615,9 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
 }
 - (void)addActionWithHandler:(CC16FrameAction)handler { [self addActionToPhase:nil handler:handler]; }
 - (CC16UpdateInfo *)currentUpdateInfo { return [NSThread isMainThread] ? _current : nil; }
-- (void)tick:(CADisplayLink *)sender {
+- (void)tick:(CADisplayLink *)sender { [self ccRun:sender now:sender.timestamp target:sender.targetTimestamp]; }
+- (void)ccRun:(CADisplayLink *)sender now:(CFTimeInterval)now target:(CFTimeInterval)target {
+    // sender is nil for a passive run; _displayLink is nil exactly while the link is passive.
     if (!_enabled || _current || sender != _displayLink) return;
     id anchor = _anchor.anyObject;
     if (!anchor) {
@@ -573,19 +630,20 @@ __attribute__((objc_runtime_name("UIUpdateLink")))
     if ([anchor isKindOfClass:[UIView class]] && ![(UIView *)anchor window]) return;
     if ([anchor isKindOfClass:[UIWindowScene class]] && [(UIWindowScene *)anchor activationState] == UISceneActivationStateBackground) return;
     CC16UpdateInfo *info = [[[CC16UpdateInfo alloc] init] autorelease];
-    info.modelTime = sender.timestamp; info.estimatedPresentationTime = sender.targetTimestamp;
-    info.completionDeadlineTime = sender.targetTimestamp;
+    info.modelTime = now; info.estimatedPresentationTime = target;
+    info.completionDeadlineTime = target;
     // All phases occur in order at display-link time. There is no public iOS 16 equivalent of
     // the post-commit hooks. Snapshot every group so handlers added from a callback start next frame.
     NSArray *groups[4];
     for (int i=0; i<4; i++) groups[i] = [[_groups[i] copy] autorelease];
     _current = info;
+    CFTimeInterval began = CACurrentMediaTime();
     @try {
         for (int i=0; i<4; i++) for (CC16FrameAction handler in groups[i]) {
             if (!_enabled || sender != _displayLink) return;
             handler(self, info);
         }
-    } @finally { _current = nil; }
+    } @finally { _current = nil; gCCLinkRuns++; gCCLinkSeconds += CACurrentMediaTime() - began; }
 }
 - (void)dealloc {
     CADisplayLink *display = _displayLink;

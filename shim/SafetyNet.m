@@ -477,7 +477,34 @@ static void record_signal(int sig, siginfo_t *si, void *ctx) {
     if (si) { sb_s(&b," address="); sb_hex(&b,(uintptr_t)si->si_addr); }
     *b.p++ = '\n';
     if (g_log_fd >= 0) (void)write(g_log_fd, line, (size_t)(b.p-line));
-    // No allocation, stack-pointer dereferences, Objective-C or dyld in this handler.
+    // Return addresses up the frame-pointer chain, plus the registers that usually hold the type or
+    // function being used. Stack memory is read through the kernel (vm_read_overwrite), so a broken
+    // chain ends the walk and cannot fault. No allocation, Objective-C or dyld in this handler.
+    if (ctx && ((ucontext_t *)ctx)->uc_mcontext && g_log_fd >= 0) {
+        const arm_thread_state64_t *ts = &((ucontext_t *)ctx)->uc_mcontext->__ss;
+        b = sb_make(line, sizeof line);
+        sb_s(&b,"fatal frames");
+        uintptr_t fp = (uintptr_t)ts->__fp;
+        for (int i = 0; i < 28 && fp && !(fp & 7); ++i) {
+            uintptr_t pair[2] = {0, 0}; vm_size_t got = 0;
+            if (vm_read_overwrite(mach_task_self(), (vm_address_t)fp, sizeof pair, (vm_address_t)pair, &got) != KERN_SUCCESS
+                || got != sizeof pair || !pair[1]) break;
+            if ((size_t)(b.e - b.p) < 80) break;
+            sb_c(&b,' '); sb_addr(&b, pair[1]);
+            if (pair[0] <= fp) break;
+            fp = pair[0];
+        }
+        *b.p++ = '\n';
+        (void)write(g_log_fd, line, (size_t)(b.p-line));
+        b = sb_make(line, sizeof line);
+        sb_s(&b,"fatal regs");
+        static const int regs[] = {0, 1, 2, 3, 4, 8, 9, 16, 17, 20};
+        for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i) {
+            sb_s(&b," x"); sb_u(&b,(unsigned)regs[i],10,1); sb_c(&b,'='); sb_addr(&b,(uintptr_t)ts->__x[regs[i]]);
+        }
+        *b.p++ = '\n';
+        (void)write(g_log_fd, line, (size_t)(b.p-line));
+    }
     signal(sig, SIG_DFL);
     raise(sig);
 }
