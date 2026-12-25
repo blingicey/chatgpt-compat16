@@ -44,6 +44,15 @@ public func cc_selftest_containerrows() {
     let fallback = ForEach(sections: partial) { (section: CCSectionConfiguration) in section.content }
     log.check(fallback.data.count == 1 && fallback.data.first?.content.first?.id == ccWhole(partial).id,
               "mixed", "no partial extraction", "count=\(fallback.data.count)")
+    let sizes = ccSectionLayoutSizes()
+    log.check(sizes.standIn == sizes.tuple && sizes.system != sizes.standIn,
+              "sectionLayout", "stand-in equals the 4-tuple, system type differs",
+              "standIn=\(sizes.standIn) tuple=\(sizes.tuple) system=\(sizes.system)")
+    let cast = unsafeBitCast((CCContainerMarker("H9"), CCContainerMarker("C9"), EmptyView(), Optional<Binding<Bool>>.none),
+                             to: CCSection<CCContainerMarker, CCContainerMarker, EmptyView>.self)
+    let castRows = ForEach(sections: cast) { (section: CCSectionConfiguration) in section.content }
+    log.check(castRows.data.map { [$0.header.count, $0.content.count, $0.footer.count] } == [[1, 1, 0]],
+              "sectionCast", "one section with header and one row", "count=\(castRows.data.count)")
     let sections = ForEach(sections: TupleView((first, second))) { (section: CCSectionConfiguration) in
         VStack(spacing: 0) {
             CCContainerMarker("section")

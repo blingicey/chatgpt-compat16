@@ -73,6 +73,12 @@ grep -hE '^D	' data/report_*.txt | cut -f2 | sort -u | comm -23 - $B/exported.tx
 echo "data targets still NULL: $(wc -l < $B/missing_data.txt)"
 echo "missing exports: $(wc -l < $B/missing_exports.txt)"; head -20 $B/missing_exports.txt
 test ! -s $B/missing_exports.txt
+# The Section stand-in must be the real type, not a trap stub or NULL: all four names must be aliases.
+for s in '_$s7SwiftUI7SectionVMn' '_$s7SwiftUI7SectionVMa' \
+         '_$s7SwiftUI7SectionVyxq_q0_GAA4ViewA2aERzAaER_AaER0_rlMc' \
+         '_$s7SwiftUI7SectionVA2A4ViewRzAaDR_AA05EmptyD0VRs0_rlE6header7contentACyxq_AFGx_q_yXEtcfC'; do
+  awk -v t="$s" '$2 == t { f = 1 } END { exit !f }' $B/aliases.txt || { echo "error: no alias for $s" >&2; exit 1; }
+done
 if [[ "$PLATFORM" == iphoneos ]]; then
   nm -gUj "$B/libswiftObservation.dylib" > "$B/obs_exports.txt"
   if grep -E '(_cc_selftest_|_cc_obs_selftest|_cc_obs_test_|_cc_obs_set_dyn_mode|_gptc_test_)' "$B/exported.txt" "$B/obs_exports.txt"; then

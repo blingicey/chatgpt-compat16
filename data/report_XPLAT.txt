@@ -5,9 +5,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 40, 'func': 53, 'asyncfp': 0, 'data': 38, 'null': 1, 'weakfunc': 23}
+#imports retargeted: {'reloc': 40, 'func': 56, 'asyncfp': 0, 'data': 39, 'null': 1, 'weakfunc': 23}
 #executor witnesses patched: 2
-#compat targets: F=53 A=0 D=38
+#compat targets: F=56 A=0 D=39
 F	_$s5UIKit15UIMutableTraitsPAAE16legibilityWeightSo012UILegibilityE0Vvs
 F	_$s5UIKit15UIMutableTraitsPAAE28preferredContentSizeCategorySo09UIContentfG0avs
 D	_$s5UIKit16UITraitOverridesVAA15UIMutableTraitsAAWP
@@ -45,6 +45,7 @@ D	_$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___Sbyqd___qd__tctSQRd__lFQOMQ
 F	_$s7SwiftUI6SpringV5value9fromValue02toF015initialVelocity4timexx_xxSdtAA10AnimatableRzlF
 F	_$s7SwiftUI6SpringV8duration6bounceACSd_SdtcfC
 F	_$s7SwiftUI6SpringVMa
+D	_$s7SwiftUI7SectionVMn
 F	_$s7SwiftUI9LazyStateV12wrappedValueACyxGxyXA_tcfC
 F	_$s7SwiftUI9LazyStateV12wrappedValuexvg
 F	_$s7SwiftUI9LazyStateV12wrappedValuexvs
@@ -94,10 +95,11 @@ D	_OBJC_CLASS_$_UITextSelectionDisplayInteraction
 F	__ZNSt13exception_ptr31__from_native_exception_pointerEPv
 F	___cxa_init_primary_exception
 F	_swift_conformsToProtocol2
+F	_swift_getAssociatedConformanceWitness
+F	_swift_getAssociatedTypeWitness
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getOpaqueTypeMetadata2
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
+F	_swift_task_isCurrentExecutor
 F	_swift_willThrowTypedImpl
-F	_swift_getAssociatedTypeWitness
-F	_swift_getAssociatedConformanceWitness

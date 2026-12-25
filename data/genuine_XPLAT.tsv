@@ -125,3 +125,4 @@ W	libswift_Concurrency.dylib		_$sScfsE25isIsolatingCurrentContextSbSgyF
 S	libswiftCore.dylib		_swift_getAssociatedTypeWitness
 S	libswiftCore.dylib		_swift_getAssociatedConformanceWitness
 S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor
+S	SwiftUI		_$s7SwiftUI7SectionVMn

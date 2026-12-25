@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 701, 'asyncfp': 19, 'data': 626, 'null': 1, 'weakfunc': 385}
+#imports retargeted: {'reloc': 491, 'func': 704, 'asyncfp': 19, 'data': 628, 'null': 1, 'weakfunc': 385}
 #executor witnesses patched: 8
-#compat targets: F=701 A=19 D=626
+#compat targets: F=704 A=19 D=628
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -984,6 +984,10 @@ F	_$s7SwiftUI7ForEachV08_MapKit_aB0AD0E7ContentR0_rlE_7contentACyxq_q0_Gx_q0_7El
 F	_$s7SwiftUI7ForEachV8sections7contentACyAA0cD17SectionCollectionVyq0_GAA0G13ConfigurationV2IDVq0_Gqd___q0_AJctcAHRszALRs_AA4ViewR0_AaNRd__lufC
 F	_$s7SwiftUI7ForEachV8subviews7contentACyAA0cD17SubviewCollectionVyq0_GAA0G0V2IDVq0_Gqd___q0_AJctcAHRszALRs_AA4ViewR0_AaNRd__lufC
 D	_$s7SwiftUI7ForEachVyxq_q0_GAA10TabContentA2aER0_rlMc
+F	_$s7SwiftUI7SectionVA2A4ViewRzAaDR_AA05EmptyD0VRs0_rlE6header7contentACyxq_AFGx_q_yXEtcfC
+F	_$s7SwiftUI7SectionVMa
+D	_$s7SwiftUI7SectionVMn
+D	_$s7SwiftUI7SectionVyxq_q0_GAA4ViewA2aERzAaER_AaER0_rlMc
 F	_$s7SwiftUI7SubviewV15containerValuesAA09ContainerE0Vvg
 F	_$s7SwiftUI7SubviewV2IDV2eeoiySbAE_AEtFZ
 F	_$s7SwiftUI7SubviewV2IDVMa
@@ -1361,5 +1365,6 @@ F	_swift_getTypeByMangledNameInContext
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState
 F	_swift_getTypeByMangledNameInContextInMetadataState2
+F	_swift_task_isCurrentExecutor
 F	_swift_willThrowTypedImpl
 F	_vImageSepConvolve_ARGB8888

@@ -248,6 +248,15 @@ extension Section: CCStaticSection where Parent: View, Content: View, Footer: Vi
     }
 }
 
+extension CCSection: CCStaticSection where Parent: View, Content: View, Footer: View {
+    fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
+        CCSectionConfiguration(id: .init(raw: AnyHashable(index)),
+                               header: .init(items: ccStaticEdgeSubviews(header)),
+                               content: .init(items: ccStaticSubviews(content)),
+                               footer: .init(items: ccStaticEdgeSubviews(footer)))
+    }
+}
+
 extension ModifiedContent: CCStaticSection where Content: CCStaticSection, Modifier: CCValueWriter {
     fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
         guard var section = content.ccSection(at: index) else { return nil }
