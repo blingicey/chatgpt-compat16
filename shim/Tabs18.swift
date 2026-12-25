@@ -55,33 +55,12 @@ extension Never: CCTabContent {
     @MainActor @preconcurrency public var body: CC_TupleTabContent<T, U> { return self }
 }
 
-private enum CCTabIdentity<Key: Hashable>: Hashable {
-    case value(Key)
-    case position(Int)
-}
-
 extension ForEach: CCTabContent where Content: CCTabContent {
     public typealias TabValue = Content.TabValue
     @MainActor @preconcurrency public var body: Never { return fatalError() }
     @MainActor @preconcurrency public var _identifiedView: some View {
-        // A tab's selection tag doesn't preserve its local state on reorder.
-        // Read only the original ForEach's typed key path, never infer it.
-        typealias Path = KeyPath<Data.Element, ID>
-        var identity: Path?
-        for field in Mirror(reflecting: self).children {
-            if let path = field.value as? Path { identity = path; break }
-            let value = Mirror(reflecting: field.value)
-            guard value.displayStyle == .enum else { continue }
-            if let path = value.children.first(where: {
-                $0.label == "keyPath" && $0.value is Path
-            })?.value as? Path { identity = path; break }
-        }
-        // Keep a single ForEach at the root so TabView sees each page.
-        let items = data.enumerated().map { i, item -> (id: CCTabIdentity<ID>, item: Data.Element) in
-            if let identity { return (.value(item[keyPath: identity]), item) }
-            return (.position(i), item)
-        }
-        return SwiftUI.ForEach(items, id: \.id) { row in content(row.item)._identifiedView.id(row.id) }
+        let items = Array(data)
+        return SwiftUI.ForEach(0..<items.count, id: \.self) { i in content(items[i])._identifiedView }
     }
 }
 

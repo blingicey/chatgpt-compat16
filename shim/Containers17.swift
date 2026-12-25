@@ -59,6 +59,30 @@ extension View {
     }
 }
 
+// Static rows have no variadic child from which to read traits. Capture
+// only our own typed container modifiers before erasing the view.
+private protocol CCValueWriter {
+    func write(into values: inout CCContainerValues)
+}
+extension CC_ContainerValueWritingModifier: CCValueWriter {
+    fileprivate func write(into values: inout CCContainerValues) {
+        values[keyPath: keyPath] = value
+    }
+}
+private protocol CCStaticValues {
+    var ccValues: CCContainerValues { get }
+}
+private func ccValuesOf(_ view: Any) -> CCContainerValues {
+    (view as? any CCStaticValues)?.ccValues ?? CCContainerValues()
+}
+extension ModifiedContent: CCStaticValues where Modifier: CCValueWriter {
+    fileprivate var ccValues: CCContainerValues {
+        var values = ccValuesOf(content)
+        modifier.write(into: &values)
+        return values
+    }
+}
+
 public struct CCSubview: View, Identifiable {
     public struct ID: Hashable {
         let raw: AnyHashable
@@ -68,6 +92,7 @@ public struct CCSubview: View, Identifiable {
         case view(AnyView, AnyHashable)
     }
     let src: Source
+    var values = CCContainerValues()
     public var id: ID {
         switch src {
         case .child(let c): return ID(raw: c.id)
@@ -75,7 +100,7 @@ public struct CCSubview: View, Identifiable {
         }
     }
     public var containerValues: CCContainerValues {
-        var cv = CCContainerValues()
+        var cv = values
         if case .child(let c) = src { cv.child = c }
         return cv
     }
@@ -119,7 +144,9 @@ public struct CCSubviewsCollectionSlice: RandomAccessCollection, View {
 func ccSubviews(_ children: _VariadicView.Children) -> CCSubviewsCollection {
     CCSubviewsCollection(items: children.map { CCSubview(src: .child($0)) })
 }
-func ccWhole<V: View>(_ v: V) -> CCSubview { CCSubview(src: .view(AnyView(v), AnyHashable("GPTCompat16.subviews"))) }
+func ccWhole<V: View>(_ v: V) -> CCSubview {
+    CCSubview(src: .view(AnyView(v), AnyHashable("GPTCompat16.subviews")), values: ccValuesOf(v))
+}
 
 struct CCGroupRoot<Content: View>: _VariadicView_MultiViewRoot {
     let transform: (CCSubviewsCollection) -> Content
@@ -182,13 +209,15 @@ extension TupleView: CCStaticTuple {
 private func ccStaticSubviews<V: View>(_ view: V) -> [CCSubview] {
     if V.self == EmptyView.self { return [] }
     guard let members = (view as? any CCStaticTuple)?.ccStaticMembers else { return [ccWhole(view)] }
-    return members.map { index, child in CCSubview(src: .view(AnyView(child), AnyHashable(index))) }
+    return members.map { index, child in
+        CCSubview(src: .view(AnyView(child), AnyHashable(index)), values: ccValuesOf(child))
+    }
 }
 
 public struct CCSectionConfiguration: Identifiable {
     public struct ID: Hashable { let raw: AnyHashable }
     public let id: ID
-    public var containerValues: CCContainerValues { CCContainerValues() }
+    public fileprivate(set) var containerValues = CCContainerValues()
     public let header: CCSubviewsCollection
     public let content: CCSubviewsCollection
     public let footer: CCSubviewsCollection
@@ -209,6 +238,14 @@ extension Section: CCStaticSection where Parent: View, Content: View, Footer: Vi
                                       header: .init(items: ccStaticSubviews(header)),
                                       content: .init(items: ccStaticSubviews(content)),
                                       footer: .init(items: ccStaticSubviews(footer)))
+    }
+}
+
+extension ModifiedContent: CCStaticSection where Content: CCStaticSection, Modifier: CCValueWriter {
+    fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
+        guard var section = content.ccSection(at: index) else { return nil }
+        modifier.write(into: &section.containerValues)
+        return section
     }
 }
 

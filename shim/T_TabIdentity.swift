@@ -103,4 +103,46 @@ public func cc_selftest_tabnative() {
         }
     }
 }
+
+// Unlike reordering an existing item, replacing a page must never give
+// its new owner the old one's local edits. Check two consecutive swaps.
+@MainActor @_cdecl("cc_selftest_tabreplacement")
+public func cc_selftest_tabreplacement() {
+    let log = CCRoundLog("tabreplacement", afterHost: true), model = CCTabEditState()
+    _ = log.host(CCTabEditScreen(model: model), staged: true) { window in
+        var tokens = Set<UUID>()
+        var current: UUID?
+        @MainActor func step(_ i: Int) {
+            guard !window.isHidden else { return }
+            let cases = [(34, 0), (34, 1), (89, 0), (89, 1), (144, 0)]
+            let (value, edits) = cases[i]
+            let button = CCRoundLog.find(CCTabEditButton.self, in: window)
+            let title = button?.title(for: .normal) ?? "missing"
+            let bar = CCRoundLog.find(UITabBar.self, in: window)
+            let selected = bar?.selectedItem.flatMap { bar?.items?.firstIndex(of: $0) }
+            let identity: Bool
+            if edits == 0, let token = button?.token {
+                identity = tokens.insert(token).inserted
+                current = token
+            } else {
+                identity = current != nil && current == button?.token
+            }
+            log.check(selected == 1 && model.selection == value && title == "\(value)/\(edits)" && identity,
+                      "page\(i)", "independent \(value)/\(edits) in slot 1",
+                      "\(title) index=\(selected ?? -1) identity=\(identity)")
+            guard i + 1 < cases.count else { log.done(); return }
+            if edits == 0 {
+                button?.sendActions(for: .touchUpInside)
+            } else {
+                let next = cases[i + 1].0
+                model.values = [21, next, 55]
+                model.selection = next
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { step(i + 1) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            log.afterInitialLayout(in: window) { step(0) }
+        }
+    }
+}
 #endif
