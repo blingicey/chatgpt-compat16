@@ -221,3 +221,23 @@
 - s10 = wip/lead `af8898d`，build 51770714004，`dl_s10`。回归：a 51770775293、b 51770757813、c 51770806004、d 51770791170、不带调试启动 51770740838 全过；新自测组 51770726313 里 15 组过（`sectionLayout standIn=81 tuple=81 system=64`、`sectionCast`），剩下那条“rowreview”是我写错了测试名（实际叫 rowalign / rowidentity，在 a 组里过了，其中用替身 Section 渲染了带吸顶页眉的列表）。
 - 同类扫描（`scratch_p\audit\s10_*`）：全二进制 1700 多处带大小检查的转换，只有 Section 有问题；ForEach 的回退是 ForEach→ForEach（只换 Content），LazyState 对的是我们自己的 CCLazyState，TimelineView.Context 两边同型。弱空符号：查到的调用都在 iOS 26 判断后面；有一批只经数据指针引用的 iOS 26 设计接口（glassEffect、safeAreaBar、contentMargins 的新重载等，CGF 0x8f8f2c8、0x8f9f7bc、0x4c616a4、0x76bd3f8 一带）没追到判断位置，未证实安全。XPLAT 没做这一项。
 - 真机日志新行：`section stand-in in use: layout ok, system 64 app 81`（第一次渲染 Section 时）。
+
+## s11 (2026-12-25 22:xx KST) — lag fixes + crash diagnostics; Codex crash NOT fixed
+
+Device feedback on s10: chat works; opening Codex crashes; app sluggish overall.
+
+- Codex crash (s10): SIGBUS, pc in libswiftCore metadata pool, `_swift_release_dealloc` <- SwiftUI+0x29aa4 <- SwiftUI+0x3661c x3
+  <- `AG::Node::destroy` <- `AGGraphInvalidate` <- SwiftUI <- UIView layout. x0 = 0x155038008 (not an object; first word is a
+  metadata-pool pointer). Record: scratch_p/s10logs/ChatGPT-2026-12-25-201234.ips. No app or compat frame on the stack.
+- Ruled out by static analysis (medium confidence): the Observation bridge's 4-byte writes; CCSection value witnesses and
+  ownership at the Codex/chat sites; all 22 @frozen stand-in layouts; no exported stand-in is used only by Codex code.
+- Not reproduced in the simulator: self-test `sectionmenu` (CCSection in toolbar Menu / Menu / contextMenu, menus presented,
+  flipped, torn down) passes with the current stand-in.
+- Parked, untested: CCSection as a primitive view forwarding to the real Section (scratch_p/section_primitive.patch).
+- s11 therefore ships: (1) lag fixes (per-key-path buckets in obs_support.c, cached root content, O(1) repair fast path,
+  shared window box, passive UIUpdateLink, cheaper render walk, `perf 10s` log line); (2) fatal-signal log with `fatal frames`,
+  `fatal regs`, `fatal regs2`, `fatal mem x0`, `fatal type` (names of Swift value types found in registers / frames).
+  Next step: read `fatal type` lines from the device log after one Codex crash.
+- Cloud: build 51783731345 ok; a/b/d/bare pass on 4b5481f; a-f pass on 0de153e (lag fixes); sectionmenu pass.
+- IPA: ChatGPT_1.2026.328_ios16compat_s11.ipa, 178,900,506 B, sha256 0846557ac9618dbc, dl_s11/gptcompat16/iphoneos + out_s10.
+- Note: iOS may keep a prewarmed process with the previous build's code; swipe the app away after installing.
