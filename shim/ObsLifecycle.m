@@ -25,24 +25,48 @@ static void perfPass(CFRunLoopObserverRef observer, CFRunLoopActivity activity, 
         gPerfWake = 0; gPerfPasses++;
     }
 }
-// One line per 10 s. Values are per interval, except walk_max_ms (since launch).
+// Up to three lines per 10 s. Values are per interval, except walk_max_ms (since launch).
+//   perf 10s      run-loop passes, update-link runs, hosting-view walks, reads, refreshes (drain), forced bodies
+//   perf 10s mut  observable writes: all / reaching a reader (hit) / of those on the main thread / inside a view
+//                 body / in the pass of a hosting-view walk (lay) / inside passive update-link handlers (link);
+//                 self = writes by the evaluating body, new = bodies forced for the first time (once = of those,
+//                 evaluated a single time), held = refreshes postponed after an expensive render and for how long,
+//                 rend = renders timed after a refresh, direct = refreshes no SwiftUI action took, bp = setting
+//   perf 10s top  the most written properties (type.property:count), names only
+// "drain" above zero on a screen nobody touches means something keeps writing by itself; lay or link close to
+// hit says where from.
+#define CC_PERF2 16
 static void perfLine(void) {
-    static unsigned long last[8], lastRuns, lines;
+    static unsigned long last[8], last2[CC_PERF2], lastRuns, lines;
     static double lastSeconds;
     void (*perf)(unsigned long *) = (void (*)(unsigned long *))dlsym(RTLD_DEFAULT, "_cc_obs_perf");
-    unsigned long now[8] = {0}, runs = 0;
+    // A separate entry that is told the buffer size: the two libraries are built and can be replaced separately.
+    int (*perf2)(unsigned long *, int, char *, int) = (int (*)(unsigned long *, int, char *, int))dlsym(RTLD_DEFAULT, "_cc_obs_perf2");
+    unsigned long now[8] = {0}, now2[CC_PERF2] = {0}, runs = 0;
     double seconds = 0;
+    char top[420] = "";
     if (perf) perf(now);
+    int have2 = perf2 ? perf2(now2, CC_PERF2, top, (int)sizeof top) : 0;
     cc_link_perf(&runs, &seconds);
     // The timer's own wake-up is one pass: an idle interval writes nothing.
     BOOL changed = gPerfPasses > 1 || runs != lastRuns || now[1] != last[1] || now[3] != last[3];
-    if (changed && lines < 120) {
+    if (changed && lines < 240) {
         lines++;
         gptc_log("perf 10s passes=%lu busy_ms=%.0f max_ms=%.0f link_runs=%lu link_ms=%.1f walks=%lu walk_ms=%.1f walk_max_ms=%.2f views=%lu hosts=%lu unmask=%lu drain=%lu flip=%lu",
                  gPerfPasses, gPerfBusy * 1e3, gPerfMax * 1e3, runs - lastRuns, (seconds - lastSeconds) * 1e3,
                  now[3] - last[3], (double)(now[4] - last[4]) / 1e6, (double)now[5] / 1e6, now[6] - last[6], now[7] - last[7],
                  now[0] - last[0], now[1] - last[1], now[2] - last[2]);
     }
+    if (changed && have2 >= CC_PERF2 && lines < 240 && (now2[0] != last2[0] || now2[11] != last2[11] || now2[9] != last2[9])) {
+        lines++;
+        gptc_log("perf 10s mut=%lu hit=%lu main=%lu body=%lu lay=%lu link=%lu self=%lu new=%lu once=%lu held=%lu held_ms=%.0f rend=%lu rend_ms=%.0f rend_max=%.0f direct=%lu bp=%lu",
+                 now2[0] - last2[0], now2[1] - last2[1], now2[2] - last2[2], now2[3] - last2[3], now2[4] - last2[4],
+                 now2[5] - last2[5], now2[6] - last2[6], now2[7] - last2[7], now2[8] - last2[8], now2[9] - last2[9],
+                 (double)(now2[10] - last2[10]) / 1e6, now2[11] - last2[11], (double)(now2[12] - last2[12]) / 1e6,
+                 (double)now2[13] / 1e6, now2[15] - last2[15], now2[14]);
+        if (top[0] && lines < 240) { lines++; gptc_log("perf 10s top %s", top); }
+    }
+    memcpy(last2, now2, sizeof last2);
     memcpy(last, now, sizeof last); lastRuns = runs; lastSeconds = seconds;
     gPerfPasses = 0; gPerfBusy = 0; gPerfMax = 0;
 }

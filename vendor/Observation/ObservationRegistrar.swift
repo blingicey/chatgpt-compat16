@@ -349,7 +349,8 @@ public struct ObservationRegistrar: Sendable {
   ) {
     context.didSet(subject, keyPath: keyPath)
     if _ccObsHasAny() != 0 {                       // GPTCompat16: iOS 16 SwiftUI bridge
-      _ccObsMutated(UInt(bitPattern: context.id), keyPath.hashValue)
+      // Non-zero: the bridge's periodic log wants this property's name (a few often written ones per interval).
+      if _ccObsMutated(UInt(bitPattern: context.id), keyPath.hashValue) != 0 { _ccObsReportName(keyPath) }
     }
   }
   
@@ -401,6 +402,15 @@ extension ObservationRegistrar: Hashable {
 @_silgen_name("_cc_obs_has_any") func _ccObsHasAny() -> Int32
 @_silgen_name("_cc_obs_forget") func _ccObsForget(_ ctx: UInt)
 @_silgen_name("_cc_obs_access") func _ccObsAccess(_ ctx: UInt, _ kp: Int)
-@_silgen_name("_cc_obs_mutated") func _ccObsMutated(_ ctx: UInt, _ kp: Int)
+@_silgen_name("_cc_obs_mutated") func _ccObsMutated(_ ctx: UInt, _ kp: Int) -> Int32
+@_silgen_name("_cc_obs_name_kp") func _ccObsNameKp(_ kp: Int, _ name: UnsafePointer<CChar>)
+// Type and property name of a key path, never a value. A runtime that cannot describe key paths gives the
+// key path's type name; the subject's type is then put in front.
+@inline(never)
+func _ccObsReportName<Subject, Member>(_ keyPath: KeyPath<Subject, Member>) {
+  var name = "\(keyPath)"
+  if name.hasPrefix("\\") { name.removeFirst() } else { name = "\(Subject.self) " + name }
+  name.withCString { _ccObsNameKp(keyPath.hashValue, $0) }
+}
 @_silgen_name("_cc_obs_root_pending") func _ccObsRootPending() -> Int32
 @_silgen_name("_cc_obs_log_kp_name") func _ccObsLogKpName(_ kp: Int, _ name: UnsafePointer<CChar>)

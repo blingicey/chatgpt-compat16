@@ -64,6 +64,13 @@ static _Atomic int ag_state;                          // 0 unresolved, 1 ok, -1 
 
 static _Atomic int use_pump = 1;
 static int use_render = 1;                    // 0 = never walk the hosting views after a delivery (experiments only)
+static _Atomic int use_bp = 1;                // 0 = never postpone a refresh after an expensive render
+// Identity of this build of the library, printed by the shim's launch line: a library left over from an
+// earlier install (a process the system kept prewarmed) then shows a different value than the shim's own.
+#ifndef CC_BUILD_ID
+#define CC_BUILD_ID "local"
+#endif
+const char *_cc_obs_build(void) { return CC_BUILD_ID " " __DATE__ " " __TIME__; }
 static int obs_option(CFStringRef key, const char *name) {
     const char *override = getenv(name);
     if (override) return atoi(override) != 0;
@@ -104,11 +111,12 @@ static void resolve_symbols(void *unused) {
     int unmask = obs_option(CFSTR("GPTCompat16ObsUnmask"), "CC_OBS_UNMASK");
     use_pump = obs_option(CFSTR("GPTCompat16ObsPump"), "CC_OBS_PUMP");
     use_render = obs_option(CFSTR("GPTCompat16ObsRender"), "CC_OBS_RENDER");
+    use_bp = obs_option(CFSTR("GPTCompat16ObsBackpressure"), "CC_OBS_BACKPRESSURE");
     obs_log_fn log = obs_log();
-    if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d",
+    if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d backpressure=%d",
         !!ag_current, !!ag_make_weak, !!ag_weak_get, !!ag_invalidate, !!ag_clear_update, !!ag_set_update,
         !!ag_get_info, !!ag_create_indirect, !!ag_set_indirect, !!ag_attr_subgraph, !!ag_sub_current,
-        !!ag_sub_set_current, !!ag_get_value, dyn_mode, unmask, use_pump);
+        !!ag_sub_set_current, !!ag_get_value, dyn_mode, unmask, use_pump, use_bp);
     if (!unmask) ag_clear_update = NULL;
     ag_state = (ag_current && ag_make_weak && ag_weak_get && ag_invalidate) ? 1 : -1;
 }
@@ -517,9 +525,92 @@ static void walk_hosting(id v, int depth) {
 
 static int render_pending;                    // main thread
 static double last_walk;                      // main thread
+
+// Back-pressure. A refresh (drain) is followed by a render: the hosting views are laid out in the walk's run-loop
+// pass and SwiftUI evaluates the forced bodies in that pass's CoreAnimation commit. When writes keep arriving
+// and each render is expensive, refreshes would otherwise follow each other with no idle time in between and
+// touches wait. So the render after a refresh is timed, and after an expensive one the next refresh is not
+// requested before the render's end plus the render's own duration (at most BP_MAX). Writes that arrive in the
+// meantime stay in the pending list in order; nothing is dropped. Renders shorter than BP_MIN cause no wait.
+// Everything here is main-thread state except bp_held.
+#define BP_MIN 0.008
+#define BP_MAX 0.100
+#define BP_CAP 0.350                          // a refresh is never held longer than this, whatever was measured
+static int bp_open, bp_wait_walk;             // a render is being timed; its walk has not run yet
+static double bp_t0, bp_mark, bp_acc;         // window start; start of the timed stretch of this pass; longest stretch
+static double bp_cost, bp_end;                // duration and end of the last timed render
+static uint64_t bp_ticket;                    // the ticket bp_first belongs to
+static double bp_first;                       // when that ticket was first held, 0 = not held
+static _Atomic uint64_t bp_held;              // ticket waiting for the timer, 0 = none (read by enqueue on any thread)
+static CFRunLoopTimerRef bp_timer;
+static int in_layout, in_link;                // between a walk and the end of its pass; inside update-link handlers
+static unsigned long stat_bp_delayed, stat_bp_delay_ns, stat_renders, stat_render_ns, stat_render_max_ns;
+static void attempt_pump(uint64_t ticket, unsigned attempt);
+static void bp_arm(double due) {
+    double wait = due - now_s();
+    CFRunLoopTimerSetNextFireDate(bp_timer, CFAbsoluteTimeGetCurrent() + (wait > 0 ? wait : 0));
+}
+// After CoreAnimation's commit (order 2000000) of every main run-loop pass.
+static void pass_end(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *unused) {
+    in_layout = 0;
+    if (!bp_open) { bp_mark = 0; return; }
+    double t = now_s();
+    if (bp_mark) { if (t - bp_mark > bp_acc) bp_acc = t - bp_mark; bp_mark = 0; }
+    if (bp_wait_walk) return;                 // the layout this refresh asked for comes in a later pass
+    bp_open = 0; bp_cost = bp_acc; bp_acc = 0; bp_end = t;
+    unsigned long ns = (unsigned long)(bp_cost * 1e9);
+    stat_renders++; stat_render_ns += ns; if (ns > stat_render_max_ns) stat_render_max_ns = ns;
+    if (bp_held) bp_arm(bp_cost >= BP_MIN ? bp_end + (bp_cost < BP_MAX ? bp_cost : BP_MAX) : t);
+}
+static void bp_install(void) {                // main thread
+    if (bp_timer) return;
+    // A timer of the main run loop in the common modes: it also fires while a scroll is being tracked.
+    bp_timer = CFRunLoopTimerCreateWithHandler(NULL, CFAbsoluteTimeGetCurrent() + 1e9, 1e9, 0, 0, ^(CFRunLoopTimerRef timer) {
+        uint64_t ticket = atomic_exchange(&bp_held, 0);
+        if (ticket) attempt_pump(ticket, 0);
+    });
+    CFRunLoopAddTimer(CFRunLoopGetMain(), bp_timer, kCFRunLoopCommonModes);
+    CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 2100000, pass_end, NULL);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), o, kCFRunLoopCommonModes);
+}
+// A refresh that began at t was just delivered: time the render it causes. Timed are this pass from the
+// refresh on (a body forced for the first time is evaluated inside the refresh) and, when a walk was requested,
+// the pass of that walk from the walk on; the longer of the two is the render's cost. What ran in this pass
+// before the refresh is not counted.
+static void bp_begin(double t) {              // main thread
+    bp_install();
+    if (!bp_open) { bp_open = 1; bp_acc = 0; bp_t0 = t; }
+    if (!bp_mark) bp_mark = t;
+    bp_wait_walk = render_pending;
+}
+// Whether the refresh for this ticket has to wait. 1 = the timer will call attempt_pump(ticket, 0) again.
+static int bp_hold(uint64_t ticket) {         // main thread
+    if (!use_bp) return 0;
+    bp_install();
+    double t = now_s(), due;
+    if (bp_ticket != ticket) { bp_ticket = ticket; bp_first = 0; }
+    if (bp_open && t - bp_t0 > 0.5) { bp_open = 0; bp_cost = 0; bp_acc = 0; bp_mark = 0; }   // a render that never ended
+    if (bp_cost < BP_MIN) return 0;           // the last render was cheap (or none was timed): never wait
+    if (bp_open) due = t + BP_CAP;            // still rendering: pass_end moves the timer to the real time
+    else due = bp_end + (bp_cost < BP_MAX ? bp_cost : BP_MAX);
+    if (bp_first && due > bp_first + BP_CAP) due = bp_first + BP_CAP;
+    if (due <= t + 0.0005) {                  // also the first refresh after an idle period
+        if (bp_first) { stat_bp_delay_ns += (unsigned long)((t - bp_first) * 1e9); bp_first = 0; }
+        return 0;
+    }
+    if (!bp_first) { bp_first = t; stat_bp_delayed++; }
+    atomic_store(&bp_held, ticket);
+    bp_arm(due);
+    return 1;
+}
+void _cc_obs_in_link(int on) { if (pthread_main_np()) in_link = on; }   // the shim's update-link stand-in, around its handlers
+
 static void render_walk(void) {
     render_pending = 0;
     last_walk = now_s();
+    bp_install();
+    in_layout = 1;
+    if (bp_open) { if (!bp_mark) bp_mark = last_walk; bp_wait_walk = 0; }
     uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (!s_count) {
         s_subviews = sel_registerName("subviews"); s_layout = sel_registerName("setNeedsLayout");
@@ -719,6 +810,7 @@ static void drain(uint64_t ticket) {         // main thread
             next_sweep = t + 1;
         }
         invalidate_list(list);
+        bp_begin(t);
     }
 }
 void _cc_obs_drain(void) { drain(0); }
@@ -735,6 +827,9 @@ static void attempt_pump(uint64_t ticket, unsigned attempt) {
         current = drain_id == ticket;
         os_unfair_lock_unlock(&reg_lock);
         if (!current) return;
+        // After an expensive render the request to SwiftUI waits; the ticket stays the current one, so
+        // later writes join its batch. The timer comes back here with the same ticket and attempt 0.
+        if (bp_hold(ticket)) return;
     }
     // Last resort. Six tries (about 0.9 s) and no SwiftUI action has taken the batch: the pump is not being
     // run (app in the background, or the pump view does not work on this OS). A screen that stops updating is
@@ -760,19 +855,100 @@ static void request_drain(uint64_t ticket) {
     dispatch_async(dispatch_get_main_queue(), ^{ attempt_pump(ticket, 0); });
 }
 static void enqueue(struct ent *list) {       // any thread; takes ownership of the list
-    struct ent *last = list; while (last->next) last = last->next;
+    int plain = list->kind != OBS_ATTRIBUTE;
+    struct ent *last = list;
+    while (last->next) { last = last->next; plain |= last->kind != OBS_ATTRIBUTE; }
     os_unfair_lock_lock(&reg_lock);
     last->next = pend_head; pend_head = list;
     uint64_t ticket = 0;
     if (!drain_id) ticket = drain_id = ++next_id;
     os_unfair_lock_unlock(&reg_lock);
     if (ticket) request_drain(ticket);
+    // Window and root entries are never held back by back-pressure.
+    else if (plain && atomic_load(&bp_held)) dispatch_async(dispatch_get_main_queue(), ^{ deliver_plain(); });
 }
 
-void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
+// Which properties are written most, for the periodic device log line. Keyed by the key path's hash (one
+// property of one type, whatever the instance); counts are per reporting interval. Own lock, never held
+// together with reg_lock and never across a call out of this file.
+#define TOPN 64
+struct top { intptr_t kp; unsigned long count; char *name; unsigned char used, asked; };
+static struct top topt[TOPN];
+static os_unfair_lock top_lock = OS_UNFAIR_LOCK_INIT;
+static int top_asked;                         // names asked for in this interval
+static unsigned long top_other;               // writes that found no free slot
+static struct top *top_find(intptr_t kp, int insert) {      // under top_lock
+    size_t h = (size_t)(((uint64_t)kp * 0x9E3779B97F4A7C15ull) >> 58);
+    struct top *empty = NULL;
+    for (int i = 0; i < 8; i++) {
+        struct top *c = &topt[(h + i) % TOPN];
+        if (c->used) { if (c->kp == kp) return c; }
+        else if (!empty) empty = c;
+    }
+    if (insert && empty) *empty = (struct top){.kp = kp, .used = 1};
+    return insert ? empty : NULL;
+}
+// 1 = the caller should report this property's name (_cc_obs_name_kp): at most four per interval, and only
+// for a property written often.
+static int top_note(intptr_t kp) {            // any thread
+    int want = 0;
+    os_unfair_lock_lock(&top_lock);
+    struct top *s = top_find(kp, 1);
+    if (!s) top_other++;
+    else if (++s->count >= 16 && kp && !s->name && !s->asked && top_asked < 4) { s->asked = 1; top_asked++; want = 1; }
+    os_unfair_lock_unlock(&top_lock);
+    return want;
+}
+void _cc_obs_name_kp(intptr_t kp, const char *name) {       // any thread; type and property names only
+    if (!name) return;
+    char *copy = strndup(name, 72);
+    for (char *c = copy; c && *c; c++) if (*c == ' ') *c = '_';   // the log line separates entries with spaces
+    os_unfair_lock_lock(&top_lock);
+    struct top *s = top_find(kp, 0);
+    if (s && !s->name) { s->name = copy; copy = NULL; }
+    os_unfair_lock_unlock(&top_lock);
+    free(copy);
+}
+// "name:count name:count ..." for the five most written properties of the interval, then starts a new interval.
+static void top_report(char *out, int size) {
+    struct top *best[5] = {0};
+    int k = 0;
+    os_unfair_lock_lock(&top_lock);
+    for (int i = 0; i < TOPN; i++) {
+        struct top *c = &topt[i];
+        if (!c->used || !c->count) continue;
+        int j = 0;
+        while (j < 5 && best[j] && best[j]->count >= c->count) j++;
+        if (j == 5) continue;
+        for (int m = 4; m > j; m--) best[m] = best[m - 1];
+        best[j] = c;
+    }
+    if (out && size > 0) {
+        out[0] = 0;
+        for (int j = 0; j < 5 && best[j] && k < size - 1; j++) {
+            if (best[j]->name) k += snprintf(out + k, size - k, "%s%s:%lu", k ? " " : "", best[j]->name, best[j]->count);
+            else if (!best[j]->kp) k += snprintf(out + k, size - k, "%sLazyState:%lu", k ? " " : "", best[j]->count);
+            else k += snprintf(out + k, size - k, "%skp%lx:%lu", k ? " " : "", (unsigned long)best[j]->kp, best[j]->count);
+        }
+        if (top_other && k < size - 1) snprintf(out + k, size - k, "%sother:%lu", k ? " " : "", top_other);
+    }
+    for (int i = 0; i < TOPN; i++) {
+        struct top *c = &topt[i];
+        if (!c->used) continue;
+        if (!c->count) { free(c->name); *c = (struct top){0}; }     // not written in this interval: free the slot
+        else { c->count = 0; c->asked = 0; }
+    }
+    top_asked = 0; top_other = 0;
+    os_unfair_lock_unlock(&top_lock);
+}
+// Writes that reached a reader (hit), and where they came from. Any thread.
+static _Atomic unsigned long stat_mut, stat_mut_hit, stat_mut_main, stat_mut_body, stat_mut_layout, stat_mut_link;
+
+int _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {            // 1 = report this property's name (see top_note)
     size_t b = bidx2(ctx, kp);
     struct ent *hit = NULL;
-    ag_attr evaluating = pthread_main_np() && ag_state > 0 ? cc_current(NULL) : 0;
+    const int on_main = pthread_main_np();
+    ag_attr evaluating = on_main && ag_state > 0 ? cc_current(NULL) : 0;
     os_unfair_lock_lock(&reg_lock);
     for (struct ent **pp = &buckets[b]; *pp;) {
         struct ent *e = *pp;
@@ -796,7 +972,18 @@ void _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {
         else pp = &e->next;
     }
     os_unfair_lock_unlock(&reg_lock);
-    if (hit) enqueue(hit);
+    stat_mut++;
+    if (!hit) return 0;
+    stat_mut_hit++;
+    if (on_main) {
+        stat_mut_main++;
+        if (!AG_NIL(evaluating)) stat_mut_body++;
+        if (in_layout) stat_mut_layout++;
+        if (in_link) stat_mut_link++;
+    }
+    int want = top_note(kp);
+    enqueue(hit);
+    return want;
 }
 
 // A LazyState location can be shared by several child bodies. The Swift
@@ -868,6 +1055,39 @@ void _cc_obs_perf(unsigned long *out) {
     out[0] = stat_unmask; out[1] = stat_drain_pump; out[2] = stat_dyn_flip; out[3] = walks;
     out[4] = total_walk_ns; out[5] = max_walk_ns; out[6] = walk_views; out[7] = walk_hosts;
 }
+
+// More counters for the same log line family. The caller says how many slots its buffer has and gets the
+// number filled, so a shim and a library from different builds cannot overrun each other. All values are
+// cumulative except [13] (longest render since the previous call). top (may be NULL) receives the most
+// written properties since the previous call. Main thread.
+//  0 writes  1 writes that reached a reader  2 of those: on the main thread  3 inside a view body
+//  4 between a hosting-view walk and the end of its pass  5 inside update-link handlers
+//  6 writes by the evaluating body itself  7 first forces  8 first forces that needed no second evaluation
+//  9 refreshes held back  10 time held, ns  11 renders timed  12 their time, ns  13 the longest, ns
+//  14 back-pressure enabled  15 refreshes delivered without a SwiftUI action
+int _cc_obs_perf2(unsigned long *out, int count, char *top, int top_size) {
+    if (!out || count <= 0 || !pthread_main_np()) return 0;
+    unsigned long v[16] = {
+        stat_mut, stat_mut_hit, stat_mut_main, stat_mut_body, stat_mut_layout, stat_mut_link,
+        stat_self, stat_dyn_new, stat_dyn_once, stat_bp_delayed, stat_bp_delay_ns,
+        stat_renders, stat_render_ns, stat_render_max_ns, (unsigned long)use_bp, stat_drain_direct };
+    int n = count < 16 ? count : 16;
+    memcpy(out, v, (size_t)n * sizeof *v);
+    stat_render_max_ns = 0;
+    if (top) top_report(top, top_size);
+    return n;
+}
+
+#if TARGET_OS_SIMULATOR
+// Back-pressure state for the simulator self-test: refreshes held, time held (ns), renders timed, the last
+// render's cost (ns), whether back-pressure is enabled, first forces, first forces evaluated once.
+void _cc_obs_test_pressure(unsigned long *out) {
+    if (!out || !pthread_main_np()) return;
+    out[0] = stat_bp_delayed; out[1] = stat_bp_delay_ns; out[2] = stat_renders;
+    out[3] = (unsigned long)(bp_cost * 1e9); out[4] = (unsigned long)use_bp;
+    out[5] = stat_dyn_new; out[6] = stat_dyn_once;
+}
+#endif
 
 void _cc_obs_log_stats(void) {
     fprintf(stderr, "[GPTCompat16][obs] calls=%lu unmasked=%lu unmask_fail=%lu no_update=%lu root=%lu live=%ld sweeps=%lu swept=%lu "
