@@ -2,35 +2,38 @@ STATE: WORKING
 
 ## R5 日常聊天兼容性审计，2026-12-25
 
-基线 `7d6687c`。对照 `gpt/missing_classified.tsv`、`data/report_*.txt` 与现行 shim，按用户影响排序。CGF 指主应用框架，MAIN 指主程序。页面名除符号明确指出外均为可能受影响的场景，导入不能证明具体页面一定调用，合成界面不代表真机实测。范围不含登录、Metal 效果、Map 和已有等价实现的 API。
+基线 `7d6687c`。对照 `gpt/missing_classified.tsv`、`data/report_*.txt` 与现行 shim，按用户影响排序。核对五份报告的 F/A/D 条目，CGF 1346 条、XPLAT 93 条、MAIN 89 条、EXP 10 条、FIN 3 条。CGF 指主应用框架，MAIN 指主程序。FIN 的三个运行时符号无独立用户界面。页面名除符号明确指出外均为可能受影响的场景，导入不能证明具体页面一定调用，合成界面不代表真机实测。范围不含登录、Metal 效果、Map 和已有等价实现的 API。
 
 ### 内容与状态
 
 - 01 left · CGF 图表 / 对话数据分析、股价、站点流量 · ChartGuard/ChartPlaceholder 的四类图表显示不可用提示，iOS 16 无法安全解码参数包。G_Charts 的扇形、角度查询、部分坐标轴与溢出策略仍缺失。
-- 02 pending · CGF 自定义容器 / 消息、菜单与分组列表 · Containers17 的 ForEach(subviews:/sections:) 把全部静态项当一行，分节无独立页眉页脚。131_before 失败 3 项 → 134_more 复测中。
-- 03 left · CGF 其他容器 · 动态或不透明子树仍整体传入，无法可靠导出内部标识与容器属性。G_Layout 的新版 _makeLayoutView 显式默认入口给空输出，普通 iOS 16 Layout 仍由系统布局，代表视图的布局选项为零。
-- 04 pending · CGF 图片或卡片横滑 · SwiftUIView.containerRelativeFrame 忽略父容器。132_beforeui 失败 8 项 → 133_fixtures 初始布局正确但调整宽度失败 → 136_binding 复测。
-- 05 pending · CGF 动态标签页 · Tabs18 用位置作 ForEach 身份，重排后可能串页或丢失本页状态。132_beforeui 失败 3 项，实测编辑状态留在原位置。
-- 06 pending · CGF 消息链接 · Misc 的 URL 与 URLComponents 在允许编码时也可能丢弃带孤立 % 的地址。131_before 失败 7 项 → 134_more 复测中。
-- 07 pending · CGF VoiceOver · SwiftUIView 的条件标签、标识符、提示与值关闭后仍覆盖原文，Animation17 的标签构建闭包被丢弃。133_fixtures 无系统 AX 树，136_binding 独立测原生与兼容修饰符。
-- 08 left · CGF 消息富文本、图片 · G_TextItem 缺 iOS 17 文本项提供者，content 返回空 tag，菜单与预览不送达。自适应图文符号只保留描述，Tabs18 的 textRenderer 按普通 Text 排版，定制绘制缺失。
+- 02 fixed · CGF 列表分组 · Containers17 的 ForEach(subviews:/sections:) 现在分拆直接静态 TupleView，过滤空项，按槽位区分标识，分节核验三种字段类型后保留页眉、内容和页脚。131_before 失败 3 项 → 134_more 4/4 → 136_binding containerrows 6/6 含两项回退保护。
+- 03 left · CGF 其他容器 · 动态或不透明子树仍整体传入，无法可靠导出内部标识与容器属性。G_Layout 的新版 _makeLayoutView 显式默认入口给空输出，普通 iOS 16 Layout 仍由系统布局，CGF、EXP 的 UIViewRepresentable 布局选项为零。
+- 04 fixed · CGF 图片和卡片 · SwiftUIView.containerRelativeFrame 的三种重载按所在 UIScrollView 可用尺寸和指定轴计算，随容器调整尺寸。132_beforeui 失败 8 项 → 136_binding relativeframe 8/8。
+- 04b left · CGF 容器尺寸 · 滚动视图外仍沿用自然尺寸，未推测窗口、分栏或导航栈的可用边界。
+- 05 pending · CGF 动态标签页 · Tabs18 已读取调用方的 ForEach 标识，135_pages 中跨页串用消失，重排后原页编辑计数仍重置。132_beforeui 失败 3 项 → 138_native 加原生对照。
+- 06 pending · CGF 消息链接 · Misc 的 URL 与 URLComponents 宽松模式只修复裸 %，保留有效 %HH 和分隔符。131_before 失败 7 项 → 134_more 14/14 → 135_pages 新增严格空格用例失败 → 138_native 复测。
+- 07 pending · CGF、XPLAT 无障碍 · SwiftUIView 的条件标签、标识符、提示与值关闭后仍覆盖原文，Animation17 的标签构建闭包被丢弃。136_binding labelinputs 9 个原生对照正常，9 项兼容断言失败 → 137_labels 复测。
+- 08 fixed · CGF 富文本 · G_TextItem 构造的菜单配置保留调用方的 UIMenu 和自定义 UIView 预览，默认预览不强加视图，和配置一起释放。134_more 失败 5 项 → 135_pages textmenu 7/7。
+- 08b left · CGF 富文本、图片 · iOS 16 缺 UITextItem 提供者，content 返回空 tag，系统不自动显示新版文本菜单。自适应图文符号只保留描述，Tabs18 的 textRenderer 按普通 Text 排版，定制绘制缺失。
 - 09 left · CGF 图片与按钮 · SwiftUIScene 缺资源时可能为空图或透明色，资源的环境适配不完整。Glyph16 只替换部分新系统图标，造型有差异。
 - 10 left · CGF 设置与购买 · StoreKitCompat、G_StoreKit、G_Storefront 和 G_ApplePay 的部分优惠、续订、价格与币种字段为空，部分地区取 Locale，全量状态为空，召回优惠和延期支付不可用。
-- 11 left · CGF 低频数据 · G_HealthKit 部分结果为空，FinanceKit 不可用，AppDistributor 固定为 App Store，G_Date/G_Calendar 的窄格式、语法上下文与闰月处理近似。
+- 11 fixed · CGF 相对时间 · G_Date 将句首、句中、独立和列表的大小写上下文传入系统日期格式器。134_more 句首失败 → 135_pages datecontext 6/6。
+- 11b left · CGF 低频数据 · G_HealthKit 部分结果为空，FinanceKit 不可用，AppDistributor 固定为 App Store，G_Date 窄格式按短格式显示，G_Calendar 闰月沿用月份标记。
 
 ### 交互
 
-- 12 fixed · CGF 输入区 · ObjC17 按自定义 UITextInput 给出的有效矩形绘制默认高亮，退选、停用、移除即收回，不接管原生控件。131_before 失败 2 项 → 133_fixtures selection 8/8。
+- 12 fixed · CGF、XPLAT 输入区 · ObjC17 按自定义 UITextInput 给出的有效矩形绘制默认高亮，退选、停用、移除即收回，不接管原生控件。131_before 失败 2 项 → 133_fixtures selection 8/8。
 - 13 left · CGF 编辑区 · Misc17 的 TextField(selection:) 只同步文本，onKeyPress 不回调。自定义选区拖柄、写作工具、预测、数学输入与新键盘布局选项没有完整系统支持，不能安全指定通用第一响应者。
-- 14 pending · CGF 搜索 · SwiftUIView.searchable 忽略 isPresented。132_beforeui 失败 4 项 → 133_fixtures 可打开但取消不同步 → 136_binding 复测。
+- 14 pending · CGF 搜索 · SwiftUIView.searchable 的 isPresented 双向同步。132_beforeui 失败 4 项 → 136_binding 前三步通过后触及 8 秒时限，139_content 按原断言与时限复测。
 - 15 fixed · CGF 图片查看与拖动 · GestureRepresentable 的协调器和创建期转换器经同一弱锚点取得已安装手势，局部和全局位置、平移速度与位移可用。131_before 失败 4 项 → 133_fixtures gesturelocation 7/7。
 - 16 left · CGF 缩放和旋转 · GestureRepresentable 自定义命名坐标空间按局部处理，应用自设 delegate 时区域筛选有限。Misc17 手势起点、锚点与速度使用默认值。
 - 17 left · CGF 消息列表 · Scroll 对混合条件行的强类型 ID、尚未实例化的吸附目标及默认锚点只能尽力匹配。CoordinateSpaces 的滚动轴空间不独立，GeometryProxy.bounds(of:) 返回 nil。本轮冻结滚动代码。
 - 17b left · CGF 对话 UICollectionView · Private16 仅在系统缺少自动偏移修正和动画改目标两个入口时补空实现，127_life 两者均为系统实现。ObjC17 的分轴回弹、滚动转交父级无效，滚动或缩放动画状态按 UIKit 状态估算。
-- 18 left · CGF 侧栏与导航 · Tabs18 和 ObjC17 将新标签结构映射到旧标签栏，没有独立搜索角色、分组侧栏体验。移除默认工具项无效，受可用性条件限制的非 ToolbarItem/Group 内容可能为空，按对象导航转为布尔呈现。
+- 18 left · CGF、XPLAT 侧栏与导航 · Tabs18 和 ObjC17 将新标签结构映射到旧标签栏，没有独立搜索角色、分组侧栏体验。移除默认工具项无效，受可用性条件限制的非 ToolbarItem/Group 内容可能为空，按对象导航转为布尔呈现。
 - 19 left · CGF 分享与导出 · fileExporter 只取第一个类型，取消无独立通知。G_Transfer 的动态建议文件名被忽略。
 - 20 left · CGF 语音 · CompatObjC/ObjC17 的进程静音、静音时说话检测和高级音频压低不可用，AVAudioFile.close 无动作，isOpen 固定为真。
-- 21 left · CGF 拍照与选图 · 旋转协调器固定竖屏 90°，连接仅支持直角，硬件快门事件与高速、零延迟拍摄不可用。Batch5 连续选择退为普通或有序选择，模式、部分编辑限制、边缘间距无效，Live Photo 裁剪仅存值。AVPlayer.videoOutput 无输出，采集 controls 为空。
+- 21 left · CGF、XPLAT 拍照与选图 · 旋转协调器固定竖屏 90°，连接仅支持直角，硬件快门事件与高速、零延迟拍摄不可用。Batch5 连续选择退为普通或有序选择，模式、部分编辑限制、边缘间距无效，Live Photo 裁剪仅存值。AVPlayer.videoOutput 无输出，采集 controls 为空。
 - 22 left · CGF 内嵌网页 · ObjC17 按名称隔离的 WebKit 存储退为内存存储，删除接口不可用，跨启动不保留。
 - 23 left · MAIN/CGF 系统搜索与快捷指令 · AppIntentsCompat、G_AppIntents 和 Misc 的 Spotlight 索引写入删除、控制中心刷新无效，部分图标、元数据、依赖与文件类型退为默认，影响系统入口。
 - 24 left · CGF 刷新和状态 · SwiftUIObs 的活跃状态、动画偏好使用默认值或系统减弱动态效果，ObsDyn/SwiftUIScene 部分更新需重建视图，局部状态可能重置。自定义 Transaction 键取默认值，动画完成回调按估计时间触发。
@@ -38,7 +41,7 @@ STATE: WORKING
 
 ### 外观与反馈
 
-- 26 fixed · CGF 主题设置 · UIKitTraits 修改集合时继承系统和自定义值，仅在深浅色配置增删或变更时更新覆盖，避免无关更改清空 UIView 和 UIViewController 样式。132_beforeui 失败 6 项 → 133_fixtures traitvalues 10/10。
+- 26 fixed · CGF、XPLAT 主题设置 · UIKitTraits 修改集合时继承系统和自定义值，仅在深浅色配置增删或变更时更新覆盖，避免无关更改清空 UIView 和 UIViewController 样式。132_beforeui 失败 6 项 → 133_fixtures traitvalues 10/10。
 - 27 left · CGF 主题、图片与文字 · 自定义 trait 不随视图树传播，通知限部分系统属性。HDR、活动外观、排版语言及部分环境键只存值或返回默认值，色彩混合及样式降级。
 - 28 left · CGF 设置表单、弹层与列表 · labelsVisibility、presentationSizing、部分容器背景、列表节间距、层级与导航指示不生效，safeAreaPadding 采用固定默认值，弹出箭头方向近似。搜索无结果的说明为英文。
 - 28b left · CGF 列表及菜单 · ObjC17 的行透明度、图片描边、菜单选中图、文本边框、分页进度及空态对齐/背景退为默认或空，图像区域语言、场景位置和辅助动作分类不生效。
