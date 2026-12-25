@@ -67,6 +67,8 @@ echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt
 grep -hE '^[FA]	' data/report_*.txt | cut -f2 | sort -u > $B/want.txt
 comm -23 $B/want.txt $B/exported.txt > $B/missing_exports.txt || true
+# strong binds added through data/genuine_*.tsv that data/report_*.txt does not list
+grep -qx '_swift_task_isCurrentExecutor' $B/exported.txt || echo '_swift_task_isCurrentExecutor' >> $B/missing_exports.txt
 grep -hE '^D	' data/report_*.txt | cut -f2 | sort -u | comm -23 - $B/exported.txt > $B/missing_data.txt || true
 echo "data targets still NULL: $(wc -l < $B/missing_data.txt)"
 echo "missing exports: $(wc -l < $B/missing_exports.txt)"; head -20 $B/missing_exports.txt

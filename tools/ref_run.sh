@@ -19,7 +19,7 @@ T=arm64-apple-ios17.0-simulator
 xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O1 -DCC_REF=1 -c shim/SimRoute.m -o $B/SimRoute_m.o || exit 1
 # The simulator build is not entitled to the app's keychain access groups (SecItem* -> errSecMissingEntitlement):
 # same remedy as in the compat layer, so both runs see a working keychain.
-xcrun clang -target $T -isysroot "$SDK" -O1 -c shim/KeychainCompat.c -o $B/KeychainCompat.o || exit 1
+xcrun clang -target $T -isysroot "$SDK" -O1 -DCC_REF=1 -c shim/KeychainCompat.c -o $B/KeychainCompat.o || exit 1
 xcrun swiftc -target $T -sdk "$SDK" -parse-as-library -O -swift-version 5 -module-name RefAuto -D CC_REF \
   -emit-library -o $B/libRefAuto.dylib shim/SimRoute.swift $B/SimRoute_m.o $B/KeychainCompat.o \
   -framework UIKit -framework Security -framework AuthenticationServices \

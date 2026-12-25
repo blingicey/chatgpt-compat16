@@ -8,7 +8,11 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <os/log.h>
 #include <stdatomic.h>
+#ifdef CC_REF
+#define gptc_log(...) ((void)0)   // the reference run links this file alone
+#else
 #include "SafetyNet.h"
+#endif
 
 static CFDictionaryRef strip_group(CFDictionaryRef q) {
     if (!q || !CFDictionaryContainsKey(q, kSecAttrAccessGroup)) return NULL;
