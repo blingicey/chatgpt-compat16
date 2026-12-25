@@ -11,9 +11,11 @@ STATE: WORKING
 - 03 left · CGF 其他容器 · 动态或不透明子树仍整体传入，无法可靠导出内部标识与容器属性。G_Layout 的新版 _makeLayoutView 显式默认入口给空输出，普通 iOS 16 Layout 仍由系统布局，CGF、EXP 的 UIViewRepresentable 布局选项为零。
 - 04 fixed · CGF 图片和卡片 · SwiftUIView.containerRelativeFrame 的三种重载按所在 UIScrollView 可用尺寸和指定轴计算，随容器调整尺寸。132_beforeui 失败 8 项 → 136_binding relativeframe 8/8。
 - 04b left · CGF 容器尺寸 · 滚动视图外仍沿用自然尺寸，未推测窗口、分栏或导航栈的可用边界。
-- 05 pending · CGF 动态标签页 · Tabs18 已读取调用方的 ForEach 标识，135_pages 中跨页串用消失，重排后原页编辑计数仍重置。132_beforeui 失败 3 项 → 138_native 加原生对照。
-- 06 pending · CGF 消息链接 · Misc 的 URL 与 URLComponents 宽松模式只修复裸 %，保留有效 %HH 和分隔符。131_before 失败 7 项 → 134_more 14/14 → 135_pages 新增严格空格用例失败 → 138_native 复测。
-- 07 pending · CGF、XPLAT 无障碍 · SwiftUIView 的条件标签、标识符、提示与值关闭后仍覆盖原文，Animation17 的标签构建闭包被丢弃。136_binding labelinputs 9 个原生对照正常，9 项兼容断言失败 → 137_labels 复测。
+- 05 pending · CGF 动态标签页 · Tabs18 按 ForEach 的标识区分页，避免原位置的本地编辑串到新页。132_beforeui 串页 → 135_pages 相邻页正常，141_replacement 独立复现同位置替换。
+- 05b left · CGF 动态标签页 · 138_native 的 tabidentity 与纯 iOS 16 tabnative 对照均在重排后丢本页局部状态（move、return）。已保留两个严格检查，无法在局部安全迁移 SwiftUI 内部状态。取不到类型匹配的键路径时仍沿用位置。
+- 06 fixed · CGF 消息链接 · Misc 的 URL 与 URLComponents 宽松模式只修复裸 %，保留已有转义和分隔符，严格模式拒绝空格与坏转义。131_before 失败 7 项 → 134_more 14/14 → 135_pages 新增严格空格用例失败 → 138_native links 24/24。
+- 07 fixed · CGF、XPLAT 无障碍 · SwiftUIView 条件标签、提示、值与标识符在关闭时不再覆盖原值，Animation17 的标签构建闭包支持 Text。136_binding 9 个兼容断言失败 → 137_labels labelinputs 26/26 含 9 个原生对照。
+- 07b left · CGF 无障碍 · 复合视图标签无法转成 Text，accessibilityHidden 关闭时仍显式设为 false。133_fixtures 的 spokenlabels 读不到系统无障碍树，原生按钮亦缺失。保留完整检查，已验证修饰符，未验证实际朗读。
 - 08 fixed · CGF 富文本 · G_TextItem 构造的菜单配置保留调用方的 UIMenu 和自定义 UIView 预览，默认预览不强加视图，和配置一起释放。134_more 失败 5 项 → 135_pages textmenu 7/7。
 - 08b left · CGF 富文本、图片 · iOS 16 缺 UITextItem 提供者，content 返回空 tag，系统不自动显示新版文本菜单。自适应图文符号只保留描述，Tabs18 的 textRenderer 按普通 Text 排版，定制绘制缺失。
 - 09 left · CGF 图片与按钮 · SwiftUIScene 缺资源时可能为空图或透明色，资源的环境适配不完整。Glyph16 只替换部分新系统图标，造型有差异。
@@ -43,7 +45,8 @@ STATE: WORKING
 
 - 26 fixed · CGF、XPLAT 主题设置 · UIKitTraits 修改集合时继承系统和自定义值，仅在深浅色配置增删或变更时更新覆盖，避免无关更改清空 UIView 和 UIViewController 样式。132_beforeui 失败 6 项 → 133_fixtures traitvalues 10/10。
 - 27 left · CGF 主题、图片与文字 · 自定义 trait 不随视图树传播，通知限部分系统属性。HDR、活动外观、排版语言及部分环境键只存值或返回默认值，色彩混合及样式降级。
-- 28 left · CGF 设置表单、弹层与列表 · labelsVisibility、presentationSizing、部分容器背景、列表节间距、层级与导航指示不生效，safeAreaPadding 采用固定默认值，弹出箭头方向近似。搜索无结果的说明为英文。
+- 28 fixed · CGF 表单 · SwiftUIView.labelsVisibility(.hidden) 调用 labelsHidden，保留 Toggle 可操作性及其他标签的普通显示。137_labels labelvisibility 隐藏断言失败 → 138_native 6/6。
+- 28a left · CGF 弹层与列表 · labelsVisibility(.visible) 不强制覆盖上层隐藏，presentationSizing、部分容器背景、列表节间距、层级与导航指示不生效，safeAreaPadding 采用固定默认值，弹出箭头方向近似。搜索无结果的说明为英文。
 - 28b left · CGF 列表及菜单 · ObjC17 的行透明度、图片描边、菜单选中图、文本边框、分页进度及空态对齐/背景退为默认或空，图像区域语言、场景位置和辅助动作分类不生效。
 - 29 left · CGF 视觉反馈 · 自定义转场与缩放、关键帧、弹簧、模糊及数字过渡近似，符号动画退化。滚动裁剪、指示器闪动、部分焦点及悬停效果缺失，按钮形状和超大尺寸降级，触觉及无障碍播报优先级有限。
 

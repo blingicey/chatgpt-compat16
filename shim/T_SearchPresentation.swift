@@ -6,6 +6,7 @@ private final class CCSearchReport: ObservableObject {
     @Published var query = ""
     @Published var open = false
     var writes: [Bool] = []
+    var observer: NSKeyValueObservation?
 }
 private struct CCSearchScreen: View {
     @ObservedObject var model: CCSearchReport
@@ -38,7 +39,11 @@ public func cc_selftest_searchpresentation() {
                     log.done()
                     return
                 }
+                model.observer = sc.observe(\.isActive) { [weak model, weak log] c, _ in
+                    log?.trace("change active=\(c.isActive) presenting=\(c.isBeingPresented) dismissing=\(c.isBeingDismissed) binding=\(String(describing: model?.open))")
+                }
                 @MainActor func check(_ name: String, _ expected: Bool, _ writes: [Bool]) {
+                    log.trace("check \(name) presenting=\(sc.isBeingPresented) dismissing=\(sc.isBeingDismissed) live=\(search(host) === sc)")
                     log.check(sc.isActive == expected && model.open == expected && model.writes == writes,
                               name, "active=\(expected) writes=\(writes)",
                               "active=\(sc.isActive) binding=\(model.open) writes=\(model.writes)")
@@ -58,6 +63,7 @@ public func cc_selftest_searchpresentation() {
                         model.open = false
                     }, {
                         check("dismiss", false, [false, true])
+                        model.observer = nil
                         sc.isActive = false
                         log.done()
                     }
