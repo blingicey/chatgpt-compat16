@@ -35,10 +35,15 @@ public func cc_selftest_containerrows() {
         CCContainerMarker("C2")
     }
     let second = Section(header: CCContainerMarker("H2")) { CCContainerMarker("C3") }
-    // Record the SDK's representation of this synthetic section only.
-    for item in Mirror(reflecting: first).children {
-        log.trace("section \(item.label ?? "_") \(String(describing: type(of: item.value)).prefix(60))")
-    }
+    let dynamic = ForEach([1, 2], id: \.self) { i in CCContainerMarker(String(i)) }
+    let mixed = TupleView((single, dynamic))
+    let opaque = ForEach(subviews: mixed) { (row: CCSubview) in row }
+    log.check(opaque.data.count == 1 && opaque.data.first?.id == ccWhole(mixed).id,
+              "dynamic", "keep original subtree", "count=\(opaque.data.count)")
+    let partial = TupleView((first, single))
+    let fallback = ForEach(sections: partial) { (section: CCSectionConfiguration) in section.content }
+    log.check(fallback.data.count == 1 && fallback.data.first?.content.first?.id == ccWhole(partial).id,
+              "mixed", "no partial extraction", "count=\(fallback.data.count)")
     let sections = ForEach(sections: TupleView((first, second))) { (section: CCSectionConfiguration) in
         VStack(spacing: 0) {
             CCContainerMarker("section")

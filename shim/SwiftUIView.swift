@@ -104,22 +104,27 @@ private final class CCRelativeProbe: UIView {
         if let s = node as? UIScrollView {
             scroll = s
             watches = [
-                s.observe(\.bounds, options: [.old, .new]) { [weak self] _, change in
-                    if change.newValue?.size != change.oldValue?.size { self?.schedule() }
-                },
+                s.observe(\.bounds) { [weak self] s, _ in self?.checkSize(s) },
+                s.observe(\.frame) { [weak self] s, _ in self?.checkSize(s) },
                 s.observe(\.adjustedContentInset) { [weak self] _, _ in self?.schedule() }
             ]
         }
         schedule()
     }
 
-    private func schedule() {
+    private var lastSize: CGSize?
+    private func checkSize(_ s: UIScrollView) {
+        if s.bounds.size != lastSize { schedule() }
+    }
+
+    fileprivate func schedule() {
         guard !pending else { return }
         pending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.pending = false
             guard self.window != nil else { return }
+            self.lastSize = self.scroll?.bounds.size
             self.report?(self.scroll.map { $0.bounds.inset(by: $0.adjustedContentInset).size })
         }
     }
@@ -135,6 +140,7 @@ private struct CCRelativeReader: UIViewRepresentable {
     }
     func updateUIView(_ v: CCRelativeProbe, context: Context) {
         v.report = { size in if extent != size { extent = size } }
+        v.schedule()
     }
     static func dismantleUIView(_ v: CCRelativeProbe, coordinator: ()) { v.report = nil }
 }
@@ -222,42 +228,54 @@ extension View {
     }
 }
 
-// Keep the native search field and its delegate. Only the navigation
-// item containing this modifier can receive a presentation command.
+// Observe only the native search controller on this navigation item.
+// Keep SwiftUI's delegate and editing pipeline intact.
 private final class CCSearchAnchor: UIView {
+    var binding: Binding<Bool>?
     var requested: Bool?
     var revision = 0
+    weak var observed: UISearchController?
+    var observation: NSKeyValueObservation?
 
-    func apply(_ binding: Binding<Bool>, _ intent: Bool, _ token: Int, attempt: Int = 0) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.1)) { [weak self] in
-            guard let self, token == self.revision, binding.wrappedValue == intent else { return }
-            var node: UIResponder? = self
-            while self.window != nil, let parent = node?.next {
-                if let vc = parent as? UIViewController, let search = vc.navigationItem.searchController {
-                    guard vc.navigationController?.topViewController === vc else { return }
-                    if search.isActive != intent { search.isActive = intent }
-                    return
-                }
-                node = parent
+    func current() -> UISearchController? {
+        var node: UIResponder? = self
+        while window != nil, let parent = node?.next {
+            if let vc = parent as? UIViewController, let search = vc.navigationItem.searchController {
+                guard vc.navigationController?.topViewController === vc else { return nil }
+                return search
             }
-            // SwiftUI can install the search controller after the first layout.
-            if attempt < 4 { self.apply(binding, intent, token, attempt: attempt + 1) }
+            node = parent
+        }
+        return nil
+    }
+
+    func connect(_ token: Int, command: Bool?, attempt: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.1)) { [weak self] in
+            guard let self, token == self.revision else { return }
+            guard let search = self.current() else {
+                if attempt < 4 { self.connect(token, command: command, attempt: attempt + 1) }
+                return
+            }
+            if self.observed !== search {
+                self.observed = search
+                self.observation = search.observe(\.isActive) { [weak self] sc, _ in
+                    DispatchQueue.main.async { [weak self, weak sc] in
+                        guard let self, let sc, self.observed === sc, self.current() === sc,
+                              let binding = self.binding, binding.wrappedValue == self.requested,
+                              sc.isActive != self.requested else { return }
+                        self.requested = sc.isActive
+                        binding.wrappedValue = sc.isActive
+                    }
+                }
+            }
+            if let command, command == self.binding?.wrappedValue, search.isActive != command {
+                search.isActive = command
+            }
         }
     }
 }
-private struct CCSearchPresentation: View {
+private struct CCSearchPresentation: UIViewRepresentable {
     @Binding var request: Bool
-    @Environment(\.isSearching) private var searching
-    var body: some View {
-        CCSearchControl(request: $request, searching: searching)
-            .onChange(of: searching) { active in
-                if request != active { request = active }
-            }
-    }
-}
-private struct CCSearchControl: UIViewRepresentable {
-    @Binding var request: Bool
-    let searching: Bool
     func makeUIView(context: Context) -> CCSearchAnchor {
         let v = CCSearchAnchor()
         v.isUserInteractionEnabled = false
@@ -265,16 +283,19 @@ private struct CCSearchControl: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: CCSearchAnchor, context: Context) {
+        v.binding = $request
         let old = v.requested
         if old != request {
             v.requested = request
             v.revision &+= 1
-            if request != searching && (old != nil || request) {
-                v.apply($request, request, v.revision)
-            }
+            v.connect(v.revision, command: old == nil && !request ? nil : request)
         }
     }
-    static func dismantleUIView(_ v: CCSearchAnchor, coordinator: ()) { v.revision &+= 1 }
+    static func dismantleUIView(_ v: CCSearchAnchor, coordinator: ()) {
+        v.revision &+= 1
+        v.observation = nil
+        v.binding = nil
+    }
 }
 
 // iOS 17 names for the navigation bar item placements
