@@ -24,6 +24,7 @@ private final class CCPressureProbe {
     var slowLatest = -1
     var fastSeen: [Int: UInt64] = [:]           // when the fast body first showed a value
     var fastLatest = -1, fastRuns = 0
+    var up = 0, down = 0, burst = 100           // write counters of the three sources
 }
 @available(iOS 17.0, *)
 private struct CCPressureSlow: View {
@@ -65,9 +66,8 @@ public func cc_selftest_obspressure() {
         p.cost = 30_000
         let queue = DispatchQueue(label: "cc.pressure")
         let worker = DispatchSource.makeTimerSource(queue: queue), main = DispatchSource.makeTimerSource(queue: .main)
-        var up = 0, down = 0
-        worker.schedule(deadline: .now(), repeating: .milliseconds(3)); worker.setEventHandler { up += 1; p.slow.x = up }
-        main.schedule(deadline: .now(), repeating: .milliseconds(7)); main.setEventHandler { down -= 1; p.slow.x = down }
+        worker.schedule(deadline: .now(), repeating: .milliseconds(3)); worker.setEventHandler { p.up += 1; p.slow.x = p.up }
+        main.schedule(deadline: .now(), repeating: .milliseconds(7)); main.setEventHandler { p.down -= 1; p.slow.x = p.down }
         worker.resume(); main.resume()
         after(1.2) {
             worker.cancel(); main.cancel()
@@ -85,7 +85,7 @@ public func cc_selftest_obspressure() {
                 ratios.sort()
                 let median = ratios.isEmpty ? 0 : ratios[ratios.count / 2]
                 log.check(spans.count >= 4 && median >= 0.8, "spaced", "idle time of at least 0.8 x the render after most renders",
-                          "renders=\(spans.count) median_idle_ratio=\(String(format: "%.2f", median)) min=\(String(format: "%.2f", ratios.first ?? 0)) writes=\(up - down)")
+                          "renders=\(spans.count) median_idle_ratio=\(String(format: "%.2f", median)) min=\(String(format: "%.2f", ratios.first ?? 0)) writes=\(p.up - p.down)")
                 log.check(held[0] > start[0] && held[1] > start[1], "held", "refreshes were postponed",
                           "held=\(held[0] - start[0]) held_ms=\((held[1] - start[1]) / 1_000_000) enabled=\(held[4]) last_render_ms=\(held[3] / 1_000_000)")
                 log.check(p.slowLatest == 777_777, "final", "the last value is shown", "shown=\(p.slowLatest)")
@@ -111,9 +111,8 @@ public func cc_selftest_obspressure() {
                         log.check(p.fastRuns - runs == 12, "once", "one evaluation per write", "evaluations=\(p.fastRuns - runs) writes=12")
                         // 3. A burst of cheap writes: still no waiting worth mentioning, and the last value arrives.
                         let burst = DispatchSource.makeTimerSource(queue: .main)
-                        var n = 100
                         burst.schedule(deadline: .now(), repeating: .milliseconds(4))
-                        burst.setEventHandler { n += 1; p.fast.x = n; if n == 180 { burst.cancel() } }
+                        burst.setEventHandler { p.burst += 1; p.fast.x = p.burst; if p.burst == 180 { burst.cancel() } }
                         burst.resume()
                         after(0.32 + 0.35) {
                             let end = ccPressureStats()

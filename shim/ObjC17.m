@@ -12,6 +12,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <ctype.h>
+#import <dlfcn.h>
 #import "SafetyNet.h"
 
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
