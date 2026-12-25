@@ -438,6 +438,19 @@ extension EnvironmentValues {
 
 extension View {
     public func allowedDynamicRange(_ range: CCImageDynamicRange?) -> some View { self }
+
+    /// The SDK declares this `@inlinable`, so the application spells the result as exactly this pair of
+    /// modifiers and copies and destroys the returned value with that layout. iOS 16 SwiftUI exports a function
+    /// of the same name that returns something else: the key path word then stays unset and is released when
+    /// the view value dies. The application's call is bound here instead (`data/genuine_CGF.tsv`).
+    public func listSectionSpacing(_ spacing: CCListSectionSpacing) -> some View {
+        let key: WritableKeyPath<EnvironmentValues, CCListSectionSpacing?> = \.listSectionSpacing
+        let result: ModifiedContent<ModifiedContent<Self, _TraitWritingModifier<CCListSectionSpacingTraitKey>>,
+                                    _EnvironmentKeyWritingModifier<CCListSectionSpacing?>> =
+            modifier(_TraitWritingModifier<CCListSectionSpacingTraitKey>(value: spacing))
+                .modifier(_EnvironmentKeyWritingModifier(keyPath: key, value: spacing))
+        return result
+    }
 }
 extension Image {
     public func allowedDynamicRange(_ range: CCImageDynamicRange?) -> Image { self }

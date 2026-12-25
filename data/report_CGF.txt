@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 704, 'asyncfp': 19, 'data': 628, 'null': 1, 'weakfunc': 385}
+#imports retargeted: {'reloc': 491, 'func': 705, 'asyncfp': 19, 'data': 628, 'null': 1, 'weakfunc': 385}
 #executor witnesses patched: 8
-#compat targets: F=704 A=19 D=628
+#compat targets: F=705 A=19 D=628
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -851,6 +851,7 @@ F	_$s7SwiftUI4ViewPAAE18accessibilityLabel_9isEnabledAA15ModifiedContentVyxAA31A
 F	_$s7SwiftUI4ViewPAAE18accessibilityValue_9isEnabledAA15ModifiedContentVyxAA31AccessibilityAttachmentModifierVGAA4TextV_SbtF
 F	_$s7SwiftUI4ViewPAAE18accessibilityValue_9isEnabledAA15ModifiedContentVyxAA31AccessibilityAttachmentModifierVGqd___SbtSyRd__lF
 D	_$s7SwiftUI4ViewPAAE18listSectionMarginsyQrAA4EdgeO3SetV_12CoreGraphics7CGFloatVSgtFQOMQ
+F	_$s7SwiftUI4ViewPAAE18listSectionSpacingyQrAA04ListeF0VF
 F	_$s7SwiftUI4ViewPAAE18presentationSizingyQrqd__AA012PresentationE0Rd__lF
 D	_$s7SwiftUI4ViewPAAE18presentationSizingyQrqd__AA012PresentationE0Rd__lFQOMQ
 F	_$s7SwiftUI4ViewPAAE18scrollClipDisabledyQrSbF
