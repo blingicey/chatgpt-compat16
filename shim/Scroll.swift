@@ -812,6 +812,9 @@ private final class CCVisibilityView: UIView {
         }
         var rect = CGRect.zero, fraction: CGFloat = 0
         if let s, bounds.width > 0, bounds.height > 0 {
+            #if targetEnvironment(simulator)
+            ccCountScrollMeasurement(s)
+            #endif
             rect = convert(bounds, to: s)
             let part = rect.intersection(s.bounds)
             if !part.isNull, rect.width > 0, rect.height > 0 {
