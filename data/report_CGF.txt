@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 705, 'asyncfp': 19, 'data': 628, 'null': 1, 'weakfunc': 385}
+#imports retargeted: {'reloc': 491, 'func': 705, 'asyncfp': 19, 'data': 629, 'null': 1, 'weakfunc': 385}
 #executor witnesses patched: 8
-#compat targets: F=705 A=19 D=628
+#compat targets: F=705 A=19 D=629
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -756,6 +756,7 @@ F	_$s7SwiftUI39UIGestureRecognizerRepresentableContextV11coordinator11Coordinato
 F	_$s7SwiftUI39UIGestureRecognizerRepresentableContextV9converterAA0cdE24CoordinateSpaceConverterVvg
 F	_$s7SwiftUI39UIGestureRecognizerRepresentableContextVMa
 D	_$s7SwiftUI39UIGestureRecognizerRepresentableContextVMn
+D	_$s7SwiftUI3TabVAASHRzAA4ViewR_AaDR0_rlE011_identifiedD0QrvpQOMQ
 F	_$s7SwiftUI3TabVAASHRzAA4ViewR_AaDR0_rlE5value7contentACyxq_AA05EmptyD0VGx_q_yXEtcAHRs0_rlufC
 F	_$s7SwiftUI3TabVAASHRzAA4ViewR_AaDR0_rlE_11systemImage5value7contentACyxq_AA07DefaultC5LabelVGqd___SSxq_yXEtcAIRs0_SyRd__lufC
 F	_$s7SwiftUI3TabVMa
