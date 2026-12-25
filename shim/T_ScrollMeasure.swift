@@ -23,11 +23,13 @@ private struct CCMeasureScreen: View {
         ScrollView {
             VStack(spacing: 0) {
                 ForEach(rows.ids, id: \.self) { id in
-                    Text("Row \(id)").frame(height: 40)
+                    // A wider label must not resize the content in the
+                    // replacement test. Only the row ID should change.
+                    Text("Row \(id)").frame(width: 180, height: 40)
                 }
             }.scrollTargetLayout()
         }
-        .frame(height: 160)
+        .frame(width: 180, height: 160)
         .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) {
             rows.snapshots.append($0)
         }
@@ -83,7 +85,7 @@ public func cc_selftest_scrollmeasure() {
                                 let count = CCMeasureCounter.total - start, ids = rows.snapshots.last ?? []
                                 log.check(old == CCScrollGeometry(s) && count > 0 && ids == [4,5,99,7],
                                           "replaced", "same geometry, new row 99",
-                                          "measures=\(count) ids=\(ids)")
+                                          "measures=\(count) ids=\(ids) size=\(old.contentSize)->\(s.contentSize) y=\(old.contentOffset.y)->\(s.contentOffset.y)")
                                 CCMeasureCounter.owner = nil
                                 log.done()
                             }
