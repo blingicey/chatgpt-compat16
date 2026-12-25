@@ -32,6 +32,7 @@
 
 | 记录 | 判断边界 |
 |---|---|
+| `app hooks`、`center hooks`、`adaptor hooks` | 1 表示能观察相应入口，不代表回调已经到达。只包装实际存在的方法，按 Method 去重，快速转发保留原目标。若 UIKit 代理缺少回调，在启动完成后再查本版主程序的代理类，以覆盖完整消息转发。类名变动或其他代理在之后替换实现会影响覆盖。 |
 | `aps-environment` | 仅查询当前进程的该项，区分 production、development、absent、unavailable、unreadable、other。查询不可用或失败时不能判断权限丢失。 |
 | `authorization` | notDetermined、denied、authorized、provisional、ephemeral 分别对应未决定、拒绝、已授权、临时静默授权和短期授权。alert、lock、center、sound、badge 的 0 / 1 / 2 分别表示不支持、关闭、开启。展示权限与设备注册分开判断。 |
 | `registerForRemoteNotifications`、`unregisterForRemoteNotifications` | 记录实际进入系统方法的顺序。启动约 8 秒的 `system registered` 是系统当前值。此前已注册与本次主动请求可以不同。 |
