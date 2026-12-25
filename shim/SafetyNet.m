@@ -19,6 +19,7 @@
 #import <signal.h>
 #import <stdarg.h>
 #import <stdatomic.h>
+#import <stdbool.h>
 #import <stdint.h>
 #import <stdio.h>
 #import <stdlib.h>
@@ -466,6 +467,158 @@ static void record_exception(NSException *exception) {
     } @finally { if (previousException) previousException(exception); }
 }
 
+#if defined(__arm64__)
+// Swift value types near a fault. Everything is read through the kernel (vm_read_overwrite), so a bad
+// pointer ends a check instead of faulting. Only metadata that passes gptc_value_metadata reaches the
+// Swift runtime; class metadata and unknown pointers never do.
+typedef struct { const char *text; uintptr_t length; } gptc_type_name;          // returned in x0/x1
+static gptc_type_name (*g_type_name)(const void *metadata, bool qualified);     // swift_getTypeName; resolved at start-up, never in the handler
+
+static BOOL gptc_peek(uintptr_t a, void *out, size_t n) {
+    vm_size_t got = 0;
+    if (a < 0x100000000ul || a + n < a) return NO;
+    return vm_read_overwrite(mach_task_self(), (vm_address_t)a, (vm_size_t)n, (vm_address_t)out, &got) == KERN_SUCCESS
+        && got == n;
+}
+
+typedef struct { uintptr_t kind, size, stride; uint32_t flags; } gptc_type_layout;
+
+// YES when m is the address point of struct, enum, optional, tuple, function, existential or metatype
+// metadata. Requires: a known kind word; for nominal types a struct/enum context descriptor inside a
+// loaded image; a value witness table whose eight required functions lie inside loaded images and whose
+// size, stride and alignment agree with each other.
+static BOOL gptc_value_metadata(uintptr_t m, gptc_type_layout *t) {
+    uintptr_t head[3], vw[11]; uint32_t dflags = 0;
+    if ((m & 7) || m < 0x100000008ul || !gptc_peek(m - 8, head, sizeof head)) return NO;   // witness table, kind, descriptor or count
+    uintptr_t kind = head[1];
+    if (kind >= 0x200 && kind <= 0x202) {
+        uintptr_t d = gptc_strip_pac(head[2]);
+        if ((d & 3) || !gptc_image_find(d) || !gptc_peek(d, &dflags, sizeof dflags)) return NO;
+        if ((dflags & 0x1f) != (kind == 0x200 ? 17u : 18u)) return NO;                     // struct : enum descriptor
+    } else if (kind == 0x301) {
+        if (head[2] > 32) return NO;                                                       // tuple element count
+    } else if (kind != 0x302 && kind != 0x303 && kind != 0x304 && kind != 0x306) return NO;
+    uintptr_t w = gptc_strip_pac(head[0]);
+    if ((w & 7) || !gptc_peek(w, vw, sizeof vw)) return NO;
+    for (int i = 0; i < 8; ++i) if (!gptc_image_find(gptc_strip_pac(vw[i]))) return NO;
+    uintptr_t size = vw[8], stride = vw[9], mask = vw[10] & 0xff, want;
+    if (size > (1ul << 24) || (mask & (mask + 1))) return NO;
+    want = (size + mask) & ~mask; if (!want) want = 1;
+    if (stride != want) return NO;
+    t->kind = kind; t->size = size; t->stride = stride; t->flags = (uint32_t)vw[10];
+    return YES;
+}
+
+static void fatal_put(char *line, gptc_sb *b) {
+    *b->p++ = '\n';
+    (void)write(g_log_fd, line, (size_t)(b->p - line));
+}
+
+#define GPTC_FATAL_TYPES 24
+static uintptr_t g_fatal_meta[GPTC_FATAL_TYPES];
+static int g_fatal_meta_count;
+
+// One "fatal type" line when the word is value metadata ("=") or points at a word that is ("->").
+// Each metadata address is reported once, at the first place it was seen. Does not call the runtime.
+static void fatal_type(const char *where, uintptr_t word) {
+    if (g_fatal_meta_count >= GPTC_FATAL_TYPES) return;
+    gptc_type_layout t; uintptr_t m = gptc_strip_pac(word); int hop = 0;
+    if (!gptc_value_metadata(m, &t)) {
+        uintptr_t inner = 0;
+        if ((m & 7) || !gptc_peek(m, &inner, sizeof inner)) return;
+        m = gptc_strip_pac(inner); hop = 1;
+        if (!gptc_value_metadata(m, &t)) return;
+    }
+    for (int i = 0; i < g_fatal_meta_count; ++i) if (g_fatal_meta[i] == m) return;
+    g_fatal_meta[g_fatal_meta_count++] = m;
+    char line[200]; gptc_sb b = sb_make(line, sizeof line);
+    sb_s(&b,"fatal type "); sb_s(&b,where); sb_s(&b, hop ? " -> " : " = "); sb_hex(&b,m);
+    sb_s(&b," kind="); sb_hex(&b,t.kind); sb_s(&b," size="); sb_u(&b,t.size,10,1);
+    sb_s(&b," stride="); sb_u(&b,t.stride,10,1); sb_s(&b," flags="); sb_hex(&b,t.flags);
+    fatal_put(line, &b);
+}
+
+// The remaining registers, the memory around x0 and x1, and the Swift value types found in registers,
+// in that memory and in the saved-register area of the innermost frames.
+static void fatal_more(int sig, const arm_thread_state64_t *ts) {
+    static volatile sig_atomic_t typed;
+    static const unsigned char regs2[] = {5, 6, 7, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28};
+    char line[900], where[32]; gptc_sb b = sb_make(line, sizeof line), l;
+    sb_s(&b,"fatal regs2");
+    for (unsigned i = 0; i < sizeof regs2; ++i) {
+        sb_s(&b," x"); sb_u(&b,regs2[i],10,1); sb_c(&b,'='); sb_addr(&b,(uintptr_t)ts->__x[regs2[i]]);
+    }
+    sb_s(&b," fp="); sb_addr(&b,(uintptr_t)ts->__fp); sb_s(&b," sp="); sb_addr(&b,(uintptr_t)ts->__sp);
+    fatal_put(line, &b);
+
+    // Eight words from x0-16 and from x1-16 (register value rounded down to a word boundary).
+    uintptr_t mem[2][8], base[2]; BOOL have[2] = {NO, NO};
+    for (int k = 0; k < 2; ++k) {
+        base[k] = gptc_strip_pac((uintptr_t)ts->__x[k]) & ~(uintptr_t)7;
+        if (k && base[1] == base[0]) continue;
+        if (base[k] < 0x100000010ul || !gptc_peek(base[k] - 16, mem[k], sizeof mem[k])) continue;
+        have[k] = YES;
+        b = sb_make(line, sizeof line);
+        sb_s(&b,"fatal mem x"); sb_u(&b,(unsigned)k,10,1); sb_s(&b," @"); sb_hex(&b,base[k] - 16); sb_c(&b,':');
+        for (int i = 0; i < 8; ++i) {
+            sb_c(&b,' '); sb_hex(&b,mem[k][i]);
+            if (gptc_image_find(gptc_strip_pac(mem[k][i]))) { sb_c(&b,'('); sb_addr(&b,mem[k][i]); sb_c(&b,')'); }
+        }
+        fatal_put(line, &b);
+    }
+
+    if (typed) return;                  // a fault during the steps below re-enters the handler for another signal
+    typed = 1;
+    for (unsigned r = 0; r <= 28; ++r) {
+        l = sb_make(where, sizeof where); sb_c(&l,'x'); sb_u(&l,r,10,1); *l.p = 0;
+        fatal_type(where, (uintptr_t)ts->__x[r]);
+    }
+    for (int k = 0; k < 2; ++k) {
+        if (!have[k]) continue;
+        for (int i = 0; i < 8; ++i) {
+            l = sb_make(where, sizeof where);
+            sb_s(&l,"mem x"); sb_u(&l,(unsigned)k,10,1); sb_c(&l, i < 2 ? '-' : '+'); sb_u(&l,(unsigned)(i < 2 ? 16 - 8 * i : 8 * i - 16),10,1);
+            *l.p = 0;
+            fatal_type(where, mem[k][i]);
+        }
+    }
+    // Slot j of frame i is the word at fp-96+8*j: the callee-saved registers a function stores just below
+    // its frame record (slot 11 is the one next to the record). Frame 0 is the faulting function's frame.
+    uintptr_t fp = (uintptr_t)ts->__fp, lower = (uintptr_t)ts->__sp;
+    for (unsigned i = 0; i < 12 && fp && !(fp & 7); ++i) {
+        uintptr_t pair[2] = {0, 0}, slot[12];
+        if (!gptc_peek(fp, pair, sizeof pair)) break;
+        if (fp >= 0x100000060ul && gptc_peek(fp - 96, slot, sizeof slot)) {
+            for (unsigned j = 0; j < 12; ++j) {
+                if (fp - 96 + 8 * j < lower) continue;          // below this frame
+                l = sb_make(where, sizeof where);
+                sb_s(&l,"frame "); sb_u(&l,i,10,1); sb_s(&l," slot "); sb_u(&l,j,10,1); *l.p = 0;
+                fatal_type(where, slot[j]);
+            }
+        }
+        if (pair[0] <= fp) break;
+        lower = fp + 16; fp = pair[0];
+    }
+
+    // Names. swift_getTypeName may allocate and take runtime locks the first time it sees a type, so it
+    // runs last: every line above is already in the file. Not attempted after abort() or for a fault
+    // inside the allocator, where those locks may be held by this thread.
+    if (!g_type_name || sig == SIGABRT || gptc_addr_in((uintptr_t)ts->__pc, "libsystem_malloc.dylib")) return;
+    for (int i = 0; i < g_fatal_meta_count; ++i) {
+        gptc_type_name tn = g_type_name((const void *)g_fatal_meta[i], true);
+        size_t n = tn.length < 600 ? (size_t)tn.length : 600;
+        b = sb_make(line, sizeof line);
+        sb_s(&b,"fatal type "); sb_hex(&b,g_fatal_meta[i]); sb_s(&b," name=");
+        if (tn.text && n && gptc_peek((uintptr_t)tn.text, b.p, n)) {
+            for (size_t c = 0; c < n; ++c) if ((unsigned char)b.p[c] < 0x20) b.p[c] = '?';
+            b.p += n;
+            if (tn.length > n) sb_s(&b,"...");
+        } else sb_c(&b,'?');
+        fatal_put(line, &b);
+    }
+}
+#endif
+
 static void record_signal(int sig, siginfo_t *si, void *ctx) {
     char line[512]; gptc_sb b = sb_make(line, sizeof line);
     sb_s(&b,"fatal signal="); sb_u(&b,(unsigned)sig,10,1);
@@ -479,7 +632,8 @@ static void record_signal(int sig, siginfo_t *si, void *ctx) {
     if (g_log_fd >= 0) (void)write(g_log_fd, line, (size_t)(b.p-line));
     // Return addresses up the frame-pointer chain, plus the registers that usually hold the type or
     // function being used. Stack memory is read through the kernel (vm_read_overwrite), so a broken
-    // chain ends the walk and cannot fault. No allocation, Objective-C or dyld in this handler.
+    // chain ends the walk and cannot fault. No allocation, Objective-C or dyld in this handler, except
+    // the type-name step at the very end of fatal_more.
     if (ctx && ((ucontext_t *)ctx)->uc_mcontext && g_log_fd >= 0) {
         const arm_thread_state64_t *ts = &((ucontext_t *)ctx)->uc_mcontext->__ss;
         b = sb_make(line, sizeof line);
@@ -504,11 +658,19 @@ static void record_signal(int sig, siginfo_t *si, void *ctx) {
         }
         *b.p++ = '\n';
         (void)write(g_log_fd, line, (size_t)(b.p-line));
+#if defined(__arm64__)
+        // Last, after the lines above have been written: its final step calls the Swift runtime, which
+        // may allocate. A fault there ends the process and loses only the remaining type names.
+        fatal_more(sig, ts);
+#endif
     }
     signal(sig, SIG_DFL);
     raise(sig);
 }
 static void install_crash_reporting(void) {
+#if defined(__arm64__)
+    g_type_name = (gptc_type_name (*)(const void *, bool))dlsym(RTLD_DEFAULT, "swift_getTypeName");
+#endif
     previousException = NSGetUncaughtExceptionHandler();
     NSSetUncaughtExceptionHandler(record_exception);
     struct sigaction sa = {0}, old;
