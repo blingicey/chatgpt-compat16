@@ -8,3 +8,4 @@ S	libswiftObservation.dylib		_$s11Observation0A9RegistrarV6access_7keyPathyx_s03
 S	libswiftObservation.dylib		_$s11Observation0A9RegistrarVACycfC
 S	libswiftObservation.dylib		_$s11Observation0A9RegistrarVMa
 S	libswiftObservation.dylib		_$s11Observation0A9RegistrarVMn
+S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor

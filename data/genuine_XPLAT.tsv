@@ -124,3 +124,4 @@ S	libswift_Concurrency.dylib		_$sScfsE13checkIsolatedyyF
 W	libswift_Concurrency.dylib		_$sScfsE25isIsolatingCurrentContextSbSgyF
 S	libswiftCore.dylib		_swift_getAssociatedTypeWitness
 S	libswiftCore.dylib		_swift_getAssociatedConformanceWitness
+S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor

@@ -1744,3 +1744,4 @@ S	SwiftUI		_$s7SwiftUI18ListSectionSpacingVMa
 S	SwiftUI		_$s7SwiftUI18ListSectionSpacingVMn
 S	SwiftUI		_$s7SwiftUI18ListSectionSpacingV7defaultACvgZ
 S	SwiftUI		_$s7SwiftUI18ListSectionSpacingV7compactACvgZ
+S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor

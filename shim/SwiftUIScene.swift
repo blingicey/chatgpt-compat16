@@ -65,6 +65,20 @@ final class CCLazyWindowContent: ObservableObject {
     }
     // Put CCLazyHost into every window still showing the init-time content. SwiftUI re-pushes the scene's
     // stored (init-time) content now and then, so re-check before committing.
+    // The swap relies on private SwiftUI names. Say what was found when no
+    // window took it, once, so a device log can tell this from "never asked".
+    func describeMiss() {
+        var lines = 0
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows where lines < 3 {
+                lines += 1
+                let kind = w.rootViewController.map { String(String(reflecting: type(of: $0)).prefix(160)) } ?? "none"
+                "lazy window content \(token): not installed, root controller \(kind)".withCString { ccCompatLog($0) }
+            }
+        }
+        if lines == 0 { "lazy window content \(token): not installed, no window yet".withCString { ccCompatLog($0) } }
+    }
     func install() {
         var n = 0
         for scene in UIApplication.shared.connectedScenes {
@@ -201,6 +215,7 @@ public func ccLazyRefresh(_ token: UInt32) {
     if !box.live {
         box.live = true
         box.install()
+        if box.installs == 0 { box.describeMiss() }
         CCLazyWindowContent.watchRepush()
     }
 }
