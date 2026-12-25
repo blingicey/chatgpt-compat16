@@ -28,8 +28,17 @@ __attribute__((constructor)) static void ccTestOffline(void) {
     int fixture = getenv("CC_TEST_HOST") && !strcmp(getenv("CC_SELFTEST"), "push");
     if (!fixture && !getenv("CC_SIM_OFFLINE")) return;
     int (*restrictProcess)(const char *, unsigned, char **) = dlsym(RTLD_DEFAULT, "sandbox_init");
-    const char *policy = "(version 1)(allow default)(deny network-outbound (remote ip \"*:*\") (with no-log))";
-    int result = restrictProcess ? restrictProcess(policy, 0, NULL) : -1;
+    char *error = NULL;
+    const char *policy = "(version 1) (allow default) (deny network-outbound)";
+    errno = 0;
+    int result = restrictProcess ? restrictProcess(policy, 0, &error) : -1;
+    int code = errno;
+    if (result && fixture)
+        gptc_log("offline: status=%d errno=%d detail=%.180s", result, code, error ?: "(none)");
+    if (error) {
+        void (*releaseError)(char *) = dlsym(RTLD_DEFAULT, "sandbox_free_error");
+        if (releaseError) releaseError(error);
+    }
     int blocked = !result && blockedLoopback();
     gptc_log("offline: available=%d applied=%d outboundDenied=%d", !!restrictProcess, !result, blocked);
     // The isolated fixture contains no application. It can report support
