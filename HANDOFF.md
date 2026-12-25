@@ -211,3 +211,13 @@
 - 审计里记下、没改的：兜底网第一次上真机（缺方法返回 0 而不是崩，结构体返回值不填）；UIUpdateLink 替身每帧都跑；真机启动本身就要约 6 秒；推送 / CarPlay / 后台启动路径没验过；Observation 桥依赖的私有 AttributeGraph 行为只在 16.4 模拟器上证过。
 - main 还是 `0559091`。
 - 16:25 补充：沿 s7 崩溃点往后做了静态追踪（聊天页 `MessagesViewController` 的 viewDidLoad `+0x5c542f8..0x5c549b8`、其余生命周期方法、两处 UIUpdateLink、特征相关调用；脚本在 `scratch_p\audit\next_*`）。没有找到下一个会崩的点：用到的选择器 iOS 16 都有或已补，弱绑定为 NULL 的几个新符号都在 iOS 26 可用性判断后面。没覆盖：间接调用、稍后才跑的闭包。记下两条行为限制：(1) `registerForTraitChanges` 的回调只从 `traitCollectionDidChange:` 和 `setOverrideUserInterfaceStyle:` 两个钩子发，系统切深色 / 改字号时普通 UIView 上的回调可能不触发（聊天控制器自己那几个应该会触发）；(2) App 自定义的 trait 在 iOS 16 不向下传，也不和 SwiftUI 环境互通，读的一方拿到默认值（14 个自定义 trait 里 13 个是这种，含会话样式类的）。
+
+### 12/25 19:55 s10（真机 s9 反馈后的修复）
+- 真机 s9：能登录、进主界面；发消息、进 Codex 闪退。日志 `scratch_p\s9logs\GPTCompat16.log.txt`：`fatal signal=5 pc=ChatGPT+0x88517c` 和 `+0x409b838`（两处同因）。启动、钥匙串直通、executor 绑定都正常。
+- **根因**：App 用 iOS 26 SDK 编译，`SwiftUI.Section` 的构造被内联进 App：`if #available(iOS 26) { Section.create(...) } else { unsafeBitCast((header, content, footer, Binding<Bool>?), to: Section.self) }`。iOS 16 的 Section 没有 isExpanded 字段（实测 64 字节对 81），unsafeBitCast 的等长检查失败 → brk。全 App 所有 Section（138+ 处）都中。模拟器没登录走不到任何 Section，所以之前没发现。
+- **修法**：App 眼里的 Section 换成兼容库的 `CCSection`（`shim/Section17.swift`，四字段，布局等于那个元组），`data/genuine_CGF.tsv` 加 4 行（Mn、Ma、View 的 Mc、init(header:content:)）、`genuine_XPLAT.tsv` 加 1 行（Mn），`data/report_*.txt` 重新生成（CI 靠 report 生成别名）。**CGF、XPLAT 必须重新打补丁**：`D:\AI\chatgpt\out_s10`。
+- **坑（云端自测抓到）**：兼容库用系统类型的符号名导出别名后，库内自己对 `SwiftUI.Section` 的引用在链接时也会绑到别名（即替身），造成 body 无限递归。所以 **libGPTCompat16 里不能出现 SwiftUI.Section**：真正的 Section 在 `libswiftSynchronization` 里构造（`vendor/Synchronization/SystemSection.swift`，`cc_real_section`，用 `@_silgen_name` 跨库调用，返回 AnyView）；`tools/build.sh` 加了两道检查（pass0 不得引用 `7SwiftUI7SectionV`；四个名字必须是别名）。以后给任何“iOS 16 已有的系统类型”做替身都要这样处理。
+- isExpanded 被忽略（分区始终展开）。
+- s10 = wip/lead `af8898d`，build 51770714004，`dl_s10`。回归：a 51770775293、b 51770757813、c 51770806004、d 51770791170、不带调试启动 51770740838 全过；新自测组 51770726313 里 15 组过（`sectionLayout standIn=81 tuple=81 system=64`、`sectionCast`），剩下那条“rowreview”是我写错了测试名（实际叫 rowalign / rowidentity，在 a 组里过了，其中用替身 Section 渲染了带吸顶页眉的列表）。
+- 同类扫描（`scratch_p\audit\s10_*`）：全二进制 1700 多处带大小检查的转换，只有 Section 有问题；ForEach 的回退是 ForEach→ForEach（只换 Content），LazyState 对的是我们自己的 CCLazyState，TimelineView.Context 两边同型。弱空符号：查到的调用都在 iOS 26 判断后面；有一批只经数据指针引用的 iOS 26 设计接口（glassEffect、safeAreaBar、contentMargins 的新重载等，CGF 0x8f8f2c8、0x8f9f7bc、0x4c616a4、0x76bd3f8 一带）没追到判断位置，未证实安全。XPLAT 没做这一项。
+- 真机日志新行：`section stand-in in use: layout ok, system 64 app 81`（第一次渲染 Section 时）。
