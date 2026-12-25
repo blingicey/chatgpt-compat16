@@ -103,7 +103,14 @@ if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
 fi
 mkdir -p "$W/raw"
 START=$(date +%s)
-SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27} SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
+# extra "CC_BARE=1": start the app the way a device does. No SwiftUI view-debug mode, no accessibility
+# automation, no scripted tap, no UI dump.
+if [ "${SIMCTL_CHILD_CC_BARE:-0}" = 1 ]; then
+  CC_TAPS=; CC_DUMP_AT=100000
+else
+  export SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27}
+fi
+SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID com.openai.chat 2>&1 | tee $R/launch.txt
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   sleep 10
