@@ -173,12 +173,12 @@ public func cc_selftest_obspressure() {
         let wake = DispatchSource.makeTimerSource(queue: .main)
         wake.schedule(deadline: .now(), repeating: .milliseconds(10)); wake.setEventHandler {}
         wake.resume()
-        after(1.5) {
+        after(1.2) {
             CFRunLoopObserverInvalidate(observer)
             wake.cancel()
             for i in 0..<3 { p.multi[i].x = 900_000 + i }
             let spans = p.multiSpans.sorted { $0.0 < $1.0 }
-            after(0.8) {
+            after(0.6) {
                 let end = ccPressureStats()
                 // Evaluations less than 3 ms apart belong to one render.
                 var renders: [(UInt64, UInt64)] = []
