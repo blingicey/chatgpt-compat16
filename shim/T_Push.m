@@ -78,6 +78,25 @@
 @interface CCPushTestChild : CCPushTestDelegate @end
 @implementation CCPushTestChild @end
 
+// A separate target, never registered with the application or center.
+@interface CCPushTestFullTarget : NSObject
+@property(nonatomic) int calls;
+@end
+@implementation CCPushTestFullTarget
+- (void)application:(id)a didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)t { _calls++; }
+@end
+@interface CCPushTestFullAdapter : NSObject
+@property(nonatomic, assign) id target;
+@end
+@implementation CCPushTestFullAdapter
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+    return [super methodSignatureForSelector:s] ?: [_target methodSignatureForSelector:s];
+}
+- (void)forwardInvocation:(NSInvocation *)invocation {
+    [invocation invokeWithTarget:_target];
+}
+@end
+
 // Model an adapter which forwards optional delegate messages. The diagnostic
 // must not add the method, take over the delegate slot or probe by sending it.
 @interface CCPushTestAdapter : NSObject
@@ -204,8 +223,24 @@ void cc_selftest_push(void) {
     }
     check(![events containsString:@"must-stay-private"] && ![events containsString:@"00000000"] &&
           ![events containsString:@"AAAAAAAAAAAAAAAAAA=="], @"noContents");
+    CCPushTestFullAdapter *full = [CCPushTestFullAdapter new];
+    CCPushTestFullTarget *target = [CCPushTestFullTarget new];
+    full.target = target;
+    void (*adaptor)(Class, const char *) = dlsym(RTLD_DEFAULT, "gptc_test_push_adaptor");
+    SEL token = @selector(application:didRegisterForRemoteNotificationsWithDeviceToken:);
+    Method method = class_getInstanceMethod(CCPushTestFullTarget.class, token);
+    IMP before = method_getImplementation(method);
+    if (adaptor) adaptor(CCPushTestDelegate.class, "CCPushTestFullTarget");
+    check(before == method_getImplementation(method), @"directDelegateWins");
+    a.delegate = full;
+    if (adaptor) adaptor(CCPushTestFullAdapter.class, "CCPushTestFullTarget");
+    [(CCPushTestDelegate *)a.delegate application:a didRegisterForRemoteNotificationsWithDeviceToken:[NSMutableData dataWithLength:17]];
+    check(target.calls == 1 && a.delegate == full && !class_getInstanceMethod(CCPushTestFullAdapter.class, token),
+          @"originalFullForwarding");
+    check([cc_push_read() componentsSeparatedByString:@"push: token length=17"].count == 2, @"adaptedCallbackLogged");
     a.delegate = nil;
     c.delegate = nil;
+    [target release]; [full release];
     [remote release]; [msg release]; [d release]; [adapter release]; [a release]; [c release];
     [report appendFormat:@"DONE push pass=%d fail=%d\n", pass, fail];
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];

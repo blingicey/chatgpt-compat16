@@ -180,13 +180,13 @@ static void observeDelegate(id delegate, BOOL app) {
         BOOL fetch = observeCallback(cls, @selector(application:didReceiveRemoteNotification:fetchCompletionHandler:));
         BOOL legacy = observeCallback(cls, @selector(application:didReceiveRemoteNotification:));
         BOOL forward = (!success || !failure || !fetch) && observeForwarding(cls);
-        gptc_log("push: app delegate=%d token=%d failure=%d fetch=%d legacy=%d forward=%d",
+        gptc_log("push: app hooks delegate=%d token=%d failure=%d fetch=%d legacy=%d forward=%d",
                  !!cls, success, failure, fetch, legacy, forward);
     } else {
         BOOL present = observeCallback(cls, @selector(userNotificationCenter:willPresentNotification:withCompletionHandler:));
         BOOL response = observeCallback(cls, @selector(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:));
         BOOL forward = (!present || !response) && observeForwarding(cls);
-        gptc_log("push: center delegate=%d foreground=%d response=%d forward=%d", !!cls, present, response, forward);
+        gptc_log("push: center hooks delegate=%d foreground=%d response=%d forward=%d", !!cls, present, response, forward);
     }
 }
 
