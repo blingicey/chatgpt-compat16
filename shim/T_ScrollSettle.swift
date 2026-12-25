@@ -62,7 +62,14 @@ public func cc_selftest_scrollsettle() {
                     log.done()
                     return
                 }
+                let observations = [a,b,c].map { list in
+                    list.observe(\.contentOffset, options: [.new, .old]) { view, change in
+                        guard change.newValue != change.oldValue else { return }
+                        fputs("[GPTCompat16][settle] list=\(view.bounds.height) y=\(view.contentOffset.y)\n", stderr)
+                    }
+                }
                 @MainActor func phase(_ s: UIScrollView, _ next: CCScrollPhase) {
+                    log.trace("list=\(s.bounds.height) phase=\(next) y=\(s.contentOffset.y)")
                     let old: CCScrollPhase = next == .idle ? .interacting : .idle
                     let ctx = CCScrollPhaseChangeContext(_geometry: CCScrollGeometry(s), _velocity: .zero)
                     for h in hooks where h.scrollView === s {
@@ -110,6 +117,7 @@ public func cc_selftest_scrollsettle() {
                                     log.check(report.outer == 6 && abs(b.contentOffset.y - 290) < 1,
                                               "external", "6 and y=290",
                                               "id=\(report.outer ?? -1) y=\(b.contentOffset.y)")
+                                    observations.forEach { $0.invalidate() }
                                     log.done()
                                 }
                             }

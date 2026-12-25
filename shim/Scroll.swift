@@ -470,7 +470,8 @@ private final class CCPositionReader {
     private var queued = false
     private var finishing = false
 
-    func cancel() {
+    func cancel(endingGesture: Bool = false) {
+        if !endingGesture { listener.landing = nil }
         generation &+= 1
         last = nil
         queued = false
@@ -487,7 +488,20 @@ private final class CCPositionReader {
         }
         hook.onDetach.append { _ in self.cancel() }
         let sample: (UIScrollView) -> Void = { [weak hook] s in
-            guard let old = self.last, !self.queued,
+            guard !self.queued else { return }
+            // After idle accept just the endpoint of this gesture's own
+            // viewAligned animation. Ignore all intermediate KVO frames.
+            let arrival = self.last == nil ? self.listener.landing : nil
+            if let arrival {
+                #if targetEnvironment(simulator)
+                if arrival.target == s.contentOffset {
+                    fputs("[GPTCompat16][settle] arrived y=\(s.contentOffset.y)\n", stderr)
+                }
+                #endif
+                guard arrival.owner === s, arrival.target == s.contentOffset else { return }
+                self.listener.landing = nil
+            }
+            guard let old = self.last ?? arrival?.start,
                   self.finishing || old != s.contentOffset else { return }
             self.queued = true
             let token = self.generation
@@ -495,10 +509,13 @@ private final class CCPositionReader {
                 guard token == self.generation else { return }
                 self.queued = false
                 guard let s, hook?.scrollView === s, s.window != nil else { self.cancel(); return }
-                let moved = old != s.contentOffset
-                self.last = s.contentOffset
-                if self.finishing { self.cancel() }
-                guard moved else { return }
+                if let arrival {
+                    guard arrival.target == s.contentOffset, !s.isTracking, !s.isDragging, !s.isDecelerating else { return }
+                } else {
+                    self.last = s.contentOffset
+                    if self.finishing { self.cancel(endingGesture: true) }
+                }
+                guard old != s.contentOffset else { return }
                 if let key = self.listener.key(in: s, at: anchor) {
                     report(key)
                 } else {
@@ -518,6 +535,11 @@ private final class CCPositionReader {
         hook.onPhase.append { [weak hook] _, next, _ in
             guard next == .idle, self.last != nil, let s = hook?.scrollView else { return }
             self.finishing = true
+            let landing = CCRowLanding(s)
+            self.listener.landing = landing
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { [weak self, weak landing] in
+                if self?.listener.landing === landing { self?.listener.landing = nil }
+            }
             sample(s)
         }
     }
@@ -717,17 +739,23 @@ struct CCHookModifier: ViewModifier {
 // notification also matters (accessibility, proxy, deceleration or a manual jump).
 private final class CCAnchorState {
     private weak var owner: UIScrollView?
-    var previous: CCScrollGeometry?
-    func attach(_ s: UIScrollView, anchor: UnitPoint?) {
-        if owner === s, previous != nil {
-            // The controller returned to the same scroll view. Its current
-            // offset, not the initial default, is now authoritative.
-            previous = nil; pinnedX = false; pinnedY = false
-            update(s, anchor, [])
-            if previous == nil { previous = CCScrollGeometry(s) }
-        } else {
+    private var previous: CCScrollGeometry?
+    private var previousAnchor: UnitPoint?
+    private var returning = false
+    private var touchCheck: DispatchWorkItem?
+    func attach(_ s: UIScrollView) {
+        returning = owner === s && previous != nil
+        if !returning {
             owner = s; previous = nil; pinnedX = false; pinnedY = false
         }
+    }
+    func detach(_ s: UIScrollView) {
+        scheduled = nil
+        touchCheck?.cancel()
+        touchCheck = nil
+        // An offset change can still be queued when the list leaves.
+        pinnedX = pinnedX && previous?.contentOffset.x == s.contentOffset.x
+        pinnedY = pinnedY && previous?.contentOffset.y == s.contentOffset.y
     }
     var pinnedX = false
     var pinnedY = false
@@ -746,10 +774,15 @@ private final class CCAnchorState {
         }
     }
     func update(_ s: UIScrollView, _ a: UnitPoint?, _ roles: Set<Int>) {
+        let deferred = touchCheck != nil
+        touchCheck?.cancel()
+        touchCheck = nil
         guard let a else { previous = nil; pinnedX = false; pinnedY = false; return }
         guard !adjusting, s.bounds.width > 0, s.bounds.height > 0,
               s.contentSize != .zero else { return }
         let g = CCScrollGeometry(s), old = previous
+        let resumed = returning
+        returning = false
         guard g != old else { return }
         let i = s.adjustedContentInset
         let target = CGPoint(
@@ -758,6 +791,25 @@ private final class CCAnchorState {
         let resized = old?.contentSize != g.contentSize || old?.containerSize != g.containerSize
             || old?.contentInsets != g.contentInsets
         var p = s.contentOffset
+        if resumed || deferred {
+            // Correct only a previously held edge. Never replay the initial
+            // position over a move made while detached or before touch-up.
+            pinnedX = pinnedX && previousAnchor == a && (a.x == 0 || a.x == 1) && old?.contentOffset.x == p.x
+            pinnedY = pinnedY && previousAnchor == a && (a.y == 0 || a.y == 1) && old?.contentOffset.y == p.y
+        }
+        if s.isTracking, !s.isDragging, !s.isDecelerating, a == .bottom,
+           roles.contains(1), pinnedY, previousAnchor == a, let old,
+           old.contentOffset == p, g.contentSize.height > old.contentSize.height, target.y > p.y + 2 {
+            // Keep the last settled geometry. A stationary touch can end
+            // without a pan callback or a further geometry notification.
+            let check = DispatchWorkItem { [weak self, weak s] in
+                guard let self, let s, s.window != nil else { return }
+                self.schedule(s, a, roles)
+            }
+            touchCheck = check
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: check)
+            return
+        }
         if resized && !s.isTracking && !s.isDragging && !s.isDecelerating {
             let initial = old == nil && roles.contains(0)
             if initial || (roles.contains(1) && pinnedX) { p.x = target.x }
@@ -769,6 +821,7 @@ private final class CCAnchorState {
             }
         }
         previous = CCScrollGeometry(s)
+        previousAnchor = a
         pinnedX = abs(s.contentOffset.x - target.x) <= 2
         pinnedY = abs(s.contentOffset.y - target.y) <= 2
     }
@@ -782,6 +835,7 @@ private final class CCVisibilityView: UIView {
     private var watches: [NSKeyValueObservation] = []
     private var queued = false
     private var visible: Bool?
+    private var viewport: (CGPoint, CGRect, CGSize)?
     var threshold: CGFloat = 0.5
     var action: ((Bool) -> Void)?
     var measured: ((UIScrollView?, CGRect, CGFloat) -> Void)?
@@ -789,7 +843,10 @@ private final class CCVisibilityView: UIView {
 
     override func didMoveToWindow() { super.didMoveToWindow(); schedule() }
     override func layoutSubviews() { super.layoutSubviews(); schedule() }
-    func schedule() {
+    func schedule(geometryOnly: Bool = false) {
+        // Layout, a new row/listener, a changed threshold or a proxy jump
+        // can invalidate a pending KVO sample even at the same offset.
+        if !geometryOnly { viewport = nil }
         guard !queued else { return }
         queued = true
         DispatchQueue.main.async { [weak self] in self?.measure() }
@@ -798,20 +855,27 @@ private final class CCVisibilityView: UIView {
         queued = false
         var parent = superview
         while let view = parent, !(view is UIScrollView) { parent = view.superview }
-        let s = window == nil ? nil : parent as? UIScrollView
+        // Position readers inspect live frames on demand. Only visibility
+        // callbacks and viewAligned need a continuous geometry subscription.
+        let wanted = action != nil || targetRows.contains { $0.measure != nil || $0.listener.delivers }
+        let s = window == nil || !wanted ? nil : parent as? UIScrollView
         if owner !== s {
+            viewport = nil
             watches.removeAll()
             owner = s
             if let s {
                 watches = [
-                    s.observe(\.bounds) { [weak self] _, _ in self?.schedule() },
-                    s.observe(\.contentOffset) { [weak self] _, _ in self?.schedule() },
-                    s.observe(\.contentSize) { [weak self] _, _ in self?.schedule() }
+                    s.observe(\.bounds) { [weak self] _, _ in self?.schedule(geometryOnly: true) },
+                    s.observe(\.contentOffset) { [weak self] _, _ in self?.schedule(geometryOnly: true) },
+                    s.observe(\.contentSize) { [weak self] _, _ in self?.schedule(geometryOnly: true) }
                 ]
             }
         }
         var rect = CGRect.zero, fraction: CGFloat = 0
         if let s, bounds.width > 0, bounds.height > 0 {
+            let current = (s.contentOffset, s.bounds, s.contentSize)
+            if let viewport, viewport == current { return }
+            viewport = current
             #if targetEnvironment(simulator)
             ccCountScrollMeasurement(s)
             #endif
@@ -863,7 +927,17 @@ private struct CCTargetConfiguration {
     let identify: (_VariadicView_Children.Element) -> AnyHashable?
     var measure: ((ObjectIdentifier, UIScrollView?, CGRect) -> Void)? = nil
 }
+// Shared only by row probes that carry both the reader and the aligner.
+// A command, another gesture or a detach cancels the pending correction.
+private final class CCRowLanding {
+    weak var owner: UIScrollView?
+    let start: CGPoint
+    var target: CGPoint?
+    init(_ s: UIScrollView) { owner = s; start = s.contentOffset }
+}
+
 private final class CCTargetListener {
+    var landing: CCRowLanding?
     // A reader jump may apply its final offset during layout without sending
     // another KVO event afterwards. Recheck the realised probes once; never
     // guess the visible IDs from the requested destination.
@@ -905,6 +979,7 @@ private final class CCTargetListener {
     // Merge actual visible frames from all stacks in that scroll view.
     private weak var owner: UIScrollView?
     private var deliver: (([AnyHashable]) -> Void)?
+    var delivers: Bool { deliver != nil }
     private var visible: [ObjectIdentifier: (AnyHashable, CGRect)] = [:]
     private var last: [AnyHashable]?
     private var queued = false
@@ -1225,6 +1300,9 @@ private final class CCTargetMotion {
             guard !axes.isEmpty else { return }
             var point = s.contentOffset
             if let aligned = behavior as? CCViewAlignedScrollTargetBehavior {
+                #if targetEnvironment(simulator)
+                fputs("[GPTCompat16][settle] start y=\(settled.y) rows=\(self.rows.count)\n", stderr)
+                #endif
                 // Only realised rows have geometry. Choose the nearest row
                 // on each scrolling axis, using its actual spacing and inset.
                 // A modified stack or unknown container may be exposed as
@@ -1276,6 +1354,18 @@ private final class CCTargetMotion {
             point.x = max(-i.left, min(point.x, s.contentSize.width + i.right - s.bounds.width))
             point.y = max(-i.top, min(point.y, s.contentSize.height + i.bottom - s.bounds.height))
             if abs(point.x - s.contentOffset.x) > 0.5 || abs(point.y - s.contentOffset.y) > 0.5 {
+                if behavior is CCViewAlignedScrollTargetBehavior {
+                    #if targetEnvironment(simulator)
+                    fputs("[GPTCompat16][settle] animate y=\(point.y) probes=\(self.listener.probes.allObjects.count)\n", stderr)
+                    #endif
+                    for probe in self.listener.probes.allObjects {
+                        for row in probe.targetRows {
+                            if let landing = row.listener.landing, landing.owner === s, landing.start == settled {
+                                landing.target = point
+                            }
+                        }
+                    }
+                }
                 s.setContentOffset(point, animated: true)
             }
         }
@@ -1311,9 +1401,9 @@ struct CCDefaultAnchorModifier: ViewModifier {
     func body(content: Content) -> some View {
         let st = state, anchor = anchor, roles = roles
         return content.background(CCScrollProbe { hook in
-            hook.onAttach.append { s in st.attach(s, anchor: anchor) }
+            hook.onAttach.append { s in st.attach(s) }
             hook.onGeometry.append { s in st.schedule(s, anchor, roles) }
-            hook.onDetach.append { _ in st.scheduled = nil }
+            hook.onDetach.append { s in st.detach(s) }
         })
     }
 }
