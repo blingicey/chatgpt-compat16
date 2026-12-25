@@ -62,14 +62,7 @@ public func cc_selftest_scrollsettle() {
                     log.done()
                     return
                 }
-                let observations = [a,b,c].map { list in
-                    list.observe(\.contentOffset, options: [.new, .old]) { view, change in
-                        guard change.newValue != change.oldValue else { return }
-                        fputs("[GPTCompat16][settle] list=\(view.bounds.height) y=\(view.contentOffset.y)\n", stderr)
-                    }
-                }
                 @MainActor func phase(_ s: UIScrollView, _ next: CCScrollPhase) {
-                    log.trace("list=\(s.bounds.height) phase=\(next) y=\(s.contentOffset.y)")
                     let old: CCScrollPhase = next == .idle ? .interacting : .idle
                     let ctx = CCScrollPhaseChangeContext(_geometry: CCScrollGeometry(s), _velocity: .zero)
                     for h in hooks where h.scrollView === s {
@@ -111,13 +104,13 @@ public func cc_selftest_scrollsettle() {
                                 report.writes = []
                                 report.command = 12
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                                    log.check(report.command == 12 && report.writes.isEmpty,
-                                              "command", "12 and no stale write",
-                                              "id=\(report.command ?? -1) writes=\(report.writes)")
+                                    log.check(report.command == 12 && report.writes.isEmpty &&
+                                              abs(c.contentOffset.y - 480) < 1,
+                                              "command", "row 12 at 480 and no stale write",
+                                              "id=\(report.command ?? -1) y=\(c.contentOffset.y) writes=\(report.writes)")
                                     log.check(report.outer == 6 && abs(b.contentOffset.y - 290) < 1,
                                               "external", "6 and y=290",
                                               "id=\(report.outer ?? -1) y=\(b.contentOffset.y)")
-                                    observations.forEach { $0.invalidate() }
                                     log.done()
                                 }
                             }

@@ -493,11 +493,6 @@ private final class CCPositionReader {
             // viewAligned animation. Ignore all intermediate KVO frames.
             let arrival = self.last == nil ? self.listener.landing : nil
             if let arrival {
-                #if targetEnvironment(simulator)
-                if arrival.target == s.contentOffset {
-                    fputs("[GPTCompat16][settle] arrived y=\(s.contentOffset.y)\n", stderr)
-                }
-                #endif
                 guard arrival.owner === s, arrival.target == s.contentOffset else { return }
                 self.listener.landing = nil
             }
@@ -1300,9 +1295,6 @@ private final class CCTargetMotion {
             guard !axes.isEmpty else { return }
             var point = s.contentOffset
             if let aligned = behavior as? CCViewAlignedScrollTargetBehavior {
-                #if targetEnvironment(simulator)
-                fputs("[GPTCompat16][settle] start y=\(settled.y) rows=\(self.rows.count)\n", stderr)
-                #endif
                 // Only realised rows have geometry. Choose the nearest row
                 // on each scrolling axis, using its actual spacing and inset.
                 // A modified stack or unknown container may be exposed as
@@ -1355,9 +1347,6 @@ private final class CCTargetMotion {
             point.y = max(-i.top, min(point.y, s.contentSize.height + i.bottom - s.bounds.height))
             if abs(point.x - s.contentOffset.x) > 0.5 || abs(point.y - s.contentOffset.y) > 0.5 {
                 if behavior is CCViewAlignedScrollTargetBehavior {
-                    #if targetEnvironment(simulator)
-                    fputs("[GPTCompat16][settle] animate y=\(point.y) probes=\(self.listener.probes.allObjects.count)\n", stderr)
-                    #endif
                     for probe in self.listener.probes.allObjects {
                         for row in probe.targetRows {
                             if let landing = row.listener.landing, landing.owner === s, landing.start == settled {
