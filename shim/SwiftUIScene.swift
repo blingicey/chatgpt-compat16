@@ -137,8 +137,9 @@ private var ccRootRebuilds = 0
 var ccTestRebuildCount: Int { ccRootRebuilds }
 #endif
 @_cdecl("cc_root_rebuild")
-public func ccRootRebuild() {
-    if ccRootRebuildPending { return }
+public func ccRootRebuild() -> Bool {
+    // false: an earlier request in this pass already covers this one.
+    if ccRootRebuildPending { return false }
     ccRootRebuildPending = true
     DispatchQueue.main.async {
         ccRootRebuildPending = false
@@ -146,6 +147,7 @@ public func ccRootRebuild() {
         if ccRootRebuilds <= 200 { NSLog("[GPTCompat16] root rebuild #%d", ccRootRebuilds); ccStateTrace() }
         for b in CCLazyWindowContent.all.values where b.live { b.rebuild += 1 }
     }
+    return true
 }
 
 #if targetEnvironment(simulator)

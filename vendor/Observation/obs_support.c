@@ -19,6 +19,7 @@ void _swift_observation_lock_unlock(void *p) { os_unfair_lock_unlock((os_unfair_
 // Observation, so we do it here: access() remembers the attribute being evaluated (weakly), didSet()
 // invalidates the attributes that read that property and asks the hosting views to render again.
 #include <stdint.h>
+#include <stdbool.h>
 #include <TargetConditionals.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdlib.h>
@@ -273,8 +274,8 @@ static unsigned long stat_trailing;
 static double root_ring[ROOT_RING];           // main thread
 static int root_ring_next;
 static void rebuild_windows(void) {
-    static void (*rebuild)(void);
-    if (!rebuild) rebuild = (void (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
+    static bool (*rebuild)(void);
+    if (!rebuild) rebuild = (bool (*)(void))dlsym(RTLD_DEFAULT, "cc_root_rebuild");
     if (!rebuild) return;
     // Every root rebuild covers all writes suppressed up to this point.
     // Leave each cooldown in place: a later write can arm a fresh timer.
@@ -291,9 +292,10 @@ static void rebuild_windows(void) {
         if (log) { last_note = t; log("obs: %d whole-window rebuilds in %.1f s, the next ones are skipped", ROOT_RING, t - oldest); }
         return;
     }
+    // Several keys of one batch ask for the same rebuild: count rebuilds, not requests.
+    if (!rebuild()) return;
     root_ring[root_ring_next] = t;
     root_ring_next = (root_ring_next + 1) % ROOT_RING;
-    rebuild();
 }
 static void schedule_trailing(double delay, uint64_t ticket) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
