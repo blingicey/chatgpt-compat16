@@ -31,11 +31,11 @@ public func cc_selftest_containervalues() {
     log.check(labels == ["A", "B", ""], "titles", "A B default", "\(labels)")
     log.check(ranks == [17, 0, 0], "ranks", "17 0 0", "\(ranks)")
 
-    let group = Section(header: Text("Header"), footer: Text("Footer")) {
+    let group = CCSection(header: Text("Header"), footer: Text("Footer")) {
         first
         second
     }.containerValue(\.rowRank, 42).containerValue(\.rowTitle, "Group")
-    let other = Section { plain }
+    let other = CCSection { plain }
     let list = ForEach(sections: TupleView((group, other))) { (item: CCSectionConfiguration) in item.content }
     let names = list.data.map { $0.containerValues.rowTitle }
     let numbers = list.data.map { $0.containerValues.rowRank }

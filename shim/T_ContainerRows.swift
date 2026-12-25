@@ -30,11 +30,11 @@ public func cc_selftest_containerrows() {
     log.check(one.data.count == 1 && one.data.first?.id == ccWhole(single).id,
               "single", "original one-row identity", "count=\(one.data.count)")
 
-    let first = Section(header: CCContainerMarker("H1"), footer: CCContainerMarker("F1")) {
+    let first = CCSection(header: CCContainerMarker("H1"), footer: CCContainerMarker("F1")) {
         CCContainerMarker("C1")
         CCContainerMarker("C2")
     }
-    let second = Section(header: CCContainerMarker("H2")) { CCContainerMarker("C3") }
+    let second = CCSection(header: CCContainerMarker("H2")) { CCContainerMarker("C3") }
     let dynamic = ForEach([1, 2], id: \.self) { i in CCContainerMarker(String(i)) }
     let mixed = TupleView((single, dynamic))
     let opaque = ForEach(subviews: mixed) { (row: CCSubview) in row }

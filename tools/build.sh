@@ -27,6 +27,7 @@ xcrun clang -target $T -isysroot "$SDK" -O2 -c vendor/Observation/obs_support.c 
 echo '== Synchronization'
 "${SW[@]}" -module-name Synchronization -enable-library-evolution \
   -emit-library -o $B/libswiftSynchronization.dylib vendor/Synchronization/Synchronization.swift \
+  vendor/Synchronization/SystemSection.swift \
   -Xlinker -install_name -Xlinker @rpath/libswiftSynchronization.dylib
 
 echo '== GPTCompat16 objects'
@@ -52,9 +53,11 @@ python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake"
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
   -c shim/conf/Conformances.swift -o $B/conf.o
 OBJS=($B/compat.o $B/conf.o "${COBJS[@]}")
-LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI -lc++)
+LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI -lc++ $B/libswiftSynchronization.dylib)
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
+# A system name this library both uses and exports as an alias would bind to the alias (the stand-in).
+if nm -uj $B/pass0.dylib | grep -q '7SwiftUI7SectionV'; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
 python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt data/report_*.txt
 python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt data/report_*.txt
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o

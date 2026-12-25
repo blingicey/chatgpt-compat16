@@ -1168,7 +1168,6 @@ extension ForEach: CCConditionalList where Content: View {
 }
 
 private protocol CCTargetSection {}
-extension Section: CCTargetSection {}
 extension CCSection: CCTargetSection {}
 private protocol CCTargetStack {}
 extension VStack: CCTargetStack {}

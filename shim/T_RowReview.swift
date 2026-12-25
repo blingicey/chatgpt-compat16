@@ -179,7 +179,7 @@ private struct CCIdentityCases: View {
             }
             ScrollView {
                 LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    Section {
+                    CCSection {
                         ForEach(0..<24, id: \.self) { i in Text("Item \(i)").frame(height: 32) }
                     } header: {
                         Color.yellow.frame(height: 24).background(CCHeaderProbe())

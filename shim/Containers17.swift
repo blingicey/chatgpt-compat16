@@ -235,19 +235,6 @@ public struct CCSectionConfiguration: Identifiable {
 private protocol CCStaticSection {
     func ccSection(at index: Int) -> CCSectionConfiguration?
 }
-extension Section: CCStaticSection where Parent: View, Content: View, Footer: View {
-    fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
-        let fields = Mirror(reflecting: self)
-        guard let header = fields.descendant("header") as? Parent,
-              let content = fields.descendant("content") as? Content,
-              let footer = fields.descendant("footer") as? Footer else { return nil }
-        return CCSectionConfiguration(id: .init(raw: AnyHashable(index)),
-                                      header: .init(items: ccStaticEdgeSubviews(header)),
-                                      content: .init(items: ccStaticSubviews(content)),
-                                      footer: .init(items: ccStaticEdgeSubviews(footer)))
-    }
-}
-
 extension CCSection: CCStaticSection where Parent: View, Content: View, Footer: View {
     fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
         CCSectionConfiguration(id: .init(raw: AnyHashable(index)),
