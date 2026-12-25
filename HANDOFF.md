@@ -188,3 +188,25 @@
   - 上面那个“不再挂下一次延迟重建”的规则，对根层读的、连续写入的键，最后一个值可能要等下一次写入才显示（只有 `obs stats` 的 root > 0 时才相关；模拟器所有记录里 root 都是 0）。
 - 真机日志再多看两行：`scroll row has no app id`、`obs: 20 whole-window rebuilds`。
 - main 还是 `0559091`，等真机反馈后再把 wip/lead 合进去。
+
+### 12/25 16:11 s9（新文件名，s8 第三版仍留在云盘）
+- s9 = wip/lead `c8e82fb`，真机库 = build run 51741584602。**这次 5 个 App 二进制也重新打了补丁**（`D:\AI\chatgpt\out_s9\*.patched`，各只改 1 字节的绑定；旧表能逐字节复现 `compat16\out`）。打包命令：`make_ipa.ps1 -Tag s9 -Dl D:\AI\chatgpt\dl_s9\iphoneos -Patched D:\AI\chatgpt\out_s9`。
+- 回归（都在 `c8e82fb`）：a 51741643276（22 组）、b 51741628867（21 组）、d 51741657985、f 51741599125（新自测 16 组）、不带调试启动 51741613283、独立宿主 51741687923（8 组）全过。独立宿主另一次 51741672964 的 obs / rootcancel 超时是测试宿主里系统第一次本地化查询偶尔要 11–26 秒（平时 0.3 秒，stderr 里 `obs start` 到 `CFBundleDevelopmentRegion` 警告之间），与代码无关；普通启动 51741702359 是那台机器没建出模拟器。
+- **真机风险审计**（8 个方向，每条有第二人反驳，结果在 `scratch_p\audit_all.json`）后改的：
+  - `swift_task_isCurrentExecutor` 不再靠 dyld interpose：`data/genuine_*.tsv` 各加一行，App 二进制直接强绑定到兼容库导出的同名函数（`shim/ConcurrencyCompat.c`，写法同 `swift_getAssociatedTypeWitness`）。原因：真机 dyld 只有签名策略允许时才应用 interpose 表，不允许时没有任何提示，而启动 4 秒内就会用到这个兜底。`tools/build.sh` 加了导出检查。
+  - 钥匙串（`shim/KeychainCompat.c`，仍是 interpose）：先原样调用，只有系统回 -34018 才去掉分组重试。真机保留原权限时就是直通，能读到旧版 App 存的登录状态。如果上一个包在真机上 interpose 生效并登录过，这版可能要重新登录一次。
+  - `shim/SwiftUIScene.swift`：整窗内容没装上时，日志写出根控制器类型（`lazy window content N: not installed, root controller …`）。
+  - 整窗重建总闸按“真正的重建”计数，不按请求数（一批 20 个键以前会误触发）。
+  - 地图：系统把 App 给的区域按视图比例放宽后回写的那一次不再传给 App（`G_MapView.swift` `isFit`）。
+  - `tools/sim_run.sh`：extra 里给 `CC_BARE=1` 就不带 SwiftUI 调试模式、无障碍自动化、点击和界面导出启动（真机就是这样）。以前所有 App 启动都带这些。
+  - 新自测 `traits`：聊天页 viewDidLoad 里 `UITraitCollection(mutations:)` 的整段（s7 真机崩在它中间，后半段以前没跑过）。
+- **GPT 第 5 轮（滚动，wip/gpt `a564e53`）**：底部静止触摸期间来新内容，松手后继续跟随；离窗期间内容变了，回来仍贴边；viewAligned 对齐后绑定指向对齐的行；列表静止时不重复逐行测量。条件行按 id 跳转没有稳妥做法，没动。独立复查只有一条小的（行在偏移/尺寸都不变时被挤动，可见性可能晚一拍）。
+- **GPT 第 6 轮（登录后会碰到的近似实现，wip/gpt `dd60539`）**：修了 13 项，完整排序清单（fixed / left）在 `wt_gpt\gpt\STATUS.md` “R5 日常聊天兼容性审计”。主要：`ForEach(subviews:/sections:)` 拆静态子项和分节、containerValue、动态标签页按 App 的键路径区分页、URL 宽松解析只修裸 %、条件无障碍修饰符、文本菜单配置、相对时间大小写、自定义输入框选区高亮、手势位置。
+  - 复查后我改回 / 调整的：`containerRelativeFrame` **保持自然尺寸**（按滚动视图尺寸计算的实现留着但不启用：iOS 16 的 ScrollView 交叉轴跟内容走，量出来的尺寸会反过来喂自己，懒加载行每次复用还会晚一帧变尺寸；自测走 `ccContainerRelativeFrame`）；nil 的分节页眉 / 页脚算空；同一样式重复写 traitOverrides 仍会应用；标签页 id 重复时退回按位置。
+- 真机日志新增要看的行：
+  - `executor check: bound to the compat library, system entry found`（必须有；`missing` 就有问题）
+  - `keychain: calls pass through unchanged`（interpose 生效且权限在）/ `keychain: access group not allowed here`（权限不在）/ 两行都没有（真机没应用 interpose，行为与旧版一致）
+  - `lazy window content N: host installed (k)`；没有它而有 `not installed, root controller …` = 私有名字对不上
+  - `missing selector …`（兜底接住的缺失方法，逐条补）、`obs stats … root=`、`obs: 20 whole-window rebuilds`
+- 审计里记下、没改的：兜底网第一次上真机（缺方法返回 0 而不是崩，结构体返回值不填）；UIUpdateLink 替身每帧都跑；真机启动本身就要约 6 秒；推送 / CarPlay / 后台启动路径没验过；Observation 桥依赖的私有 AttributeGraph 行为只在 16.4 模拟器上证过。
+- main 还是 `0559091`。
