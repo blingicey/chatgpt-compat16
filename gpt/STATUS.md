@@ -1,8 +1,46 @@
 STATE: WORKING
 
-## R5 兼容性静态审计与修复，2026-12-25
+## R5 日常聊天兼容性审计，2026-12-25
 
-工作树基线 `7d6687c`。按内容、交互和外观排序。CGF 导入只能证明框架引用了 API，不能定位大多数具体页面。本轮未尝试登录。先验证静态子视图和分节、链接解析、自定义选区和手势坐标。修前请求 131_before。
+基线 `7d6687c`。对照 `gpt/missing_classified.tsv`、`data/report_*.txt` 与现行 shim，按用户影响排序。CGF 指主应用框架，MAIN 指主程序。页面名除符号明确指出外均为可能受影响的场景，导入不能证明具体页面一定调用，合成界面不代表真机实测。范围不含登录、Metal 效果、Map 和已有等价实现的 API。
+
+### 内容与状态
+
+- 01 left · CGF 图表 / 对话数据分析、股价、站点流量 · ChartGuard/ChartPlaceholder 的四类图表显示不可用提示，iOS 16 无法安全解码参数包。G_Charts 的扇形、角度查询、部分坐标轴与溢出策略仍缺失。
+- 02 pending · CGF 自定义容器 / 消息、菜单与分组列表 · Containers17 的 ForEach(subviews:/sections:) 把全部静态项当一行，分节无独立页眉页脚。131_before。
+- 03 left · CGF 其他容器 · 动态或不透明子树仍整体传入，无法可靠导出内部标识与容器属性。G_Layout 的新版 _makeLayoutView 显式默认入口给空输出，普通 iOS 16 Layout 仍由系统布局，代表视图的布局选项为零。
+- 04 pending · CGF 图片或卡片横滑 · SwiftUIView.containerRelativeFrame 忽略父容器，可能尺寸错误或内容被挤掉。132_beforeui。
+- 05 pending · CGF 动态标签页 · Tabs18 用位置作 ForEach 身份，重排后可能串页或丢失本页状态。132_beforeui。
+- 06 pending · CGF 消息链接 · Misc 的 URL 与 URLComponents 在允许编码时也可能丢弃带孤立 % 的地址。131_before。
+- 07 pending · CGF VoiceOver · SwiftUIView 的条件标签、提示与值会在关闭时覆盖原文，Animation17 的标签构建闭包被丢弃。133_fixtures。
+- 08 left · CGF 消息富文本、图片 · G_TextItem 缺 iOS 17 文本项提供者，content 返回空 tag，菜单与预览不送达。自适应图文符号只保留描述，Tabs18 的 textRenderer 按普通 Text 排版，定制绘制缺失。
+- 09 left · CGF 图片与按钮 · SwiftUIScene 缺资源时可能为空图或透明色，资源的环境适配不完整。Glyph16 只替换部分新系统图标，造型有差异。
+- 10 left · CGF 设置与购买 · StoreKitCompat、G_StoreKit、G_Storefront 和 G_ApplePay 的部分优惠、续订、价格与币种字段为空，部分地区取 Locale，全量状态为空，召回优惠和延期支付不可用。
+- 11 left · CGF 低频数据 · G_HealthKit 部分结果为空，FinanceKit 不可用，AppDistributor 固定为 App Store，G_Date/G_Calendar 的窄格式、语法上下文与闰月处理近似。
+
+### 交互
+
+- 12 pending · CGF 输入区 · ObjC17 的自定义 UITextInput 非空选区没有高亮。131_before。
+- 13 left · CGF 编辑区 · Misc17 的 TextField(selection:) 只同步文本，onKeyPress 不回调。自定义选区拖柄、写作工具、预测、数学输入与新键盘布局选项没有完整系统支持，不能安全指定通用第一响应者。
+- 14 pending · CGF 搜索 · SwiftUIView.searchable 只支持文本，忽略 isPresented，应用要求打开、关闭和用户取消可能不同步。132_beforeui。
+- 15 pending · CGF 图片查看与拖动 · GestureRepresentable 在创建协调器和手势时拷贝的坐标转换器取不到位置、位移和速度。131_before。
+- 16 left · CGF 缩放和旋转 · GestureRepresentable 自定义命名坐标空间按局部处理，应用自设 delegate 时区域筛选有限。Misc17 手势起点、锚点与速度使用默认值。
+- 17 left · CGF 消息列表 · Scroll 对混合条件行的强类型 ID、尚未实例化的吸附目标及默认锚点只能尽力匹配。CoordinateSpaces 的滚动轴空间不独立，GeometryProxy.bounds(of:) 返回 nil。本轮冻结滚动代码。
+- 18 left · CGF 侧栏与导航 · Tabs18 和 ObjC17 将新标签结构映射到旧标签栏，没有独立搜索角色、分组侧栏体验。移除默认工具项无效，受可用性条件限制的非 ToolbarItem/Group 内容可能为空，按对象导航转为布尔呈现。
+- 19 left · CGF 分享与导出 · fileExporter 只取第一个类型，取消无独立通知。G_Transfer 的动态建议文件名被忽略。
+- 20 left · CGF 语音 · CompatObjC/ObjC17 的进程静音、静音时说话检测和高级音频压低不可用，AVAudioFile.close 无动作，isOpen 固定为真。
+- 21 left · CGF 拍照与选图 · 旋转协调器固定竖屏 90°，连接仅支持直角，硬件快门事件与高速、零延迟拍摄不可用。Batch5 连续选择退为普通或有序选择，部分编辑限制无效。
+- 22 left · CGF 内嵌网页 · ObjC17 按名称隔离的 WebKit 存储退为内存存储，删除接口不可用，跨启动不保留。
+- 23 left · MAIN/CGF 系统搜索与快捷指令 · AppIntentsCompat、G_AppIntents 和 Misc 的 Spotlight 索引写入删除、控制中心刷新无效，部分图标、元数据、依赖与文件类型退为默认，影响系统入口。
+- 24 left · CGF 刷新和状态 · SwiftUIObs 的活跃状态、动画偏好使用默认值或系统减弱动态效果，ObsDyn/SwiftUIScene 部分更新需重建视图，局部状态可能重置。自定义 Transaction 键取默认值，动画完成回调按估计时间触发。
+- 25 left · 其他低频路径 · UIUpdateLink 各阶段共用显示刷新，CarPlay 部分选择无动作，G_Pencil 降级为旧笔型，部分诊断无数据。G_Codable 的 128 位整数兼容范围有限，G_vImage 限同尺寸零偏移，旧异步迭代路径缺新隔离语义。
+
+### 外观与反馈
+
+- 26 pending · CGF 主题设置 · UIKitTraits 修改集合时读不到继承值，修改无关属性可能清除深浅色覆盖。132_beforeui。
+- 27 left · CGF 主题、图片与文字 · 自定义 trait 不随视图树传播，通知限部分系统属性。HDR、活动外观、排版语言及部分环境键只存值或返回默认值，色彩混合及样式降级。
+- 28 left · CGF 设置表单、弹层与列表 · labelsVisibility、presentationSizing、部分容器背景、列表节间距、层级与导航指示不生效，safeAreaPadding 采用固定默认值，弹出箭头方向近似。
+- 29 left · CGF 视觉反馈 · 自定义转场与缩放、关键帧、弹簧、模糊及数字过渡近似，符号动画退化。滚动裁剪、指示器闪动、部分焦点及悬停效果缺失，按钮形状和超大尺寸降级，触觉及无障碍播报优先级有限。
 
 ---
 
