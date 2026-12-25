@@ -50,6 +50,11 @@ extension CCSection where Parent: View, Content: View, Footer: View {
         self.init(header: header, content: content(), footer: footer, isExpanded: nil)
     }
 }
+extension CCSection where Parent: View, Content: View, Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
+        self.init(header: header(), content: content(), footer: EmptyView(), isExpanded: nil)
+    }
+}
 extension CCSection where Parent == EmptyView, Content: View, Footer == EmptyView {
     init(@ViewBuilder content: () -> Content) {
         self.init(header: EmptyView(), content: content(), footer: EmptyView(), isExpanded: nil)
