@@ -25,15 +25,15 @@ private struct CCFrameScreen: View {
         VStack(spacing: 12) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    tile(1).containerRelativeFrame(.horizontal)
-                    tile(2).containerRelativeFrame(.horizontal, alignment: .leading) { value, axis in
+                    tile(1).ccContainerRelativeFrame(.horizontal)
+                    tile(2).ccContainerRelativeFrame(.horizontal, alignment: .leading) { value, axis in
                         axis == .horizontal ? value / 4 : 0
                     }
-                    tile(3).containerRelativeFrame(.horizontal, count: 3, span: 2, spacing: 6)
+                    tile(3).ccContainerRelativeFrame(.horizontal, count: 3, span: 2, spacing: 6)
                 }.frame(height: 48)
             }.frame(width: report.width, height: 48)
             ScrollView {
-                tile(4).frame(width: 84).containerRelativeFrame(.vertical)
+                tile(4).frame(width: 84).ccContainerRelativeFrame(.vertical)
             }.frame(width: 84, height: 136)
         }
     }

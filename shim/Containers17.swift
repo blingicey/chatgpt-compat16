@@ -206,6 +206,13 @@ extension TupleView: CCStaticTuple {
     }
 }
 
+// A header or footer that is a nil Optional draws nothing and counts as empty.
+private func ccStaticEdgeSubviews<V: View>(_ view: V) -> [CCSubview] {
+    let m = Mirror(reflecting: view)
+    if m.displayStyle == .optional && m.children.isEmpty { return [] }
+    return ccStaticSubviews(view)
+}
+
 private func ccStaticSubviews<V: View>(_ view: V) -> [CCSubview] {
     if V.self == EmptyView.self { return [] }
     guard let members = (view as? any CCStaticTuple)?.ccStaticMembers else { return [ccWhole(view)] }
@@ -235,9 +242,9 @@ extension Section: CCStaticSection where Parent: View, Content: View, Footer: Vi
               let content = fields.descendant("content") as? Content,
               let footer = fields.descendant("footer") as? Footer else { return nil }
         return CCSectionConfiguration(id: .init(raw: AnyHashable(index)),
-                                      header: .init(items: ccStaticSubviews(header)),
+                                      header: .init(items: ccStaticEdgeSubviews(header)),
                                       content: .init(items: ccStaticSubviews(content)),
-                                      footer: .init(items: ccStaticSubviews(footer)))
+                                      footer: .init(items: ccStaticEdgeSubviews(footer)))
     }
 }
 

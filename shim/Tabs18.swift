@@ -77,9 +77,13 @@ extension ForEach: CCTabContent where Content: CCTabContent {
             })?.value as? Path { identity = path; break }
         }
         // Keep a single ForEach at the root so TabView sees each page.
-        let items = data.enumerated().map { i, item -> (id: CCTabIdentity<ID>, item: Data.Element) in
+        var items = data.enumerated().map { i, item -> (id: CCTabIdentity<ID>, item: Data.Element) in
             if let identity { return (.value(item[keyPath: identity]), item) }
             return (.position(i), item)
+        }
+        // Ids that repeat cannot tell pages apart: use positions, as before.
+        if identity != nil, Set(items.map { $0.id }).count != items.count {
+            items = data.enumerated().map { (id: CCTabIdentity<ID>.position($0.offset), item: $0.element) }
         }
         return SwiftUI.ForEach(items, id: \.id) { row in content(row.item)._identifiedView }
     }

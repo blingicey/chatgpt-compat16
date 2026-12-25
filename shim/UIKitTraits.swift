@@ -242,7 +242,8 @@ final class CCOverridesBox {
     func replace(_ next: CCUITraitOverrides) -> UIUserInterfaceStyle? {
         let old = o.style
         o = next
-        guard old != next.style else { return nil }
+        // A repeated write of the same style is applied again: it reaches windows made since.
+        if old == nil && next.style == nil { return nil }
         return next.style ?? .unspecified
     }
 }

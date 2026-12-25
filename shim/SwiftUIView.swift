@@ -165,15 +165,24 @@ private struct CCRelativeFrame: ViewModifier {
 }
 
 extension View {
-    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
+    // Kept at natural size. Sizing from the enclosing scroll view (CCRelativeFrame) is switched off:
+    // a ScrollView on iOS 16 takes its cross-axis size from its content, so the measured size can feed
+    // back into itself, and lazy rows would resize one frame after every reuse. ccContainerRelativeFrame
+    // keeps the implementation reachable for its self-test.
+    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View { self }
+    func ccContainerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
         modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in length })
     }
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
-                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
+                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View { self }
+    func ccContainerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
+                                  _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
         modifier(CCRelativeFrame(axes: axes, alignment: alignment, length: length))
     }
     public func containerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
-                                       alignment: Alignment = .center) -> some View {
+                                       alignment: Alignment = .center) -> some View { self }
+    func ccContainerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
+                                  alignment: Alignment = .center) -> some View {
         modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in
             guard count > 0, span > 0 else { return length }
             let cell = (length - CGFloat(count - 1) * spacing) / CGFloat(count)
