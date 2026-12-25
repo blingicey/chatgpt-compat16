@@ -190,6 +190,24 @@ static void observeDelegate(id delegate, BOOL app) {
     }
 }
 
+// A SwiftUI delegate can instead use full forwarding. Only after launch,
+// cover callbacks known to exist on the adaptor but absent on UIKit's object.
+// Do not wrap both ends of an explicitly implemented forwarding method.
+static void observeAdaptor(Class delegate, const char *name) {
+    SEL callbacks[] = { @selector(application:didRegisterForRemoteNotificationsWithDeviceToken:),
+                        @selector(application:didFailToRegisterForRemoteNotificationsWithError:),
+                        @selector(application:didReceiveRemoteNotification:fetchCompletionHandler:) };
+    Class adaptor = Nil;
+    unsigned mask = 0;
+    for (unsigned i = 0; i < sizeof(callbacks) / sizeof(*callbacks); i++) {
+        if (delegate && class_getInstanceMethod(delegate, callbacks[i])) continue;
+        if (!adaptor) adaptor = objc_lookUpClass(name);
+        if (!adaptor) return;
+        if (observeCallback(adaptor, callbacks[i])) mask |= 1u << i;
+    }
+    if (mask) gptc_log("push: adaptor hooks token=%d failure=%d fetch=%d", !!(mask & 1), !!(mask & 2), !!(mask & 4));
+}
+
 static BOOL observeSetter(Class cls, BOOL app) {
     SEL sel = @selector(setDelegate:);
     return wrap(cls, sel, 1, ^IMP(IMP old) {
@@ -232,6 +250,7 @@ __attribute__((constructor)) static void ccPushStart(void) {
             UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
             // Also catch delegates set internally, without the public setters.
             observeDelegate(app.delegate, YES);
+            observeAdaptor(object_getClass(app.delegate), "_TtC18ChatGPTAppLauncher18ChatGPTAppDelegate");
             observeDelegate(center.delegate, NO);
             gptc_log("push: aps-environment=%s", apsEnvironment());
             if (n.userInfo[UIApplicationLaunchOptionsRemoteNotificationKey])
@@ -252,6 +271,10 @@ __attribute__((constructor)) static void ccPushStart(void) {
 }
 
 #if TARGET_OS_SIMULATOR
+void gptc_test_push_adaptor(Class delegate, const char *name) {
+    observeAdaptor(delegate, name);
+}
+
 void gptc_test_push_install(Class appClass, id center) {
     install(appClass, object_getClass(center));
     settings(center);
