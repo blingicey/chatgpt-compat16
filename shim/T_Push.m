@@ -18,13 +18,23 @@
 
 @interface CCPushTestCenter : NSObject
 @property(nonatomic, assign) id delegate;
-@property(nonatomic) int queries;
+@property(nonatomic) int queries, historyQueries;
+@property(nonatomic, assign) NSArray *history;
 @end
 @implementation CCPushTestCenter
 - (NSInteger)authorizationStatus { return UNAuthorizationStatusProvisional; }
+- (NSInteger)alertSetting { return UNNotificationSettingDisabled; }
+- (NSInteger)soundSetting { return UNNotificationSettingEnabled; }
+- (NSInteger)badgeSetting { return UNNotificationSettingEnabled; }
+- (NSInteger)lockScreenSetting { return UNNotificationSettingDisabled; }
+- (NSInteger)notificationCenterSetting { return UNNotificationSettingEnabled; }
 - (void)getNotificationSettingsWithCompletionHandler:(void (^)(id))reply {
     _queries++;
     reply(self);
+}
+- (void)getDeliveredNotificationsWithCompletionHandler:(void (^)(NSArray *))reply {
+    _historyQueries++;
+    reply(_history);
 }
 @end
 
@@ -112,11 +122,23 @@ void cc_selftest_push(void) {
             @"isRegisteredForRemoteNotifications", @"applicationIconBadgeNumber"]) {
         check(class_getInstanceMethod(UIApplication.class, NSSelectorFromString(s)) != NULL, s);
     }
-    for (NSString *s in @[@"authorizationStatus", @"alertSetting", @"soundSetting", @"lockScreenSetting", @"alertStyle"]) {
+    for (NSString *s in @[@"authorizationStatus", @"alertSetting", @"soundSetting", @"lockScreenSetting",
+            @"alertStyle", @"notificationCenterSetting", @"badgeSetting"]) {
         check(class_getInstanceMethod(UNNotificationSettings.class, NSSelectorFromString(s)) != NULL, s);
+    }
+    for (NSArray *pair in @[
+            @[@"UNNotificationAction", @"actionWithIdentifier:title:options:icon:"],
+            @[@"UNNotificationActionIcon", @"iconWithSystemImageName:"],
+            @[@"UNNotificationActionIcon", @"iconWithTemplateImageName:"],
+            @[@"UNNotificationCategory", @"categoryWithIdentifier:actions:intentIdentifiers:options:"],
+            @[@"UNNotificationAttachment", @"attachmentWithIdentifier:URL:options:error:"],
+            @[@"UNNotificationRequest", @"requestWithIdentifier:content:trigger:"]]) {
+        check(class_getClassMethod(NSClassFromString(pair[0]), NSSelectorFromString(pair[1])) != NULL, pair[1]);
     }
     NSString *initial = cc_push_read();
     check([initial containsString:@"push: authorization="], @"launchSettings");
+    check([initial containsString:@"push: aps-environment="] && ![initial containsString:@"aps-environment=production"],
+          @"fixtureNoProductionEntitlement");
     check([initial containsString:@"push: summary register=0 unregister=0 token=0 failure=0 remote=0"],
           @"noImplicitRegistration");
     CCPushTestApp *a = [CCPushTestApp new];
@@ -132,9 +154,13 @@ void cc_selftest_push(void) {
     d->expectedInfo = @{@"fixture-payload-must-stay-private": @YES};
     CCPushTestMessage *msg = [CCPushTestMessage new];
     d->expectedMessage = msg;
+    CCPushTestMessage *remote = [CCPushTestMessage new];
+    remote.remote = YES;
+    c.history = @[msg, remote];
     void (*install)(Class, id) = dlsym(RTLD_DEFAULT, "gptc_test_push_install");
     if (install) install(CCPushTestApp.class, c);
     check(c.queries == 1 && !a.registrations && !a.cancellations && !a.delegate && !c.delegate, @"readOnlySettings");
+    check(c.historyQueries == 1 && c.history.count == 2, @"readOnlyHistory");
     a.delegate = adapter;
     [a registerForRemoteNotifications];
     [(CCPushTestDelegate *)a.delegate application:a didRegisterForRemoteNotificationsWithDeviceToken:d->expectedToken];
@@ -168,6 +194,8 @@ void cc_selftest_push(void) {
     check(![d respondsToSelector:@selector(application:didReceiveRemoteNotification:)], @"optionalStillAbsent");
     NSString *log = cc_push_read();
     NSString *events = log.length >= initial.length ? [log substringFromIndex:initial.length] : @"";
+    check([events containsString:@"authorization=provisional alert=1 lock=1 center=2 sound=2 badge=2"], @"displaySettings");
+    check([events containsString:@"push: delivered total=2 remote=1"], @"remoteHistory");
     for (NSString *s in @[@"authorization=provisional", @"registerForRemoteNotifications", @"unregisterForRemoteNotifications",
             @"token length=13", @"failure domain=CCFixtureError code=-77", @"remote fetch",
             @"remote foreground", @"local foreground", @"remote response"]) {
@@ -178,7 +206,7 @@ void cc_selftest_push(void) {
           ![events containsString:@"AAAAAAAAAAAAAAAAAA=="], @"noContents");
     a.delegate = nil;
     c.delegate = nil;
-    [msg release]; [d release]; [adapter release]; [a release]; [c release];
+    [remote release]; [msg release]; [d release]; [adapter release]; [a release]; [c release];
     [report appendFormat:@"DONE push pass=%d fail=%d\n", pass, fail];
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
     [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
