@@ -531,13 +531,15 @@ static double last_walk;                      // main thread
 // and each render is expensive, refreshes would otherwise follow each other with no idle time in between and
 // touches wait. So the render after a refresh is timed, and after an expensive one the next refresh is not
 // requested before the render's end plus the render's own duration (at most BP_MAX). Writes that arrive in the
-// meantime stay in the pending list in order; nothing is dropped. Renders shorter than BP_MIN cause no wait.
-// Everything here is main-thread state except bp_held.
-#define BP_MIN 0.008
+// meantime stay in the pending list in order; nothing is dropped. Renders shorter than BP_MIN (one frame) cause
+// no wait: they fit in a frame anyway. Everything here is main-thread state except bp_held.
+#define BP_MIN 0.016
 #define BP_MAX 0.100
 #define BP_CAP 0.350                          // a refresh is never held longer than this, whatever was measured
-static int bp_open, bp_wait_walk;             // a render is being timed; its walk has not run yet
+static int bp_open, bp_wait_walk;             // a render is being timed; a walk it asked for has not run yet
+static int bp_walked;                         // a walk has run in the render being timed
 static double bp_t0, bp_mark, bp_acc;         // window start; start of the timed stretch of this pass; longest stretch
+static double bp_last;                        // when the latest refresh began
 static double bp_cost, bp_end;                // duration and end of the last timed render
 static uint64_t bp_ticket;                    // the ticket bp_first belongs to
 static double bp_first;                       // when that ticket was first held, 0 = not held
@@ -556,11 +558,21 @@ static void pass_end(CFRunLoopObserverRef observer, CFRunLoopActivity activity, 
     if (!bp_open) { bp_mark = 0; return; }
     double t = now_s();
     if (bp_mark) { if (t - bp_mark > bp_acc) bp_acc = t - bp_mark; bp_mark = 0; }
-    if (bp_wait_walk) return;                 // the layout this refresh asked for comes in a later pass
-    bp_open = 0; bp_cost = bp_acc; bp_acc = 0; bp_end = t;
+    if (bp_wait_walk && !bp_walked) return;   // the layout this refresh asked for comes in a later pass
+    // The walk of this render has run and its pass is over: the render ends here. When another refresh was
+    // delivered after the walk in the same pass (several hot properties: every pass has a walk and a refresh),
+    // that refresh asked for a walk of its own; waiting for a pass without one would never end the render.
+    // Its render is timed next, starting with what this pass spent from that refresh on.
+    int again = bp_wait_walk;
+    bp_open = 0; bp_walked = 0; bp_cost = bp_acc; bp_acc = 0; bp_end = t;
     unsigned long ns = (unsigned long)(bp_cost * 1e9);
     stat_renders++; stat_render_ns += ns; if (ns > stat_render_max_ns) stat_render_max_ns = ns;
-    if (bp_held) bp_arm(bp_cost >= BP_MIN ? bp_end + (bp_cost < BP_MAX ? bp_cost : BP_MAX) : t);
+    if (again) { bp_open = 1; bp_t0 = t; if (bp_last && t > bp_last && t - bp_last < 0.5) bp_acc = t - bp_last; }
+    if (bp_held) {
+        double due = bp_cost >= BP_MIN ? bp_end + (bp_cost < BP_MAX ? bp_cost : BP_MAX) : t;
+        if (bp_first && due > bp_first + BP_CAP) due = bp_first + BP_CAP;
+        bp_arm(due);
+    }
 }
 static void bp_install(void) {                // main thread
     if (bp_timer) return;
@@ -579,8 +591,9 @@ static void bp_install(void) {                // main thread
 // before the refresh is not counted.
 static void bp_begin(double t) {              // main thread
     bp_install();
-    if (!bp_open) { bp_open = 1; bp_acc = 0; bp_t0 = t; }
+    if (!bp_open) { bp_open = 1; bp_walked = 0; bp_acc = 0; bp_t0 = t; }
     if (!bp_mark) bp_mark = t;
+    bp_last = t;
     bp_wait_walk = render_pending;
 }
 // Whether the refresh for this ticket has to wait. 1 = the timer will call attempt_pump(ticket, 0) again.
@@ -589,7 +602,8 @@ static int bp_hold(uint64_t ticket) {         // main thread
     bp_install();
     double t = now_s(), due;
     if (bp_ticket != ticket) { bp_ticket = ticket; bp_first = 0; }
-    if (bp_open && t - bp_t0 > 0.5) { bp_open = 0; bp_cost = 0; bp_acc = 0; bp_mark = 0; }   // a render that never ended
+    // A render that never ended: keep what was measured of it.
+    if (bp_open && t - bp_t0 > 0.5) { bp_open = 0; bp_walked = 0; bp_wait_walk = 0; bp_cost = bp_acc; bp_acc = 0; bp_mark = 0; }
     if (bp_cost < BP_MIN) return 0;           // the last render was cheap (or none was timed): never wait
     if (bp_open) due = t + BP_CAP;            // still rendering: pass_end moves the timer to the real time
     else due = bp_end + (bp_cost < BP_MAX ? bp_cost : BP_MAX);
@@ -610,7 +624,7 @@ static void render_walk(void) {
     last_walk = now_s();
     bp_install();
     in_layout = 1;
-    if (bp_open) { if (!bp_mark) bp_mark = last_walk; bp_wait_walk = 0; }
+    if (bp_open) { if (!bp_mark) bp_mark = last_walk; bp_wait_walk = 0; bp_walked = 1; }
     uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (!s_count) {
         s_subviews = sel_registerName("subviews"); s_layout = sel_registerName("setNeedsLayout");
@@ -829,7 +843,9 @@ static void attempt_pump(uint64_t ticket, unsigned attempt) {
         if (!current) return;
         // After an expensive render the request to SwiftUI waits; the ticket stays the current one, so
         // later writes join its batch. The timer comes back here with the same ticket and attempt 0.
-        if (bp_hold(ticket)) return;
+        // A window or root entry queued while the timer had taken the held ticket and this call had not
+        // stored it again saw no hold and did not ask for its own delivery: hand it over now.
+        if (bp_hold(ticket)) { deliver_plain(); return; }
     }
     // Last resort. Six tries (about 0.9 s) and no SwiftUI action has taken the batch: the pump is not being
     // run (app in the background, or the pump view does not work on this OS). A screen that stops updating is
