@@ -81,7 +81,7 @@ extension ForEach: CCTabContent where Content: CCTabContent {
             if let identity { return (.value(item[keyPath: identity]), item) }
             return (.position(i), item)
         }
-        return SwiftUI.ForEach(items, id: \.id) { row in content(row.item)._identifiedView }
+        return SwiftUI.ForEach(items, id: \.id) { row in content(row.item)._identifiedView.id(row.id) }
     }
 }
 

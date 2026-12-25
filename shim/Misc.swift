@@ -59,6 +59,7 @@ extension URLComponents {
         // iOS 16 can accept a bare percent or space by re-escaping the
         // entire component, including existing %HH separators. Keep native
         // parsing for unchanged escapes and for inputs such as the empty string.
+        if !encodingInvalidCharacters && string.rangeOfCharacter(from: .whitespacesAndNewlines) != nil { return nil }
         let hasPercent = string.contains("%")
         if !hasPercent || string.range(of: "%(?![0-9a-fA-F]{2})", options: .regularExpression) == nil,
            let c = URLComponents(string: string), !hasPercent || c.string == string {

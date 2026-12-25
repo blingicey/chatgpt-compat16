@@ -181,7 +181,9 @@ extension View {
         })
     }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
-    public func labelsVisibility(_ visibility: Visibility) -> some View { self }
+    @ViewBuilder public func labelsVisibility(_ visibility: Visibility) -> some View {
+        if visibility == .hidden { labelsHidden() } else { self }
+    }
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
     public func scrollTargetLayout(isEnabled: Bool = true) -> some View {

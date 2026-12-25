@@ -46,10 +46,32 @@ private struct CCTabEditScreen: View {
     }
 }
 
+private struct CCTabNativeScreen: View {
+    @ObservedObject var model: CCTabEditState
+    var body: some View {
+        TabView(selection: $model.selection) {
+            ForEach(model.values, id: \.self) { value in
+                CCTabEditPage(value: value).tabItem { Text(String(value)) }.tag(value)
+            }
+        }
+    }
+}
+
 @MainActor @_cdecl("cc_selftest_tabidentity")
 public func cc_selftest_tabidentity() {
-    let log = CCRoundLog("tabidentity", afterHost: true), model = CCTabEditState()
-    _ = log.host(CCTabEditScreen(model: model), staged: true) { w in
+    let model = CCTabEditState()
+    ccCheckEdits(model, CCTabEditScreen(model: model), "tabidentity")
+}
+
+@MainActor @_cdecl("cc_selftest_tabnative")
+public func cc_selftest_tabnative() {
+    let model = CCTabEditState()
+    ccCheckEdits(model, CCTabNativeScreen(model: model), "tabnative")
+}
+
+@MainActor private func ccCheckEdits<V: View>(_ model: CCTabEditState, _ page: V, _ name: String) {
+    let log = CCRoundLog(name, afterHost: true)
+    _ = log.host(page, staged: true) { w in
         var original: UUID?
         @MainActor func step(_ i: Int) {
             guard !w.isHidden else { return }
