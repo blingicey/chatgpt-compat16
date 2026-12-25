@@ -1,4 +1,4 @@
-STATE: DONE
+STATE: WORKING
 
 ## R5 日常聊天兼容性审计，2026-12-25
 
