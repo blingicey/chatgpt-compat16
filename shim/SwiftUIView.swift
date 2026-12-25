@@ -1,6 +1,7 @@
 // iOS 17/18 View modifiers whose arguments are all iOS 16 types: real or closest iOS 16 behaviour,
 // identity where the feature has no visible effect at launch. Paired to the originals by tools/aliases.py.
 import SwiftUI
+import UIKit
 
 // MARK: - accessibility(..., isEnabled:)  (iOS 17)
 
@@ -83,14 +84,96 @@ extension View {
     }
 }
 
-// MARK: - identity / nearest equivalent
+// MARK: - container-relative frames
+
+// A ScrollView proposes an unspecified length on its scrolling axis. Use
+// its actual viewport, never the screen or the child's own proposed size.
+private final class CCRelativeProbe: UIView {
+    weak var scroll: UIScrollView?
+    var report: ((CGSize?) -> Void)?
+    private var watches: [NSKeyValueObservation] = []
+    private var pending = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        watches.removeAll()
+        scroll = nil
+        guard window != nil else { return }
+        var node = superview
+        while let v = node, !(v is UIScrollView) { node = v.superview }
+        if let s = node as? UIScrollView {
+            scroll = s
+            watches = [
+                s.observe(\.bounds, options: [.old, .new]) { [weak self] _, change in
+                    if change.newValue?.size != change.oldValue?.size { self?.schedule() }
+                },
+                s.observe(\.adjustedContentInset) { [weak self] _, _ in self?.schedule() }
+            ]
+        }
+        schedule()
+    }
+
+    private func schedule() {
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pending = false
+            guard self.window != nil else { return }
+            self.report?(self.scroll.map { $0.bounds.inset(by: $0.adjustedContentInset).size })
+        }
+    }
+}
+
+private struct CCRelativeReader: UIViewRepresentable {
+    @Binding var extent: CGSize?
+    func makeUIView(context: Context) -> CCRelativeProbe {
+        let v = CCRelativeProbe()
+        v.isUserInteractionEnabled = false
+        v.isHidden = true
+        return v
+    }
+    func updateUIView(_ v: CCRelativeProbe, context: Context) {
+        v.report = { size in if extent != size { extent = size } }
+    }
+    static func dismantleUIView(_ v: CCRelativeProbe, coordinator: ()) { v.report = nil }
+}
+
+private struct CCRelativeFrame: ViewModifier {
+    let axes: Axis.Set
+    let alignment: Alignment
+    let length: (CGFloat, Axis) -> CGFloat
+    @State private var extent: CGSize?
+
+    private func resolve(_ value: CGFloat?, _ axis: Axis) -> CGFloat? {
+        guard let value, value.isFinite, value > 0 else { return nil }
+        let result = length(value, axis)
+        return result.isFinite && result >= 0 ? result : nil
+    }
+    func body(content: Content) -> some View {
+        content.frame(width: axes.contains(.horizontal) ? resolve(extent?.width, .horizontal) : nil,
+                      height: axes.contains(.vertical) ? resolve(extent?.height, .vertical) : nil,
+                      alignment: alignment)
+            .background(CCRelativeReader(extent: $extent))
+    }
+}
 
 extension View {
-    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View { self }
+    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in length })
+    }
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
-                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View { self }
+                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment, length: length))
+    }
     public func containerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
-                                       alignment: Alignment = .center) -> some View { self }
+                                       alignment: Alignment = .center) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in
+            guard count > 0, span > 0 else { return length }
+            let cell = (length - CGFloat(count - 1) * spacing) / CGFloat(count)
+            return cell * CGFloat(span) + CGFloat(span - 1) * spacing
+        })
+    }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
     public func labelsVisibility(_ visibility: Visibility) -> some View { self }
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
@@ -124,7 +207,8 @@ extension View {
 
     public func searchable(text: Binding<String>, isPresented: Binding<Bool>,
                            placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View {
-        searchable(text: text, placement: placement, prompt: prompt)
+        background(CCSearchPresentation(request: isPresented))
+            .searchable(text: text, placement: placement, prompt: prompt)
     }
 
     public func navigationDestination<D: Hashable, C: View>(item: Binding<D?>,
@@ -134,6 +218,61 @@ extension View {
             if let v = item.wrappedValue { destination(v) }
         }
     }
+}
+
+// Keep the native search field and its delegate. Only the navigation
+// item containing this modifier can receive a presentation command.
+private final class CCSearchAnchor: UIView {
+    var requested: Bool?
+    var revision = 0
+
+    func apply(_ binding: Binding<Bool>, _ intent: Bool, _ token: Int, attempt: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.1)) { [weak self] in
+            guard let self, token == self.revision, binding.wrappedValue == intent else { return }
+            var node: UIResponder? = self
+            while self.window != nil, let parent = node?.next {
+                if let vc = parent as? UIViewController, let search = vc.navigationItem.searchController {
+                    guard vc.navigationController?.topViewController === vc else { return }
+                    if search.isActive != intent { search.isActive = intent }
+                    return
+                }
+                node = parent
+            }
+            // SwiftUI can install the search controller after the first layout.
+            if attempt < 4 { self.apply(binding, intent, token, attempt: attempt + 1) }
+        }
+    }
+}
+private struct CCSearchPresentation: View {
+    @Binding var request: Bool
+    @Environment(\.isSearching) private var searching
+    var body: some View {
+        CCSearchControl(request: $request, searching: searching)
+            .onChange(of: searching) { active in
+                if request != active { request = active }
+            }
+    }
+}
+private struct CCSearchControl: UIViewRepresentable {
+    @Binding var request: Bool
+    let searching: Bool
+    func makeUIView(context: Context) -> CCSearchAnchor {
+        let v = CCSearchAnchor()
+        v.isUserInteractionEnabled = false
+        v.isHidden = true
+        return v
+    }
+    func updateUIView(_ v: CCSearchAnchor, context: Context) {
+        let old = v.requested
+        if old != request {
+            v.requested = request
+            v.revision &+= 1
+            if request != searching && (old != nil || request) {
+                v.apply($request, request, v.revision)
+            }
+        }
+    }
+    static func dismantleUIView(_ v: CCSearchAnchor, coordinator: ()) { v.revision &+= 1 }
 }
 
 // iOS 17 names for the navigation bar item placements
