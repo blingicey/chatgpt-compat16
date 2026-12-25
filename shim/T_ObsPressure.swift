@@ -25,6 +25,25 @@ private final class CCPressureProbe {
     var fastSeen: [Int: UInt64] = [:]           // when the fast body first showed a value
     var fastLatest = -1, fastRuns = 0
     var up = 0, down = 0, burst = 100           // write counters of the three sources
+    // Several readers: three models, each read by its own body.
+    let multi = [CCTModel(), CCTModel(), CCTModel()]
+    var multiCost: UInt32 = 0                   // microseconds each of those bodies takes, 0 = cheap
+    var multiSpans: [(UInt64, UInt64)] = []     // their evaluations while expensive
+    var multiLatest = [-1, -1, -1]
+    var multiWrites = 0, passes = 0
+}
+@available(iOS 17.0, *)
+private struct CCPressureMulti: View {
+    let p: CCPressureProbe, index: Int
+    var body: some View {
+        let began = ccPressureNow(), x = p.multi[index].x
+        if p.multiCost > 0 {
+            usleep(p.multiCost)
+            p.multiSpans.append((began, ccPressureNow()))
+        }
+        p.multiLatest[index] = x
+        return Text("multi \(index) \(x)")
+    }
 }
 @available(iOS 17.0, *)
 private struct CCPressureSlow: View {
@@ -55,7 +74,11 @@ private struct CCPressureFast: View {
 @MainActor @_cdecl("cc_selftest_obspressure")
 public func cc_selftest_obspressure() {
     let log = CCRoundLog("obspressure", afterHost: true), p = CCPressureProbe()
-    guard let window = log.host(VStack { CCPressureSlow(p: p); CCPressureFast(p: p); CCObsPumpView() }) else { return }
+    guard let window = log.host(VStack {
+        CCPressureSlow(p: p); CCPressureFast(p: p)
+        CCPressureMulti(p: p, index: 0); CCPressureMulti(p: p, index: 1); CCPressureMulti(p: p, index: 2)
+        CCObsPumpView()
+    }) else { return }
     func after(_ seconds: Double, _ action: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: action)
     }
@@ -118,10 +141,67 @@ public func cc_selftest_obspressure() {
                             let end = ccPressureStats()
                             log.check(p.fastLatest == 180 && end[0] - now[0] <= 2, "burst", "last value shown, at most 2 refreshes postponed",
                                       "shown=\(p.fastLatest) held=\(end[0] - now[0]) held_ms=\((end[1] - now[1]) / 1_000_000) renders=\(end[2] - now[2])")
-                            log.done()
+                            ccPressureMulti(log, p)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+// 4. Several hot properties with different readers. One model is written at the end of every main run-loop
+//    pass, in turn, so the next pass delivers a refresh while it also lays out for the previous one: every pass
+//    has both. The renders must still be timed and the refreshes spaced (the cheap renders of case 2 and 3
+//    come right before, so nothing measured earlier helps).
+@available(iOS 17.0, *)
+@MainActor private func ccPressureMulti(_ log: CCRoundLog, _ p: CCPressureProbe) {
+    func after(_ seconds: Double, _ action: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: action)
+    }
+    after(0.3) {
+        let start = ccPressureStats()
+        p.multiCost = 20_000
+        // After CoreAnimation's commit of the pass, where the bodies were evaluated and are observed again.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_050_000) { _, _ in
+            p.passes += 1
+            p.multiWrites += 1
+            p.multi[p.multiWrites % 3].x = p.multiWrites
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        // Keeps the run loop turning while a refresh is held, so the other models are written meanwhile.
+        let wake = DispatchSource.makeTimerSource(queue: .main)
+        wake.schedule(deadline: .now(), repeating: .milliseconds(10)); wake.setEventHandler {}
+        wake.resume()
+        after(1.5) {
+            CFRunLoopObserverInvalidate(observer)
+            wake.cancel()
+            for i in 0..<3 { p.multi[i].x = 900_000 + i }
+            let spans = p.multiSpans.sorted { $0.0 < $1.0 }
+            after(0.8) {
+                let end = ccPressureStats()
+                // Evaluations less than 3 ms apart belong to one render.
+                var renders: [(UInt64, UInt64)] = []
+                for s in spans {
+                    if let last = renders.last, s.0 < last.1 &+ 3_000_000 { renders[renders.count - 1].1 = max(last.1, s.1) }
+                    else { renders.append(s) }
+                }
+                var ratios: [Double] = []
+                for i in renders.indices.dropLast() {
+                    let cost = min(Double(renders[i].1 - renders[i].0), 100e6)
+                    ratios.append(Double(renders[i + 1].0 &- renders[i].1) / cost)
+                }
+                ratios.sort()
+                let median = ratios.isEmpty ? 0 : ratios[ratios.count / 2]
+                let detail = "timed=\(end[2] - start[2]) held=\(end[0] - start[0]) held_ms=\((end[1] - start[1]) / 1_000_000) "
+                    + "renders=\(renders.count) evaluations=\(spans.count) writes=\(p.multiWrites) passes=\(p.passes) last_render_ms=\(end[3] / 1_000_000)"
+                log.check(end[2] - start[2] >= 4 && end[0] > start[0] && end[1] > start[1], "multi.engaged",
+                          "renders were timed and refreshes postponed", detail)
+                log.check(renders.count >= 4 && median >= 0.5, "multi.spaced", "idle time of at least 0.5 x the render after most renders",
+                          "renders=\(renders.count) median_idle_ratio=\(String(format: "%.2f", median)) min=\(String(format: "%.2f", ratios.first ?? 0))")
+                log.check(p.multiLatest == [900_000, 900_001, 900_002], "multi.final", "the last value of every model is shown",
+                          "shown=\(p.multiLatest)")
+                log.done()
             }
         }
     }
