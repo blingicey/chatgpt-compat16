@@ -423,8 +423,14 @@ extension View {
                                      @ViewBuilder body: (CCPlaceholderContentView<Self>) -> V) -> some View {
         body(CCPlaceholderContentView(content: AnyView(self))).transaction(transform)
     }
-    public func accessibilityLabel<V: View>(@ViewBuilder content: (_ label: CCPlaceholderContentView<Self>) -> V) -> some View {
-        self   // the label view cannot be turned into an iOS 16 accessibility label
+    @ViewBuilder public func accessibilityLabel<V: View>(@ViewBuilder content: (_ label: CCPlaceholderContentView<Self>) -> V) -> some View {
+        // Only a plain Text result can be passed to the native label modifier.
+        if V.self == Text.self,
+           let text = content(CCPlaceholderContentView(content: AnyView(self))) as? Text {
+            accessibilityLabel(text)
+        } else {
+            self
+        }
     }
 }
 

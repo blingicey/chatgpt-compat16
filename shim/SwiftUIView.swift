@@ -10,25 +10,25 @@ extension View {
         accessibilityHidden(isEnabled ? hidden : false)
     }
     public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityIdentifier(identifier)
+        isEnabled ? accessibilityIdentifier(identifier) : accessibilityAddTraits([])
     }
     public func accessibilityLabel(_ label: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityLabel(label)
+        isEnabled ? accessibilityLabel(label) : accessibilityAddTraits([])
     }
     @_disfavoredOverload
     public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityLabel(Text(label))
+        isEnabled ? accessibilityLabel(Text(label)) : accessibilityAddTraits([])
     }
     public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityValue(valueDescription)
+        isEnabled ? accessibilityValue(valueDescription) : accessibilityAddTraits([])
     }
     @_disfavoredOverload
     public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityValue(Text(value))
+        isEnabled ? accessibilityValue(Text(value)) : accessibilityAddTraits([])
     }
     @_disfavoredOverload
     public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityHint(Text(hint))
+        isEnabled ? accessibilityHint(Text(hint)) : accessibilityAddTraits([])
     }
 }
 
@@ -181,9 +181,7 @@ extension View {
         })
     }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
-    @ViewBuilder public func labelsVisibility(_ visibility: Visibility) -> some View {
-        if visibility == .hidden { labelsHidden() } else { self }
-    }
+    public func labelsVisibility(_ visibility: Visibility) -> some View { self }
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
     public func scrollTargetLayout(isEnabled: Bool = true) -> some View {
@@ -318,13 +316,13 @@ extension View {
 extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     @_disfavoredOverload
     public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-        accessibilityLabel(Text(label))
+        isEnabled ? accessibilityLabel(Text(label)) : self
     }
     public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-        accessibilityValue(valueDescription)
+        isEnabled ? accessibilityValue(valueDescription) : self
     }
     @_disfavoredOverload
     public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-        accessibilityValue(Text(value))
+        isEnabled ? accessibilityValue(Text(value)) : self
     }
 }

@@ -49,7 +49,21 @@ public func cc_selftest_labelvisibility() {
                     }
                     view.subviews.forEach { collect($0) }
                 }
-                collect(window)
+                // The root UIWindow can itself have no parent window.
+                // Inspect only the hosted view hierarchy in this fixture.
+                if let root = window.rootViewController?.view {
+                    collect(root)
+                    if controls.count != 4 || labels.isEmpty {
+                        @MainActor func inspect(_ view: UIView, depth: Int) {
+                            guard depth < 12 else { return }
+                            if depth < 4 || view is UISwitch || view is CCToggleLabelMarker {
+                                log.trace("depth=\(depth) type=\(type(of: view)) shown=\(!view.isHidden) alpha=\(view.alpha) window=\(view.window === window) frame=\(view.convert(view.bounds, to: window))")
+                            }
+                            for child in view.subviews { inspect(child, depth: depth + 1) }
+                        }
+                        inspect(root, depth: 0)
+                    }
+                }
                 log.check(!labels.contains(4), "native", "native label hidden", "\(labels)")
                 log.check(!labels.contains(1), "hidden", "label 1 hidden", "\(labels)")
                 log.check(labels.contains(2), "visible", "label 2 visible", "\(labels)")
