@@ -83,6 +83,7 @@ public struct CCGradientColorSpace: Hashable, Sendable {
 }
 
 extension Color {
+    // The app passes a system SwiftUI.Gradient.ColorSpace here (it binds that type to SwiftUI): never read colorSpace.
     public func mix(with rhs: Color, by fraction: Double, in colorSpace: CCGradientColorSpace = .perceptual) -> Color {
         let t = CGFloat(min(max(fraction, 0), 1))
         let a = UIColor(self), b = UIColor(rhs)
