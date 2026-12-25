@@ -215,8 +215,7 @@ extension View {
 
     public func searchable(text: Binding<String>, isPresented: Binding<Bool>,
                            placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View {
-        background(CCSearchPresentation(request: isPresented.wrappedValue, binding: isPresented))
-            .searchable(text: text, placement: placement, prompt: prompt)
+        searchable(text: text, placement: placement, prompt: prompt)
     }
 
     public func navigationDestination<D: Hashable, C: View>(item: Binding<D?>,
@@ -225,98 +224,6 @@ extension View {
                                                    set: { if !$0 { item.wrappedValue = nil } })) {
             if let v = item.wrappedValue { destination(v) }
         }
-    }
-}
-
-// Observe only the native search controller on this navigation item.
-// Keep SwiftUI's delegate and editing pipeline intact.
-private final class CCSearchAnchor: UIView {
-    var binding: Binding<Bool>?
-    var requested: Bool?
-    var revision = 0
-    weak var observed: UISearchController?
-    var observation: NSKeyValueObservation?
-
-    func current() -> UISearchController? {
-        var node: UIResponder? = self
-        while window != nil, let parent = node?.next {
-            if let vc = parent as? UIViewController, let search = vc.navigationItem.searchController {
-                guard vc.navigationController?.topViewController === vc else { return nil }
-                return search
-            }
-            node = parent
-        }
-        return nil
-    }
-
-    // Updating SwiftUI while its controller is presenting can cause
-    // UIKit to dismiss the same search field in the next layout pass.
-    func sync(_ search: UISearchController, token: Int, attempt: Int = 0) {
-        guard revision == token, observed === search, current() === search,
-              let binding, binding.wrappedValue == requested,
-              search.isActive != requested else { return }
-        if search.isBeingPresented || search.isBeingDismissed {
-            // A controller can already be transitioning before UIKit
-            // exposes its coordinator. Bound the wait and drop stale work.
-            guard attempt < 20 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self, weak search] in
-                if let search { self?.sync(search, token: token, attempt: attempt + 1) }
-            }
-            return
-        }
-        // Only SwiftUI's update may advance the rendered request. The
-        // binding setter can reject, defer or transform a proposed edit.
-        binding.wrappedValue = search.isActive
-    }
-
-    func connect(_ token: Int, command: Bool?, attempt: Int = 0) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.1)) { [weak self] in
-            guard let self, token == self.revision else { return }
-            guard let search = self.current() else {
-                if attempt < 4 { self.connect(token, command: command, attempt: attempt + 1) }
-                return
-            }
-            if self.observed !== search {
-                self.observed = search
-                self.observation = search.observe(\.isActive) { [weak self] sc, _ in
-                    guard let token = self?.revision else { return }
-                    DispatchQueue.main.async { [weak self, weak sc] in
-                        if let sc { self?.sync(sc, token: token) }
-                    }
-                }
-            }
-            if let command, command == self.binding?.wrappedValue, search.isActive != command {
-                if search.isBeingPresented || search.isBeingDismissed {
-                    if attempt < 4 { self.connect(token, command: command, attempt: attempt + 1) }
-                    return
-                }
-                search.isActive = command
-            }
-        }
-    }
-}
-private struct CCSearchPresentation: UIViewRepresentable {
-    let request: Bool
-    let binding: Binding<Bool>
-    func makeUIView(context: Context) -> CCSearchAnchor {
-        let v = CCSearchAnchor()
-        v.isUserInteractionEnabled = false
-        v.isHidden = true
-        return v
-    }
-    func updateUIView(_ v: CCSearchAnchor, context: Context) {
-        v.binding = binding
-        let old = v.requested
-        if old != request {
-            v.requested = request
-            v.revision &+= 1
-            v.connect(v.revision, command: old == nil && !request ? nil : request)
-        }
-    }
-    static func dismantleUIView(_ v: CCSearchAnchor, coordinator: ()) {
-        v.revision &+= 1
-        v.observation = nil
-        v.binding = nil
     }
 }
 
