@@ -41,17 +41,31 @@ public enum CCAppDistributor: Sendable {
 extension URL {
     public init?(string: __shared String, encodingInvalidCharacters: Bool) {
         if let u = URL(string: string) { self = u; return }
-        guard encodingInvalidCharacters,
-              let e = string.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed
-                  .union(.urlPathAllowed).union(.urlQueryAllowed).union(CharacterSet(charactersIn: "#%"))),
-              let u = URL(string: e) else { return nil }
-        self = u
+        guard encodingInvalidCharacters else { return nil }
+        // Preserve valid escapes (including encoded separators) alongside
+        // literal percent signs in pasted text. The old parser rejects the
+        // latter even after spaces and non-ASCII characters are escaped.
+        let repaired = string.replacingOccurrences(of: "%(?![0-9a-fA-F]{2})", with: "%25", options: .regularExpression)
+        let allowed = CharacterSet.urlFragmentAllowed.union(.urlPathAllowed)
+            .union(.urlQueryAllowed).union(CharacterSet(charactersIn: "#%"))
+        guard let encoded = repaired.addingPercentEncoding(withAllowedCharacters: allowed),
+              let url = URL(string: encoded) else { return nil }
+        self = url
     }
 }
 
 extension URLComponents {
     public init?(string: __shared String, encodingInvalidCharacters: Bool) {
-        if let c = URLComponents(string: string) { self = c; return }
+        // iOS 16 can accept a bare percent or space by re-escaping the
+        // entire component, including existing %HH separators. Keep native
+        // parsing for unchanged escapes and for inputs such as the empty string.
+        if !encodingInvalidCharacters && string.rangeOfCharacter(from: .whitespacesAndNewlines) != nil { return nil }
+        let hasPercent = string.contains("%")
+        if !hasPercent || string.range(of: "%(?![0-9a-fA-F]{2})", options: .regularExpression) == nil,
+           let c = URLComponents(string: string), !hasPercent || c.string == string {
+            self = c
+            return
+        }
         guard encodingInvalidCharacters, let u = URL(string: string, encodingInvalidCharacters: true),
               let c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
         self = c

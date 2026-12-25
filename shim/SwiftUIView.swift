@@ -1,33 +1,34 @@
 // iOS 17/18 View modifiers whose arguments are all iOS 16 types: real or closest iOS 16 behaviour,
 // identity where the feature has no visible effect at launch. Paired to the originals by tools/aliases.py.
 import SwiftUI
+import UIKit
 
 // MARK: - accessibility(..., isEnabled:)  (iOS 17)
 
 extension View {
     public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityHidden(isEnabled ? hidden : false)
+        isEnabled ? accessibilityHidden(hidden) : accessibilityAddTraits([])
     }
     public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityIdentifier(identifier)
+        isEnabled ? accessibilityIdentifier(identifier) : accessibilityAddTraits([])
     }
     public func accessibilityLabel(_ label: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityLabel(label)
+        isEnabled ? accessibilityLabel(label) : accessibilityAddTraits([])
     }
     @_disfavoredOverload
     public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityLabel(Text(label))
+        isEnabled ? accessibilityLabel(Text(label)) : accessibilityAddTraits([])
     }
     public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityValue(valueDescription)
+        isEnabled ? accessibilityValue(valueDescription) : accessibilityAddTraits([])
     }
     @_disfavoredOverload
     public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityValue(Text(value))
+        isEnabled ? accessibilityValue(Text(value)) : accessibilityAddTraits([])
     }
     @_disfavoredOverload
     public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityHint(Text(hint))
+        isEnabled ? accessibilityHint(Text(hint)) : accessibilityAddTraits([])
     }
 }
 
@@ -83,16 +84,106 @@ extension View {
     }
 }
 
-// MARK: - identity / nearest equivalent
+// MARK: - container-relative frames
+
+// A ScrollView proposes an unspecified length on its scrolling axis. Use
+// its actual viewport, never the screen or the child's own proposed size.
+private final class CCRelativeProbe: UIView {
+    weak var scroll: UIScrollView?
+    var report: ((CGSize?) -> Void)?
+    private var watches: [NSKeyValueObservation] = []
+    private var pending = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        watches.removeAll()
+        scroll = nil
+        guard window != nil else { return }
+        var node = superview
+        while let v = node, !(v is UIScrollView) { node = v.superview }
+        if let s = node as? UIScrollView {
+            scroll = s
+            watches = [
+                s.observe(\.bounds) { [weak self] s, _ in self?.checkSize(s) },
+                s.observe(\.frame) { [weak self] s, _ in self?.checkSize(s) },
+                s.observe(\.adjustedContentInset) { [weak self] _, _ in self?.schedule() }
+            ]
+        }
+        schedule()
+    }
+
+    private var lastSize: CGSize?
+    private func checkSize(_ s: UIScrollView) {
+        if s.bounds.size != lastSize { schedule() }
+    }
+
+    fileprivate func schedule() {
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pending = false
+            guard self.window != nil else { return }
+            self.lastSize = self.scroll?.bounds.size
+            self.report?(self.scroll.map { $0.bounds.inset(by: $0.adjustedContentInset).size })
+        }
+    }
+}
+
+private struct CCRelativeReader: UIViewRepresentable {
+    @Binding var extent: CGSize?
+    func makeUIView(context: Context) -> CCRelativeProbe {
+        let v = CCRelativeProbe()
+        v.isUserInteractionEnabled = false
+        v.isHidden = true
+        return v
+    }
+    func updateUIView(_ v: CCRelativeProbe, context: Context) {
+        v.report = { size in if extent != size { extent = size } }
+        v.schedule()
+    }
+    static func dismantleUIView(_ v: CCRelativeProbe, coordinator: ()) { v.report = nil }
+}
+
+private struct CCRelativeFrame: ViewModifier {
+    let axes: Axis.Set
+    let alignment: Alignment
+    let length: (CGFloat, Axis) -> CGFloat
+    @State private var extent: CGSize?
+
+    private func resolve(_ value: CGFloat?, _ axis: Axis) -> CGFloat? {
+        guard let value, value.isFinite, value > 0 else { return nil }
+        let result = length(value, axis)
+        return result.isFinite && result >= 0 ? result : nil
+    }
+    func body(content: Content) -> some View {
+        content.frame(width: axes.contains(.horizontal) ? resolve(extent?.width, .horizontal) : nil,
+                      height: axes.contains(.vertical) ? resolve(extent?.height, .vertical) : nil,
+                      alignment: alignment)
+            .background(CCRelativeReader(extent: $extent))
+    }
+}
 
 extension View {
-    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View { self }
+    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in length })
+    }
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
-                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View { self }
+                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment, length: length))
+    }
     public func containerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
-                                       alignment: Alignment = .center) -> some View { self }
+                                       alignment: Alignment = .center) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in
+            guard count > 0, span > 0 else { return length }
+            let cell = (length - CGFloat(count - 1) * spacing) / CGFloat(count)
+            return cell * CGFloat(span) + CGFloat(span - 1) * spacing
+        })
+    }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
-    public func labelsVisibility(_ visibility: Visibility) -> some View { self }
+    @ViewBuilder public func labelsVisibility(_ visibility: Visibility) -> some View {
+        if visibility == .hidden { labelsHidden() } else { self }
+    }
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
     public func scrollTargetLayout(isEnabled: Bool = true) -> some View {
@@ -156,13 +247,13 @@ extension View {
 extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     @_disfavoredOverload
     public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-        accessibilityLabel(Text(label))
+        isEnabled ? accessibilityLabel(Text(label)) : self
     }
     public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-        accessibilityValue(valueDescription)
+        isEnabled ? accessibilityValue(valueDescription) : self
     }
     @_disfavoredOverload
     public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-        accessibilityValue(Text(value))
+        isEnabled ? accessibilityValue(Text(value)) : self
     }
 }

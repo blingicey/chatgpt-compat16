@@ -143,10 +143,17 @@ __attribute__((objc_runtime_name("UIStandardTextCursorView")))
 - (void)resetBlinkAnimation {} // steady cursor
 @end
 
+static BOOL ccValidSelectionRect(CGRect r) {
+    return isfinite(r.origin.x) && isfinite(r.origin.y) &&
+           isfinite(r.size.width) && isfinite(r.size.height) &&
+           r.size.width > 0 && r.size.height > 0 && !CGRectIsInfinite(r);
+}
+
 __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
 @interface CC16Selection : NSObject <UIInteraction> {
     NSHashTable *_weakView, *_weakInput, *_weakDelegate;
-    UIView *_cursor;
+    UIView *_cursor, *_defaultHighlight;
+    NSMutableArray<UIView *> *_lines;
     BOOL _updating;
 }
 @property(nonatomic, getter=isActivated) BOOL activated;
@@ -160,7 +167,11 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
         _weakInput = [ccWeak(input) retain]; _weakDelegate = [ccWeak(delegate) retain];
         _cursor = [[CC16Cursor alloc] initWithFrame:CGRectZero];
         _handleViews = [@[] copy];
-        _highlightView = [[UIView alloc] initWithFrame:CGRectZero];
+        _defaultHighlight = [[UIView alloc] initWithFrame:CGRectZero];
+        _defaultHighlight.userInteractionEnabled = NO;
+        _defaultHighlight.accessibilityElementsHidden = YES;
+        _highlightView = [_defaultHighlight retain];
+        _lines = [[NSMutableArray alloc] init];
     }
     return self;
 }
@@ -168,13 +179,23 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
 - (id)textInput { return [_weakInput anyObject]; }
 - (id)delegate { return [_weakDelegate anyObject]; }
 - (UIView *)view { return [_weakView anyObject]; }
-- (void)willMoveToView:(UIView *)view { [_cursor removeFromSuperview]; }
+- (void)willMoveToView:(UIView *)view {
+    [_cursor removeFromSuperview];
+    [_defaultHighlight removeFromSuperview];
+}
 - (void)didMoveToView:(UIView *)view {
     [_weakView release]; _weakView = [ccWeak(view) retain];
     [self setNeedsSelectionUpdate];
 }
 - (UIView *)cursorView { return _cursor; }
 - (void)layoutManagedSubviews { [self setNeedsSelectionUpdate]; }
+- (void)setHighlightView:(UIView *)highlight {
+    if (highlight == _highlightView) return;
+    [_defaultHighlight removeFromSuperview];
+    [highlight retain];
+    [_highlightView release]; _highlightView = highlight;
+    [self setNeedsSelectionUpdate];
+}
 - (void)setCursorView:(UIView *)cursor {
     if (cursor == _cursor) return;
     [_cursor removeFromSuperview]; [_cursor release]; _cursor = [cursor retain];
@@ -190,15 +211,58 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
     @try { [self ccRefreshCursor]; }
     @finally { _updating = NO; }
 }
+- (void)ccHighlight:(UITextRange *)selection input:(UIView<UITextInput> *)input inView:(UIView *)view {
+    // Only manage the default overlay. A custom highlight may have its own
+    // parent, constraints and subviews. Never infer a range from caret boxes.
+    if (_highlightView != _defaultHighlight) return;
+    UIView *source = [input respondsToSelector:@selector(textInputView)] ? input.textInputView : nil;
+    if (!source || ![source isDescendantOfView:input]) source = input;
+    NSArray *rects = [input respondsToSelector:@selector(selectionRectsForRange:)]
+        ? [input selectionRectsForRange:selection] : nil;
+    if (!_activated || self.view != view || _highlightView != _defaultHighlight) return;
+    CGRect bounds = view.bounds;
+    UIColor *color = [(input.tintColor ?: UIColor.systemBlueColor) colorWithAlphaComponent:0.24];
+    NSUInteger count = 0;
+    for (UITextSelectionRect *part in rects) {
+        CGRect r = part.rect;
+        if (!ccValidSelectionRect(r)) continue;
+        r = [source convertRect:r toView:view];
+        if (!ccValidSelectionRect(r)) continue;
+        r = CGRectIntersection(r, bounds);
+        if (!ccValidSelectionRect(r)) continue;
+        if (count == _lines.count) {
+            UIView *line = [[[UIView alloc] initWithFrame:CGRectZero] autorelease];
+            line.userInteractionEnabled = NO;
+            [_lines addObject:line];
+            [_defaultHighlight addSubview:line];
+        }
+        UIView *line = _lines[count++];
+        line.frame = CGRectOffset(r, -bounds.origin.x, -bounds.origin.y);
+        line.backgroundColor = color;
+    }
+    while (_lines.count > count) {
+        [_lines.lastObject removeFromSuperview];
+        [_lines removeLastObject];
+    }
+    if (!count) { [_defaultHighlight removeFromSuperview]; return; }
+    _defaultHighlight.frame = bounds;
+    if (_defaultHighlight.superview != view) [view addSubview:_defaultHighlight];
+}
 - (void)ccRefreshCursor {
     // UITextView and UITextField already supply an insertion point.
     UIView *view = self.view; id<UITextInput> input = self.textInput;
     if (!_activated || !view || !input || ![input isKindOfClass:[UIView class]] ||
         [input isKindOfClass:[UITextView class]] || [input isKindOfClass:[UITextField class]]) {
+        [_defaultHighlight removeFromSuperview];
         [_cursor removeFromSuperview]; return;
     }
     UITextRange *selection = input.selectedTextRange;
     _cursor.hidden = !selection || !selection.isEmpty;
+    if (selection && !selection.isEmpty) {
+        [self ccHighlight:selection input:(UIView<UITextInput> *)input inView:view];
+        return;
+    }
+    [_defaultHighlight removeFromSuperview];
     if (_cursor && !_cursor.hidden) {
         CGRect r = [input caretRectForPosition:selection.start];
         if (!isfinite(r.origin.x) || !isfinite(r.origin.y) ||
@@ -209,6 +273,7 @@ __attribute__((objc_runtime_name("UITextSelectionDisplayInteraction")))
 }
 - (void)dealloc {
     [_cursor removeFromSuperview]; [_cursor release];
+    [_defaultHighlight removeFromSuperview]; [_defaultHighlight release]; [_lines release];
     [_highlightView release]; [_handleViews release];
     [_weakInput release]; [_weakView release]; [_weakDelegate release]; [super dealloc];
 }

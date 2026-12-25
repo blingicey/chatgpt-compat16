@@ -22,7 +22,8 @@ public func g16TextContent() -> CCTextItemContent { .tag("") }
 @MainActor
 @_silgen_name("$sSo27UITextItemMenuConfigurationC5UIKitE7preview4menuA2bCE7PreviewOSg_So6UIMenuCtcfC")
 public func g16TextMenu(preview: CCTextItemPreview?, menu: UIMenu) -> NSObject {
-    g16NewMenuConfiguration()
+    if case .view(let view)? = preview { return g16NewMenuConfiguration(menu, view) }
+    return g16NewMenuConfiguration(menu, nil)
 }
 @_silgen_name("g16_new_menu_configuration")
-private func g16NewMenuConfiguration() -> NSObject
+private func g16NewMenuConfiguration(_ menu: UIMenu, _ preview: UIView?) -> NSObject

@@ -34,6 +34,12 @@ public struct CCUIGestureRecognizerRepresentableCoordinateSpaceConverter {
     weak var recognizer: UIGestureRecognizer?
     weak var anchor: UIView?
 
+    // The coordinator and make context receive copies before the recognizer
+    // exists. Their weak anchor is the same one that later owns it.
+    private var installed: UIGestureRecognizer? {
+        recognizer ?? (anchor as? CCGestureAnchorView)?.recognizer
+    }
+
     func view(for space: CoordinateSpace) -> UIView? {
         switch space {
         case .global: return anchor?.window
@@ -45,13 +51,13 @@ public struct CCUIGestureRecognizerRepresentableCoordinateSpaceConverter {
         return a.window.map { target.convert(globalPoint, from: $0) } ?? globalPoint
     }
     public func location<S: CCCoordinateSpaceProtocol>(in coordinateSpace: S) -> CGPoint {
-        recognizer?.location(in: view(for: coordinateSpace.coordinateSpace)) ?? .zero
+        installed?.location(in: view(for: coordinateSpace.coordinateSpace)) ?? .zero
     }
     public func velocity<S: CCCoordinateSpaceProtocol>(in coordinateSpace: S) -> CGPoint? {
-        (recognizer as? UIPanGestureRecognizer)?.velocity(in: view(for: coordinateSpace.coordinateSpace))
+        (installed as? UIPanGestureRecognizer)?.velocity(in: view(for: coordinateSpace.coordinateSpace))
     }
     public func translation<S: CCCoordinateSpaceProtocol>(in coordinateSpace: S) -> CGPoint? {
-        (recognizer as? UIPanGestureRecognizer)?.translation(in: view(for: coordinateSpace.coordinateSpace))
+        (installed as? UIPanGestureRecognizer)?.translation(in: view(for: coordinateSpace.coordinateSpace))
     }
 }
 

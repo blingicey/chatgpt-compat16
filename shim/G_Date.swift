@@ -19,6 +19,13 @@ public struct CCAnchoredRelativeFormatStyle: FormatStyle, Sendable {
         let f = RelativeDateTimeFormatter()
         f.locale = style.locale
         f.calendar = style.calendar
+        switch style.capitalizationContext {
+        case .beginningOfSentence: f.formattingContext = .beginningOfSentence
+        case .middleOfSentence: f.formattingContext = .middleOfSentence
+        case .standalone: f.formattingContext = .standalone
+        case .listItem: f.formattingContext = .listItem
+        default: f.formattingContext = .unknown
+        }
         f.dateTimeStyle = style.presentation == .named ? .named : .numeric
         if style.unitsStyle == .abbreviated { f.unitsStyle = .abbreviated }
         else if style.unitsStyle == .narrow { f.unitsStyle = .short }

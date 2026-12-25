@@ -1,6 +1,6 @@
 // iOS 18 container API (Subview, SubviewsCollection, ContainerValues, Group(subviews:), ForEach(subviews:)),
 // rebuilt on iOS 16's public _VariadicView. ForEach(subviews:)/(sections:) need their element list at init
-// time, which iOS 16 cannot provide, so they present the whole view as a single subview.
+// time. Split direct static children and keep dynamic or opaque input intact on iOS 16.
 import SwiftUI
 
 public protocol CCContainerValueKey {
@@ -59,6 +59,30 @@ extension View {
     }
 }
 
+// Static rows have no variadic child from which to read traits. Capture
+// only our own typed container modifiers before erasing the view.
+private protocol CCValueWriter {
+    func write(into values: inout CCContainerValues)
+}
+extension CC_ContainerValueWritingModifier: CCValueWriter {
+    fileprivate func write(into values: inout CCContainerValues) {
+        values[keyPath: keyPath] = value
+    }
+}
+private protocol CCStaticValues {
+    var ccValues: CCContainerValues { get }
+}
+private func ccValuesOf(_ view: Any) -> CCContainerValues {
+    (view as? any CCStaticValues)?.ccValues ?? CCContainerValues()
+}
+extension ModifiedContent: CCStaticValues where Modifier: CCValueWriter {
+    fileprivate var ccValues: CCContainerValues {
+        var values = ccValuesOf(content)
+        modifier.write(into: &values)
+        return values
+    }
+}
+
 public struct CCSubview: View, Identifiable {
     public struct ID: Hashable {
         let raw: AnyHashable
@@ -68,6 +92,7 @@ public struct CCSubview: View, Identifiable {
         case view(AnyView, AnyHashable)
     }
     let src: Source
+    var values = CCContainerValues()
     public var id: ID {
         switch src {
         case .child(let c): return ID(raw: c.id)
@@ -75,7 +100,7 @@ public struct CCSubview: View, Identifiable {
         }
     }
     public var containerValues: CCContainerValues {
-        var cv = CCContainerValues()
+        var cv = values
         if case .child(let c) = src { cv.child = c }
         return cv
     }
@@ -119,7 +144,9 @@ public struct CCSubviewsCollectionSlice: RandomAccessCollection, View {
 func ccSubviews(_ children: _VariadicView.Children) -> CCSubviewsCollection {
     CCSubviewsCollection(items: children.map { CCSubview(src: .child($0)) })
 }
-func ccWhole<V: View>(_ v: V) -> CCSubview { CCSubview(src: .view(AnyView(v), AnyHashable("GPTCompat16.subviews"))) }
+func ccWhole<V: View>(_ v: V) -> CCSubview {
+    CCSubview(src: .view(AnyView(v), AnyHashable("GPTCompat16.subviews")), values: ccValuesOf(v))
+}
 
 struct CCGroupRoot<Content: View>: _VariadicView_MultiViewRoot {
     let transform: (CCSubviewsCollection) -> Content
@@ -151,14 +178,89 @@ public struct CCForEachSubviewCollection<Content: View>: RandomAccessCollection 
     public subscript(index: Int) -> CCSubview { items[index] }
 }
 
+// A direct TupleView exposes static positions without evaluating View.body.
+// Do not treat a conditional or a dynamic collection as one static row.
+private protocol CCVariableChildren {}
+extension ForEach: CCVariableChildren {}
+extension Group: CCVariableChildren {}
+extension Optional: CCVariableChildren {}
+extension AnyView: CCVariableChildren {}
+extension _ConditionalContent: CCVariableChildren {}
+extension ModifiedContent: CCVariableChildren where Content: CCVariableChildren {}
+
+private protocol CCStaticTuple {
+    var ccStaticMembers: [(Int, any View)]? { get }
+}
+extension TupleView: CCStaticTuple {
+    fileprivate var ccStaticMembers: [(Int, any View)]? {
+        let tuple = Mirror(reflecting: value)
+        guard tuple.displayStyle == .tuple else { return nil }
+        var result: [(Int, any View)] = []
+        for (index, member) in tuple.children.enumerated() {
+            guard !(member.value is any CCVariableChildren),
+                  !(member.value is any CCStaticTuple),
+                  let child = member.value as? any View else { return nil }
+            if !(child is EmptyView) { result.append((index, child)) }
+        }
+        return result
+    }
+}
+
+private func ccStaticSubviews<V: View>(_ view: V) -> [CCSubview] {
+    if V.self == EmptyView.self { return [] }
+    guard let members = (view as? any CCStaticTuple)?.ccStaticMembers else { return [ccWhole(view)] }
+    return members.map { index, child in
+        CCSubview(src: .view(AnyView(child), AnyHashable(index)), values: ccValuesOf(child))
+    }
+}
+
 public struct CCSectionConfiguration: Identifiable {
     public struct ID: Hashable { let raw: AnyHashable }
-    let whole: CCSubview
-    public var id: ID { ID(raw: whole.id.raw) }
-    public var containerValues: CCContainerValues { CCContainerValues() }
-    public var header: CCSubviewsCollection { CCSubviewsCollection(items: []) }
-    public var footer: CCSubviewsCollection { CCSubviewsCollection(items: []) }
-    public var content: CCSubviewsCollection { CCSubviewsCollection(items: [whole]) }
+    public let id: ID
+    public fileprivate(set) var containerValues = CCContainerValues()
+    public let header: CCSubviewsCollection
+    public let content: CCSubviewsCollection
+    public let footer: CCSubviewsCollection
+}
+
+// A mixed or unfamiliar section shape must keep the entire input intact.
+// Validate all three fields separately even when they share one view type.
+private protocol CCStaticSection {
+    func ccSection(at index: Int) -> CCSectionConfiguration?
+}
+extension Section: CCStaticSection where Parent: View, Content: View, Footer: View {
+    fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
+        let fields = Mirror(reflecting: self)
+        guard let header = fields.descendant("header") as? Parent,
+              let content = fields.descendant("content") as? Content,
+              let footer = fields.descendant("footer") as? Footer else { return nil }
+        return CCSectionConfiguration(id: .init(raw: AnyHashable(index)),
+                                      header: .init(items: ccStaticSubviews(header)),
+                                      content: .init(items: ccStaticSubviews(content)),
+                                      footer: .init(items: ccStaticSubviews(footer)))
+    }
+}
+
+extension ModifiedContent: CCStaticSection where Content: CCStaticSection, Modifier: CCValueWriter {
+    fileprivate func ccSection(at index: Int) -> CCSectionConfiguration? {
+        guard var section = content.ccSection(at: index) else { return nil }
+        modifier.write(into: &section.containerValues)
+        return section
+    }
+}
+
+private func ccStaticSections<V: View>(_ view: V) -> [CCSectionConfiguration] {
+    let members: [(Int, any View)] = (view as? any CCStaticTuple)?.ccStaticMembers ?? [(0, view)]
+    var result: [CCSectionConfiguration] = []
+    for (index, child) in members {
+        guard let section = (child as? any CCStaticSection)?.ccSection(at: index) else {
+            let whole = ccWhole(view)
+            return [CCSectionConfiguration(id: .init(raw: whole.id.raw), header: .init(items: []),
+                                           content: .init(items: [whole]), footer: .init(items: []))]
+        }
+        result.append(section)
+    }
+    return result
 }
 
 public struct CCForEachSectionCollection<Content: View>: RandomAccessCollection {
@@ -174,10 +276,10 @@ public struct CCForEachSectionCollection<Content: View>: RandomAccessCollection 
 extension ForEach {
     public init<V: View>(subviews view: V, @ViewBuilder content: @escaping (CCSubview) -> Content)
         where Data == CCForEachSubviewCollection<Content>, ID == CCSubview.ID, Content: View {
-        self.init(CCForEachSubviewCollection<Content>(items: [ccWhole(view)]), id: \.id, content: content)
+        self.init(CCForEachSubviewCollection<Content>(items: ccStaticSubviews(view)), id: \.id, content: content)
     }
     public init<V: View>(sections view: V, @ViewBuilder content: @escaping (CCSectionConfiguration) -> Content)
         where Data == CCForEachSectionCollection<Content>, ID == CCSectionConfiguration.ID, Content: View {
-        self.init(CCForEachSectionCollection<Content>(items: [CCSectionConfiguration(whole: ccWhole(view))]), id: \.id, content: content)
+        self.init(CCForEachSectionCollection<Content>(items: ccStaticSections(view)), id: \.id, content: content)
     }
 }

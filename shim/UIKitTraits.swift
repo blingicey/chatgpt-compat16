@@ -76,6 +76,8 @@ public struct CCUITraitLegibilityWeight: CCUITraitDefinition { public static let
 public struct CCUITraitTypesettingLanguage: CCUITraitDefinition { public static let defaultValue: Locale.Language? = nil }
 
 private let ccStyle = ObjectIdentifier(CCUITraitUserInterfaceStyle.self)
+private enum CCTraitMutationSource {}
+private let ccMutationSource = ObjectIdentifier(CCTraitMutationSource.self)
 
 // MARK: - UITraitOverrides (also the mutable-traits container for UITraitCollection(mutations:))
 
@@ -83,7 +85,11 @@ public struct CCUITraitOverrides: CCUIMutableTraits {
     var values: [ObjectIdentifier: Any] = [:]
     init() {}
 
-    func get<T: CCUITraitDefinition>(_ t: T.Type) -> T.Value { values[ObjectIdentifier(t)] as? T.Value ?? T.defaultValue }
+    func get<T: CCUITraitDefinition>(_ t: T.Type) -> T.Value {
+        if let raw = values[ObjectIdentifier(t)], let value = raw as? T.Value { return value }
+        if let source = values[ccMutationSource] as? UITraitCollection { return source.ccValue(t) }
+        return T.defaultValue
+    }
     mutating func set<T: CCUITraitDefinition>(_ t: T.Type, _ v: T.Value) { values[ObjectIdentifier(t)] = v }
 
     public func contains(_ trait: any CCUITraitDefinition.Type) -> Bool { values[ObjectIdentifier(trait)] != nil }
@@ -212,9 +218,14 @@ extension UITraitCollection {
     }
 
     public func modifyingTraits(_ mutations: (inout any CCUIMutableTraits) -> Void) -> UITraitCollection {
-        var m: any CCUIMutableTraits = CCUITraitOverrides()
+        // Read through to the source until a trait is written. Keep the
+        // overrides layout intact and merge only the caller's changes.
+        var changes = CCUITraitOverrides()
+        changes.values[ccMutationSource] = self
+        var m: any CCUIMutableTraits = changes
         mutations(&m)
-        guard let overrides = m as? CCUITraitOverrides else { return self }
+        guard var overrides = m as? CCUITraitOverrides else { return self }
+        overrides.values.removeValue(forKey: ccMutationSource)
         return UITraitCollection.cc_make(base: self, overrides)
     }
 }
@@ -223,7 +234,18 @@ extension UITraitCollection {
 
 private var ccOverridesKey: UInt8 = 0
 
-final class CCOverridesBox { var o = CCUITraitOverrides() }
+final class CCOverridesBox {
+    var o = CCUITraitOverrides()
+
+    // A native style may have been set independently. Clear it only
+    // when a style previously supplied by this override is removed.
+    func replace(_ next: CCUITraitOverrides) -> UIUserInterfaceStyle? {
+        let old = o.style
+        o = next
+        guard old != next.style else { return nil }
+        return next.style ?? .unspecified
+    }
+}
 
 private func ccBox(_ obj: AnyObject) -> CCOverridesBox {
     if let b = objc_getAssociatedObject(obj, &ccOverridesKey) as? CCOverridesBox { return b }
@@ -235,14 +257,14 @@ private func ccBox(_ obj: AnyObject) -> CCOverridesBox {
 extension UIView {
     public var traitOverrides: CCUITraitOverrides {
         get { ccBox(self).o }
-        set { ccBox(self).o = newValue; overrideUserInterfaceStyle = newValue.style ?? .unspecified }
+        set { if let style = ccBox(self).replace(newValue) { overrideUserInterfaceStyle = style } }
     }
 }
 
 extension UIViewController {
     public var traitOverrides: CCUITraitOverrides {
         get { ccBox(self).o }
-        set { ccBox(self).o = newValue; overrideUserInterfaceStyle = newValue.style ?? .unspecified }
+        set { if let style = ccBox(self).replace(newValue) { overrideUserInterfaceStyle = style } }
     }
 }
 
@@ -250,8 +272,8 @@ extension UIWindowScene {
     public var traitOverrides: CCUITraitOverrides {
         get { ccBox(self).o }
         set {
-            ccBox(self).o = newValue
-            for w in windows { w.overrideUserInterfaceStyle = newValue.style ?? .unspecified }
+            guard let style = ccBox(self).replace(newValue) else { return }
+            for w in windows { w.overrideUserInterfaceStyle = style }
         }
     }
 }
