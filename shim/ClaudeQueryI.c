@@ -265,7 +265,11 @@ static int cursor_case(MemoryRows *r,P database,const Query *q,P const *cls,int 
     void *error=NULL;
     P const *cursor=((CursorInit)cls[20])(swift_retain(database),sql[0],sql[1],
                                          swift_bridgeObjectRetain(r->empty),0,cls,&error);
-    if (error) {swift_errorRelease(error);return 0;}
+    if (error) {
+        fprintf(stderr,"[GPTCompat16][query] cursor %x init error\n",q->key);
+        swift_errorRelease(error);
+        return 0;
+    }
     if (!cursor) return 0;
     P const *statement=cursor[3];
     const Decoder *decoder=(const Decoder *)(cursor+4);
@@ -283,22 +287,33 @@ static int cursor_case(MemoryRows *r,P database,const Query *q,P const *cls,int 
     // One optional layer needs at most one extra byte and alignment padding.
     void *value=malloc(vw[9]+16);
     if (!value) ok=0;
-    int seen=0;
+    int seen=0, ended=0, field=-1;
     for (int attempt=0;ok && attempt<=rows;++attempt) {
         ((StatementStep)(r->b+0x182690))(value,cls[21],cursor,result,statement,&error);
-        if (error) {swift_errorRelease(error);ok=0;break;}
+        if (error) {
+            fprintf(stderr,"[GPTCompat16][query] cursor %x step error attempt=%d\n",q->key,attempt);
+            swift_errorRelease(error);
+            ok=0;
+            break;
+        }
         typedef unsigned __attribute__((swiftcall)) (*Tag)(P,unsigned,P);
         unsigned tag=((Tag)vw[6])(value,1,result);
-        if (tag) {ok=tag==1 && seen==rows;break;}
+        if (tag) {ended=tag==1;ok=ended && seen==rows;break;}
         ++seen;
-        ok=seen<=rows && decoder->currentIndex==r->count(stmt);
+        // +d4fec clears self+40 after projecting the row, before returning
+        // its value. The independent rows test checks the consumed count.
+        ok=seen<=rows && decoder->currentIndex==0;
         for (int i=0;i<q->n && ok;++i) {
-            P field=q->n==1 ? (P)result : result[3+2*i];
+            P type=q->n==1 ? (P)result : result[3+2*i];
             size_t offset=q->n==1 ? 0 : (uint32_t)(uintptr_t)result[4+2*i];
-            ok=value_ok(r->b,q->kinds[i],field,(const char *)value+offset);
+            ok=value_ok(r->b,q->kinds[i],type,(const char *)value+offset);
+            if (!ok) field=i;
         }
         ((Destroy)vw[1])(value,result);
     }
+    ok=ok && ended && !decoder->currentIndex;
+    if (!ok) fprintf(stderr,"[GPTCompat16][query] cursor %x ended=%d index=%d mismatch=%d\n",
+                     q->key,ended,decoder->currentIndex,field);
     free(value);
     swift_release(cursor);
     fprintf(stderr,"[GPTCompat16][query] cursor %x expected=%d seen=%d ok=%d\n",q->key,rows,seen,ok);
@@ -313,11 +328,10 @@ static void __attribute__((swiftcall)) writer_body(P database,
     for (int i=0;i<sizeof(query)/sizeof(*query);++i) {
         const Query *q=query+i;
         P const *cls=lookup(q->key);
-        if (!cls || (uintptr_t)cls[27]!=q->n) return;
+        if (!cls || (uintptr_t)cls[27]!=q->n) continue;
         for (int rows=0;rows<=1;++rows) {
             fprintf(stderr,"[GPTCompat16][query] cursor %x expected=%d begin\n",q->key,rows);
-            if (!cursor_case(r,database,q,cls,rows)) return;
-            ++r->passed;
+            r->passed+=cursor_case(r,database,q,cls,rows);
         }
     }
 }
