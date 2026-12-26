@@ -78,26 +78,37 @@ static void configure(void) {
 
 extern Response swift_getAssociatedTypeWitness(uintptr_t, Ptr, Ptr, Ptr, Ptr);
 extern Ptr swift_getAssociatedConformanceWitness(Ptr, Ptr, Ptr, Ptr, Ptr);
-// All three empty-pack completion functions (+31d124, +6df09c, +6def20)
-// request a zero-element tuple. Its canonical metadata is Swift.Void.
-// Leave all nonempty tuples and all other clients to libswiftCore.
-typedef Response (*TupleFn)(uintptr_t, size_t, Ptr const *, Ptr, Ptr);
-static TupleFn system_tuple;
-static pthread_once_t resolve_tuple_once=PTHREAD_ONCE_INIT;
+extern Response swift_getTupleTypeMetadata(uintptr_t, size_t, Ptr const *, Ptr, Ptr);
 // _$sytN denotes the full metadata record. The app itself uses the
 // address point one word later (+0x27758..60, +0x27e08..10).
 extern const uintptr_t void_type[] __asm__("_$sytN");
-static void resolve_tuple(void) {
+
+// Giving the legacy generic cache a NULL first key faults before the
+// metadata allocator runs. A zero-length specialization has one stable
+// non-NULL identity per descriptor. The application's layout and compiled
+// element loops, however, need a literal zero at metadata word 2.
+typedef Ptr (*ValueAllocator)(Ptr, Ptr const *, Ptr, size_t);
+static ValueAllocator allocate_value;
+static pthread_once_t resolve_allocator_once=PTHREAD_ONCE_INIT;
+
+static void resolve_allocator(void) {
     void *lib=dlopen("/usr/lib/swift/libswiftCore.dylib",RTLD_LAZY|RTLD_FIRST);
-    system_tuple=(TupleFn)dlsym(lib,"swift_getTupleTypeMetadata");
+    allocate_value=(ValueAllocator)dlsym(lib,"swift_allocateGenericValueMetadata");
 }
-Response swift_getTupleTypeMetadata(uintptr_t req, size_t flags, Ptr const *items, Ptr labels, Ptr vw) {
-    if (req==319 && !flags && !labels && !vw && base && void_type[1]==0x301 && !void_type[2]) {
-        TRACE("canonical Void tuple request=%zu\n",(size_t)req);
-        return (Response){void_type+1,0};
+
+static int is_pack_value(Ptr d) {
+    return d==base+0x425ef50 || d==base+0x4233dfc || d==base+0x425eed8;
+}
+
+Ptr swift_allocateGenericValueMetadata(Ptr d, Ptr const *args, Ptr pattern, size_t extra) {
+    pthread_once(&resolve_allocator_once,resolve_allocator);
+    if (base && is_pack_value(d) && args && args[0]==void_type+1) {
+        TRACE("allocating empty +0x%lx\n",(unsigned long)((const char *)d-base));
+        Ptr actual[5]={NULL,args[1]};
+        if (d!=base+0x4233dfc) memcpy(actual+2,args+2,3*sizeof(Ptr));
+        return allocate_value(d,actual,pattern,extra);
     }
-    pthread_once(&resolve_tuple_once,resolve_tuple);
-    return system_tuple(req,flags,items,labels,vw);
+    return allocate_value(d,args,pattern,extra);
 }
 extern Response optional_type(uintptr_t, Ptr) __asm__("_$sSqMa");
 extern Response tuple_view(uintptr_t, Ptr) __asm__("_$s7SwiftUI9TupleViewVMa");
@@ -127,6 +138,13 @@ static Ptr instantiate(Ptr const *args, uint32_t offset) {
     Ptr descriptor = base + offset;
     args=cc_intern_pack(base, descriptor, args);
     if (!args) return NULL;
+    if (!args[0] && is_pack_value(descriptor)) {
+        size_t keys=offset==0x4233dfc ? 2 : 5;
+        Ptr key[5]={void_type+1};
+        memcpy(key+1,args+1,(keys-1)*sizeof(Ptr));
+        args=cc_pack_array(keys,key);
+        if (!args) return NULL;
+    }
     TRACE("instantiate +0x%x start\n",offset);
     Response r = original(0, args, descriptor);
     TRACE("instantiate +0x%x state=%zu type=%d\n",offset,(size_t)r.state,r.type!=NULL);
@@ -171,7 +189,7 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     a[DestinationView]=make_view(count,destinationViews,&set->view[1]);
     TRACE("pack=%zu: resolve action and destination\n", count);
     a[Action]=exactly_one(count,actions);
-    a[Destination]=exactly_one(count,destinations);
+    a[Destination]=count ? exactly_one(count,destinations) : a[Action];
     for (int i=0; i<NTypes; ++i) if (!a[i]) return 0;
     if (!set->view[0] || !set->view[1]) return 0;
     set->conditional=cc_pack_array(count,hashable);
@@ -236,11 +254,14 @@ static int matches(Ptr tagged) {
 Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descriptor) {
     pthread_once(&setup, configure);
     if (base && args) {
+        if (is_pack_value(descriptor) && !args[0]) {
+            pthread_once(&empty_once,make_empty);
+            Ptr result=descriptor==base+0x425eed8 ? empty.features :
+                       empty.associated[descriptor==base+0x425ef50 ? Item : Action];
+            return (Response){result,0};
+        }
         if (descriptor == base+0x425eed8) {
-            if (!args[0]) {
-                pthread_once(&empty_once,make_empty);
-                if (empty.features) return (Response){empty.features,0};
-            } else if (args[0] == (Ptr)6) {
+            if (args[0] == (Ptr)6) {
                 pthread_once(&specialize,materialize);
                 if (cards && matches(args[1])) return (Response){six.features,0};
             }

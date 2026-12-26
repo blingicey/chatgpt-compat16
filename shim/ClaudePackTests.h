@@ -66,6 +66,13 @@ static void probe_loaded(void *mode) {
         Ptr zero[5]={0};
         Response direct=swift_getGenericMetadata(0,zero,base+0x425eed8);
         check_case("empty-direct",direct.type && direct.type==empty.features && !direct.state);
+        for (size_t i=0; i<3; ++i) {
+            static const uint32_t descriptors[]={0x425eed8,0x425ef50,0x4233dfc};
+            Ptr const *value=i==0 ? empty.features : empty.associated[i==1 ? Item : Action];
+            Response again=swift_getGenericMetadata(0,zero,base+descriptors[i]);
+            check_case("empty-cache",value && !value[2] && value[1]==base+descriptors[i] &&
+                       value==again.type && !again.state);
+        }
         Ptr from_name=swift_getTypeByMangledNameInContext(base+0x3e591d7,10,NULL,NULL);
         Ptr second=swift_getTypeByMangledNameInContext(base+0x3eb56ec,10,NULL,NULL);
         Ptr indexed=((Ptr(*)(uintptr_t))(base+0x122bc))(0xb41c);

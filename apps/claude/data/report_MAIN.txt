@@ -1386,6 +1386,7 @@ F	_os_sync_wait_on_address
 F	_os_sync_wait_on_address_with_timeout
 F	_os_sync_wake_by_address_all
 F	_os_sync_wake_by_address_any
+F	_swift_allocateGenericValueMetadata
 F	_swift_conformsToProtocol2
 F	_swift_getAssociatedConformanceWitness
 F	_swift_getAssociatedTypeWitness
@@ -1393,7 +1394,6 @@ F	_swift_getExtendedFunctionTypeMetadata
 F	_swift_getGenericMetadata
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getOpaqueTypeMetadata2
-F	_swift_getTupleTypeMetadata
 F	_swift_getTypeByMangledNameInContext
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState
