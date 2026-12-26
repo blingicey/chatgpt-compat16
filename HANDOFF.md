@@ -408,6 +408,21 @@ Everything below is verified in the iOS 16.4 simulator only. No device build was
 
 **首屏 51923075716**。iOS 16.4 模拟器运行 342 原包按配置生成的补丁，wait 60、dump_at 54、taps=none、CC_QUICK=1。最终截图为未登录欢迎页，与第 20、30、40、50 秒截图逐字节一致。运行记录仍有应用进程，检查为 0 失败，未见崩溃、trap 或缺失符号。GPTCompat16.log 确认四个图表目标均替换为占位，六个 Metal 3.2 库均被标记超出系统支持范围。图表及特效仍有降级。
 
+### 342 应用进程回归
+
+复用 s12 的 wait、dump_at 和 extra。所有运行都传入 taps=none。a、b、f 的自测在应用进程内验证兼容组件。e 关闭调试、自动化和自测，只观察启动及存活。应用启动验证限未登录状态。
+
+| 组 | wait / dump_at 秒 | run | 结果 |
+|---|---|---|---|
+| a | 236 / 230 | 51924645112 | 22 组 183/183，含前后台切换。最终为欢迎页上的通知权限提示，未作选择 |
+| b | 260 / 251 | 51924663159 | 含 safety 共 21 组 256/256，最终为欢迎页 |
+| e（bare） | 60 / 54 | 51926711128 | CC_BARE=1，关闭 UI dump，无自测，60 秒时仍在欢迎页 |
+| f | 200 / 194 | 51927104989 | 15 组 139/139，含 tabreplacement 5/5，最终为欢迎页 |
+
+a、b、f 合计 578 项断言全部通过。四次的进程存活记录均存在，检查未报告失败，未见崩溃、trap 或缺符号日志。b、e、f 的最终截图与首屏 51923075716 比较，像素差异仅在底部系统 Home 指示条区域。e、a、b 使用 f624508，f 使用 cc747dd，均已比对版本差异，运行时代码和应用配置与设备构建 928cda5 一致。
+
+a 的 metal16 自测 3/3 检查库数量、标签和系统拒绝。新 Voice 包的 objectDustVertex 与 objectDissolveFragment 组合实际也被拒绝，错误为 Metal 3.2 不兼容本系统。这个结果只验证了失败条件，未验证调用方的降级体验。
+
 ### 设备包输入
 
 以下命令供 lead 在本机 PowerShell 7 执行，要求 Python 3 可用。按 s13 之后暂拟标签 s14，未制作 IPA。已用 compat_plist.py --check 只读确认两个 Payload 的版本和应用标识，make_ipa.ps1 通过 PowerShell 7 语法解析。
