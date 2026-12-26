@@ -10,5 +10,5 @@ const void *cc_pack_array(size_t count, const void *array);
 __attribute__((visibility("hidden")))
 const void *const *cc_intern_pack(const void *base, const void *descriptor, const void *const *args);
 __attribute__((visibility("hidden")))
-void cc_probe_query(const char *base);
+int cc_probe_query(const char *base);
 #endif
