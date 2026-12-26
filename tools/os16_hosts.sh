@@ -11,6 +11,7 @@ for group in "${groups[@]}"; do
     g) wait_s=130; dump=120; tests=sectionmenu,listspacing,push,obspressure,logtag,tabdescriptor ;;
     h) wait_s=96;  dump=90;  tests=obsonce,onchange17,codexfocus ;;
     os) wait_s=55; dump=50; tests=arc16,os16ui,os16intents ;;
+    claude) wait_s=74; dump=66; tests=claudesystem,claude_runtime,claudekit,claudeui ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac
   [[ ! -e work/result/"$group" ]] || exit 2

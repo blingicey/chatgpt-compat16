@@ -1,4 +1,11 @@
-STATE: DONE
+STATE: WORKING
+
+## JOB E · Claude 1.261223.19 · iOS 16.2 下限
+
+合并起点 395c72d。正在核对双亲、16.2 绑定与 P2 调用路径。合并树尚未验证，暂不用于设备打包。
+
+## JOB B · 历史状态
+
 
 JOB B · wip/gpt-claude · Claude 1.261223.19 · profiles 合并 398fd64 · 最终兼容库源码 8e78c5e。
 

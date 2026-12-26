@@ -29,6 +29,7 @@ _ftruncate
 _getpeername
 _getpid
 _getppid
+_getrusage
 _getsockname
 _getsockopt
 _host_get_clock_service
@@ -46,11 +47,15 @@ _lseek
 _lstat
 _mach_absolute_time
 _mach_continuous_time
+_mach_error
 _mach_error_string
 _mach_host_self
+_mach_make_memory_entry
 _mach_msg
 _mach_port_allocate
 _mach_port_deallocate
+_mach_port_destruct
+_mach_port_get_context
 _mach_port_insert_right
 _mach_port_mod_refs
 _mach_task_self_
@@ -62,12 +67,15 @@ _memcpy
 _memmove
 _memset
 _memset_pattern16
+_memset_pattern4
 _mkdir
 _mmap
 _mprotect
 _munmap
 _open
 _openat
+_os_proc_available_memory
+_os_unfair_lock_assert_owner
 _os_unfair_lock_lock
 _os_unfair_lock_trylock
 _os_unfair_lock_unlock
@@ -180,6 +188,7 @@ _strstr
 _symlink
 _task_get_exception_ports
 _task_info
+_task_policy_get
 _task_set_exception_ports
 _task_threads
 _thread_get_state
@@ -191,6 +200,8 @@ _unlink
 _unlinkat
 _vm_allocate
 _vm_deallocate
+_vm_map
+_vm_page_size
 _vm_read_overwrite
 _vm_region_64
 _vm_write

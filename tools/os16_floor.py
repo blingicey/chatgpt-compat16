@@ -95,8 +95,13 @@ def inputs(config, bundle, compat, work):
             images[APP + rel] = image
 
     frameworks = bundle / "Frameworks"
-    embedded = list(frameworks.rglob("*.dylib"))
+    omitted = set(config.get("OMIT_FRAMEWORKS", "").split())
+    def kept(path):
+        return path.relative_to(frameworks).parts[0] not in omitted
+    embedded = [path for path in frameworks.rglob("*.dylib") if kept(path)]
     for directory in frameworks.rglob("*.framework"):
+        if not kept(directory):
+            continue
         info = plistlib.loads((directory / "Info.plist").read_bytes())
         embedded.append(directory / info["CFBundleExecutable"])
     for path in sorted(embedded):

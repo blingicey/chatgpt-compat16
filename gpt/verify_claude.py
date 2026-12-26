@@ -121,7 +121,7 @@ def symbols(path):
             start, count, strings, length_strings = struct.unpack_from("<IIII", data, pos + 8)
             for i in range(start, start + count*16, 16):
                 index, flags, section, _, value = struct.unpack_from("<IBBHQ", data, i)
-                if flags & 0xef != 0x0f:  # non-debug N_SECT | N_EXT
+                if flags & 0xef not in (0x0f, 0x03):  # N_SECT or N_ABS | N_EXT
                     continue
                 end = data.index(b"\0", strings + index, strings + length_strings)
                 table[data[strings + index:end].decode("utf8")] = (section, value)
@@ -156,6 +156,11 @@ def check_link(folder, targets, exports, stubs):
             counts["NULL"] += 1
             continue
         section, addr = final[name]
+        if name == "__swiftImmortalRefCount":
+            check(kind == "D" and name not in stubs and direct.get(name) == final[name]
+                  and (section, addr) == (0, 0x80000004ffffffff), "Wrong Swift ARC absolute")
+            counts["absolute"] += 1
+            continue
         segment, base, length, offset = sections[section]
         if name in stubs:
             check(kind in ("F", "A"), f"Data stub {name}")
