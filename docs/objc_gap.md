@@ -1,6 +1,34 @@
 # iOS 16 Objective-C compatibility
 
-## Latest integrated checks
+## 1.2026.342 的 ObjC 差异
+
+对两版分别运行 `APP=<profile> python3 tools/objc_gap.py app <原始 .app> --data <profile 数据目录>/objc_app_objc.tsv`，范围为主程序与七个内嵌框架。单独检查 342 的 libswiftCompatibilitySpan.dylib，未发现 ObjC 类、类导入或 selector 引用。328 重建的库、类、详情请求和 selector 哈希与原表一致。342 的私有方法名不写入表。两版统计如下。
+
+| 静态项 | 328 | 342 |
+| --- | ---: | ---: |
+| 系统库 | 150 | 156 |
+| 导入类 | 672 | 690 |
+| 请求运行时详情的类 | 31 | 35 |
+| selector 哈希 | 14,118 | 14,391 |
+| 在引用中也由应用实现 | 9,337 | 9,499 |
+| 发现直接代码引用 | 10,403 | 10,684 |
+
+342 新增 331 个 selector，移除 58 个。排除静态识别到的自有实现后，新进入直接引用集合的有 138 个。132 个能匹配 SDK 声明，匹配只能给出候选接收者。其余六个分三类，静态检查未覆盖动态派发的所有路径。
+
+- CGF +0x60d75d8 和 XPLAT +0x944b58 对应 XPLAT 内两条带 D 标记的动态属性。未对系统类添加同名接口。
+- CGF +0x8890850 和 +0x8890868 将回调 selector 和场景通知配对，经 +0x889377c 交给 `addObserver:selector:name:object:`。未验证回调对象在真机上响应这些消息。
+- CGF +0x70e824、+0x70e844 的 `pencilKitResponderState` 和 +0x70e838 的 `setActiveToolPicker:` 与 +0x70e85c 的 Swift visibility setter 同属 PaperKit 控制器。已找到的视图构造入口在 +0x6fcea0 检查 iOS 26.0，+0x6fcea4 的失败分支到 +0x6fcf28，跳过视图构造。这个上层判断不能证明其他所有实例化入口都受保护。
+
+### API 逐点复核
+
+- 首批崩溃中涉及的 `UITraitCollection.imageDynamicRange` 现在于 CGF +0x6fa4bf0 读取，+0x6fa4bfc 调用 Swift 可变 trait setter。原先的两侧兼容实现均保留。新增的 `UIUpdateInfo.completionDeadlineTime` 在 +0x988173c 取 selector，+0x9881744 调用，现有替身已将该字段设为目标帧时间。
+- `isReadyForDisplay` 也出现在 iOS 17.4 的 AVSampleBufferDisplayLayer。CGF +0x47e451c 调用 `AVPlayerLayer.playerLayerWithPlayer:`，+0x47e4528 将返回值写到 +0x18，+0x47e3ce4 调用前从 +0x18 取接收者。另两处 +0x47e4dd4、+0x4bbaf24 是 key path 的 getter 和 selector helper，+0xa01a030 和 +0xa056258 两份描述的根类型均为 AVPlayerLayer。AVPlayerLayer 自 iOS 4 已有该属性，保留系统实现。
+- CGF +0x3357188、XPLAT +0x268780 分别直接设置 iOS 17 引入的 accessibilityFrameBlock 和 accessibilityHeaderElementsBlock。兼容库仅添加系统缺少的 block 属性，按对象复制 block，在原有 setter 可用时提交赋值时的快照。不会随之后的布局或 VoiceOver 查询反复求值，空矩形不写入。
+- 新增强导入 PKToolPickerItem、PKToolPickerInkingItem、PKToolPickerEraserItem、PKToolPickerLassoItem。Swift 分配初始化器使用系统 PKInkingTool 和 PKEraserTool，套入相应的 ObjC 替身。CGF +0x70f454 调用 `initWithToolItems:`，兼容路径从原生调色板选择列表的第一件工具。+0x70e80c、+0x70eb78 写读 accessoryItem。iOS 16 只保留该对象，不提供自定义调色板或显示额外按钮。
+
+静态 UIKit 专项检查使用 `tools/objc_ui.py`。CGF 命中 38 个类引用位置和 93 个 selector 引用位置，没有找到脚本识别的版本检查。XPLAT 命中 14 处和 17 处，其中 12 处有形似 iOS 26 判断且失败跳过引用的分支，6 处只在附近命中，13 处未判定。此项只覆盖固定 API 清单，不证明全部调用路径。
+
+## 328 integrated checks
 
 The iOS 16.4 application workflow `049_integrated` passed. The standard Objective-C test passed 35/35, the ownership test 8/8, the composer 22/22 and the combined conversation fixture 16/16. The latter two run in independent windows in the application process. They do not exercise the signed-in conversation controller.
 
@@ -20,7 +48,7 @@ The inputs have different strengths. `apps/chatgpt328/data/objc_app_objc.tsv` st
 
 `001_api` scanned 179 framework headers with no reported parse errors or unparsed declarations. The runtime tool queried 14,982 class/selector pairs on both iOS 18.6 and 16.4. It enumerated 77,696 and 59,915 distinct class names, with 56,569 in common. On common classes it found 3,298 top-level method gains, including 440 on public classes. The SDK could not load AlarmKit and DeclaredAgeRange on either runtime, and additionally FinanceKit, ManagedApp, MarketplaceKit and Symbols on 16.4. The old scanner output was not in the worktree for an exact before/after diff.
 
-`009_inventory` generated the checked-in candidate list from this scan. It contains 277 mandatory pairs including replacements, 11 pairs introduced after iOS 18.0 and 681 informational pairs. Of the latter, 221 concern private methods on public types, 52 concern private classes, four concern unavailable declarations and 404 concern implementation of older protocols. Installing broad fallbacks for optional protocol methods would change UIKit feature checks. See `apps/chatgpt328/data/objc_candidates.tsv` for the per-pair rationale and observed method encodings. The row classes represent the scanner's confidence, not an observation that the app sent the message. `shim/ObjCInventoryData.inc` embeds the candidate lists and app-defined method hashes only for simulator builds.
+`009_inventory` generated the checked-in candidate list from this scan. It contains 277 mandatory pairs including replacements, 11 pairs introduced after iOS 18.0 and 681 informational pairs. Of the latter, 221 concern private methods on public types, 52 concern private classes, four concern unavailable declarations and 404 concern implementation of older protocols. Installing broad fallbacks for optional protocol methods would change UIKit feature checks. See `apps/chatgpt328/data/objc_candidates.tsv` for the per-pair rationale and observed method encodings. The row classes represent the scanner's confidence, not an observation that the app sent the message. `shim/ObjCInventoryData.inc` is the 328 fixture. Simulator builds now regenerate the include from the selected profile with `tools/objc_gap.py inc`. An app without an inventory can build and run ordinary tests, but cannot pass an inventory check. The device build excludes the inventory.
 
 ## Strong class gaps
 
@@ -131,17 +159,18 @@ In `041_all`, eight XPLAT calls matched a repeated unnamed check with arguments 
 
 ## Reproduction
 
-1. Run the `apiscan.yml` workflow with `runtime=1`. It scans SDK declarations, compiles the simulator-only inventory tool, and compares two installed simulator runtimes without realizing app classes.
-2. Run `build.yml` with the scanner run ID as `api_run`. The generator can also run offline from the root when `rt` names the scanner artifact's runtime subdirectory.
+1. Use the same `app` input throughout. Run `apiscan.yml` with `runtime=1`. It scans SDK declarations, compiles the simulator-only inventory tool, and compares two installed simulator runtimes without realizing app classes.
+2. Run `build.yml` with the scanner run ID as `api_run`. That run writes the inventory to its artifact. For subsequent simulator builds, regenerate and check in the matching profile's candidate TSV. Run the following from the root with `APP` set and `rt` pointing to the scanner artifact's runtime subdirectory.
 
    ```sh
-   python3 tools/objc_gap.py cand rt/api_app.tsv.gz rt apps/chatgpt328/data/objc_app_objc.tsv --inc shim/ObjCInventoryData.inc --tsv apps/chatgpt328/data/objc_candidates.tsv
+   source tools/app_profile.sh
+   python3 tools/objc_gap.py cand rt/api_app.tsv.gz rt "$APP_DATA/objc_app_objc.tsv" --tsv "$APP_DATA/objc_candidates.tsv"
    ```
 
 3. Run `sim.yml` with `CC_SELFTEST=objc CC_OBJC_INV=1 CC_OBJC_INV_AT=32` and enough time after second 32. `selftest_objc.txt` checks class bindings, actual getters and interactions, tab selection, callbacks and the frame clock. `objc_gap.txt` records system, dynamic or shim ownership per pair. Each mandatory pair without a class or method is unresolved. The file reports unavailable inventory inputs as errors. `objc_unimpl.txt` additionally lists unmatched selector references after excluding app-defined methods. These can include optional protocol methods, methods on newer types, dynamically resolved messages and missing frameworks.
-4. Run `python3 tools/objc_gap.py verify apps/chatgpt328/data/objc_candidates.tsv sim-result`. This checks every table row, the strong class list, mandatory method results and replacement method encodings where a reference exists. It exits nonzero on a missing mandatory method, even if a documented exception applies. The standalone fixture checks unreviewed gaps and ABI errors separately. A signature match cannot prove ownership conventions, block argument signatures or functional behavior.
+4. Run `python3 tools/objc_gap.py verify "$APP_DATA/objc_candidates.tsv" sim-result`. This checks every table row, the strong class list, mandatory method results and replacement method encodings where a reference exists. It exits nonzero on a missing mandatory method, even if a documented exception applies. The standalone fixture checks unreviewed gaps and ABI errors separately. A signature match cannot prove ownership conventions, block argument signatures or functional behavior.
 5. Compare the launch screenshots, process status, exceptions and safety log. Workflow completion alone cannot establish that the app stayed alive.
-6. Add `CC_OBJC_PROTOCOLS=1` to an application inventory run to classify the unmatched set against registered Objective-C protocol declarations on a utility queue. `objc_protocols.tsv` contains selector hashes and declaration flags. It does not realize application classes. Run `python3 tools/objc_gap.py unmatched apps/chatgpt328/data/objc_app_objc.tsv sim-result rt/api_app.tsv.gz` to correlate the protocol evidence and the SDK. A standalone host has no application references to classify. The bulk metadata scan also uses a utility queue. Dynamic method resolution and UI probes run on the main thread. Check `objc_inv_progress.txt` for separate timings and the final `done` marker.
+6. Add `CC_OBJC_PROTOCOLS=1` to an application inventory run to classify the unmatched set against registered Objective-C protocol declarations on a utility queue. `objc_protocols.tsv` contains selector hashes and declaration flags. It does not realize application classes. Run `python3 tools/objc_gap.py unmatched "$APP_DATA/objc_app_objc.tsv" sim-result rt/api_app.tsv.gz` to correlate the protocol evidence and the SDK. A standalone host has no application references to classify. The bulk metadata scan also uses a utility queue. Dynamic method resolution and UI probes run on the main thread. Check `objc_inv_progress.txt` for separate timings and the final `done` marker.
 7. The optional read-only `tools/objc_ui.py` scan takes the original CGF and XPLAT paths before simulator processing. It reports a fixed list of public UI names. A `skip-N` result means that the nearby availability test appears to branch over that reference on older OS versions. `near-N` indicates only a nearby availability lookup. The additional `shape` marker means the target was unnamed. This heuristic requires version-shaped arguments, boolean branches and at least three distinct calls to the same target. Neither a named nor an inferred check proves that it dominates all paths. Unknown results include caller guards, helper functions and inlined or indirect checks.
 
 ## Selectors that need special handling

@@ -8,6 +8,16 @@ private enum CCWidgetFixtureError: Error { case expected }
 @MainActor @_cdecl("cc_selftest_ui342")
 public func cc_selftest_ui342() {
     let log = CCRoundLog("ui342")
+    let here = dlopen(nil, RTLD_LAZY)
+    for key in ["AVURLAssetOverrideMIMETypeKey", "kCGImageAuxiliaryDataInfoColorSpace",
+                "kCGImageAuxiliaryDataTypeISOGainMap"] {
+        let storage = here.flatMap { dlsym($0, key) }
+        let value = storage?.load(as: Optional<UnsafeRawPointer>.self) ?? nil
+        log.check(value != nil, key, "non-null string storage", "present=\(value != nil)")
+    }
+    let trait = here.flatMap { dlsym($0, "UIAccessibilityTraitToggleButton") }?.load(as: UInt64.self)
+    log.check(trait == UIAccessibilityTraits.button.rawValue, "toggle", "button bit", "\(trait ?? 0)")
+    if let here { dlclose(here) }
     let first = CCSection(header: Text("H")) { Text("1"); Text("2") }
     let second = CCSection(header: Text("J")) { Text("3") }
     let sections = TupleView((first, second))

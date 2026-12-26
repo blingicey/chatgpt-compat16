@@ -45,8 +45,9 @@ shopt -s nullglob
 # Select simulator diagnostics independently of the shared device library.
 # Profiles without inventory data must not silently use the 328 table.
 INV_HEADER="../$APP_DATA/ObjCInventoryData.inc"
-if [[ "$PLATFORM" == iphonesimulator && -f "$APP_DATA/objc_candidates.tsv" ]]; then
-  python3 tools/objc_gap.py inc "$APP_DATA/objc_candidates.tsv" "$APP_DATA/objc_app_objc.tsv" "$B/ObjCInventoryData.inc"
+INV_CANDIDATES=${CC_INV_CANDIDATES:-"$APP_DATA/objc_candidates.tsv"}
+if [[ "$PLATFORM" == iphonesimulator && -f "$INV_CANDIDATES" ]]; then
+  python3 tools/objc_gap.py inc "$INV_CANDIDATES" "$APP_DATA/objc_app_objc.tsv" "$B/ObjCInventoryData.inc"
   INV_HEADER="../$B/ObjCInventoryData.inc"
 fi
 COBJS=()
@@ -69,7 +70,8 @@ LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIK
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
 # A system name this library both uses and exports as an alias would bind to the alias (the stand-in).
-if nm -uj $B/pass0.dylib | grep -q '7SwiftUI7SectionV'; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
+nm -uj $B/pass0.dylib > "$B/pass0_imports.txt"
+if grep -q '7SwiftUI7SectionV' "$B/pass0_imports.txt"; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
 python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt "${REPORTS[@]}"
 python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt "${REPORTS[@]}"
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
