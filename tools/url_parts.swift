@@ -76,7 +76,7 @@ guard let url = parsed else { print("NOURL"); exit(0) }
 if compat {
     typealias Entry = @convention(c) (UnsafePointer<CChar>, Int32, Bool, UnsafeMutablePointer<Bool>) -> UnsafeMutablePointer<CChar>?
     guard let lib = dlopen(args[2], RTLD_NOW | RTLD_FIRST), let sym = dlsym(lib, "cc16_url_part") else {
-        fputs("compat entry missing\n", stderr)
+        fputs("compat entry missing: \(dlerror().map { String(cString: $0) } ?? "no dlerror")\n", stderr)
         exit(4)
     }
     let entry = unsafeBitCast(sym, to: Entry.self)
