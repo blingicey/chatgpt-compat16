@@ -1,4 +1,9 @@
-STATE: DONE
+STATE: WORKING
+
+## JOB H
+
+起点 e2bf0c4，兼容代码 fbea98e。正在核对系统认证入口、离线测试、参数包及双版本回归。以下保留 JOB E 和 JOB B 的交接状态。
+
 
 ## JOB E · Claude 1.261223.19 · iOS 16.2 下限
 

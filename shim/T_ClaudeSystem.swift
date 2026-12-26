@@ -57,6 +57,7 @@ public func ccSelftestClaudeSystem() {
                   "subscription.closed", "measurable legacy modifier", "\(size)")
         await ccTestClaudeMedia(log)
         await ccTestClaudeServices(log)
+        await ccTestClaudeAuthorization(log)
         log.done()
     }
 }

@@ -29,35 +29,23 @@ extension Text {
     }
 }
 
-// Keep the three related nonfrozen types, key paths and async entry
-// points in the same image. No request or user interaction is initiated.
-// Even on newer systems do not mix stand-in metadata with system values.
+// Keep the environment values, browser preference and all async entry
+// points in one image, even when the system has a subset of them.
 @MainActor public struct CCWebAuthenticationSession {
     nonisolated init() {}
     public struct BrowserSession: Sendable {
-        public static var ephemeral: Self { Self() }
+        let isEphemeral: Bool
+        public static var ephemeral: Self { Self(isEphemeral: true) }
+        public static var shared: Self { Self(isEphemeral: false) }
     }
 }
 
-public enum CCASAuthorizationResult {
-    case passkeyAssertion(ASAuthorizationPlatformPublicKeyCredentialAssertion)
-    case passkeyRegistration(ASAuthorizationPlatformPublicKeyCredentialRegistration)
-    case securityKeyAssertion(ASAuthorizationSecurityKeyPublicKeyCredentialAssertion)
-}
-
-@MainActor public struct CCAuthorizationController {
-    nonisolated init() {}
-    public func performRequests(_ requests: [ASAuthorizationRequest]) async throws -> CCASAuthorizationResult {
-        throw CancellationError()
-    }
-    public func performRequest(_ request: ASAuthorizationRequest) async throws -> CCASAuthorizationResult {
-        throw CancellationError()
-    }
-    public func performRequest(
-        _ request: ASAuthorizationRequest, options: ASAuthorizationController.RequestOptions
-    ) async throws -> CCASAuthorizationResult {
-        throw CancellationError()
-    }
+// Do not fabricate a detached window if the requesting scene is gone.
+@MainActor func ccAuthAnchor() -> UIWindow? {
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .filter { $0.activationState == .foregroundActive }.compactMap { $0.keyWindow }
+        .filter { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil }
+    return windows.count == 1 ? windows.first : nil
 }
 
 extension EnvironmentValues {
