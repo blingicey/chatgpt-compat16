@@ -34,6 +34,7 @@ static char kScheme, kHost, kCallbackPath;
 + (instancetype)callbackWithHTTPSHost:(NSString *)host path:(NSString *)path {
     id c = [class_createInstance(self, 0) autorelease];
     objc_setAssociatedObject(c, &kHost, host, OBJC_ASSOCIATION_COPY);
+    if (path.length && ![path hasPrefix:@"/"]) path = [@"/" stringByAppendingString:path];
     objc_setAssociatedObject(c, &kCallbackPath, path, OBJC_ASSOCIATION_COPY);
     return c;
 }
@@ -42,8 +43,10 @@ static char kScheme, kHost, kCallbackPath;
     if (!url.scheme.length) return NO;
     if (s.length) return [url.scheme caseInsensitiveCompare:s] == NSOrderedSame;
     NSString *path = objc_getAssociatedObject(self, &kCallbackPath);
-    return h.length && path && url.host.length && [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame
-        && [url.host caseInsensitiveCompare:h] == NSOrderedSame && [url.path isEqualToString:path];
+    NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    return h.length && path.length && url.host.length && [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame
+        && !parts.user && !parts.password && (!parts.port || [parts.port isEqual:@443])
+        && [parts.host caseInsensitiveCompare:h] == NSOrderedSame && [parts.percentEncodedPath isEqualToString:path];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)coder {
@@ -888,34 +891,16 @@ static void ccBoolProperty(const char *cls, const char *getter, const char *sett
     });
 }
 
-// Match only simple callback routes. Never emit the request URL, userinfo,
-// encoded components, query values, fragments or free-form text to the log.
-static NSString *ccCallbackComponent(NSString *input, BOOL path) {
-    if (![input isKindOfClass:NSString.class] || !input.length) return @"redacted";
-    if (path && ![input hasPrefix:@"/"]) return @"redacted";
-    NSUInteger i=0;
-    for (; i<input.length; i++) {
-        unichar ch = [input characterAtIndex:i];
-        if (path && (ch == '?' || ch == '#' || ch == ';')) break;
-        if (i >= 253) return @"redacted";
-        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-            (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' ||
-            (path && (ch == '/' || ch == '_' || ch == '~'))) continue;
-        return @"redacted";
-    }
-    return [input substringToIndex:i];
-}
+// Never log the callback or any component of the authentication request.
 static NSString *ccCallbackScheme(id cb) {
-    NSString *scheme = cb ? objc_getAssociatedObject(cb, &kScheme) : nil;
-    if (cb && !scheme) {
-        NSString *host = ccCallbackComponent(objc_getAssociatedObject(cb, &kHost), NO);
-        NSString *path = ccCallbackComponent(objc_getAssociatedObject(cb, &kCallbackPath), YES);
-        gptc_log("[callback] unsupported https host=%s path=%s", host.UTF8String, path.UTF8String);
-    }
-    return scheme;
+    return cb ? objc_getAssociatedObject(cb, &kScheme) : nil;
+}
+NSString *ccWebPart(id cb, int index) {
+    return index == 0 ? ccCallbackScheme(cb) :
+        objc_getAssociatedObject(cb, index == 1 ? &kHost : &kCallbackPath);
 }
 #if TARGET_OS_SIMULATOR
-// Test only the choice of diagnostic. Never construct or start a session.
+// Verify that looking up a callback has no diagnostic side effects.
 NSString *gptc_test_callback_scheme(NSString *host, NSString *path, NSString *scheme) {
     NSObject *cb = [[[NSObject alloc] init] autorelease];
     objc_setAssociatedObject(cb, &kScheme, scheme, OBJC_ASSOCIATION_COPY);
@@ -1086,18 +1071,8 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     add("PKToolPicker", "setDelegate:", NO, "v@:@", ^(id me, id delegate) {
         objc_setAssociatedObject(me, @selector(delegate), ccWeak(delegate), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     });
-    add("ASWebAuthenticationSession", "initWithURL:callback:completionHandler:", NO, "@@:@@@?", ^id(ASWebAuthenticationSession *me, NSURL *url, id cb, id done) {
-        NSString *scheme = ccCallbackScheme(cb);
-        // The legacy initializer cannot enforce an HTTPS host and path.
-        // Never substitute an unspecified callback. MAIN +0x1e1c1bc
-        // already handles a failed start. Do not also fire its completion.
-        if (cb && (!scheme.length || objc_getAssociatedObject(cb, &kHost) ||
-                   [scheme caseInsensitiveCompare:@"https"] == NSOrderedSame)) {
-            [me release];
-            return nil;
-        }
-        return [me initWithURL:url callbackURLScheme:scheme completionHandler:done];
-    });
+    extern void ccInstallWebSession(void);
+    ccInstallWebSession();
     add("ASAuthorizationPlatformPublicKeyCredentialProvider", "createCredentialRegistrationRequestWithChallenge:name:userID:requestStyle:", NO, "@@:@@@q",
         ^id(ASAuthorizationPlatformPublicKeyCredentialProvider *me, NSData *ch, NSString *name, NSData *uid, NSInteger style) {
         return [me createCredentialRegistrationRequestWithChallenge:ch name:name userID:uid];

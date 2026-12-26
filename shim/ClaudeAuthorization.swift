@@ -24,6 +24,9 @@ public enum CCASAuthorizationResult {
     }
 }
 
+@_silgen_name("cc_authorization_excluded")
+private func ccCannotEnforceExclusions(_ request: ASAuthorizationRequest) -> Int32
+
 @MainActor public struct CCAuthorizationController {
     nonisolated init() {}
 
@@ -44,7 +47,8 @@ public enum CCASAuthorizationResult {
     private func submit(_ requests: [ASAuthorizationRequest],
                         options: ASAuthorizationController.RequestOptions?) async throws -> CCASAuthorizationResult {
         try Task.checkCancellation()
-        guard !requests.isEmpty, let anchor = ccAuthAnchor() else {
+        guard !requests.isEmpty, !requests.contains(where: { ccCannotEnforceExclusions($0) != 0 }),
+              let anchor = ccAuthAnchor() else {
             throw ASAuthorizationError(.notHandled)
         }
         let operation = CCSystemAuthorization(anchor)
@@ -58,6 +62,7 @@ public enum CCASAuthorizationResult {
     ASAuthorizationControllerPresentationContextProviding {
     private let window: UIWindow
     private var controller: ASAuthorizationController?
+    private var requestedPRF = false
     private var reply: CheckedContinuation<CCASAuthorizationResult, Error>?
 
     init(_ window: UIWindow) {
@@ -68,6 +73,9 @@ public enum CCASAuthorizationResult {
     func run(_ requests: [ASAuthorizationRequest],
              _ options: ASAuthorizationController.RequestOptions?) async throws -> CCASAuthorizationResult {
         defer { withExtendedLifetime(self) {} }
+        if requests.count == 1, let request = requests.first as? ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest {
+            requestedPRF = CCRegistrationPRF.requested(request)
+        }
         return try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
@@ -90,7 +98,7 @@ public enum CCASAuthorizationResult {
             }
         }, onCancel: {
             Task { @MainActor in self.cancelRequest() }
-        })
+        }, isolation: MainActor.shared)
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
@@ -100,7 +108,13 @@ public enum CCASAuthorizationResult {
     func authorizationController(controller: ASAuthorizationController,
                                  didCompleteWithAuthorization authorization: ASAuthorization) {
         guard controller === self.controller else { return }
-        complete(Result { try CCASAuthorizationResult(system: authorization.credential as AnyObject) })
+        complete(Result {
+            let result = try CCASAuthorizationResult(system: authorization.credential as AnyObject)
+            if requestedPRF, case let .passkeyRegistration(registration) = result {
+                CCRegistrationPRF.mark(registration, true)
+            }
+            return result
+        })
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
@@ -179,6 +193,9 @@ public enum CCASAuthorizationResult {
     }
 }
 
+@_silgen_name("cc_check_authorization_excluded")
+private func ccCheckExclusionPolicy(_ request: ASAuthorizationRequest) -> Int32
+
 @MainActor func ccTestClaudeAuthorization(_ log: CCRoundLog) async {
     let bridge = CCAuthorizationController()
     let one = ASAuthorizationPasswordProvider().createRequest()
@@ -218,6 +235,16 @@ public enum CCASAuthorizationResult {
         log.check(valid, "authorization." + name, "correct error, once, released",
                   "error=\(outcome) lifecycle=\(lifecycle) released=\(released) cancel=\(double.cancelled)")
     }
+    let refusal = CCAuthorizationDouble()
+    CCAuthorizationDouble.current = refusal
+    let native = ccCheckExclusionPolicy(one)
+    var rejected = false
+    do { _ = try await bridge.performRequest(one) }
+    catch let e as ASAuthorizationError { rejected = e.code == .notHandled }
+    catch {}
+    CCAuthorizationDouble.current = nil
+    log.check(native >= 0 && rejected && refusal.started == 0, "authorization.exclude",
+              "reject unenforceable list before UI", "nativeSetter=\(native) refused=\(rejected)")
     var invalid = false
     do { _ = try CCASAuthorizationResult(system: NSObject()) }
     catch let e as ASAuthorizationError { invalid = e.code == .invalidResponse }
@@ -226,7 +253,12 @@ public enum CCASAuthorizationResult {
     let local = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: "localhost")
     let request = local.createCredentialAssertionRequest(challenge: Data())
     request.g16_prf = .inputValues(.init(saltInput1: Data(), saltInput2: nil), perCredentialInputValues: nil)
-    let absent = request.g16_prf == nil && !CCPRFRegistrationOutput().isSupported
+    let hint = NSObject()
+    let untouched = CCRegistrationPRF.unsupported(hint) == nil
+    CCRegistrationPRF.mark(hint, true)
+    let unsupported = CCRegistrationPRF.unsupported(hint)?.isSupported == false
+    CCRegistrationPRF.mark(hint, false)
+    let absent = request.g16_prf == nil && untouched && unsupported && CCRegistrationPRF.unsupported(hint) == nil
     log.check(absent, "authorization.prf", "no extension attached", "absent=\(absent)")
 }
 #endif

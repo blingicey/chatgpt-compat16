@@ -72,16 +72,6 @@ extension ASAuthorizationPlatformPublicKeyCredentialAssertion {
 @_silgen_name("$sSo22LADomainStateCompanionC19LocalAuthenticationE09availableC5TypesShySo15LACompanionTypeVGvg")
 public func ccEmptyCompanionTypes() -> Set<Int> { [] }
 
-extension CCWebAuthenticationSession {
-    // The callback type is unavailable on iOS 16. Preserve the object
-    // argument and let Swift emit the corresponding async Tu record.
-    @_silgen_name("$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKF")
-    public func ccUnsupportedSession(using url: URL, callback: AnyObject,
-            preferredBrowserSession: BrowserSession?, additionalHeaderFields: [String: String]) async throws -> URL {
-        throw CocoaError(.featureUnsupported)
-    }
-}
-
 // WidgetHelper has no extension installed. Keep the associated types and
 // method descriptors for the app's resilient conformance. A local wrapper
 // can return its original object to the caller without creating a session.

@@ -398,10 +398,10 @@ void cc_selftest_diagnostics(void) {
     NSString *contents = ccProbeLog();
     NSString *delta = contents.length >= start ? [contents substringFromIndex:start] : @"";
     check(@"witness",unchanged && [delta containsString:@"[witness] #-1 unknown slots=0: no conformance descriptor"]);
-    check(@"https", !scheme && [delta containsString:@"[callback] unsupported https host=example.invalid path=/sample/path\n"]);
+    check(@"https", !scheme && ![delta containsString:@"example.invalid"] && ![delta containsString:@"/sample/path"]);
     check(@"privacy", ![delta containsString:@"omit"] && ![delta containsString:@"#omitFragment"] &&
           [custom isEqual:@"custom"] && ![delta containsString:@"custom.invalid"] &&
-          [delta componentsSeparatedByString:@"[callback] unsupported https "].count == 3);
+          ![delta containsString:@"[callback]"]);
 
     SEL missing = sel_registerName("cc_missingSafetyScalar");
     ccProbeReceiver(@"controller", [[[UIViewController alloc] init] autorelease],missing,output,check);

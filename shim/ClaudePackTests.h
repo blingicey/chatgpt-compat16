@@ -91,6 +91,8 @@ static void probe_loaded(void *mode) {
             probe_body("FeedPresentations",((Accessor)(base+0x91ffe8))(0).type,0x40fb188,0x49d5e48,1);
         }
     } else if (!strcmp(mode,"load")) {
+        extern int cc_authorization_ready(void);
+        check_case("authorization-selector",cc_authorization_ready());
         static const char *const names[]={"ClaudeGoogleMapsBridge","ClaudeLinkKitBridge","LinkKit"};
         for (int i=0; i<3; i++) {
             char path[160];

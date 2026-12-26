@@ -1,0 +1,173 @@
+// iOS 16 only. No authentication content belongs in our diagnostics.
+#import <AuthenticationServices/AuthenticationServices.h>
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#import <TargetConditionals.h>
+
+extern NSString *ccWebPart(id callback, int index);
+typedef void (^CCWebCompletion)(NSURL *, NSError *);
+typedef ASWebAuthenticationSession CCSession;
+static NSError *failure(NSInteger code) {
+    return [NSError errorWithDomain:ASWebAuthenticationSessionErrorDomain code:code userInfo:nil];
+}
+static NSError *unsupported(void) {
+    return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil];
+}
+
+BOOL cc_web_matches(id cb, NSURL *url) {
+    return cb && url && ((BOOL(*)(id,SEL,id))objc_msgSend)(cb,sel_registerName("matchesURL:"),url);
+}
+
+static BOOL customScheme(NSString *scheme) {
+    if (![scheme isKindOfClass:NSString.class] || !scheme.length ||
+        [@[@"http", @"https", @"file", @"data", @"javascript", @"about"] containsObject:scheme.lowercaseString]) return NO;
+    for (NSUInteger i=0; i<scheme.length; ++i) {
+        unichar c=[scheme characterAtIndex:i];
+        if ((c>='a'&&c<='z') || (c>='A'&&c<='Z')) continue;
+        if (!i || !((c>='0'&&c<='9') || c=='+' || c=='-' || c=='.')) return NO;
+    }
+    return YES;
+}
+
+static BOOL httpsCallback(id cb) {
+    NSString *host=ccWebPart(cb,1), *path=ccWebPart(cb,2);
+    if (ccWebPart(cb,0) || !host.length) return NO;
+#if TARGET_OS_SIMULATOR
+    if ([host isEqualToString:@"fixture.invalid"] && [path isEqualToString:@"/return"]) return YES;
+#endif
+    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"] &&
+        [host caseInsensitiveCompare:@"claude.ai"]==NSOrderedSame &&
+        [path isEqualToString:@"/sso-callback/ios"];
+}
+
+// Check both the native and legacy completion before delivering the original
+// URL. Take the block exactly once before calling code outside this object.
+@interface CCWebReply : NSObject {
+    CCWebCompletion _block;
+    id _callback;
+}
+- (id)initWithCallback:(id)callback done:(CCWebCompletion)block;
+- (void)finish:(NSURL *)url error:(NSError *)error;
+@end
+@implementation CCWebReply
+- (id)initWithCallback:(id)callback done:(CCWebCompletion)block {
+    if ((self=[super init])) { _callback=[callback retain]; _block=[block copy]; }
+    return self;
+}
+- (void)finish:(NSURL *)url error:(NSError *)error {
+    CCWebCompletion block;
+    @synchronized (self) { block=_block; _block=nil; }
+    if (!block) return;
+    if (error) url=nil;
+    else if (!url) error=failure(ASWebAuthenticationSessionErrorCodeCanceledLogin);
+    else if (!cc_web_matches(_callback,url)) {
+        url=nil;
+        error=unsupported();
+    }
+    if ([error.domain isEqualToString:ASWebAuthenticationSessionErrorDomain] &&
+        error.code==ASWebAuthenticationSessionErrorCodeCanceledLogin)
+        error=failure(ASWebAuthenticationSessionErrorCodeCanceledLogin);
+    block(url,error);
+    [block release];
+}
+- (void)dealloc { [_block release]; [_callback release]; [super dealloc]; }
+@end
+
+// The private UI adapter is instantiated only for the audited HTTPS case.
+// Keep the AS object as the presentation-context argument on both paths.
+@protocol CCWebSheet
+- (id)initWithLocation:(NSURL *)location callback:(id)callback completion:(CCWebCompletion)completion;
+- (BOOL)presentIn:(UIWindow *)window ephemeral:(BOOL)ephemeral;
+- (void)stop;
+- (void)setAdditionalHeaderFields:(NSDictionary *)headers;
+@end
+
+@interface CCWebHTTPS : ASWebAuthenticationSession {
+    id<CCWebSheet> _sheet;
+    BOOL _started;
+}
+- (id)initForLocation:(NSURL *)location callback:(id)cb completion:(CCWebCompletion)completion;
+@end
+@implementation CCWebHTTPS
+- (id)initForLocation:(NSURL *)location callback:(id)cb completion:(CCWebCompletion)completion {
+    // Never start the superclass with a nil scheme. It supplies only the
+    // public provider/ephemeral properties and type identity on iOS 16.
+    self=[super initWithURL:location callbackURLScheme:nil completionHandler:^(NSURL *u,NSError *e){}];
+    if (self) _sheet=[(id<CCWebSheet>)[NSClassFromString(@"CCWebSheet16") alloc]
+        initWithLocation:location callback:cb completion:completion];
+    return self;
+}
+- (void)setAdditionalHeaderFields:(NSDictionary *)fields { [_sheet setAdditionalHeaderFields:fields]; }
+- (BOOL)start {
+    if (_started || !_sheet || !NSThread.isMainThread) return NO;
+    _started=YES;
+    UIWindow *window=[self.presentationContextProvider presentationAnchorForWebAuthenticationSession:self];
+    return window && [_sheet presentIn:window ephemeral:self.prefersEphemeralWebBrowserSession];
+}
+- (void)cancel { [_sheet stop]; }
+- (void)dealloc { [(id)_sheet release]; [super dealloc]; }
+@end
+
+#if TARGET_OS_SIMULATOR
+// No network or actual presentation. Exercise the installed ObjC initializer,
+// its retained reply, the preference and the Swift task wrapper.
+static char testReply;
+static BOOL testing;
+#endif
+static id ccInitWeb(id object, SEL sel, NSURL *url, id cb, CCWebCompletion completion) {
+    NSString *scheme=ccWebPart(cb,0);
+    BOOL custom=customScheme(scheme) && !ccWebPart(cb,1) && !ccWebPart(cb,2);
+    BOOL secure=httpsCallback(cb);
+    if (!url || !cb || !completion || (!custom && !secure)) {
+        [object release];
+        return nil;
+    }
+    CCWebReply *reply=[[CCWebReply alloc] initWithCallback:cb done:completion];
+    CCWebCompletion finish=^(NSURL *location, NSError *error) { [reply finish:location error:error]; };
+    CCSession *session;
+    if (custom) {
+        session=[(CCSession *)object initWithURL:url callbackURLScheme:scheme completionHandler:finish];
+    } else {
+        [object release];
+        session=[[CCWebHTTPS alloc] initForLocation:url callback:cb completion:finish];
+    }
+#if TARGET_OS_SIMULATOR
+    if (testing && session) objc_setAssociatedObject(session,&testReply,reply,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#endif
+    [reply release];
+    return session;
+}
+static SEL initializer(void) { return sel_registerName("initWithURL:callback:completionHandler:"); }
+void ccInstallWebSession(void) {
+    Class cls=ASWebAuthenticationSession.class;
+    if (cls && !class_getInstanceMethod(cls,initializer()))
+        class_addMethod(cls,initializer(),(IMP)ccInitWeb,"@@:@@@?");
+}
+CCSession *cc_web_session_create(NSURL *location, id cb, CCWebCompletion block) {
+    typedef id (*Init)(id, SEL, NSURL *, id, CCWebCompletion);
+    return ((Init)objc_msgSend)([ASWebAuthenticationSession alloc],initializer(),location,cb,block);
+}
+id cc_web_scheme_create(NSString *scheme) {
+    Class cls=NSClassFromString(@"ASWebAuthenticationSessionCallback");
+    return [((id(*)(id,SEL,id))objc_msgSend)(cls,sel_registerName("callbackWithCustomScheme:"),scheme) retain];
+}
+BOOL cc_web_send_headers(CCSession *session, NSDictionary *fields) {
+    if (!fields.count) return YES;
+    SEL s=sel_registerName("setAdditionalHeaderFields:");
+    if (![session respondsToSelector:s]) return NO;
+    ((void(*)(id,SEL,id))objc_msgSend)(session,s,fields);
+    return YES;
+}
+
+#if TARGET_OS_SIMULATOR
+void cc_web_test_enabled(BOOL enabled) { testing=enabled; }
+id cc_web_test_https(void) {
+    Class cls=NSClassFromString(@"ASWebAuthenticationSessionCallback");
+    return [((id(*)(id,SEL,id,id))objc_msgSend)(cls,sel_registerName("callbackWithHTTPSHost:path:"),
+        @"fixture.invalid",@"return") retain];
+}
+void cc_web_test_reply(CCSession *s, NSURL *url, NSError *error) {
+    [(CCWebReply *)objc_getAssociatedObject(s,&testReply) finish:url error:error];
+}
+#endif
