@@ -241,6 +241,26 @@ const void *cc_web_test_table(BOOL window) {
     }
     return table;
 }
+// Inspect the original error existential the same way the app branches on
+// WebAuthSessionError at MAIN+2c6523c. Display names are not an ABI contract.
+struct CCWebErrorValue { const void *value, *metadata, *witness; };
+extern void swift_getErrorValue(void *, void **, struct CCWebErrorValue *);
+int32_t cc_web_test_tag(void *error) {
+    if (!error || !cc_authorization_registration()) return -1;
+    void *scratch=NULL;
+    struct CCWebErrorValue v={};
+    swift_getErrorValue(error,&scratch,&v);
+    const char *image=(const void *)_dyld_get_image_header(0);
+    // The Window slot rejects unsupported fields before opening a session.
+    // Return a distinct test sentinel for that empty struct.
+    if (v.metadata==image+0x479c088 &&
+        *(const uintptr_t *)v.metadata==0x200 &&
+        ((const void *const *)v.metadata)[1]==image+0x4263fe8) return 100;
+    if (v.metadata!=image+0x47b9ae8 || !v.value ||
+        *(const uintptr_t *)v.metadata!=0x201 ||
+        ((const void *const *)v.metadata)[1]!=image+0x42a2bc0) return -2;
+    return *(const uint8_t *)v.value;
+}
 extern void *swift_unknownObjectWeakAssign(void *, id);
 id cc_web_test_window(UIWindow *window) {
     if (!cc_web_test_table(YES)) return nil;

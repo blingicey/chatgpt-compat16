@@ -26,13 +26,13 @@
 ## 邮件和组织账户的切换点（静态）
 
 - 没有 SSO 地址时，+2c674f0–500 跳到 +2c67634，再调 +1a8ae7c。+1a8aec8–eec 从 SendMagicLinkResponse（+42bb590）的字段 5 读 fallbackCodeConfiguration（+42822b0，包括字符集和长度），写模型的 codeFormat。+1a8b024–044 构造 email.enteringCode 并更新状态。+18d6fcc → +18d6664 → +18a0b10 调 +280bebc，按 +39ced70 表把 email 交给 +280bf20。该分支将 enteringCode 对应的 1 传到 +18a0b8c 的 step 字段，即 codeEntry。另见 +178e048 和 +178e100 的 LoginCodeVerificationView、+429e940 的两种 VerifyMagicLinkRequest 凭据（邮件地址和代码，或编码地址和 nonce）。有本机输入代码的路径，但只有邮件实际给出代码时才可用。
-- +1a8af24–034 还可能检查已有 PendingMagicLinkLogin 的可选 codeStep（+1883ee0），+1a8af34 读取可选 linkExpiresIn。+1a8afac–010 分别编码空值或带 format、expiresAt 的 CodeStep（+42b1298），再经 +1905968 更新等待状态。不能由持久记录可空推断当前页面必然没有输入框。+2d5283c 也复用 +1a8ae7c。
+- +1a8af24–1a8af34 还可能检查已有 PendingMagicLinkLogin 的可选 codeStep（+1883ee0），+1a8af34 读取可选 linkExpiresIn。+1a8afac–1a8b010 分别编码空值或带 format、expiresAt 的 CodeStep（+42b1298），再经 +1905968 更新等待状态。不能由持久记录可空推断当前页面必然没有输入框。+2d5283c 也复用 +1a8ae7c。
 - 响应有 SSO 地址时，+2c67518 取 ssoBrowserRequirement，+2c67538 选目的地（+422e9fc 分会话与外部浏览器）。+2c67540 调 +17f4054，除运行条件外 +17f40cc–d8 还读响应字段 4 即 magicLinkIntentAvailable。判断不通过或调用方分支值为 3 走 +2c675ac，直接以目的地更新 SSO 状态。通过且分支值为 4 走 +2c67560–590 的异步路径。其余通过分支在 +2c675c0–600 先建立 SSOAction 提示。+16a39e0、+16a3a14 依次构造标签 0、1，分别是 +422ee5c 的 sso(destination) 和 magicLink，另有 +16a3a54 的第三个按钮。可见一种等待前的邮件切换，不能保证每个组织出现。未发现强制外部浏览器时必有手动选择内置浏览器的开关。
 - 注册 claude 仅说明系统有机会把该 scheme 交给程序。+d3374c、+d33a50 的两条邮件规则和 +d33bf0、+d33ea0 的两条 SSO 规则均调用 +c06b54（https），再分别拼 magic-link，或 sso-callback 和 capture-ios。邮件规则另取 client 字段与 ios，SSO 规则 +d33c70、+d33cb8 读 code 和 state。它们含有效与无效分支，和 +4219d0c 的四个 LoginRoute 情形对应。这组外部路由没有显示接受直接换成 claude 的地址。Web 会话的第二次尝试则由 +18ba2e0 读取响应中的实际 scheme，不保证选它。Google SDK 独立的反向注册和回送检查见[入口审计](claude_auth_routes.md)。不改写邮件链接、不手动构造地址，也没有代替系统派发。
 
 ## 本地测试方法
 
 - 模拟器的 web 应用探针检查 +488b938、+4763cd0 的四个原始见证槽和每个异步函数记录，再由同布局的 Swift 协议值派发。Window 使用新建的应用类实例和它自己的弱窗口字段，不访问默认单例。仅在该探针中，ObjC 初始化器只放行隔离的本地测试回调，禁止启动原生浏览器或加载网络页面。
-- 覆盖仅响应、同时有查询与片段、先加载后更新、拒绝初始主机、无目标弹窗、交互关闭、任务取消、缺锚点、无效展示者、场景断开。额外字段单独经过 SwiftUI 槽 32。使用独立的通知中心和可观察的测试地址源，共用实际 KVO 处理、响应决定和完成逻辑。记录只含事件名、状态与计数。核对原始地址是否一致、可见错误、重复事件后只回复一次、会话和页面的弱引用释放。没有调用登录按钮、账户逻辑或提供方。Window 的任务取消试验同时触发底层停止，不能证明异步任务本身会取消 ObjC 会话。
+- 覆盖仅响应、同时有查询与片段、先加载后更新、拒绝初始主机、无目标弹窗、交互关闭、任务取消、缺锚点、无效展示者、场景断开。额外字段经两个槽 32，分别验证 SwiftUI 请求限制和 Window 在建会话前的 WebAuthHeaderFieldsUnsupported。应用错误按 MAIN +47b9ae8 的枚举标签或 +479c088 的结构身份核对，不依靠显示名。使用独立的通知中心和可观察的测试地址源，共用实际 KVO 处理、响应决定和完成逻辑。记录只含事件名、状态与计数。核对原始地址是否一致、可见错误、重复事件后只回复一次、会话、页面、SwiftUI 适配对象和 Window 实例的弱引用释放。没有调用登录按钮、账户逻辑或提供方。Window 的任务取消试验同时触发底层停止，不能证明异步任务本身会取消 ObjC 会话。
 - 宿主独立检验系统错误和两种初始化方式，另有内存 HTML 触发真实 WebKit 导航的测试。离线策略试验覆盖的是委托事件和 KVO 变更，不能替代真实的多站点重定向、Safari 状态、提供方嵌入限制或登录成功验证。
 - 对照 Encore-Lite af53e2a 的 shims/older16/WebSignIn.swift。该实现有原生会话保活和系统可用时的额外字段转发，但 HTTPS 重载仍要求 17.4，也没有上述回调判别、取消和场景清理。这里沿用本项目的原生自定义 scheme 分支，另行实现按应用消费者判断的 HTTPS 方案。没有复制第三方代码。

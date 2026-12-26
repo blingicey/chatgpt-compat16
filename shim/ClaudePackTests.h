@@ -45,6 +45,8 @@ static void probe_index(unsigned key, const char *label) {
     Ptr t=lookup(key);
     Ptr next=key>=65536 ? ((Ptr(*)(uintptr_t))(base+0x12294))(key-65536) : lookup(key);
     const uintptr_t *w=t ? ((const uintptr_t *const *)t)[-1] : NULL;
+    TRACE("key=%x present=%d stable=%d size=%zu stride=%zu\n",
+          key,t!=NULL,t && next==t,w ? (size_t)w[8] : 0,w ? (size_t)w[9] : 0);
     check_case(label,t && next==t && w && w[9] && w[9]>=w[8] && (key!=0xb41c || t==empty.features));
 }
 
@@ -198,6 +200,10 @@ static void probe_loaded(void *mode) {
             0x13daf,0x13f5e,0x140e4,0x1427c,0x1427d,0x15694,0x15889,0x158aa,
             0x158b7,0x158bc,0x158c9,0x15a7d,0x16d51,0x171d5,0x172e2,0x17566};
         for (int i=0;i<25;i++) probe_index(keys[i],"chart-tuple");
+        for (unsigned key=0x128e8;key<=0x128f3;key++) {
+            Ptr t=((Ptr (*)(uintptr_t))(base+0x122bc))(key);
+            TRACE("axis component %x resolved=%d\n",key,t!=NULL);
+        }
         TRACE("DONE plot fail=%d\n",failures);
         return;
     }

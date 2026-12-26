@@ -59,7 +59,7 @@ extension CCPlot: AxisMark {
 #if targetEnvironment(simulator)
 import UIKit
 @MainActor func ccPlotTest(_ log: CCRoundLog) {
-    let red = Color(red: 0.91, green: 0.04, blue: 0.06)
+    let red = CCColorResolved(red: 0.91, green: 0.04, blue: 0.06)
     let plot = CCPlot(elements: (
         BarMark(x:.value("X","a"), y:.value("Y",3)).foregroundStyle(red),
         BarMark(x:.value("X","b"), y:.value("Y",7)).foregroundStyle(red)))

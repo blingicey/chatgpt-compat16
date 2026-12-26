@@ -32,7 +32,14 @@ extension Path {
     }
 }
 
-extension CCColorResolved {
+// The axis labels at indexed 128ed and 128f2 instantiate
+// _ForegroundStyleModifier<Color.Resolved>, including via 128a8.
+// Metadata lookup itself requires the style witness on the replacement.
+extension CCColorResolved: ShapeStyle {
+    public func _apply(to shape: inout _ShapeStyle_Shape) {
+        Color(self)._apply(to: &shape)
+    }
+
     // This type is frozen. Keep the four linear Float channels defined in
     // Animation17.swift and convert display P3 into the same working space.
     public init(colorSpace: Color.RGBColorSpace, red: Float, green: Float, blue: Float, opacity: Float) {

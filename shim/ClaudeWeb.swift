@@ -44,6 +44,9 @@ extension CCWebAuthenticationSession {
             throw ASWebAuthenticationSessionError(.presentationContextNotProvided)
         }
         let call = CCWebCall(window)
+        #if targetEnvironment(simulator)
+        CCWebTrial.current?.adapter = call
+        #endif
         return try await call.open(url, callback, preferredBrowserSession?.isEphemeral ?? false, additionalHeaderFields)
     }
 }

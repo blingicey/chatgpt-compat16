@@ -6,6 +6,9 @@ import AuthenticationServices
 
 // Drive the same per-sheet decisions and completion bridge as the browser,
 // without starting a system session, fetching a page, or generating credentials.
+@_silgen_name("cc_web_test_tag")
+private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
+
 @MainActor final class CCWebTrial: NSObject {
     let notifications = NotificationCenter()
     weak var scene: UIScene?
@@ -20,7 +23,9 @@ import AuthenticationServices
     var starts = 0
     weak var page: CCWebSheet16?
     weak var owner: ASWebAuthenticationSession?
+    weak var adapter: AnyObject?
     var valid = true
+    var earlyFieldRefusal = false
 
     init(_ event: Event, apple: Bool) {
         self.event = event
@@ -107,12 +112,12 @@ import AuthenticationServices
     func released() async -> Bool {
         for _ in 0..<10 {
             await Task.yield()
-            if page == nil && owner == nil { break }
+            if page == nil && owner == nil && adapter == nil { break }
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
-        let denied = event == .inactive || event == .invalid
+        let denied = earlyFieldRefusal || event == .inactive || event == .invalid
         let startCount = denied || event == .refused ? 0 : 1
-        return valid && owner == nil && page == nil && replies == (denied ? 0 : 1)
+        return valid && owner == nil && page == nil && adapter == nil && replies == (denied ? 0 : 1)
             && starts == startCount
     }
 
@@ -126,10 +131,19 @@ import AuthenticationServices
             if event == .swipe || event == .disconnect {
                 return (error as? CocoaError)?.code == .userCancelled
             }
-            guard String(reflecting: type(of: error)).hasSuffix(".WebAuthSessionError") else { return false }
-            if event == .inactive { return String(describing: error) == "presentationContextNotProvided" }
-            if event == .invalid { return String(describing: error) == "presentationContextInvalid" }
-            return [.refused,.popup,.field].contains(event) && String(describing: error) == "refusedToStart"
+            let tag = withUnsafeBytes(of: error) { bytes -> Int32 in
+                guard bytes.count == MemoryLayout<UnsafeRawPointer>.size else { return -3 }
+                return ccWebTestTag(bytes.load(as: UnsafeRawPointer.self))
+            }
+            if earlyFieldRefusal { return tag == 100 }
+            if tag < 0 || tag > 2 {
+                let cocoaCancel = (error as? CocoaError)?.code == .userCancelled
+                fputs("[GPTCompat16][pack] unexpected web tag=\(tag) userCancel=\(cocoaCancel)\n", stderr)
+                return false
+            }
+            if event == .inactive { return tag == 1 }
+            if event == .invalid { return tag == 2 }
+            return [.refused,.popup,.field].contains(event) && tag == 0
         }
         guard let e = error as? ASWebAuthenticationSessionError else { return false }
         if event == .inactive { return e.code == .presentationContextNotProvided }
@@ -189,7 +203,9 @@ private func ccCallWebWitness(_ trial: CCWebTrial, window: Bool, second: Bool) a
     let value: Any
     if window {
         guard let owned = ccMakeWindowWitness(trial.event == .inactive ? nil : anchor) else { return false }
-        value = owned.takeRetainedValue()
+        let windowOwner = owned.takeRetainedValue()
+        trial.adapter = windowOwner
+        value = windowOwner
     } else {
         value = EnvironmentValues().g16_webAuthenticationSession
     }
@@ -223,10 +239,11 @@ public func ccWebAppProbe() {
         for (route,window,second) in [("swift24",false,false),("swift32",false,true),
                                       ("window24",true,false),("window32",true,true)] {
             for event in CCWebTrial.Event.allCases {
-                if event == .field && (window || !second) { continue }
+                if event == .field && !second { continue }
                 let name = route + "." + event.rawValue
                 fputs("[GPTCompat16][pack] asking \(name)\n",stderr)
                 let trial = CCWebTrial(event, apple: second && !window)
+                trial.earlyFieldRefusal = window && event == .field
                 CCWebTrial.current = trial
                 let outcome = await Task { @MainActor in
                     await ccCallWebWitness(trial, window: window, second: second)
