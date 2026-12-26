@@ -1,0 +1,54 @@
+# Claude 1.261223.19 设备包操作
+
+由 lead 在 [交接](../HANDOFF_claude.md) 指定最终设备构建后执行。下列命令从工作树根目录运行，PowerShell 7 的 PATH 需含 Python 3。步骤不联网，不改原包，不写仓库内的 IPA。导出检查通过仍需另看应用进程和回归记录。
+
+## 输入与命令
+
+使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。将 `$request` 换成最终 **iphoneos** 构建请求名，将 `$tag` 设为本次唯一的设备包标签。不要混用不同 run 的库。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$request = '<最终设备构建请求名>'
+$tag = 'claude-s1'
+$src = 'D:\AI\claudeios\x\Payload'
+$dl = ".ci/results/$request/gptcompat16/iphoneos"
+$dest = ".ci/local/$tag"
+$data = 'apps/claude/data'
+$env:APP = 'claude'
+$cfg = python -I tools/app_profile.py --app claude --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$cfg) { throw 'Profile error' }
+$bundle = Join-Path $src $cfg.BUNDLE
+python -I tools/compat_plist.py --app claude --check "$bundle/Info.plist"
+if ($LASTEXITCODE) { throw 'Unexpected source' }
+python gpt/verify_claude.py --device $dl
+if ($LASTEXITCODE -or (Get-Item -LiteralPath "$dl/missing_exports.txt").Length) { throw 'Review device library' }
+New-Item -ItemType Directory -Path $dest | Out-Null
+foreach ($pair in $cfg.BINARIES -split '\s+') {
+    $k, $path = $pair -split '=', 2
+    python tools/patch_bin.py "$bundle/$path" "$dest/$k.patched" "$data/genuine_$k.tsv" "$data/relocated_$k.tsv" --report "$dest/report_$k.txt"
+    if ($LASTEXITCODE) { throw "Patch failed for $k" }
+    if (Compare-Object (Get-Content "$data/report_$k.txt") (Get-Content "$dest/report_$k.txt") -SyncWindow 0 -CaseSensitive) {
+        throw "Report differs for $k"
+    }
+}
+./tools/make_ipa.ps1 -App claude -Src $src -Patched $dest -Dl $dl -Tag $tag -OutDir 'D:\AI\claudeios'
+```
+
+若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_claude-s1.ipa`。已有文件不会覆盖。
+
+## 复核清单
+
+| 键 | Claude.app 内路径 | Mach-O 与 Info.plist 最低版本 |
+|---|---|---|
+| MAIN | Claude | 16.0 |
+| GMAPS | Frameworks/ClaudeGoogleMapsBridge.framework/ClaudeGoogleMapsBridge | 16.0 |
+| BRIDGE | Frameworks/ClaudeLinkKitBridge.framework/ClaudeLinkKitBridge | 16.0 |
+| LINK | Frameworks/LinkKit.framework/LinkKit | 15.0 |
+
+- Frameworks 另放 `libGPTCompat16.dylib`、`libswiftObservation.dylib` 和 `libswiftSynchronization.dylib`，不含 pass0。剔除 Sentry.framework 空壳、Watch、PlugIns、Extensions、扫描产生的 *.imports.txt。失去手表应用、系统分享扩展、通知内容和服务扩展、两套 widget、对应控件与实时活动以及 widgetHelper 扩展注册。
+- 主 Info.plist 和 37 份主包本地化 InfoPlist.strings 将 NSCalendarsFullAccessUsageDescription、NSRemindersFullAccessUsageDescription 原文分别补到 NSCalendarsUsageDescription、NSRemindersUsageDescription。保留原键及已有旧键，保留 URL、场景、后台模式和文件共享策略。设备主清单另记 GPTCompat16Build，三个已有 Observation 开关 GPTCompat16ObsDyn、GPTCompat16ObsUnmask、GPTCompat16ObsPump 缺省为 true。
+- 不扩展 entitlements。替换映像后原签名已失效，make_ipa.ps1 不重签，沿用项目的设备安装流程核查最终签名。
+
+## 核验范围
+
+原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。未创建实际 IPA，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。
