@@ -30,7 +30,7 @@ __ZNSt3__122__libcpp_verbose_abortEPKcz:
     adrp x16, _cc_arc16_abort@PAGE
     ldr x16, [x16, _cc_arc16_abort@PAGEOFF]
     cbnz x16, Lnative
-    b _abort
+    b _cc16_libcpp_abort
 
 Lnative:
     br x16

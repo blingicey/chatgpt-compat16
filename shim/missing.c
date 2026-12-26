@@ -59,3 +59,12 @@ void cc_named_failure(const char *name) {
     os_log_fault(OS_LOG_DEFAULT, "%{public}s", reason);
     abort_with_reason(13, 0x6771, reason, 0);
 }
+
+// Do not interpolate the caller's format or arguments. Preserve SIGABRT.
+__attribute__((noreturn, visibility("hidden")))
+void cc16_libcpp_abort(void) {
+    static const char reason[] = "GPTCompat16 fatal API: std::__1::__libcpp_verbose_abort";
+    gCRAnnotations.message = (uint64_t)(uintptr_t)reason;
+    gptc_log("%s", reason);
+    abort();
+}
