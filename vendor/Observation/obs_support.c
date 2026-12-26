@@ -524,19 +524,7 @@ static int is_hosting(Class c) {
 static void walk_hosting(id v, int depth) {
     if (!v || depth > 64) return;
     walk_views++;
-    Class cls = object_getClass(v);
-    int host = is_hosting(cls);
-#if TARGET_OS_SIMULATOR
-    if (!host && getenv("CC_OBS_CELL")) {
-        const char *name = class_getName(cls);
-        if (strstr(name, "Hosting") || strstr(name, "SwiftUI") || class_conformsToProtocol(cls, objc_getProtocol("UIContentView"))) {
-            static int notes;
-            if (notes++ < 8) fprintf(stderr, "[cell] extra %s\n", name);
-            host = 1;
-        }
-    }
-#endif
-    if (host) { walk_hosts++; ((void (*)(id, SEL))objc_msgSend)(v, s_layout); }
+    if (is_hosting(object_getClass(v))) { walk_hosts++; ((void (*)(id, SEL))objc_msgSend)(v, s_layout); }
     id subs = ((id (*)(id, SEL))objc_msgSend)(v, s_subviews);
     long cnt = ((long (*)(id, SEL))objc_msgSend)(subs, s_count);
     for (long i = 0; i < cnt; i++)

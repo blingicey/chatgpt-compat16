@@ -34,7 +34,10 @@ final class CCFragmentPage {
             let frame = fragment.layoutFragmentFrame
             bottom = max(bottom, frame.maxY)
             count += fragment.textLineFragments.count
-            if let context { fragment.draw(at: frame.origin, in: context) }
+            if let context {
+                let surface = fragment.renderingSurfaceBounds.offsetBy(dx: frame.minX, dy: frame.minY)
+                if surface.intersects(context.boundingBoxOfClipPath) { fragment.draw(at: frame.origin, in: context) }
+            }
             return true
         }
         return (count, bottom)

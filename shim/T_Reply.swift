@@ -2,7 +2,6 @@
 import SwiftUI
 import UIKit
 import Observation
-import Combine
 
 // Synthetic fixed-width conversation cell. Only this view and the app's
 // MarkdownTextBlockView should exercise the compatibility draw path.
@@ -118,6 +117,7 @@ private final class ReplyView: UIView {
     }
 }
 
+@available(iOS 17, *)
 private struct ReplyBlock: UIViewRepresentable {
     let index: Int
     let count: Int
@@ -125,6 +125,9 @@ private struct ReplyBlock: UIViewRepresentable {
         let view = ReplyView()
         view.backgroundColor = .black
         view.isOpaque = true
+        view.registerForTraitChanges([CCUITraitUserInterfaceStyle.self]) {
+            (target: ReplyView, _: UITraitCollection) in target.setNeedsDisplay()
+        }
         return view
     }
     func updateUIView(_ view: ReplyView, context: Context) {
@@ -153,14 +156,14 @@ private struct ReplyChange12: ViewModifier {
     }
 }
 
+@available(iOS 17, *)
 private struct ReplyStack: View {
     let counts: [Int]
     let legacy: Bool
     let record: (Bool, Bool) -> Void
     @CCLazyState var width: CGFloat = 0
     var body: some View {
-        let _ = print("reply stack", counts)
-        let done = counts.last == ReplyPart.parts.last?.text.count
+        let done = counts.count == ReplyPart.parts.count && counts.last == ReplyPart.parts.last?.text.count
         let stack = VStack(alignment: .leading, spacing: 0) {
             ForEach(counts.indices, id: \.self) { i in
                 ReplyBlock(index: i, count: counts[i])
@@ -173,7 +176,7 @@ private struct ReplyStack: View {
         if legacy {
             stack.modifier(ReplyChange12(value: done, action: record))
         } else {
-            stack.onChange(of: done, initial: true, record)
+            stack.modifier(CCOnChange(value: done, initial: true, action: record))
         }
     }
 }
@@ -191,31 +194,25 @@ private final class ReplyModel: Observable, @unchecked Sendable {
     }
     var seen = [Bool]()
     var renders = 0
-    var variant = ""
-    let subject = PassthroughSubject<[Int], Never>()
+    var latest = [Int]()
 }
 
 @available(iOS 17, *)
 private struct ReplyRow: View {
     let model: CCBindable<ReplyModel>
-    @State var signal = [1]
     let legacy: Bool
     @Environment(\.colorScheme) var scheme
     var body: some View {
         let m = model.wrappedValue
-        let values = m.variant == "native" ? signal : m.counts
-        m.renders += 1; print("reply row", values)
+        let values = m.counts
+        m.renders += 1
+        m.latest = values
         let blocks = ReplyStack(counts: values, legacy: legacy, record: { _, done in m.seen.append(done) })
-        let grouped = Group(subviews: blocks) { (rows: CCSubviewsCollection) in
+        return Group(subviews: blocks) { (rows: CCSubviewsCollection) in
             VStack(spacing: 0) {
                 ForEach(rows) { row in row }
             }
         }
-        return Group {
-            if m.variant == "direct" { blocks }
-            else { grouped }
-        }
-        .onReceive(m.subject) { signal = $0 }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -277,11 +274,10 @@ private struct ReplyList: UIViewRepresentable {
 }
 
 @available(iOS 17, *)
-@MainActor private func reply(_ legacy: Bool, _ variant: String = "") {
-    let name = variant.isEmpty ? (legacy ? "reply12" : "reply13") : "reply" + variant
+@MainActor private func reply(_ legacy: Bool) {
+    let name = legacy ? "reply12" : "reply13"
     let log = CCRoundLog(name, afterHost: true)
     let model = ReplyModel()
-    model.variant = variant
     let root = ReplyList(model: model, legacy: legacy).background(CCObsPumpView())
     guard let window = log.host(root) else { return }
     log.afterInitialLayout(in: window) {
@@ -296,22 +292,21 @@ private struct ReplyList: UIViewRepresentable {
         let start = DispatchTime.now()
         for (i, values) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: start + Double(i + 1) / 24) {
-                if variant == "native" { model.subject.send(values) }
-                else { model.update(values) }
-                if variant == "size" {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
-                        if let cell = CCRoundLog.find(UICollectionViewCell.self, in: window) {
-                            cell.contentView.invalidateIntrinsicContentSize()
-                            cell.contentView.setNeedsLayout()
-                        }
-                    }
-                }
+                model.update(values)
             }
+        }
+        DispatchQueue.main.asyncAfter(deadline: start + Double(steps.count) / 32) {
+            let first = CCRoundLog.find(ReplyView.self, in: window)
+            let ink = first.map { block in
+                replyInk(in: block.bounds.size) { ctx in block.layer.render(in: ctx) }.reduce(0,+)
+            } ?? 0
+            log.check(ink > 10000 && model.latest != totals && model.latest.count >= 2,
+                      "during", "visible text before stream completion", "ink=\(ink) parts=\(model.latest.count)")
         }
         DispatchQueue.main.asyncAfter(deadline: start + Double(steps.count) / 24 + 1.1) {
             let final = model.seen.last == true
-            log.check(final && model.renders > 4 && ccTestRebuildCount == original, "delivered",
-                      "observed growing row and final callback", "renders=\(model.renders) changes=\(model.seen) roots=\(ccTestRebuildCount-original)")
+            log.check(final && model.latest == totals && model.renders > 4 && ccTestRebuildCount == original, "delivered",
+                      "observed growing row and final callback", "renders=\(model.renders) changes=\(model.seen) finalRow=\(model.latest == totals) roots=\(ccTestRebuildCount-original)")
             guard let list = CCRoundLog.find(UICollectionView.self, in: window), let cell = list.visibleCells.first else {
                 log.check(false, "list", "visible cell", "absent"); log.done(); return
             }
@@ -334,7 +329,6 @@ private struct ReplyList: UIViewRepresentable {
                 let viewport = block.convert(block.bounds, to: list)
                 var visible = true, ancestor: UIView? = block
                 while let v = ancestor {
-                    if i == 0 { log.trace("ancestor " + String(describing: type(of: v))) }
                     let frame = block.convert(block.bounds, to: v)
                     if v.isHidden || v.alpha < 0.999 || (v.clipsToBounds &&
                         !v.bounds.insetBy(dx: -1, dy: -1).contains(frame)) { visible = false }
@@ -351,20 +345,26 @@ private struct ReplyList: UIViewRepresentable {
                 let expected = ReplyPart.parts[i].string(totals[i])
                 fresh.content.performEditingTransaction { fresh.storage.append(expected) }
                 let (count, height) = fresh.fragments()
+                log.check(block.updates >= 2 && block.page.storage.string == expected.string, "append\(i)",
+                          "growing attributed content including last chunk", "updates=\(block.updates) complete=\(block.page.storage.string == expected.string)")
                 log.check(count > 1 && abs(rect.height - ceil(height)) <= 1 && block.page.storage.string == expected.string,
                           "wrap\(i)", "all lines, full height", "lines=\(count) actual=\(rect.height) reference=\(height)")
                 // Compare each row of the committed backing layer to a new
                 // layout with no rendering attributes. Do not redraw the view.
-                let got = replyInk(in: rect.size) { ctx in block.layer.render(in: ctx) }
-                let wanted = replyInk(in: rect.size) { ctx in fresh.fragments(ctx) }
+                let canvas = CGSize(width: w, height: max(rect.height, ceil(height)))
+                let got = replyInk(in: canvas) { ctx in block.layer.render(in: ctx) }
+                let wanted = replyInk(in: canvas) { ctx in fresh.fragments(ctx) }
                 let total = wanted.reduce(0,+)
                 let ink = got.reduce(0,+)
-                let tail = got.suffix(max(1, got.count / max(1, count))).reduce(0,+)
+                let lastLine = max(1, got.count / max(1, count))
+                let tail = got.suffix(lastLine).reduce(0,+)
+                let referenceTail = wanted.suffix(lastLine).reduce(0,+)
                 let error = zip(got, wanted).reduce(0) { $0 + abs($1.0 - $1.1) }
-                log.check(total > 10000 && abs(ink - total) < total / 12 && error < total / 4 && tail > 5000
+                log.check(total > 10000 && abs(ink - total) < total / 12 && error < total / 4 && referenceTail > 5000
+                          && abs(tail - referenceTail) < referenceTail / 12
                           && block.draws > 0 && block.updates >= 2 && block.reveals == block.updates,
                           "opacity\(i)", "full ink including last line",
-                          "ink=\(ink)/\(total) rowError=\(error) tail=\(tail) draws=\(block.draws) updates=\(block.updates) reveals=\(block.reveals)")
+                          "ink=\(ink)/\(total) rowError=\(error) tail=\(tail)/\(referenceTail) draws=\(block.draws) updates=\(block.updates) reveals=\(block.reveals)")
             }
             let image = UIGraphicsImageRenderer(bounds: list.bounds).image { context in
                 list.layer.render(in: context.cgContext)
@@ -384,10 +384,4 @@ private struct ReplyList: UIViewRepresentable {
 @MainActor @_cdecl("cc_selftest_reply12") public func ccSelftestReply12() { reply(true) }
 @available(iOS 17, *)
 @MainActor @_cdecl("cc_selftest_reply13") public func ccSelftestReply13() { reply(false) }
-@available(iOS 17, *)
-@MainActor @_cdecl("cc_selftest_replynative") public func ccSelftestReplynative() { reply(false, "native") }
-@available(iOS 17, *)
-@MainActor @_cdecl("cc_selftest_replysize") public func ccSelftestReplysize() { reply(false, "size") }
-@available(iOS 17, *)
-@MainActor @_cdecl("cc_selftest_replydirect") public func ccSelftestReplydirect() { reply(false, "direct") }
 #endif
