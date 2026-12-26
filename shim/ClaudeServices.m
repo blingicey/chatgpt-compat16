@@ -45,24 +45,34 @@ __attribute__((constructor)) static void ccInstallDomainState(void) {
 static char ccRestrictedKey;
 static id (*ccWebInit)(id, SEL, CGRect, WKWebViewConfiguration *);
 
-static BOOL ccDenyWebHosts(WKWebViewConfiguration *config) {
-    SEL setter = sel_registerName("_setAllowedNetworkHosts:");
+static BOOL ccNoWebHosts(WKWebViewConfiguration *config) {
     SEL getter = sel_registerName("_allowedNetworkHosts");
-    if (![config respondsToSelector:setter] || ![config respondsToSelector:getter]) return NO;
-    ((void (*)(id, SEL, id))objc_msgSend)(config, setter, [NSSet set]);
+    if (![config respondsToSelector:getter]) return NO;
     id hosts = ((id (*)(id, SEL))objc_msgSend)(config, getter);
     return [hosts isKindOfClass:[NSSet class]] && [hosts count] == 0;
 }
-static BOOL ccCanCreateView(WKWebViewConfiguration *config) {
-    return !objc_getAssociatedObject(config.websiteDataStore, &ccRestrictedKey) || ccDenyWebHosts(config);
+static BOOL ccDenyWebHosts(WKWebViewConfiguration *config) {
+    SEL setter = sel_registerName("_setAllowedNetworkHosts:");
+    if (![config respondsToSelector:setter]) return NO;
+    ((void (*)(id, SEL, id))objc_msgSend)(config, setter, [NSSet set]);
+    return ccNoWebHosts(config);
 }
 static id ccRestrictedInit(id view, SEL command, CGRect frame, WKWebViewConfiguration *config) {
-    if (!ccCanCreateView(config)) {
+    if (!objc_getAssociatedObject(config.websiteDataStore, &ccRestrictedKey))
+        return ccWebInit(view, command, frame, config);
+    if (!ccDenyWebHosts(config)) {
         // Unknown WebKit runtime. Fail closed rather than ignoring the proxy.
         [view release];
         return nil;
     }
-    return ccWebInit(view, command, frame, config);
+    WKWebView *result = ccWebInit(view, command, frame, config);
+    // The view copies its configuration. Verify the copy before the
+    // caller receives the view and can load any content.
+    if (result && !ccNoWebHosts(result.configuration)) {
+        [result release];
+        return nil;
+    }
+    return result;
 }
 void cc_restrict_web_store(WKWebsiteDataStore *store) {
     if (!store || store.isPersistent) return;
@@ -92,15 +102,13 @@ int cc_check_restricted_store(WKWebsiteDataStore *store, WKWebsiteDataStore *oth
     a.websiteDataStore = store;
     b.websiteDataStore = other;
     if (store == other || !objc_getAssociatedObject(store, &ccRestrictedKey) ||
-        objc_getAssociatedObject(other, &ccRestrictedKey) || !ccCanCreateView(b)) return -2;
+        objc_getAssociatedObject(b.websiteDataStore, &ccRestrictedKey)) return -2;
     if (![a respondsToSelector:sel_registerName("_setAllowedNetworkHosts:")]) return -3;
     if (![a respondsToSelector:sel_registerName("_allowedNetworkHosts")]) return -4;
     // Exercise the installed initializer and re-read the view's own copy
     // of the configuration. No document, URL or script is ever loaded.
     WKWebView *view = [[[WKWebView alloc] initWithFrame:CGRectZero configuration:a] autorelease];
     if (!view) return -5;
-    SEL getter = sel_registerName("_allowedNetworkHosts");
-    id hosts = ((id (*)(id, SEL))objc_msgSend)(view.configuration, getter);
-    return [hosts isKindOfClass:[NSSet class]] && [hosts count] == 0 ? 1 : -6;
+    return ccNoWebHosts(view.configuration) ? 1 : -6;
 }
 #endif

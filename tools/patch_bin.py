@@ -116,20 +116,10 @@ directory, leaf = os.path.split(A.genuine)
 packs = os.path.join(directory, leaf.replace('genuine_', 'pack_', 1))
 if leaf.startswith('genuine_') and os.path.isfile(packs):
     sec = sect('__TEXT', '__constg_swiftt')
-    for row in open(packs, encoding='utf-8-sig'):
-        if not row.strip() or row.startswith('#'): continue
-        offset, expected = row.strip().split('\t')
-        d = int(offset, 0)
-        if not sec or not (sec[3] <= d and d + 84 <= sec[3] + sec[2]):
-            raise ValueError('pack descriptor outside generic constants')
-        start = d + 8 + struct.unpack_from('<i', b, d + 8)[0]
-        if (u32(d) != 0xd1 or b[start:start+len(expected)+1] != expected.encode() + b'\0'
-                or struct.unpack_from('<4HB', b, d+36) != (1,3,5,1,0x81)):
-            raise ValueError('unexpected type or pack argument layout: ' + expected)
-        # Keep all five cache keys and the actual field layout. The pack
-        # flag word would otherwise count as a sixth word in the legacy ABI.
-        struct.pack_into('<HB', b, d+42, 0, 0)
-        log.append(f'pack {expected} +{d:#x}: keep 5 keys, skip shape in type checks')
+    from claude_packs import lower
+    with open(packs, encoding='utf-8-sig') as f:
+        pack_rows = [line.strip().split('\t') for line in f if line.strip() and not line.startswith('#')]
+    lower(b, sec, {int(offset, 0): name for offset, name in pack_rows}, log)
 
 def rel_path(w): return w if w.startswith('/') else OVERLAYS[w]
 need_rel = sorted({rel_path(f[2]) for f in REL})
@@ -220,6 +210,8 @@ if leaf.startswith('genuine_') and os.path.isfile(decoder):
         layout, = (line.split() for line in f if line.strip() and not line.startswith('#'))
     log.append(adapt(b, layout, binds, imports, fo + imp_off, ORD_COMPAT))
     del targets[METHOD]  # descriptor removed, its only live call now uses Tj
+    from claude_empty import adapt as adapt_names
+    adapt_names(b, log, imports, fo + imp_off, fo + sym_off, ORD_COMPAT)
 
 def rel_indirect(addr):
     d = struct.unpack_from('<i', b, va2off(addr))[0]

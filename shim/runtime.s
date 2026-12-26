@@ -13,11 +13,11 @@ _swift_getTypeByMangledNameInContextInMetadataState2:
 
     .globl _swift_getOpaqueTypeMetadata2
 _swift_getOpaqueTypeMetadata2:
-    b _swift_getOpaqueTypeMetadata
+    b _cc_claude_opaque_metadata
 
     .globl _swift_getOpaqueTypeConformance2
 _swift_getOpaqueTypeConformance2:
-    b _swift_getOpaqueTypeConformance
+    b _cc_claude_opaque_conformance
 
     .globl _swift_conformsToProtocol2
 _swift_conformsToProtocol2:

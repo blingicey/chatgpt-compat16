@@ -9,6 +9,7 @@ import argparse
 import csv
 import re
 import struct
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -100,6 +101,19 @@ def check_pack(path):
     d = 0x425eed8
     check(struct.unpack_from("<4HB", data, d+36) == (1, 3, 5, 0, 0), "Wrong pack header")
     check(relative(d+12) == 0x31a7c0 and relative(0x39b4764) == d, "Wrong pack accessor or Mc")
+    for at, count, req in [(0x425ef50, 5, 3), (0x4233dfc, 2, 0)]:
+        check(struct.unpack_from("<4HB", data, at+36) == (1, req, count, 0, 0), hex(at))
+    for at, n in [(0x3f3ce28, 1), (0x3f83510, 4)]:
+        check(relative(at+4) == 0x4233dfc and struct.unpack_from("<II", data, at+12) == (0x30100, 0x80)
+              and struct.unpack_from("<I", data, at+28)[0] == n
+              and struct.unpack_from("<I", data, at+32+8*n)[0] == 0x30000, hex(at))
+    check([local_pointer(0x4c98650+i*8) for i in range(5)] ==
+          [0x3e90e23, 0x3e4e2d9, 0x3e9f8a7, 0x3ea293b, 0x3e51e7d], "ChatFeature slots")
+    check(relative(0x42e8548) == 0x3e4e2d8 and relative(0x42e85b8) == 0x3e51e7c and
+          local_pointer(0x4c567d0) == 0x3e40241, "Opaque and forwarding requirements")
+    check(relative(0x700c) == 0x7040 and relative(0x720c) == 0x18574 and
+          all(data[at] == 1 and relative(at+1) == 0x7000 and data[at+5:at+10] == b"ySimG"
+              for at in (0x3e591d7, 0x3eb56ec)), "Empty or query pack accessor")
     slots = [0x4a3c1f0, 0x4a394d8, 0x4a3b628, 0x4a373c0, 0x4a3a410, 0x4a3c5a8, 0x4a38260, 0x4a39748]
     types = [0x425a200, d, 0x4245340, 0x43261fc, 0x41f3cd0, 0x41f3fc4, 0x423e950, 0x423ea7c]
     check(list(map(local_pointer, slots)) == types, "Feature types changed")
@@ -177,6 +191,11 @@ def check_link(folder, targets, exports, stubs):
     init, = (s for s in final if "CCPickerInkingItem" in s and s.endswith("tcfc"))
     check(picker in direct and picker not in aliases and final[picker] != final[init],
           "Allocating picker initializer must not call tcfc on an unallocated instance")
+    sys.path.insert(0, str(ROOT / "tools"))
+    from claude_empty import PLOT_NAMES
+    for old, new in PLOT_NAMES.values():
+        check(old in final and new in direct and new in final and new not in stubs,
+              f"Missing Claude chart export {new}")
     # These F entries are data. A pointer-sized Objective-C object reference
     # can link successfully while violating the scalar ABI at the call site.
     words = {"_UIAccessibilityTraitToggleButton": 1,

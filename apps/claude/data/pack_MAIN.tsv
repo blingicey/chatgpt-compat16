@@ -1,2 +1,5 @@
-# Generic struct descriptor file offset and nominal type for the six-feature pack
+# Audited generic type descriptors for Claude 1.261223.19
 0x425eed8	ChatFeatures
+0x425ef50	Item
+0x4233dfc	ExactlyOne
+0x425f138	QueryPackCursor

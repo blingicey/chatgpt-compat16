@@ -1,6 +1,5 @@
-// One concrete Swift parameter pack in the Claude 1.261223.19 root scene.
-// Reuse the original app's instantiators, layouts and witness tables. No
-// attempt to teach Swift 5.7 how to parse arbitrary Qp associated types.
+// Build-specific Swift 5.7/5.8 adapters for Claude 1.261223.19.
+// Reuse the original metadata instantiators and protocol requirements.
 #include <stdint.h>
 #include <string.h>
 #include <dlfcn.h>
@@ -67,7 +66,120 @@ static void configure(void) {
         if (desc[i]+12+rel(b+desc[i]+12) != access[i] ||
             conf[i]+4+rel(b+conf[i]+4) != desc[i]) return;
     }
+    if (rel(b+0x39b4770)!=0x10019 || rel(b+0x39f483c)!=0x10019 ||
+        rel(b+0x425ef78)!=5 || rel(b+0x4233e24)!=2 ||
+        rel(b+0x42ffe54)!=7 || rel(b+0x42ffe74)!=7 ||
+        0x42e8548+rel(b+0x42e8548)!=0x3e4e2d8 ||
+        0x42e85b8+rel(b+0x42e85b8)!=0x3e51e7c) return;
     base = b;
+}
+
+#include "ClaudeGeneric.h"
+
+extern Response swift_getAssociatedTypeWitness(uintptr_t, Ptr, Ptr, Ptr, Ptr);
+extern Ptr swift_getAssociatedConformanceWitness(Ptr, Ptr, Ptr, Ptr, Ptr);
+extern Response swift_getTupleTypeMetadata(uintptr_t, size_t, Ptr const *, Ptr, Ptr);
+extern Response optional_type(uintptr_t, Ptr) __asm__("_$sSqMa");
+extern Response tuple_view(uintptr_t, Ptr) __asm__("_$s7SwiftUI9TupleViewVMa");
+extern const char tuple_view_mc __asm__("_$s7SwiftUI9TupleViewVyxGAA0D0AAMc");
+extern Response swift_getOpaqueTypeMetadata(uintptr_t, Ptr const *, Ptr, uintptr_t);
+extern Ptr swift_getOpaqueTypeConformance(Ptr const *, Ptr, uintptr_t);
+
+enum { Item, ItemView, Action, Destination, DestinationView, NTypes };
+typedef struct {
+    Ptr features, table, associated[NTypes], view[2], hash, equatable;
+} FeatureSet;
+static FeatureSet six, empty;
+static pthread_once_t empty_once = PTHREAD_ONCE_INIT;
+
+// Follow MAIN +0x6235cc: TupleView<(each Element.View?)>. The zero-length
+// tuple is (), not Optional<EmptyView> and not the six-element specialization.
+static Ptr make_view(size_t count, Ptr *optional, Ptr *witness) {
+    Ptr tuple = count == 1 ? optional[0] :
+        swift_getTupleTypeMetadata(0, count, optional, NULL, NULL).type;
+    if (!tuple) return NULL;
+    Ptr view = tuple_view(0, tuple).type;
+    if (view) *witness = swift_getWitnessTable(&tuple_view_mc, view, NULL);
+    return view;
+}
+
+static Ptr instantiate(Ptr const *args, uint32_t offset) {
+    Ptr descriptor = base + offset;
+    args=cc_intern_pack(base, descriptor, args);
+    if (!args) return NULL;
+    Response r = original(0, args, descriptor);
+    return r.state ? NULL : r.type;
+}
+
+static Ptr exactly_one(size_t count, Ptr *elements) {
+    Ptr args[] = {(Ptr)count, elements};
+    return instantiate(args, 0x4233dfc);
+}
+
+static Ptr associated(Ptr table, Ptr type, int slot) {
+    Response r = swift_getAssociatedTypeWitness(0, table, type, base+0x42ffe24,
+                                               base+0x42ffe54+slot*8);
+    return r.state ? NULL : r.type;
+}
+
+static Ptr conformance(Ptr table, Ptr type, Ptr result, int slot) {
+    return swift_getAssociatedConformanceWitness(table, type, result, base+0x42ffe24,
+                                                 base+0x42ffe24+slot*8);
+}
+
+static int populate(FeatureSet *set, size_t count, Ptr const *args) {
+    Ptr itemViews[6], actions[6], destinations[6], destinationViews[6], hashable[6];
+    for (size_t i=0; i<count; ++i) {
+        Ptr t=types[i], w=witnesses[i];
+        TRACE("element %zu: resolve associated types\n", i);
+        Ptr iv=associated(w,t,ItemView), dv=associated(w,t,DestinationView);
+        actions[i]=associated(w,t,Action);
+        destinations[i]=associated(w,t,Destination);
+        if (!iv || !dv || !actions[i] || !destinations[i] || !associated(w,t,Item)) return 0;
+        itemViews[i]=optional_type(0,iv).type;
+        destinationViews[i]=optional_type(0,dv).type;
+        hashable[i]=conformance(w,t,destinations[i],2);
+        if (!itemViews[i] || !destinationViews[i] || !hashable[i]) return 0;
+    }
+    TRACE("pack=%zu: resolve item and tuple views\n", count);
+    Ptr *a=set->associated;
+    a[Item]=instantiate(args,0x425ef50);
+    a[ItemView]=make_view(count,itemViews,&set->view[0]);
+    a[DestinationView]=make_view(count,destinationViews,&set->view[1]);
+    TRACE("pack=%zu: resolve action and destination\n", count);
+    a[Action]=exactly_one(count,actions);
+    a[Destination]=exactly_one(count,destinations);
+    for (int i=0; i<NTypes; ++i) if (!a[i]) return 0;
+    if (!set->view[0] || !set->view[1]) return 0;
+    Ptr conditional[] = {cc_pack_array(count,hashable)};
+    TRACE("pack=%zu: resolve conditional witnesses\n", count);
+    set->equatable=swift_getWitnessTable(base+0x3f3ce28,a[Destination],conditional);
+    set->hash=swift_getWitnessTable(base+0x3f83510,a[Destination],conditional);
+    if (!set->hash || !set->equatable) return 0;
+
+    // The generic conformance requires instantiation (0x10019). Fill only
+    // its private specialization, never the shared template. This also covers
+    // SwiftUI's runtime-internal associated-type queries via the Cards witness.
+    Ptr features=instantiate(args,0x425eed8);
+    if (!features) return 0;
+    Ptr *wp=(Ptr *)swift_getWitnessTable(base+0x39b4760,features,NULL);
+    if (!wp || (Ptr)wp==base+0x4c98620 || wp[0]!=base+0x39b4760) return 0;
+    static const uint32_t expected[] = {0x3e90e23,0x3e4e2d9,0x3e9f8a7,0x3ea293b,0x3e51e7d};
+    for (int i=0; i<NTypes; ++i)
+        if (wp[6+i] != base+expected[i] && wp[6+i] != a[i]) return 0;
+    wp[2]=set->hash;
+    wp[3]=set->view[1];
+    wp[4]=set->view[0];
+    for (int i=0; i<NTypes; ++i) wp[6+i]=a[i];
+    set->table=wp;
+    set->features=features;
+    TRACE("pack=%zu: specialized types=5 witnesses=3\n", count);
+    return 1;
+}
+
+static void make_empty(void) {
+    Ptr args[5]={0};
+    if (!populate(&empty,0,args)) TRACE("empty specialization failed\n");
 }
 
 static void materialize(void) {
@@ -81,33 +193,67 @@ static void materialize(void) {
         if (!witnesses[i]) return;
         modifiers[i] = base+0x487b4f0;
     }
-    // Same shape as +0x361c74. Inline construction uses temporary arrays;
-    // iOS 16 keys its generic cache by pointer and won't intern their contents.
-    // Leave an extra zero word for the old interpretation of the flags word.
-    vector[0] = (Ptr)6;
-    vector[1] = types;
-    vector[2] = witnesses;
-    vector[3] = vector[4] = modifiers;
-    TRACE("instantiate feature tuple\n");
-    Response features = original(0, vector, base+0x425eed8);
-    if (!features.type || features.state) return;
-    Ptr args[] = {features.type, swift_getWitnessTable(base+0x39b4760, features.type, NULL)};
-    if (!args[1]) return;
-    TRACE("instantiate enclosing feature\n");
-    Response r = original(0, args, base+0x425a200);
-    if (r.type && !r.state) cards = r.type;
+    vector[0]=(Ptr)6;
+    vector[1]=types;
+    vector[2]=witnesses;
+    vector[3]=vector[4]=modifiers;
+    if (!populate(&six,6,vector)) return;
+    Ptr args[] = {six.features, six.table};
+    Response r=original(0,args,base+0x425a200);
+    if (r.type && !r.state) cards=r.type;
     TRACE("complete=%d\n", cards != NULL);
 }
 
-// Preserve identity between direct compiled accesses and type-name lookups.
+static int matches(Ptr tagged) {
+    return tagged && !memcmp((Ptr)((uintptr_t)tagged & ~(uintptr_t)1), types, sizeof types);
+}
+
 Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descriptor) {
     pthread_once(&setup, configure);
-    if (base && descriptor == base+0x425eed8 && args && args[0] == (Ptr)6) {
-        pthread_once(&specialize, materialize);
-        if (cards && args[1] && !memcmp((Ptr)((uintptr_t)args[1] & ~(uintptr_t)1), types, sizeof types))
-            args = vector;
+    if (base && args) {
+        if (descriptor == base+0x425eed8) {
+            if (!args[0]) {
+                pthread_once(&empty_once,make_empty);
+                if (empty.features) return (Response){empty.features,0};
+            } else if (args[0] == (Ptr)6) {
+                pthread_once(&specialize,materialize);
+                if (cards && matches(args[1])) return (Response){six.features,0};
+            }
+        }
+        args=cc_intern_pack(base,descriptor,args);
+        if (!args) return (Response){NULL,0};
     }
     return original(request, args, descriptor);
+}
+
+// The two opaque results have no dependency on the additional View
+// argument. Match only MAIN's two descriptor addresses and known packs.
+static FeatureSet *opaque_set(Ptr const *args, Ptr descriptor, int *kind) {
+    pthread_once(&setup,configure);
+    if (!base || !args || (descriptor!=base+0x42e84e0 && descriptor!=base+0x42e8550)) return NULL;
+    *kind=descriptor==base+0x42e8550;
+    if (!args[0]) {
+        pthread_once(&empty_once,make_empty);
+        return empty.features ? &empty : NULL;
+    }
+    if (args[0]!=(Ptr)6) return NULL;
+    pthread_once(&specialize,materialize);
+    return cards && matches(args[1]) ? &six : NULL;
+}
+
+__attribute__((visibility("hidden")))
+Response cc_claude_opaque_metadata(uintptr_t req, Ptr const *args, Ptr desc, uintptr_t index) {
+    int i;
+    FeatureSet *set=opaque_set(args,desc,&i);
+    if (set) return (Response){set->associated[i ? DestinationView : ItemView],0};
+    return swift_getOpaqueTypeMetadata(req,args,desc,index);
+}
+__attribute__((visibility("hidden")))
+Ptr cc_claude_opaque_conformance(Ptr const *args, Ptr desc, uintptr_t index) {
+    int i;
+    FeatureSet *set=opaque_set(args,desc,&i);
+    if (set) return set->view[i];
+    return swift_getOpaqueTypeConformance(args,desc,index);
 }
 
 __attribute__((visibility("hidden")))
@@ -173,3 +319,5 @@ void cc_pack_result(const char *p, Ptr result) {
     __atomic_compare_exchange_n(wp+3, &expectRoot, result, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
     TRACE("AppWiring root=%d feature=%d\n", wp[3]==result, wp[4]==cards);
 }
+
+#include "ClaudePackTests.h"

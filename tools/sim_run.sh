@@ -113,6 +113,35 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
+if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; then
+  cases=(chat load)
+  if [[ "${BASH_REMATCH[1]}" == all ]]; then cases+=(empty query plot); fi
+  # A fresh process per metadata family. Keep these out of the three
+  # uninstrumented lifecycle cases, and never tap or supply app data.
+  failed=0
+  for kind in "${cases[@]}"; do
+    dest="$R/$kind"; raw="$W/raw/$kind"; mkdir -p "$raw" "$dest"
+    SIMCTL_CHILD_CC_BARE=1 SIMCTL_CHILD_CC_TAPS="" SIMCTL_CHILD_CC_DUMP_AT=100000 \
+    SIMCTL_CHILD_CC_CLAUDE_PROBE="$kind" xcrun simctl launch --terminate-running-process \
+      --stdout="$PWD/$raw/stdout.txt" --stderr="$PWD/$raw/stderr.txt" "$UDID" "$BUNDLE_ID" > "$dest/launch.txt" || exit 1
+    for ((t=0; t<45; ++t)); do
+      sleep 1
+      grep -qF "[pack] DONE $kind " "$raw/stderr.txt" 2>/dev/null && break
+      if (( t>5 )) && ! pgrep -f "$process_pattern" >/dev/null; then break; fi
+    done
+    python3 tools/sim_evidence.py "$raw" "$dest" || exit 1
+    grep -F "[pack]" "$dest/stderr.txt" || true
+    grep -qF "[pack] DONE $kind fail=0" "$dest/stderr.txt" || failed=1
+    if ! pgrep -f "$process_pattern" >/dev/null; then
+      failed=1
+      sleep 3
+      for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do
+        [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> "$dest/crash_summary.txt"
+      done
+    fi
+  done
+  exit "$failed"
+fi
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
 if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
   exec bash tools/survey_run.sh "$UDID" "$R"
