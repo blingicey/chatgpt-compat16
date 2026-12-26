@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // The fixture runs beside the logged-out scene in its own non-key window.
-// Only local values cross into four audited application leaf getters.
+// Only local values cross into the audited application leaf getters.
 // The synthetic list, answer readback, composer and actions never touch
 // a conversation store, account object, network client or user input.
 @MainActor func ccStartClaudeChatCycle() {
@@ -22,6 +22,7 @@ import UIKit
     var update: ((Int) -> Void)?
     var appeared = Set<Int>()
     var renders = 0
+    var generation = 0
     var taps = 0
     var background = false
     var active = false
@@ -43,15 +44,15 @@ import UIKit
               reply.text == visible[step],
               first.convert(first.bounds, to: window).midY < second.convert(second.bounds, to: window).midY,
               prompt.convert(prompt.bounds, to: window).midY < reply.convert(reply.bounds, to: window).midY,
-              appeared.count == 4, update != nil else { return false }
+              appeared.count == 6, update != nil else { return false }
         return true
     }
 
-    @objc private func didBackground() {
+    @objc private func didBackground(_ note: Notification) {
         background = true
         held = ready(2) && taps == 1
     }
-    @objc private func didActivate() { if background { active = true } }
+    @objc private func didActivate(_ note: Notification) { if background { active = true } }
 
     private func wait(_ attempts: Int, _ test: () -> Bool) async -> Bool {
         for _ in 0..<attempts {
@@ -63,9 +64,9 @@ import UIKit
 
     func run() async {
         let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(didBackground),
+        center.addObserver(self, selector: #selector(didBackground(_:)),
                            name: UIApplication.didEnterBackgroundNotification, object: nil)
-        center.addObserver(self, selector: #selector(didActivate),
+        center.addObserver(self, selector: #selector(didActivate(_:)),
                            name: UIApplication.didBecomeActiveNotification, object: nil)
         defer {
             center.removeObserver(self)
@@ -103,11 +104,14 @@ import UIKit
         // Re-submit the same root. Both the accumulated reply and the draft
         // are held only in SwiftUI State, not in the external readback.
         let before = renders
-        for _ in 0..<2 {
+        var stable = true
+        for turn in 1...2 {
             host.rootView = initial
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            update?(3)
+            let changed = await wait(10) { self.generation == turn && self.ready(2) }
+            stable = stable && changed
         }
-        log.check(ready(2) && !lateReset && renders >= before,
+        log.check(stable && ready(2) && !lateReset && renders >= before + 2,
                   "rerender", "stable state", "renders=\(renders) reset=\(lateReset)")
         let observed = await wait(700) { self.active }
         let restored = await wait(30) { self.ready(2) && !self.lateReset }
@@ -115,13 +119,13 @@ import UIKit
                   "same draft, transcript, controls and rows",
                   "background=\(background) held=\(held) active=\(active) restored=\(restored)")
         update?(3)
-        let resumed = await wait(25) { self.ready(2) && self.taps == 1 && self.renders > before }
+        let resumed = await wait(25) { self.ready(2) && self.taps == 1 && self.generation == 3 }
         log.check(resumed && !lateReset, "resume", "reactive after activation",
                   "updates=\(renders) reset=\(lateReset)")
     }
 }
 
-private struct CCChatSurface: View {
+@MainActor private struct CCChatSurface: View {
     let probe: CCChatCycle
     @State private var step = 0
     @State private var markdown = ""
@@ -153,7 +157,9 @@ private struct CCChatSurface: View {
                 CCChatLine(probe: probe, index: n, value: "Local \(n+1)")
             }.listStyle(.plain).frame(height: 130)
             leaf(2).frame(height: 36)
+            leaf(4).frame(height: 24)
             CCChatLine(probe: probe, index: 2, value: "Prompt").frame(height: 30)
+            leaf(5).frame(height: 24)
             leaf(0, input: step == 0 ? probe.pieces[0] : markdown).frame(height: 64)
             CCChatLine(probe: probe, index: 3, value: rendered).frame(height: 30)
             leaf(1).frame(height: 42)
@@ -208,6 +214,7 @@ private struct CCChatEditor: UIViewRepresentable {
     }
     func updateUIView(_ c: CCChatControls, context: Context) {
         probe.composer = c
+        probe.generation = generation
         c.editor.text = draft
         c.send.isEnabled = !draft.isEmpty
     }

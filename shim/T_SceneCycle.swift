@@ -33,6 +33,7 @@ private struct SceneCounter: View {
 
 @MainActor @_cdecl("cc_selftest_scene")
 public func cc_selftest_scene() {
+    ccStartClaudeChatCycle()
     let report = CCRoundLog("scene"), probe = SceneReadback()
     guard let ws = UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first else {
         report.check(false,"window","connected","none"); report.done(); return

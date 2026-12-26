@@ -10,8 +10,8 @@ for group in "${groups[@]}"; do
     d) wait_s=109; dump=103; tests='async,abi,map,diagnostics,webstore,obsswitch CC_TEST_OBS_SWITCH=1 CC_SAFETY_TEST=1' ;;
     g) wait_s=130; dump=120; tests=sectionmenu,listspacing,push,obspressure,logtag,tabdescriptor ;;
     h) wait_s=96;  dump=90;  tests=obsonce,onchange17,codexfocus ;;
-    os) wait_s=55; dump=50; tests=arc16,os16ui,os16intents ;;
-    claude) wait_s=96; dump=90; tests=claudesystem,claude_runtime,claudekit,claudeui,claudeauth ;;
+    os) wait_s=138; dump=132; tests=arc16,os16ui,os16intents ;;
+    claude) wait_s=136; dump=130; tests=claudesystem,claude_runtime,claudekit,claudeui,claudeauth,claudepreview ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac
   [[ ! -e work/result/"$group" ]] || exit 2

@@ -1,14 +1,18 @@
 #if targetEnvironment(simulator)
 import UIKit
 import SwiftUI
+import WebKit
 import AuthenticationServices
 
 // Drive the same per-sheet decisions and completion bridge as the browser,
 // without starting a system session, fetching a page, or generating credentials.
-@MainActor final class CCWebTrial {
+@MainActor final class CCWebTrial: NSObject {
+    let notifications = NotificationCenter()
+    weak var scene: UIScene?
+    @objc dynamic var observedURL: URL?
     static var current: CCWebTrial?
     enum Event: String, CaseIterable {
-        case response, both, delayed, refused, popup, swipe, task, inactive, disconnect, field
+        case response, both, delayed, refused, popup, swipe, task, inactive, invalid, disconnect, field
     }
     let event: Event
     let apple: Bool
@@ -34,6 +38,15 @@ import AuthenticationServices
         return URL(string: base + "?local=1")!
     }
 
+    private func checkPolicy(_ page: CCWebSheet16, _ url: URL, _ expected: WKNavigationResponsePolicy) {
+        var calls = 0
+        page.response(url, main: true) { policy in
+            calls += 1
+            valid = valid && policy == expected
+        }
+        valid = valid && calls == 1
+    }
+
     func begin(_ sheet: CCWebSheet16, _ request: URLRequest) {
         starts += 1
         page = sheet
@@ -45,31 +58,35 @@ import AuthenticationServices
             case .response:
                 if apple {
                     let noFragment = URL(string: "https://fixture.invalid/return?local=1")!
-                    valid = valid && !sheet.accept(noFragment, main: true) && replies == 0
+                    checkPolicy(sheet, noFragment, .allow)
+                    valid = valid && replies == 0
                 }
-                sheet.accept(target, main: true)
+                checkPolicy(sheet, target, .cancel)
             case .both:
                 valid = valid && !sheet.accept(target, main: false)
                 sheet.accept(target, main: true)
             case .delayed:
                 let partial = URL(string: apple ? "https://fixture.invalid/return?local=1" :
                                            "https://fixture.invalid/return")!
-                valid = valid && !sheet.accept(partial, main: true) && replies == 0
-                DispatchQueue.main.async { [self, weak sheet] in
-                    sheet?.accept(target, main: true)
-                    sheet?.stop()
-                }
+                checkPolicy(sheet, partial, .allow)
+                valid = valid && replies == 0
+                // A fresh main-queue event after the incomplete response.
+                // Only the same URL KVO path used by WKWebView may finish.
+                DispatchQueue.main.async { [self] in observedURL = target }
+                DispatchQueue.main.asyncAfter(deadline: .now()+1) { [weak sheet] in sheet?.stop() }
                 return
             case .popup:
                 valid = valid && !sheet.allowedTarget(request, present: false)
             case .swipe:
-                sheet.dismissInteractive()
+                let panel = UIPresentationController(presentedViewController: UIViewController(), presenting: nil)
+                sheet.presentationControllerDidDismiss(panel)
             case .task:
                 // A direct ObjC caller has no Task API. Simulate its cancel
                 // after marking the real app witness's task cancelled.
                 sheet.stop()
             case .disconnect:
-                sheet.disconnected()
+                notifications.post(name: UIScene.didDisconnectNotification, object: scene)
+                valid = valid && replies == 1
             case .field:
                 var cross = request
                 cross.url = URL(string: "https://other.invalid/next")
@@ -78,7 +95,7 @@ import AuthenticationServices
                 valid = valid && request.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
                     && sheet.permitted(request) && !sheet.permitted(cross) && !sheet.permitted(another)
                 _ = sheet.allowedTarget(cross, present: true)
-            case .refused, .inactive:
+            case .refused, .inactive, .invalid:
                 valid = false
                 sheet.stop()
             }
@@ -93,8 +110,9 @@ import AuthenticationServices
             if page == nil && owner == nil { break }
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
-        let startCount = event == .inactive || event == .refused ? 0 : 1
-        return valid && owner == nil && page == nil && replies == (event == .inactive ? 0 : 1)
+        let denied = event == .inactive || event == .invalid
+        let startCount = denied || event == .refused ? 0 : 1
+        return valid && owner == nil && page == nil && replies == (denied ? 0 : 1)
             && starts == startCount
     }
 
@@ -110,10 +128,12 @@ import AuthenticationServices
             }
             guard String(reflecting: type(of: error)).hasSuffix(".WebAuthSessionError") else { return false }
             if event == .inactive { return String(describing: error) == "presentationContextNotProvided" }
+            if event == .invalid { return String(describing: error) == "presentationContextInvalid" }
             return [.refused,.popup,.field].contains(event) && String(describing: error) == "refusedToStart"
         }
         guard let e = error as? ASWebAuthenticationSessionError else { return false }
         if event == .inactive { return e.code == .presentationContextNotProvided }
+        if event == .invalid { return e.code == .presentationContextInvalid }
         if e.code != .canceledLogin { return false }
         if event == .swipe || event == .disconnect { return e.userInfo[NSDebugDescriptionErrorKey] == nil }
         return [.refused,.popup,.field].contains(event) && e.userInfo[NSDebugDescriptionErrorKey] != nil

@@ -144,6 +144,12 @@ static void probe_loaded(void *mode) {
         cc_web_app_probe();
         return;
     }
+    if (!strcmp(mode,"rows")) {
+        extern int cc_probe_query_rows(const char *);
+        check_case("row-iteration",cc_probe_query_rows(base));
+        TRACE("DONE rows fail=%d\n",failures);
+        return;
+    }
     if (!strcmp(mode,"query")) {
         check_case("query",cc_probe_query(base));
         TRACE("DONE query fail=%d\n",failures);

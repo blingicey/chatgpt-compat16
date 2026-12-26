@@ -36,11 +36,11 @@ extension CCWebAuthenticationSession {
                              additionalHeaderFields: [String: String]) async throws -> URL {
         try Task.checkCancellation()
         #if targetEnvironment(simulator)
-        if CCWebTrial.current?.event == .inactive {
-            throw ASWebAuthenticationSessionError(.presentationContextNotProvided)
-        }
+        let candidate = CCWebTrial.current?.event == .inactive ? nil : ccAuthAnchor()
+        #else
+        let candidate = ccAuthAnchor()
         #endif
-        guard let window = ccAuthAnchor() else {
+        guard let window = candidate else {
             throw ASWebAuthenticationSessionError(.presentationContextNotProvided)
         }
         let call = CCWebCall(window)
@@ -127,6 +127,7 @@ extension CCWebAuthenticationSession {
     // until a terminal event, including teardown of the presenting scene.
     private static var sessions: [ObjectIdentifier: ASWebAuthenticationSession] = [:]
     private weak var originScene: UIWindowScene?
+    private var observerCenter = NotificationCenter.default
     private var locationChange: NSKeyValueObservation?
     private(set) var fragmentRequired = false
     @objc(holdSession:) func hold(_ owner: ASWebAuthenticationSession) {
@@ -180,8 +181,13 @@ extension CCWebAuthenticationSession {
 
     @objc(presentIn:ephemeral:)
     func present(in window: UIWindow, ephemeral: Bool) -> Bool {
+        #if targetEnvironment(simulator)
+        let presenter = CCWebTrial.current?.event == .invalid ? nil : window.rootViewController
+        #else
+        let presenter = window.rootViewController
+        #endif
         guard !started, let scene = window.windowScene, scene.activationState == .foregroundActive,
-              !window.isHidden, var parent = window.rootViewController else { return false }
+              !window.isHidden, var parent = presenter else { return false }
         while let other = parent.presentedViewController { parent = other }
         guard parent.viewIfLoaded?.window === window, !parent.isBeingDismissed else { return false }
         started = true
@@ -189,7 +195,13 @@ extension CCWebAuthenticationSession {
         let request = initialRequest()
         initialHeaders.removeAll()
         originScene = scene
-        NotificationCenter.default.addObserver(self, selector: #selector(disconnected),
+        #if targetEnvironment(simulator)
+        if let trial = CCWebTrial.current {
+            observerCenter = trial.notifications
+            trial.scene = scene
+        }
+        #endif
+        observerCenter.addObserver(self, selector: #selector(disconnected),
                                                name: UIScene.didDisconnectNotification, object: scene)
         guard let request else {
             DispatchQueue.main.async { [weak self] in self?.refuse() }
@@ -197,6 +209,7 @@ extension CCWebAuthenticationSession {
         }
         #if targetEnvironment(simulator)
         if let trial = CCWebTrial.current {
+            watch(trial, path: \.observedURL)
             trial.begin(self, request)
             return true
         }
@@ -219,12 +232,7 @@ extension CCWebAuthenticationSession {
         sheet = nav
         // No DOM access. Only the observed main-frame URL is eligible for
         // a same-document return. The delegate also checks action/response.
-        locationChange = web.observe(\.url, options: [.new]) { [weak self, weak web] _, _ in
-            Task { @MainActor in
-                guard let self, let web, web === self.browser, let url = web.url else { return }
-                _ = self.accept(url, main: true)
-            }
-        }
+        watch(web, path: \.url)
         parent.present(nav, animated: true) { [weak self, weak web] in
             guard let web, self?.browser === web else { return }
             #if targetEnvironment(simulator)
@@ -240,7 +248,7 @@ extension CCWebAuthenticationSession {
         guard nav.presentingViewController != nil else {
             locationChange?.invalidate()
             locationChange = nil
-            NotificationCenter.default.removeObserver(self)
+            observerCenter.removeObserver(self)
             web.navigationDelegate = nil
             browser = nil
             sheet = nil
@@ -250,18 +258,25 @@ extension CCWebAuthenticationSession {
         return true
     }
 
+    private func watch<Source: NSObject>(_ source: Source, path: KeyPath<Source, URL?>) {
+        locationChange = source.observe(path, options: [.new]) { [weak self, weak source] _, _ in
+            Task { @MainActor in
+                guard let self, self.completion != nil, let url = source?[keyPath: path] else { return }
+                self.accept(url, main: true)
+            }
+        }
+    }
     @objc func stop() { end(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
     @objc func disconnected() {
         originScene = nil
         stop()
     }
     func refuse() { end(nil, ccWebRefused()) }
-    func dismissInteractive() { stop() }
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { dismissInteractive() }
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { stop() }
     private func end(_ url: URL?, _ error: Error?) {
         guard let done = completion else { return }
         completion = nil
-        NotificationCenter.default.removeObserver(self)
+        observerCenter.removeObserver(self)
         locationChange?.invalidate()
         locationChange = nil
         browser?.navigationDelegate = nil
@@ -349,7 +364,10 @@ extension CCWebAuthenticationSession {
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         guard webView === browser else { decisionHandler(.cancel); return }
-        if let url = navigationResponse.response.url, ready(url, main: navigationResponse.isForMainFrame) {
+        response(navigationResponse.response.url, main: navigationResponse.isForMainFrame, decisionHandler)
+    }
+    func response(_ candidate: URL?, main: Bool, _ decisionHandler: (WKNavigationResponsePolicy) -> Void) {
+        if let url = candidate, ready(url, main: main) {
             decisionHandler(.cancel)
             end(url, nil)
         } else { decisionHandler(.allow) }

@@ -57,20 +57,75 @@ static BOOL ccDenyWebHosts(WKWebViewConfiguration *config) {
     ((void (*)(id, SEL, id))objc_msgSend)(config, setter, [NSSet set]);
     return ccNoWebHosts(config);
 }
+// A compatible blank view, including a genuine observable scrollView.
+// It has no page, cannot load content and never inherits message handlers,
+// a user script, data store or navigation delegate from the original.
+@interface CCUnavailablePreview : WKWebView <WKNavigationDelegate>
+@end
+@implementation CCUnavailablePreview
+- (WKNavigation *)loadRequest:(NSURLRequest *)request { return nil; }
+- (WKNavigation *)loadHTMLString:(NSString *)string baseURL:(NSURL *)url { return nil; }
+- (WKNavigation *)loadFileURL:(NSURL *)url allowingReadAccessToURL:(NSURL *)root { return nil; }
+- (WKNavigation *)loadData:(NSData *)data MIMEType:(NSString *)mime
+ characterEncodingName:(NSString *)encoding baseURL:(NSURL *)url { return nil; }
+- (WKNavigation *)loadFileRequest:(NSURLRequest *)request allowingReadAccessToURL:(NSURL *)root { return nil; }
+- (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request response:(NSURLResponse *)response
+ responseData:(NSData *)data { return nil; }
+- (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request responseHTMLString:(NSString *)string { return nil; }
+- (WKNavigation *)reload { return nil; }
+- (WKNavigation *)reloadFromOrigin { return nil; }
+- (void)setNavigationDelegate:(id<WKNavigationDelegate>)delegate { [super setNavigationDelegate:self]; }
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+ decisionHandler:(void (^)(WKNavigationActionPolicy))handler { handler(WKNavigationActionPolicyCancel); }
+- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id,NSError *))handler {
+    if (handler) dispatch_async(dispatch_get_main_queue(), ^{
+        handler(nil,[NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);
+    });
+}
+@end
+
+static WKWebView *ccUnavailablePreview(CGRect frame) {
+    WKWebViewConfiguration *local=[[[WKWebViewConfiguration alloc] init] autorelease];
+    local.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    local.defaultWebpagePreferences.allowsContentJavaScript=NO;
+    CCUnavailablePreview *view=ccWebInit([CCUnavailablePreview alloc],
+        @selector(initWithFrame:configuration:),frame,local);
+    view.navigationDelegate=view;
+    view.userInteractionEnabled=NO;
+    UILabel *message=[[[UILabel alloc] initWithFrame:view.bounds] autorelease];
+    message.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    message.text=@"Preview unavailable";
+    message.textAlignment=NSTextAlignmentCenter;
+    message.textColor=UIColor.secondaryLabelColor;
+    message.adjustsFontForContentSizeCategory=YES;
+    [view addSubview:message];
+    return view;
+}
+
+#if TARGET_OS_SIMULATOR
+static char ccPreviewFailure;
+void cc_preview_force(WKWebsiteDataStore *store,int32_t failure) {
+    if (getenv("CC_TEST_HOST")) objc_setAssociatedObject(store,&ccPreviewFailure,@(failure),OBJC_ASSOCIATION_RETAIN);
+}
+#endif
+
 static id ccRestrictedInit(id view, SEL command, CGRect frame, WKWebViewConfiguration *config) {
     if (!objc_getAssociatedObject(config.websiteDataStore, &ccRestrictedKey))
         return ccWebInit(view, command, frame, config);
-    if (!ccDenyWebHosts(config)) {
-        // Unknown WebKit runtime. Fail closed rather than ignoring the proxy.
+    int phase=0;
+#if TARGET_OS_SIMULATOR
+    phase=[objc_getAssociatedObject(config.websiteDataStore,&ccPreviewFailure) intValue];
+#endif
+    if (phase==1 || !ccDenyWebHosts(config)) {
         [view release];
-        return nil;
+        return ccUnavailablePreview(frame);
     }
     WKWebView *result = ccWebInit(view, command, frame, config);
     // The view copies its configuration. Verify the copy before the
     // caller receives the view and can load any content.
-    if (result && !ccNoWebHosts(result.configuration)) {
+    if (!result || phase==2 || !ccNoWebHosts(result.configuration)) {
         [result release];
-        return nil;
+        return ccUnavailablePreview(frame);
     }
     return result;
 }
