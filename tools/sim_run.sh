@@ -68,7 +68,7 @@ for p in "${plists[@]}"; do
   plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$p" 2>/dev/null
   plutil -replace DTPlatformName -string iphonesimulator "$p" 2>/dev/null
 done
-find "$APP_DIR" -type f | while read -r f; do python3 tools/replatform.py "$f"; done > $R/replatform.txt
+find "$APP_DIR" -type f -exec python3 tools/replatform.py {} + > "$R/replatform.txt" || exit 1
 find "$APP_DIR/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3
 for fw in "$APP_DIR"/Frameworks/*.framework; do codesign -f -s - "$fw" 2>&1 | tail -1; done
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1
@@ -138,7 +138,7 @@ cp -R "$DATA"/tmp/cc_out/. $R/ 2>/dev/null   # convention: text/PNG diagnostics 
 cp "$DATA"/Documents/GPTCompat16*.log $R/ 2>/dev/null
 SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
-if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)
+if [ -n "$SUI" ] && [ "${SIMCTL_CHILD_CC_LAUNCH_ONLY:-0}" != 1 ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces
   grep -ohE 'SwiftUI\+0x[0-9a-f]+' $W/raw/stderr.txt | sort -u | sed 's/SwiftUI+//' > $R/sui_offs.txt
   printf '%s\n' 0x5691a4 0x527b74 0xbe13a0 0x527aa4 0xbe1964 0x383a00 >> $R/sui_offs.txt
   nm -n "$SUI" 2>/dev/null | grep -E '^[0-9a-f]+ [tT] ' > $W/raw/sui_nm.txt
@@ -157,8 +157,14 @@ PY
   rm -f $W/raw/sui_nm.txt
 fi
 xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -Fi "$BUNDLE_ID" > $R/running.txt
-xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
-  --predicate "process == \"$EXE\" OR (process == \"SpringBoard\" AND eventMessage CONTAINS[c] \"$BUNDLE_ID\")" > $W/raw/log.txt 2>&1
+# Early launch iterations can use process output and the crash report alone.
+# Preserve all fixture checks, screenshots, stderr and fatal diagnostics.
+if [ "${SIMCTL_CHILD_CC_LAUNCH_ONLY:-0}" = 1 ]; then
+  : > "$W/raw/log.txt"
+else
+  xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
+    --predicate "process == \"$EXE\" OR (process == \"SpringBoard\" AND eventMessage CONTAINS[c] \"$BUNDLE_ID\")" > $W/raw/log.txt 2>&1
+fi
 python3 tools/sim_evidence.py "$W/raw" "$R" || exit 1
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
 
