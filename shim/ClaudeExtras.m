@@ -4,6 +4,9 @@
 
 @protocol CCSelectableItem
 - (void)ccSelectOnPicker:(id)picker;
+#if TARGET_OS_SIMULATOR
+- (BOOL)ccSelectionMatches:(id)picker;
+#endif
 @end
 
 static char itemsKey;
@@ -54,6 +57,7 @@ int cc_picker_test(id item) {
     id instance = [init([picker alloc], make, @[item]) autorelease];
     NSArray *items = [instance performSelector:sel_registerName("toolItems")];
     [instance performSelector:sel_registerName("setSelectedToolItem:") withObject:item];
-    return items.count == 1 && items.firstObject == item;
+    return items.count == 1 && items.firstObject == item &&
+        [(id<CCSelectableItem>)item ccSelectionMatches:instance];
 }
 #endif

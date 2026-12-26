@@ -22,7 +22,10 @@ static const char *cs(NSString *s) { return s.UTF8String ?: "?"; }
 
 static NSArray<NSBundle *> *cc_shader_bundles(void) {
     NSMutableArray *out = [NSMutableArray array];
-    NSString *dir = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"ChatGPT.framework"];
+    NSBundle *main = NSBundle.mainBundle;
+    NSString *dir = [main.privateFrameworksPath stringByAppendingPathComponent:@"ChatGPT.framework"];
+    // Claude's voice and settings shader bundles are at the top level.
+    if ([main.executablePath.lastPathComponent isEqualToString:@"Claude"]) dir = main.bundlePath;
     for (NSString *name in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:NULL] sortedArrayUsingSelector:@selector(compare:)]) {
         if (![name hasSuffix:@".bundle"]) continue;
         NSString *path = [dir stringByAppendingPathComponent:name];

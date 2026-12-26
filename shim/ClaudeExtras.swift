@@ -68,6 +68,22 @@ public final class CCPickerInkingItem: CCPickerItem {
         pen = PKInkingTool(type, color: color ?? .black, width: width ?? 3)
         super.init(identifier ?? type.rawValue)
     }
+    // MAIN +0x259eae8 passes class metadata in x20. Matching the SDK
+    // initializer by its printed name picked our *initializing* entry
+    // (tcfc), which expects an allocated object. Always allocate here.
+    @inline(never)
+    @_silgen_name("$sSo22PKToolPickerInkingItemC9PencilKitE4type5color5width10identifierAbC12PKInkingToolV7InkTypeO_So7UIColorCSg12CoreGraphics7CGFloatVSgSSSgtcfC")
+    public static func ccAllocate(type: PKInkingTool.InkType, color: UIColor?, width: CGFloat?,
+                                  identifier: String?) -> CCPickerInkingItem {
+        CCPickerInkingItem(type: type, color: color, width: width, identifier: identifier)
+    }
     @MainActor @objc(ccSelectOnPicker:)
     func apply(to picker: PKToolPicker) { picker.selectedTool = pen }
+    #if targetEnvironment(simulator)
+    @MainActor @objc(ccSelectionMatches:)
+    func matches(_ picker: PKToolPicker) -> Bool {
+        guard let chosen = picker.selectedTool as? PKInkingTool else { return false }
+        return chosen.inkType == pen.inkType && abs(chosen.width - pen.width) < 0.01
+    }
+    #endif
 }

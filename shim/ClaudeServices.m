@@ -7,12 +7,15 @@
 
 // There is no provider settings pane on this OS. Complete the caller's
 // asynchronous request with an error without opening any settings.
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-@implementation ASSettingsHelper
-+ (void)openCredentialProviderAppSettingsWithCompletionHandler:(void (^)(NSError *))completion {
+static void ccUnsupportedSettings(void (^completion)(NSError *)) {
     if (completion) dispatch_async(dispatch_get_main_queue(), ^{
         completion([NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);
     });
+}
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+@implementation ASSettingsHelper
++ (void)openCredentialProviderAppSettingsWithCompletionHandler:(void (^)(NSError *))completion {
+    ccUnsupportedSettings(completion);
 }
 @end
 
@@ -73,6 +76,15 @@ void cc_restrict_web_store(WKWebsiteDataStore *store) {
 }
 
 #if TARGET_OS_SIMULATOR
+// Exercise only the local failure path. No settings or session API is called.
+void cc_check_settings_reply(void (^finish)(int32_t)) {
+    __block int32_t count = 0;
+    ccUnsupportedSettings(^(NSError *error) {
+        count += [error.domain isEqual:NSCocoaErrorDomain] &&
+            error.code == NSFeatureUnsupportedError && [NSThread isMainThread] ? 1 : -10;
+    });
+    dispatch_async(dispatch_get_main_queue(), ^{ finish(count); });
+}
 int cc_check_restricted_store(WKWebsiteDataStore *store, WKWebsiteDataStore *other) {
     if (!getenv("SIMULATOR_DEVICE_NAME") || !ccWebInit) return -1;
     WKWebViewConfiguration *a = [[[WKWebViewConfiguration alloc] init] autorelease];
@@ -83,6 +95,12 @@ int cc_check_restricted_store(WKWebsiteDataStore *store, WKWebsiteDataStore *oth
         objc_getAssociatedObject(other, &ccRestrictedKey) || !ccCanCreateView(b)) return -2;
     if (![a respondsToSelector:sel_registerName("_setAllowedNetworkHosts:")]) return -3;
     if (![a respondsToSelector:sel_registerName("_allowedNetworkHosts")]) return -4;
-    return ccCanCreateView(a) ? 1 : -5;
+    // Exercise the installed initializer and re-read the view's own copy
+    // of the configuration. No document, URL or script is ever loaded.
+    WKWebView *view = [[[WKWebView alloc] initWithFrame:CGRectZero configuration:a] autorelease];
+    if (!view) return -5;
+    SEL getter = sel_registerName("_allowedNetworkHosts");
+    id hosts = ((id (*)(id, SEL))objc_msgSend)(view.configuration, getter);
+    return [hosts isKindOfClass:[NSSet class]] && [hosts count] == 0 ? 1 : -6;
 }
 #endif

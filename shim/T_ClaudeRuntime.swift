@@ -90,7 +90,12 @@ public func ccSelftestClaudeRuntime() {
     let sync = ccRuntimeSyncProbe()
     log.check(sync == 0, "sync", "wait, timeout, wake one and all", "status=\(sync)")
     let word = ccRoundTrip(CCRuntimeWord(value: 73))
-    log.check(word.value == 73, "atomic", "73", "\(word.value)")
+    let byte = CCAtomicStorage<Bool>(representation: 1)
+    let metatype = unsafeBitCast(type(of: byte), to: UnsafePointer<UInt>.self)
+    log.check(word.value == 73 && ccRoundTrip(true) && !ccRoundTrip(false)
+              && MemoryLayout.size(ofValue: byte) == 1 && metatype[3] != 0
+              && metatype[2] == unsafeBitCast(Bool.self, to: UInt.self),
+              "atomic", "73 and constrained Bool", "word=\(word.value) boolSize=\(MemoryLayout.size(ofValue: byte)) witness=\(metatype[3] != 0)")
 
     Task { @MainActor in
         let main = Task<Bool, Never>.ccStartOnMainActor(priority: nil) { Thread.isMainThread }

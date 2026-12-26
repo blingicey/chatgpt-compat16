@@ -44,13 +44,17 @@ public func ccSelftestClaudeSystem() {
             log.check((error as? CocoaError)?.code == .featureUnsupported,
                       "intent.unsupported", "unsupported", "\(error)")
         }
-        let item = CCPickerInkingItem(type: .pen, color: .blue, width: 8, identifier: "pen")
+        let item = CCPickerInkingItem.ccAllocate(type: .pen, color: .blue, width: 8, identifier: "pen")
         let picked = ccPickerTest(item)
         log.check(item.identifier == "pen" && picked == 1, "picker.ink", "selected", "status=\(picked)")
         let icon = Image(systemName: "pencil").g16_widgetAccentedRenderingMode(.desaturated)
         log.check(icon is Image && EnvironmentValues.g16_ShowsWidgetBackgroundKey.defaultValue,
                   "widget.original", "image, normal background", "\(type(of: icon))")
-        _ = Text("Test").g16_manageSubscriptionsSheet(isPresented: .constant(false), subscriptionGroupID: "")
+        let closed = Text("Test").g16_manageSubscriptionsSheet(isPresented: .constant(false), subscriptionGroupID: "")
+        let host = UIHostingController(rootView: closed)
+        let size = host.sizeThatFits(in: CGSize(width: 240, height: 120))
+        log.check(closed is AnyView && size.width > 0 && size.height > 0,
+                  "subscription.closed", "measurable legacy modifier", "\(size)")
         await ccTestClaudeMedia(log)
         await ccTestClaudeServices(log)
         log.done()

@@ -166,6 +166,17 @@ def check_link(folder, targets, exports, stubs):
     witnesses = dict(re.findall(r"^\s*wp (\S+) <- (\S+)", log, re.M))
     direct = symbols(folder / "pass0.dylib")[0]
     final, sections, data = symbols(folder / "libGPTCompat16.dylib")
+    atomic = "_$s15Synchronization6AtomicVMn"
+    storage = "_$s11GPTCompat1615CCAtomicStorageVMn"
+    check(aliases.get(atomic) == storage and final[atomic] == final[storage], "Unconstrained Atomic descriptor")
+    _, address = final[atomic]
+    _, vm, _, off = sections[final[atomic][0]]
+    check(struct.unpack_from("<4H", data, off + address - vm + 36) == (1, 1, 2, 0),
+          "Atomic needs both value metadata and an AtomicRepresentable witness")
+    picker, = (s for s in targets if "PKToolPickerInkingItem" in s and s.endswith("tcfC"))
+    init, = (s for s in final if "CCPickerInkingItem" in s and s.endswith("tcfc"))
+    check(picker in direct and picker not in aliases and final[picker] != final[init],
+          "Allocating picker initializer must not call tcfc on an unallocated instance")
     # These F entries are data. A pointer-sized Objective-C object reference
     # can link successfully while violating the scalar ABI at the call site.
     words = {"_UIAccessibilityTraitToggleButton": 1,

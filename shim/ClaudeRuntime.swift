@@ -172,9 +172,8 @@ public func withTaskExecutorPreference<Result, Failure: Error>(
     try await operation()
 }
 
-// lib_Synchronization.swiftinterface 9, 229, 856. The app requests only Mn
-// for the two storage types. A copyable layout is deliberate on iOS 16
-// (see vendor/Synchronization); the client supplies the owning destructor.
+// Preserve the earlier unconstrained layout for AtomicLazyReference only.
+// Its storage is an optional unmanaged pointer, independent of Atomic<Bool>.
 @frozen public struct CCAtomic<Value> {
     @usableFromInline var representation: Value
 }
@@ -185,6 +184,18 @@ public protocol CCAtomicRepresentable {
     associatedtype AtomicRepresentation
     static func encodeAtomicRepresentation(_ value: consuming Self) -> AtomicRepresentation
     static func decodeAtomicRepresentation(_ storage: consuming AtomicRepresentation) -> Self
+}
+
+// MAIN +0x16616cc reads both generic arguments of Atomic<Bool>. Its
+// destructor resolves AtomicRepresentation and calls the decode witness.
+// Keep the previous exports, but route the imported descriptor to this type.
+@frozen public struct CCAtomicStorage<Value: CCAtomicRepresentable> {
+    @usableFromInline var representation: Value.AtomicRepresentation
+}
+extension Bool: CCAtomicRepresentable {
+    public typealias AtomicRepresentation = UInt8
+    public static func encodeAtomicRepresentation(_ value: consuming Bool) -> UInt8 { value ? 1 : 0 }
+    public static func decodeAtomicRepresentation(_ storage: consuming UInt8) -> Bool { storage != 0 }
 }
 
 // The only call in this client creates 512 different AnyKeyPath keys in

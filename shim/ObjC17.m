@@ -1088,6 +1088,14 @@ __attribute__((constructor)) static void gptc_add_objc17(void) {
     });
     add("ASWebAuthenticationSession", "initWithURL:callback:completionHandler:", NO, "@@:@@@?", ^id(ASWebAuthenticationSession *me, NSURL *url, id cb, id done) {
         NSString *scheme = ccCallbackScheme(cb);
+        // The legacy initializer cannot enforce an HTTPS host and path.
+        // Never substitute an unspecified callback. MAIN +0x1e1c1bc
+        // already handles a failed start. Do not also fire its completion.
+        if (cb && (!scheme.length || objc_getAssociatedObject(cb, &kHost) ||
+                   [scheme caseInsensitiveCompare:@"https"] == NSOrderedSame)) {
+            [me release];
+            return nil;
+        }
         return [me initWithURL:url callbackURLScheme:scheme completionHandler:done];
     });
     add("ASAuthorizationPlatformPublicKeyCredentialProvider", "createCredentialRegistrationRequestWithChallenge:name:userID:requestStyle:", NO, "@@:@@@q",

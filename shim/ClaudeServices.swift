@@ -132,10 +132,16 @@ extension WKWebsiteDataStore {
 }
 
 #if targetEnvironment(simulator)
+@_silgen_name("cc_check_settings_reply")
+private func ccCheckSettingsReply(_ done: @escaping @convention(block) (Int32) -> Void)
 @_silgen_name("cc_check_restricted_store")
 private func ccCheckRestrictedStore(_ store: WKWebsiteDataStore, _ other: WKWebsiteDataStore) -> Int32
 @MainActor func ccTestClaudeServices(_ log: CCRoundLog) async {
     log.check(ccEmptyCompanionTypes().isEmpty, "services.companions", "empty", "count=\(ccEmptyCompanionTypes().count)")
+    let replies = await withCheckedContinuation { continuation in
+        ccCheckSettingsReply { count in continuation.resume(returning: count) }
+    }
+    log.check(replies == 1, "services.settings", "one unsupported result", "count=\(replies)")
     let session = CCXPCSession()
     let value = NSObject()
     let dict = CCXPCDictionary.wrap(value)

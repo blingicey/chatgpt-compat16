@@ -265,7 +265,7 @@ SUBS.extend([
     ('Swift.UnownedTaskExecutor', 'GPTCompat16.CCUnownedTaskExecutor'),
     ('Synchronization.AtomicRepresentable', 'GPTCompat16.CCAtomicRepresentable'),
     ('Synchronization.AtomicLazyReference', 'GPTCompat16.CCAtomicLazyReference'),
-    ('Synchronization.Atomic', 'GPTCompat16.CCAtomic'),
+    ('Synchronization.Atomic', 'GPTCompat16.CCAtomicStorage'),
 ])
 g_pair_remaining()
 

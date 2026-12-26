@@ -12,6 +12,16 @@ private struct CCActivityFixture: ActivityAttributes {
     typealias ContentState = Int
 }
 
+// One registered attribute type, no running activity. Use an actual
+// AsyncSequence witness and the static producer without starting an
+// activity, consulting authorization, or requesting a system token.
+private func ccMediaEnded<S: AsyncSequence>(_ stream: S) async -> Bool where S.Element == Data {
+    do {
+        for try await _ in stream { return false }
+        return true
+    } catch { return false }
+}
+
 private func ccProbeQuery<Q: CCHKAsyncQuery>(_ descriptor: Q, _ store: HKHealthStore) async throws -> Q.Output {
     try await descriptor.result(for: store)
 }
@@ -28,9 +38,12 @@ private func ccProbeUnsupported(_ body: () async throws -> Void) async -> Bool {
 @MainActor
 func ccTestClaudeMedia(_ log: CCRoundLog) async {
     if #available(iOS 16.1, *) {
-        var updates = Activity<CCActivityFixture>.ccRemoteStartUpdates().makeAsyncIterator()
-        let event = await updates.next()
-        log.check(event == nil, "activity.empty", "no event", "ended=\(event == nil)")
+        let producers = [Activity<CCActivityFixture>.ccRemoteStartUpdates]
+        var ended = 0
+        for produce in producers where !Task.isCancelled {
+            if await ccMediaEnded(produce()) { ended += 1 }
+        }
+        log.check(ended == 1, "activity.empty", "one finished stream, no event", "ended=\(ended)")
     }
 
     let intent = CCOpenURLIntent()
