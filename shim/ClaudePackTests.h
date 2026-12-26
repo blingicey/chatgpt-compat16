@@ -70,7 +70,7 @@ static void probe_loaded(void *mode) {
             static const uint32_t descriptors[]={0x425eed8,0x425ef50,0x4233dfc};
             Ptr const *value=i==0 ? empty.features : empty.associated[i==1 ? Item : Action];
             Response again=swift_getGenericMetadata(0,zero,base+descriptors[i]);
-            check_case("empty-cache",value && !value[2] && value[1]==base+descriptors[i] &&
+            check_case("empty-cache",value && !value[2] && value[1]==base+empty_offset(descriptors[i]) &&
                        value==again.type && !again.state);
         }
         Ptr from_name=swift_getTypeByMangledNameInContext(base+0x3e591d7,10,NULL,NULL);
@@ -103,6 +103,12 @@ static void probe_loaded(void *mode) {
             check_case("Atomic.destroy",1);
         }
     } else {
+        for (int k=Action; k<=Destination; ++k) {
+            Ptr const *value=six.associated[k];
+            Ptr params[]={(Ptr)6,value[3]};
+            Response again=swift_getGenericMetadata(0,params,base+0x4233dfc);
+            check_case("ExactlyOne-cache",value[2]==(Ptr)6 && value==again.type && !again.state);
+        }
         probe_feature(&six,cards,cw);
         probe_feature(&six,six.features,six.table);
         for (int k=0; k<2; ++k) {

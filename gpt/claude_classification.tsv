@@ -1882,5 +1882,4 @@ BRIDGE	S	libswiftCore.dylib	_swift_retain_x27	swift_retain_x27	floor16.2	PROVIDE
 BRIDGE	S	libswiftCore.dylib	_swift_retain_x28	swift_retain_x28	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
 BRIDGE	S	libswiftCore.dylib	_swift_retain_x8	swift_retain_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
 BRIDGE	S	libswiftCore.dylib	_swift_retain_x9	swift_retain_x9	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
-MAIN	S	libswiftCore.dylib	_swift_allocateGenericValueMetadata	Swift.allocateGenericValueMetadata	forced	NEW	P0	F	direct	三个值类型使用驻留的向量地址作缓存键，分配时还原实际长度，其余转发系统	+0x31a9a8、+0x31a990
 MAIN	S	libswiftCore.dylib	_swift_getWitnessTable	Swift.getWitnessTable	forced	NEW	P0	F	direct	ExactlyOne 两个条件一致性的 Hashable 见证向量按内容驻留，其他调用交给系统	+0xcb7dc8、+0x123ff58

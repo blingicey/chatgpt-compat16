@@ -45,6 +45,26 @@ def lower_conditional(b, start, count):
     b[old - 8:old + 12] = b[old:old + 12] + bytes(8)
 
 
+def isolate_empty(b, d, out, requirements, pattern):
+    # 5.7 compares non-type keys as witnesses and reads the first word of
+    # differing keys. Separate unique descriptors prevent comparison of 0
+    # and 6, including in runtime-internal swift_checkMetadataState. Keep the
+    # original argument count, offsets, instantiation and completion functions.
+    size = 48 + 12*requirements
+    check(32 + word(b, 20) <= out and not any(b[out:out+size]), "empty cache space")
+    check(not word(b, d+28) and target(b, d+32) == pattern, "empty metadata pattern")
+    b[out:out+size] = b[d:d+size]
+    refs = [4, 8, 12, 16, 32]
+    for i in range(requirements):
+        refs.extend([52+12*i, 56+12*i])
+    for pos in refs:
+        check(word(b, d+pos), "empty descriptor reference")
+        move_ref(b, out+pos, d-out)
+    if out == 0x7380:
+        check(target(b, d+4) == 0x425eed8, "nested empty Item")
+        put(b, out+4, (0x7300-out-4) & 0xffffffff)
+
+
 def lower(b, sec, rows, log):
     # Type name, metadata accessor, number of requirements, key count.
     values = {
@@ -74,6 +94,14 @@ def lower(b, sec, rows, log):
         # Preserve every key. Do not walk the first (length) as a type.
         struct.pack_into("<HB", b, d+42, 0, 0)
         log.append(f"pack {name} +{d:#x}: keep {keys} keys, skip shape in type checks")
+    isolate_empty(b, 0x425eed8, 0x7300, 3, 0x39b48a8)
+    isolate_empty(b, 0x425ef50, 0x7380, 3, 0x39b48b8)
+    isolate_empty(b, 0x4233dfc, 0x7400, 0, 0x39b4938)
+    # The two six-element ExactlyOne arguments can also have a common
+    # prefix. Keep Destination on its original (conditionally Hashable)
+    # descriptor and give Action a separate cache with the same pattern.
+    isolate_empty(b, 0x4233dfc, 0x7480, 0, 0x39b4938)
+    log.append("separate pack caches for empty and Action, original patterns and lengths")
     lower_query(b, 0x425f138, log)
     lower_conditional(b, 0x3f3ce28, 1)
     lower_conditional(b, 0x3f83510, 4)

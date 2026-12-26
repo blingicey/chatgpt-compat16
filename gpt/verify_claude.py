@@ -111,6 +111,12 @@ def check_pack(path):
           [0x3e90e23, 0x3e4e2d9, 0x3e9f8a7, 0x3ea293b, 0x3e51e7d], "ChatFeature slots")
     check(relative(0x42e8548) == 0x3e4e2d8 and relative(0x42e85b8) == 0x3e51e7c and
           local_pointer(0x4c567d0) == 0x3e40241, "Opaque and forwarding requirements")
+    for orig, clone, count in ((0x425eed8, 0x7300, 3), (0x425ef50, 0x7380, 3), (0x4233dfc, 0x7400, 0),
+                               (0x4233dfc, 0x7480, 0)):
+        refs = [8, 12, 16, 32] + [48+i*12+j for i in range(count) for j in (4, 8)]
+        check(relative(clone+4) == (0x7300 if count and clone == 0x7380 else relative(orig+4))
+              and all(relative(orig+j) == relative(clone+j) for j in refs)
+              and data[orig+36:orig+48] == data[clone+36:clone+48], "Empty metadata cache")
     check(relative(0x700c) == 0x7040 and relative(0x720c) == 0x18574 and
           all(data[at] == 1 and relative(at+1) == 0x7000 and data[at+5:at+10] == b"ySimG"
               for at in (0x3e591d7, 0x3eb56ec)), "Empty or query pack accessor")

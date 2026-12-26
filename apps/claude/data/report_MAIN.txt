@@ -11,6 +11,7 @@
 #pack ChatFeatures +0x425eed8: keep 5 keys, skip shape in type checks
 #pack Item +0x425ef50: keep 5 keys, skip shape in type checks
 #pack ExactlyOne +0x4233dfc: keep 2 keys, skip shape in type checks
+#separate pack caches for empty and Action, original patterns and lengths
 #QueryPackCursor: scalar superclass argument, 4 keys, 2 overrides, shape at word 27
 #ExactlyOne: remove conditional pack rows, rebase 1+4 resilient witnesses
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib
@@ -19,11 +20,11 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 297, 'func': 812, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
+#imports retargeted: {'reloc': 297, 'func': 811, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #Claude: 2+4 empty packs, 1+25 chart tuples, 8 query names
 #executor witnesses patched: 5
-#compat targets: F=812 A=31 D=578
+#compat targets: F=811 A=31 D=578
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -1386,7 +1387,6 @@ F	_os_sync_wait_on_address
 F	_os_sync_wait_on_address_with_timeout
 F	_os_sync_wake_by_address_all
 F	_os_sync_wake_by_address_any
-F	_swift_allocateGenericValueMetadata
 F	_swift_conformsToProtocol2
 F	_swift_getAssociatedConformanceWitness
 F	_swift_getAssociatedTypeWitness

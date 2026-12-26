@@ -71,6 +71,10 @@ static void configure(void) {
         rel(b+0x42ffe54)!=7 || rel(b+0x42ffe74)!=7 ||
         0x42e8548+rel(b+0x42e8548)!=0x3e4e2d8 ||
         0x42e85b8+rel(b+0x42e85b8)!=0x3e51e7c) return;
+    if (rel(b+0x7300)!=0xd1 || rel(b+0x7380)!=0xd1 || rel(b+0x7400)!=0xd1 ||
+        0x7320+rel(b+0x7320)!=0x39b48a8 || 0x73a0+rel(b+0x73a0)!=0x39b48b8 ||
+        rel(b+0x7480)!=0xd1 || 0x74a0+rel(b+0x74a0)!=0x39b4938 ||
+        0x7420+rel(b+0x7420)!=0x39b4938 || 0x7384+rel(b+0x7384)!=0x7300) return;
     base = b;
 }
 
@@ -83,31 +87,16 @@ extern Response swift_getTupleTypeMetadata(uintptr_t, size_t, Ptr const *, Ptr, 
 // address point one word later (+0x27758..60, +0x27e08..10).
 extern const uintptr_t void_type[] __asm__("_$sytN");
 
-// Legacy Swift may dereference both keys while comparing different
-// specializations. Neither 0 nor 6 is an address. Pass a canonical
-// handle for the whole vector as key 0, and restore the original words
-// only in the value allocator, where the first word is a length.
-typedef Ptr (*ValueAllocator)(Ptr, Ptr const *, Ptr, size_t);
-static ValueAllocator allocate_value;
-static pthread_once_t resolve_allocator_once=PTHREAD_ONCE_INIT;
-
-static void resolve_allocator(void) {
-    void *lib=dlopen("/usr/lib/swift/libswiftCore.dylib",RTLD_LAZY|RTLD_FIRST);
-    allocate_value=(ValueAllocator)dlsym(lib,"swift_allocateGenericValueMetadata");
-}
-
-static int is_pack_value(Ptr d) {
-    return d==base+0x425ef50 || d==base+0x4233dfc || d==base+0x425eed8;
-}
-
-Ptr swift_allocateGenericValueMetadata(Ptr d, Ptr const *args, Ptr pattern, size_t extra) {
-    pthread_once(&resolve_allocator_once,resolve_allocator);
-    if (base && is_pack_value(d) && args && (uintptr_t)args[0]>4096) {
-        Ptr const *actual=*(Ptr const *)args[0];
-        TRACE("allocate +0x%lx shape=%zu\n",(unsigned long)((const char *)d-base),(size_t)actual[0]);
-        return allocate_value(d,actual,pattern,extra);
+// The runtime reconstitutes keys from the metadata during
+// swift_checkMetadataState. Keep the true length in both places. Use
+// separate generic caches for the zero shape, which has no elements.
+static uint32_t empty_offset(uint32_t offset) {
+    switch (offset) {
+        case 0x425eed8: return 0x7300;
+        case 0x425ef50: return 0x7380;
+        case 0x4233dfc: return 0x7400;
+        default: return 0;
     }
-    return allocate_value(d,args,pattern,extra);
 }
 extern Response optional_type(uintptr_t, Ptr) __asm__("_$sSqMa");
 extern Response tuple_view(uintptr_t, Ptr) __asm__("_$s7SwiftUI9TupleViewVMa");
@@ -133,10 +122,21 @@ static Ptr make_view(size_t count, Ptr *optional, Ptr *witness) {
     return view;
 }
 
+// The six Action and Destination vectors may share their first element.
+// Swift 5.7 can otherwise coalesce both as equivalent witness arguments.
+static Ptr action_vector;
+static Ptr descriptor_for(Ptr d, Ptr const *args) {
+    if (d==base+0x4233dfc && args[0]==(Ptr)6 &&
+        args[1]==__atomic_load_n(&action_vector,__ATOMIC_ACQUIRE)) return base+0x7480;
+    return d;
+}
+
 static Ptr instantiate(Ptr const *args, uint32_t offset) {
     Ptr descriptor = base + offset;
     args=cc_intern_pack(base, descriptor, args);
     if (!args) return NULL;
+    if (!args[0] && empty_offset(offset)) descriptor=base+empty_offset(offset);
+    descriptor=descriptor_for(descriptor,args);
     TRACE("instantiate +0x%x start\n",offset);
     Response r = original(0, args, descriptor);
     TRACE("instantiate +0x%x state=%zu type=%d\n",offset,(size_t)r.state,r.type!=NULL);
@@ -180,9 +180,19 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     a[ItemView]=make_view(count,itemViews,&set->view[0]);
     a[DestinationView]=make_view(count,destinationViews,&set->view[1]);
     TRACE("pack=%zu: resolve action and destination\n", count);
+    if (count && memcmp(actions,destinations,count*sizeof(Ptr))) {
+        Ptr v=cc_pack_array(count,actions);
+        if (!v) return 0;
+        __atomic_store_n(&action_vector,v,__ATOMIC_RELEASE);
+    }
     a[Action]=exactly_one(count,actions);
     a[Destination]=count ? exactly_one(count,destinations) : a[Action];
     for (int i=0; i<NTypes; ++i) if (!a[i]) return 0;
+    if (count) {
+        int same=!memcmp(actions,destinations,count*sizeof(Ptr));
+        TRACE("action/destination equal types=%d metadata=%d\n",same,a[Action]==a[Destination]);
+        if (same!=(a[Action]==a[Destination])) return 0;
+    }
     if (!set->view[0] || !set->view[1]) return 0;
     set->conditional=cc_pack_array(count,hashable);
     if (!set->conditional) return 0;
@@ -246,7 +256,8 @@ static int matches(Ptr tagged) {
 Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descriptor) {
     pthread_once(&setup, configure);
     if (base && args) {
-        if (is_pack_value(descriptor) && !args[0]) {
+        if (!args[0] && (uintptr_t)descriptor-(uintptr_t)base<=UINT32_MAX &&
+            empty_offset((uint32_t)((uintptr_t)descriptor-(uintptr_t)base))) {
             pthread_once(&empty_once,make_empty);
             Ptr result=descriptor==base+0x425eed8 ? empty.features :
                        empty.associated[descriptor==base+0x425ef50 ? Item : Action];
@@ -260,6 +271,7 @@ Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descri
         }
         args=cc_intern_pack(base,descriptor,args);
         if (!args) return (Response){NULL,0};
+        descriptor=descriptor_for(descriptor,args);
     }
     return original(request, args, descriptor);
 }
