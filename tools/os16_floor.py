@@ -1,0 +1,314 @@
+"""Check arm64 binds after patching a profile, against two runtime inventories.
+
+python tools/os16_floor.py --app chatgpt328 --bundle path/to/ChatGPT.app \
+  --compat path/to/iphoneos --baseline 16.4/exports.jsonl.gz --floor 16.2/exports.jsonl.gz
+
+--compat accepts either a directory containing the three device dylibs or
+compat.jsonl.gz from build.yml. Only temporary files below .ci/local/ are
+patched. Report differences and unresolved binds go to a TSV there.
+"""
+import argparse
+import csv
+import gzip
+import json
+from pathlib import Path
+import posixpath
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict, deque
+from typing import NamedTuple
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import app_profile, compat_plist, os16_macho
+
+
+ROOT = app_profile.ROOT
+LIBS = ("libGPTCompat16.dylib", "libswiftObservation.dylib", "libswiftSynchronization.dylib")
+APP = "/App/"  # virtual paths, independent of the host file system
+
+
+def inventory(path):
+    with gzip.open(path, "rt", encoding="utf8") as f:
+        meta = json.loads(next(f))
+        if meta.get("format") != 1:
+            raise ValueError(f"Unsupported inventory format: {path}")
+        yield meta
+        for line in f:
+            yield json.loads(line)
+
+
+def scan(path):
+    image = os16_macho.scan(path)
+    if not image or "imports" not in image:
+        raise ValueError(f"Cannot inspect arm64 imports: {path}")
+    return image
+
+
+def compat_images(path):
+    if path.is_dir():
+        rows = [scan(path / lib) for lib in LIBS]
+    else:
+        rows = inventory(path)
+        if next(rows).get("platform") != "iphoneos":
+            raise ValueError("Expected an iphoneos compatibility inventory")
+        rows = list(rows)
+    expected = {"@rpath/" + lib for lib in LIBS}
+    if len(rows) != len(expected) or {img["id"] for img in rows} != expected:
+        raise ValueError("Expected exactly the three compatibility libraries")
+    return {APP + "Frameworks/" + img["id"].split("/")[-1]: img for img in rows}
+
+
+def inputs(config, bundle, compat, work):
+    """Model make_ipa.ps1. PlugIns and Extensions are omitted in the package."""
+    compat_plist.app_version((bundle / "Info.plist").read_bytes(), config)
+    data = ROOT / config["APP_DATA"]
+    images = compat_images(compat)
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        for key, rel in app_profile.binaries(config).items():
+            patched = Path(tmp, key + ".patched")
+            report = Path(tmp, "report_" + key + ".txt")
+            subprocess.run([sys.executable, ROOT / "tools/patch_bin.py", bundle / rel, patched,
+                            data / f"genuine_{key}.tsv", data / f"relocated_{key}.tsv",
+                            "--report", report], check=True, stdout=subprocess.DEVNULL)
+            if report.read_text(encoding="utf8") != (data / report.name).read_text(encoding="utf8"):
+                raise ValueError(f"Regenerate stale {data / report.name} with patch_bin.py")
+            images[APP + rel] = scan(patched)
+
+    frameworks = bundle / "Frameworks"
+    embedded = list(frameworks.rglob("*.dylib"))
+    for directory in frameworks.rglob("*.framework"):
+        import plistlib
+        info = plistlib.loads((directory / "Info.plist").read_bytes())
+        embedded.append(directory / info["CFBundleExecutable"])
+    for path in sorted(embedded):
+        name = APP + path.relative_to(bundle).as_posix()
+        if name not in images:
+            images[name] = scan(path)
+    return images
+
+
+class Need(NamedTuple):
+    owner: str
+    strength: str
+    library: str
+    symbol: str  # empty for a dependency load command
+
+
+class Answer(NamedTuple):
+    provider: str
+    alternatives: str = ""
+
+
+def requirements(images):
+    unique = set()
+    for name, image in images.items():
+        for lib, strength in image["loads"]:
+            unique.add(Need(name, strength, lib, ""))
+        for strength, lib, symbol in image["imports"]:
+            unique.add(Need(name, strength, lib, symbol))
+    if any(n.strength not in ("S", "W") for n in unique):
+        raise ValueError("Unknown import strength")
+    return sorted(unique)
+
+
+def expand(path, owner, main):
+    base, _, rest = path.partition("/")
+    if base in ("@executable_path", "@loader_path"):
+        origin = main if base == "@executable_path" else owner
+        return posixpath.normpath(posixpath.join(posixpath.dirname(origin), rest))
+    return path
+
+
+class Namespace:
+    """Resolve in the named image, following trie aliases and whole dylib re-exports."""
+    def __init__(self, main, images, system):
+        self.main = main
+        self.images = dict(images)
+        self.paths = {}
+        for image in system:
+            name = image["id"]
+            if not name or name in self.images:
+                raise ValueError(f"Empty or duplicate install name: {name!r}")
+            self.images[name] = image
+            for alias in image.get("paths", ()):
+                self.paths[alias] = name
+        self.paths.update({name: name for name in self.images})
+        self.symbols = {}
+        self.aliases = {}
+        for name, image in self.images.items():
+            self.symbols[name] = set(image["exports"])
+            self.aliases[name] = {sym: (lib, other or sym) for sym, lib, other in image["aliases"]}
+        # Current image first, followed by its loader chain. Also inspect
+        # packaged frameworks that may be loaded later via dlopen.
+        self.rpaths = {}
+        self.deps = {}
+        self.walk(main)
+        for name in images:
+            self.walk(name)
+        self.loaded = {}
+
+    def target(self, owner, lib):
+        if lib == "0":
+            return owner
+        if lib == "-1":
+            return self.main
+        if lib.startswith("@rpath/"):
+            for root in self.rpaths.get(owner, ()):
+                path = posixpath.normpath(posixpath.join(root, lib[7:]))
+                if path in self.paths:
+                    return self.paths[path]
+            return None
+        return self.paths.get(expand(lib, owner, self.main))
+
+    def walk(self, root):
+        todo = deque([(root, self.rpaths.get(self.main, ()))])
+        while todo:
+            owner, inherited = todo.popleft()
+            if owner in self.deps:
+                continue
+            image = self.images[owner]
+            roots = [expand(p, owner, self.main) for p in image.get("rpaths", ())]
+            self.rpaths[owner] = tuple(dict.fromkeys([*roots, *inherited]))
+            self.deps[owner] = []
+            for lib, _ in image["loads"]:
+                target = self.target(owner, lib)
+                if target:
+                    self.deps[owner].append(target)
+                    todo.append((target, self.rpaths[owner]))
+
+    def closure(self, owner):
+        if owner not in self.loaded:
+            found = set()
+            todo = [self.main, owner]
+            while todo:
+                current = todo.pop()
+                if current not in found:
+                    found.add(current)
+                    todo.extend(self.deps[current])
+            self.loaded[owner] = sorted(found)
+        return self.loaded[owner]
+
+    def provider(self, name, sym, seen=None):
+        if not name:
+            return ""
+        if sym in self.symbols[name] or not sym:
+            return name
+        if seen is None:
+            seen = set()
+        if (name, sym) in seen:
+            return ""
+        seen.add((name, sym))
+        alias = self.aliases[name].get(sym)
+        if alias:
+            lib, original = alias
+            return self.provider(self.target(name, lib), original, seen)
+        for lib in self.images[name]["reexports"]:
+            hit = self.provider(self.target(name, lib), sym, seen)
+            if hit:
+                return hit
+        return ""
+
+    def bind(self, need):
+        if need.library in ("-2", "-3"):  # flat / weak lookup, not necessarily a weak import
+            for name in self.closure(need.owner):
+                if need.symbol in self.symbols[name] or need.symbol in self.aliases[name]:
+                    hit = self.provider(name, need.symbol)
+                    if hit:
+                        return hit
+            return ""
+        return self.provider(self.target(need.owner, need.library), need.symbol)
+
+    def answers(self, needs):
+        providers = {n: self.bind(n) for n in needs}
+        missing = {n.symbol for n, result in providers.items() if not result and n.symbol}
+        # Another provider is a relocation hint, never a two-level bind success.
+        elsewhere = defaultdict(list)
+        for name in self.images:
+            if name.startswith(APP):
+                continue
+            for sym in missing.intersection(self.symbols[name]):
+                elsewhere[sym].append(name)
+            for sym in missing.intersection(self.aliases[name]):
+                if self.provider(name, sym):
+                    elsewhere[sym].append(name)
+        return {n: Answer(hit, "" if hit else ",".join(sorted(elsewhere.get(n.symbol, ()))))
+                for n, hit in providers.items()}
+
+
+def check(path, main, images, needs):
+    rows = inventory(path)
+    meta = next(rows)
+    if not re.fullmatch(r"16\.\d+(?:\.\d+)?", meta["runtime"]) or not meta["build"]:
+        raise ValueError(f"Expected iOS 16 runtime metadata: {path}")
+    space = Namespace(main, images, rows)
+    if len(space.images) == len(images):
+        raise ValueError(f"No system images: {path}")
+    return meta, space.answers(needs)
+
+
+def report(output, baseline, floor):
+    counts = Counter()
+    writer = csv.writer(output, delimiter="\t", lineterminator="\n")
+    writer.writerow(("change", "resolution", "binary", "strength", "library", "symbol",
+                     "baseline_provider", "floor_provider", "other_floor_exports"))
+    for n, after in floor.items():
+        before = baseline[n]
+        if not before.provider and n.strength == "S":
+            counts["baseline_unanswered" if n.symbol else "baseline_missing_loads"] += 1
+        if after.provider and before.provider == after.provider:
+            continue
+        if after.provider:
+            change = "provider_changed" if before.provider else "floor_only"
+            result = "resolved"
+        else:
+            change = "lost" if before.provider else "missing_both"
+            result = "relocated" if after.alternatives else "absent"
+            if n.strength == "S":
+                counts["unanswered" if n.symbol else "missing_loads"] += 1
+                if before.provider:
+                    counts["lost_strong"] += 1
+            elif before.provider:
+                counts["lost_weak"] += 1
+            elif n.library == "@rpath/" + LIBS[0]:
+                counts["compat_weak_null"] += 1
+            else:
+                counts["other_weak_null"] += 1
+        writer.writerow((change, result, n.owner[len(APP):], n.strength, n.library, n.symbol,
+                         before.provider, after.provider, after.alternatives))
+    return counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app")
+    for arg in ("bundle", "compat", "baseline", "floor"):
+        parser.add_argument("--" + arg, type=Path, required=True)
+    args = parser.parse_args()
+    config = app_profile.profile(args.app)
+    work = ROOT / ".ci/local" / config["APP_ID"]
+    work.mkdir(parents=True, exist_ok=True)
+    images = inputs(config, args.bundle, args.compat, work)
+    for name, image in images.items():
+        print(f"{name[len(APP):]} imports={len(image['imports'])} minos={image.get('minos')}")
+    needs = requirements(images)
+    executable = APP + config["EXE"]
+    base_meta, base = check(args.baseline, executable, images, needs)
+    meta, floor = check(args.floor, executable, images, needs)
+    path = work / f"floor-{meta['runtime']}.tsv"
+    with path.open("w", encoding="utf8", newline="") as output:
+        counts = report(output, base, floor)
+    print(f"{config['APP_ID']} {base_meta['runtime']} ({base_meta['build']}) -> "
+          f"{meta['runtime']} ({meta['build']}) unique_imports={sum(bool(n.symbol) for n in needs)}")
+    print(" ".join(f"{key}={counts[key]}" for key in (
+        "unanswered", "missing_loads", "lost_strong", "lost_weak", "compat_weak_null",
+        "other_weak_null", "baseline_unanswered", "baseline_missing_loads")))
+    print(path)
+    return int(bool(counts["unanswered"] or counts["missing_loads"] or
+                    counts["baseline_unanswered"] or counts["baseline_missing_loads"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
