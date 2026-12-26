@@ -6,13 +6,13 @@
 
 ## 输入与命令
 
-使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。`$request` 指向本工作树的 **iphoneos** 构建 51939581891（5e4f0e1）。其他 profile 合并后如果重建，需重跑双亲、导出和下限检查，并同步更新构建号和三库摘要。每次用不同的 `$tag`。不要混用不同 run 的库。
+使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。`$request` 指向本工作树的 **iphoneos** 构建 51955787969（fbea98e）。其他 profile 合并后如果重建，需重跑双亲、导出和下限检查，并同步更新构建号和三库摘要。每次用不同的 `$tag`。不要混用不同 run 的库。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$request = 'ce009_device'
+$request = 'ce030_device'
 $receipt = Get-Content -Raw -LiteralPath ".ci/results/$request/status.json" | ConvertFrom-Json
-if ($receipt.run_id -ne 51939581891 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne '5e4f0e1') {
+if ($receipt.run_id -ne 51955787969 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne 'fbea98e') {
     throw 'Unexpected device build'
 }
 $tag = 'claude-e162'
@@ -21,8 +21,8 @@ $dl = ".ci/results/$request/gptcompat16/iphoneos"
 $dest = ".ci/local/$tag"
 $data = 'apps/claude/data'
 $hashes = @{
-    'libGPTCompat16.dylib' = '9F0E9829577A67F9D5D7AEA11AEB15D6C1AAFA303F024EDCD4C5A1BB993C44C3'
-    'libswiftObservation.dylib' = 'CEBC300A3119B29C68F0F88EB4AA9DE579F19ADBA369992A55C4F72D56B41C83'
+    'libGPTCompat16.dylib' = '89B527010DE31C474A6C949F979C05996619E70A0556D93C40C65C593E112450'
+    'libswiftObservation.dylib' = '5F0EDF94A0631296A00621C3A1AEDEE678A1918E019C1615A0B58A53D6CACB33'
     'libswiftSynchronization.dylib' = 'E8EE58EFA28C0BF57C0A033A18760B7AE837BDE763F69D3C0C14FC31A8F40067'
 }
 foreach ($name in $hashes.Keys) {
@@ -69,4 +69,4 @@ if ($LASTEXITCODE) { throw 'Check the pinned pack and decoder layouts' }
 
 ## 核验范围
 
-原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。另用 ce009_device 复跑四个原文件的补丁及上方检查，报告逐行一致，28 处参数包名称、六组类型与一致性及裁剪后的 JSONDecoder 覆盖表均通过检查。未执行最后的 make_ipa.ps1 实包命令，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_claude_decoder gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。
+原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。另用 ce030_device 复跑四个原文件的补丁及上方检查，报告逐行一致，28 处参数包名称、六组类型与一致性、四份隔离的泛型描述符、空包协议记录及裁剪后的 JSONDecoder 覆盖表均通过检查。未执行最后的 make_ipa.ps1 实包命令，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_claude_decoder gpt.test_claude_packs gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。

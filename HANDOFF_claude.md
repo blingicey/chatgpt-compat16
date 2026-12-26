@@ -1,3 +1,144 @@
+# Claude 1.261223.19 · iOS 16.2 兼容交接
+
+## 16.2 floor
+
+**JOB E 已完成模拟器和构建核验，可由 lead 制作设备包。** JOB E 基于 395c72d（JOB B 703441b 与 JOB C dbcf775），结果仅适用于 Claude 1.261223.19。末尾保留 JOB B 的构建、P2 和数据缺口数字作历史对照。设备交付以本节和 [打包操作](gpt/claude_package.md) 为准。
+
+### 设备构建与验证范围
+
+设备库来源为 **ce030_device 51955787969**，代码 `fbea98e14aca97ab93c45f2be9c42aba7472c95b`，后续交接文档单独保存。请按[设备包操作](gpt/claude_package.md)核对三库的 SHA-256。未生成 IPA、签名或安装真机。模拟器的系统导出和应用组检查不能证明设备共享缓存、签名权限或容器访问。未操作账户、获取凭据或测试联网功能。用户自行登录、发送消息、打开附件、实际语音和设置工作流均无端到端证据。尤其是使用较新系统授权接口的流程可能直接返回不支持。
+
+| 库 | JOB B 51934464569 | JOB C 51933292647 | JOB E 51955787969 | 双亲丢失导出 | 旧实现变桩 |
+|---|---:|---:|---:|---:|---:|
+| libGPTCompat16 | 5,345 | 4,750 | 6,024 | 0 | 0 |
+| libswiftObservation | 65 | 65 | 65 | 0 | 0 |
+| libswiftSynchronization | 22 | 30 | 32 | 0 | 0 |
+
+build.yml 的 build 作业通过，库存扫描作业跳过。合并库 1,161 个函数及异步指针目标全部有实现或降级处理，0 缺失导出，0 陷阱桩。构建日志仍有 350 个数据目标为空。按 Claude 清单另计，1,884 行、1,826 个名称，四份报告的 F/A 数为 842、20、28、2，各自缺失和桩均为 0。链接校验统计为别名 1,106、直接提供 148、见证表 3、绝对符号 1、空数据 208。按应用的弱导入和保留规则检查无意外空值。原 chatgpt328 的 844 个 F/A 均导出且无桩，ButtonBorderShape 的别名与实现同地址。
+
+本地 55 项离线测试中 52 项通过，3 项在缺少 build/iphoneos 时跳过。已直接用下载的设备库独立核对 328 目标、绝对值和别名地址。CI 的构建后单测命令成功，下载资料不含原始 aliases.txt 和逐条单测日志。本地执行打包文档至打包命令前，四份报告与仓库逐行一致。LINK 虽未变更，也使用原件重做并复验。
+
+### 同一代码的运行证据
+
+| 证据 | iOS 16.2 · 20C52 | iOS 16.4 · 20E247 |
+|---|---|---|
+| c / d / g / h / os | ce032_hosts162 · 51956512537，60 / 85 / 98 / 138 / 21 | ce035_hosts164 · 51960155820，60 / 85 / 98 / 138 / 21 |
+| Claude 四组 | 16 / 24 / 23 / 12，宿主总计 477/477 | 16 / 24 / 23 / 12，宿主总计 477/477 |
+| libSystem | 209/209 | 209/209 |
+| 应用内五组探针 | ce029_conform162 · 51955597878，39/39 | ce031_conform164 · 51956001455，39/39 |
+| 三次全新安装 | ce033_app162 · 51956921282，保留原应用组 1 项 | ce034_app164 · 51957328781，保留原应用组 1 项 |
+| 欢迎页，63 秒 | PID 11398，末帧完整 | PID 5595，末帧完整 |
+| 前后台，79 秒 | PID 29383 不变，scene 3/3 | PID 26396 不变，scene 3/3 |
+| 裸跑，60 秒 | PID 53512，末帧完整 | PID 51974，末帧完整 |
+
+三次均无点按。欢迎页使用 cb039 的启动条件，切换使用 cb035 的场景测试，裸跑只设 CC_BARE 与 CC_QUICK。逐一查看两版六张 screen.png，均有欢迎页插图、标题、Google、Apple 及邮箱入口。各组启动 PID 与末次存活记录一致，未发现崩溃报告或桩命中。两次切换均按顺序记录 ready、background、active，数值均为 37，重置次数均为 0。六次运行均记录两个 Metal 3.2 特效包不适用于当前系统。
+
+- c、d、g、h、os 和四个 Claude 组按 fixture_checks.txt 的 DONE 行分组计数，Claude 的四组按 claude_runtime、claudekit、claudesystem、claudeui 排列。额外核对 libSystem 的 209 个名字、Atomic 的 Bool 存储与见证、画笔选择、关闭的订阅管理弹层、活动空序列结束、空白网页配置读回和一次设置回调。网页检查仅创建空白 WebView。
+- 两版均在五个独立应用进程取得 39 条 PASS，chat、empty、load、plot、query 各有 DONE fail=0。Cards 和内层 ChatFeatures 的第 6 至 10 槽大小/步幅依次为 1361/1368、920/920、705/712、41/48、289/296，空包都为 0/1。验证两种 ExactlyOne 重取、两个不透明结果、三个动态一致性、三种 Body 以及条件见证的私有存储。三种 Body 为 ChatViewContent、OrganizationNoticePresentation、FeedPresentations。仅请求真实元数据，未调用需要真实状态的视图 getter。
+- ClaudeGoogleMapsBridge、ClaudeLinkKitBridge 和 LinkKit 三个框架均 dlopen 成功。Atomic<Bool> 走过应用的最终释放。查询验证一次直接调用及八个压缩名，参数个数 1、2、1、4、5、4、2、3。图表检查四个索引的两条访问路径同一性。未查询真实数据库、运行地图服务、关联外部账户或绘制真实图表。
+
+### 差分和改动
+
+使用 51923721241 的 20E247、20C52 系统清单，先以 51934464569 的旧三库和旧补丁作对照。16.4 有而 16.2 缺的强绑定为 **137 处、95 个名字**。MAIN 95、GMAPS 16、BRIDGE 26、LINK 0。按来源为 libswiftCore 86、SwiftUI 22、_AuthenticationServices_SwiftUI 21、AppIntents 5、CoreFoundation、Foundation 和 libc++ 各 1。初始强加载缺口 0。此外，旧探针在两侧都无法回答 libSystem 的 11 个新名字、13 处绑定。原强数据转弱后有 49 处意外为空。
+
+- 三份 genuine 表增加合计 141 行，其中包含一个主动改绑的 Swift 入口 swift_getWitnessTable。除 137 项原始缺口外，ActivityKit 的 3 项为实例序列及其元数据、一致性，和缺失的静态入口共用同一空序列。LINK 重打后报告无差异。原弱加载规则、动态库安装路径、单一 profile 的六项包处理保留。ARC 家族在 MAIN、BRIDGE、GMAPS、LINK 分别有 44、26、16、0 处，MAIN、BRIDGE 各含 1 处强数据 __swiftImmortalRefCount，设备库核值为绝对符号 0x80000004ffffffff。
+- 旧 49 处数据里，48 处改由真实类型、枚举、协议或一致性等导出提供。最后 1 处是 iOS 16 的 JSONDecoder 基类不存在的配置版方法描述符。对 MAIN 的 TapeJSONDecoder 按原始类名、三个 override、相对地址、两个绑定槽和调用指令逐项校验，压缩掉中间的新版覆盖，保留旧 decode 与 init 以及尾指针。唯一 super 查找 +0x16bbb68 直接使用兼容层已有的强 Tj，不向基类方法表填假槽。子类自定义配置解码不保留。校验只适用于该版本。
+- [逐项 P2 审核一](gpt/claude_p2_media.tsv) 与 [逐项 P2 审核二](gpt/claude_p2_services.tsv) 分别覆盖 56、34 个目标，名称并集与 cb040 的 84 个 F 和 6 个 A 完全相同。表中分别列出功能、可用性分支、相对 MAIN 的静态位置和行为。XPC 客户端有 iOS 26 分支，未证明所有回调都受它保护。部分 HPKE 入口在 26 检查的旧系统分支仍有引用。未以 SDK 引入版本替代调用点检查。未能排除调用的项均按可能可达处理，连同上述 XPC 路径一起去掉了陷阱。静态分析无法证明每个业务场景何时调用它们。
+- 载入层只核对可见安装路径与导出，不模拟系统设备共享缓存、动态加载、弱定义竞争或任意反射。余下 208 个不同的未导出 D 包含有意保留的空描述符。原始弱导入仍可能被未执行的路径使用。全项目既有 37 个描述符仍为空。不能从启动或导出数量推断所有功能可用。
+
+### 16.2 与更低版本
+
+最终的 `ce030_device` 使用 7 个映像、17,043 条按映像与库去重的符号导入。四份原件共 14,562 条导入，三库依次为 2,214、174、94 条。三库直接扫描与本次 compat.jsonl.gz 完全相同。两侧各有 265 个强绑定和 2 个弱绑定由 libSystem 探针回答。16.4 和 16.2 都没有未解析的强绑定或强加载缺口。下表更低版本只以两边都不加宿主探针时的 `lost_strong` 比较，排除两边共同缺少的 265 处宿主转发。未在 16.0 或 16.1 运行应用。
+
+| 相对 16.4 | 新缺强符号绑定 | 新缺强加载 | 缺失项 |
+|---|---:|---:|---|
+| 16.2 (20C52) | 0 | 0 | unexpected_null 0。保留可空描述符 26 处、默认实现 2 处。 |
+| 16.1 (20B72) | 12 | 0 | ActivityKit 的 Activity.content 三项、end 和 update 异步指针、request、stale、ActivityContent 初始化、state 两项及 Ma、Mn。 |
+| 16.0 (20A360) | 61 | 1 | 公开 ActivityKit 路径缺失，57 处符号绑定中 45 项只在别处找到。另有 SwiftUI 的 Text 与 View 的 fontDesign 和不透明描述符共 3 项，以及 AppIntents.ParameterSummaryWhenCondition 初始化器。 |
+
+[逐项差分](gpt/claude_floor_delta.tsv)列出相对 16.4 新丢失的强、弱绑定和加载项。S 和 W 表示强和弱，absent 表示未在原路径或其他导出中找到，relocated 表示仅在其他路径发现同名导出，不能据此判定原绑定成功。短横线表示此列未新增缺口。直接复算时对照同一构建的 compat.jsonl.gz 与 51923721241 中各系统的 exports.jsonl.gz，取 tools/os16_floor.py 输出 change 为 lost 的行。下限验证另传两版宿主 os/libsystem.tsv。
+
+16.2 的 lost_weak 为 43。主兼容库 2 处为周期构造与安全区 getter，Synchronization 39 处含 SwiftUI 的原生等宽字体，均有相应可用性分支。LINK 2 处是 presentationBackground 及其不透明描述符。在 LINK +0x2f730 有平台 2 的 16.4.0 检查，+0x2f734 不满足时跳 +0x2faf4，跨过 +0x2f8a8 的调用、+0x2f914 的描述符辅助函数调用与已查四个名称的取址。辅助函数 +0x2fe04 中 +0x2fe54 读取描述符。没有证明所有反射访问都有守卫。其余空弱导入按绑定分别有 504 处兼容库和 43 处其他库，弱加载缺口 12。
+
+### 运行时结构与 ObjC
+
+- Swift 参数包、运行时见证和额外探针见[专项记录](gpt/claude_runtime.md)和下文独立复核表。离线校验 28 处名称、六组具体类型及其一致性、两个 AppWiring 槽、五个关联类型槽、两个不透明结果、泛型头部、条件表和两个新增访问器、四份隔离的泛型描述符和空参数包的一致性。没有为未知应用或新版本提供通用解码器。
+- 宿主核对任务组与引用容器单字布局、执行器两字布局、同步和取消、RunSlice 布局、LayoutKey 见证及界面值类型。SwiftUI 的间接输入仍通过反射按字段核实。任务执行器偏好、优先级升级和非复制泛型无法等同较新运行时。二进制只支持实测的参数形状和调用形式。字形布局查询仍为空，绘制沿用系统。系统 ViewDebug 私有遍历继续关闭。
+- 参照 [系统探针](docs/os16_objc.md)，直接读取四份原件，539 个类导入、20,401 个不同选择器。两版都枚举到其中 398 个类，另 141 个未在这两次运行时枚举中出现。16.4 和 16.2 分别匹配 5,042、5,041 个选择器，按具体类和父类链分别有 73,332、73,328 个方法组合。四项差异是 JSContext.setInspectable:、LAContext.observers 和 setObservers:、NSURL.fileName。setInspectable: 在 MAIN +0x29b80b8、+0x29b8664 及 LINK +0x6eb04 有引用，WKWebView 和 JSContext 缺少时保留禁止检查的旧默认。其余三项在应用自身的 SentryScope、SentryFrame 等类型中也有同名实现，未证明接收者是系统类，未向系统私有类型全局添加这些选择器。
+- 全局仅基线见到的 9 个选择器还包括 all、breadcrumbs、setBreadcrumbs:、pending、pendingPromise、setPendingPromise:、initWithGroupID: 和 credentialID。前七个可在应用自带类型上查到同名实现。credentialID 仅在基线的两个 AKFido 类型中被系统清单命中，未证明应用向它们发送消息。两次系统枚举都未覆盖 WKWebViewConfiguration，不能据此肯定或排除 WebKit 的 SPI。
+
+- 最终三库对照有 71 个类、9 个协议和 755 个选择器候选，无只在 16.2 缺失的同类方法或编码差异。六个类在两侧系统枚举都未出现，包括 HKUnit 和 WKWebView，导入另按符号表核对。两版 25 项 dlsym 探针都缺诊断用 AGGraphCurrentAttributeWasModified 和由兼容层补的 ButtonBorderShape 一致性。两个私有 UIScrollView 方法编码及 ForEach、四类栈布局一致。两次 c 组均选 DynamicBody 的 _container@0、CanvasDisplayList 的 _view@4、PlatformViewChild 与 TimelineView 的 _view@0。未由此推断未执行的规则也一致。
+
+### 已知降级
+
+- 订阅管理使用旧的系统弹层，无法预选订阅组。文件号缺失时返回 nil。16.2 的等宽文本用系统 body 等宽字体。外观和手势继续受旧 SwiftUI 限制，部分弹层配置沿用系统默认。手绘保留笔和标识，工具面板由 iOS 16 管理，上传取消不提供续传数据。
+- 图片文字识别返回空数组，两个已查续体有空结果分支。健康授权和统计返回不支持，样本、路线和远程活动更新流为空。努力值仅有配置用无量纲占位，不产生任何读数。未知的健康指标标识仍可能返回 nil。相机硬件事件、可交互小组件、XPC 辅助服务等不可用。扩展及手表不随包发布。
+- 系统网页授权和新版授权请求在缺失接口处抛出不支持或取消，PRF 返回不可用。HPKE 相关构造及操作明确失败，不执行密码学操作。由于成套绑定，部分降级也影响 16.4 和较新 16.x。可能影响用户自行使用的授权和受保护数据功能。没有登录、访问凭据、构造身份或验证登录后业务。限定预览存储的 WebKit 兼容只核对配置，不证明实际加载、隔离效果或真机行为。
+
+### 复查入口
+
+从仓库根目录用 PowerShell 7 运行。下方命令使用本工作站的只读清单路径和已回传的构建，不需要访问外部服务。逐个原件的补丁生成与报告比较见[设备包操作](gpt/claude_package.md)。
+
+~~~powershell
+$bundle = 'D:/AI/claudeios/x/Payload/Claude.app'
+$r = '.ci/results'
+$other = 'D:/AI/chatgpt/wt_gpto/.ci/results'
+$inv = "$other/os004_scan"
+$dev = "$r/ce030_device/gptcompat16/iphoneos"
+$a = "$r/ce035_hosts164/sim-result"
+$b = "$r/ce032_hosts162/sim-result"
+python gpt/claude_floor.py --device $dev --parents "$r/cb040_device/gptcompat16/iphoneos" "$other/os016_finalbuild/gptcompat16/iphoneos"
+python tools/os16_floor.py --app claude --bundle $bundle --compat "$dev/compat.jsonl.gz" --baseline "$inv/os16-16.4/exports.jsonl.gz" --floor "$inv/os16-16.2/exports.jsonl.gz" --libsystem "$a/os/libsystem.tsv" "$b/os/libsystem.tsv"
+python tools/os16_floor.py --app claude --bundle $bundle --compat "$dev/compat.jsonl.gz" --baseline "$inv/os16-16.4/exports.jsonl.gz" --floor "$inv/os16-16.1/exports.jsonl.gz" "$inv/os16-16.0/exports.jsonl.gz"
+python tools/os16_objc.py "$inv/os16-16.4/objc.tsv.gz" "$inv/os16-16.2/objc.tsv.gz" $dev --logs "$a/c/stderr.txt" "$b/c/stderr.txt"
+python gpt/claude_floor.py --bundle $bundle --objc "$inv/os16-16.4/objc.tsv.gz" "$inv/os16-16.2/objc.tsv.gz"
+~~~
+
+### 构建过程与合并提示
+
+- ce001_union 51936840478 / 9452449 的必要导出检查通过，旧 Claude 主库的 PurchaseIntent.g16_offer getter 和属性描述符却未保留。已恢复这两个导出。ce002_abi 51937261103、ce003_link 51937486687 和 ce004_probe162 51937510976 在编译阶段失败。ce003 指明 _StoreKit_SwiftUI 引入了另一个 Never._IdentifiedView。将原生订阅界面转发放到 Synchronization 后，ce005_device 51937729761 / be09b9b 通过，三库保留双亲全部导出。后续另加 16.4 原生等宽字体转发。
+- 共享文件改动为 .github/workflows/build.yml 增加 Claude 单测与设备核验，tools/aliases.py 引入 tools/claude_aliases.py 的补充别名，tools/build.sh 编译单独的一致性，tools/patch_bin.py 在指定配置表下处理解码、参数包和名称池，tools/os16_floor.py 按 profile 排除不打包的框架，tools/os16_hosts.sh 增加 claude 组，tools/os16_libsystem.txt 增补 11 名，shim/G_StoreKit.swift 恢复旧扩展，vendor/Synchronization/SystemPresentation.swift 增加系统转发。合并时保留各方探针、测试和别名的并集。tools/sim_run.sh 新增仅在 Claude 显式传 CC_CLAUDE_RUNS=1 时生效的三次全新安装，前一项失败即停。CC_CLAUDE_PROBES=all 分进程检查五组应用元数据与加载。另核对模拟器原件与重签后组列表，日志只写数量。shim/T_SceneCycle.swift 延长观察至实际恢复并读回状态，shim/runtime.s 分派两个 opaque 入口，shim/Metal16.m 识别顶层 Claude 资源，shim/ObjC17.m 对无法表达的回调返回不支持。未改其他应用的报告、sim.yml、sim_bundle.sh、make_ipa.ps1、compat_plist.py 或 symkind.py。
+- 设备库构建采用 Swift 5 语言模式，仍有 Job 过时、Never 的 ShapeStyle 可用性及跨模块一致性警告。UUID 和 Never 的一致性只针对旧运行时，未验证更高系统的重复声明处理。
+
+### 独立复核处置
+
+复核针对 703441b 与 51934464569。对照原件、旧桩及本次补丁后映像，以下编号与 review_claude 对应。相对地址默认属于 MAIN。已证实的是指令、导出和类型布局。未运行登录后场景，不能把静态风险写成已观测到的设备崩溃。
+
+| 编号 | 复核结果与改动 | 仍有限制 |
+|---|---|---|
+| 1 | +0x5a6964 在 Optional 构造之前向 Cards 取槽 7。内层五个带 Qp 的槽存在，改为按特化创建 Item、两种 TupleView、Action、Destination 并配套三个一致性。分别处理两个不透明结果。详见[布局和地址](gpt/claude_runtime.md)。 | 只解析类型，不伪造 ChatModel 调用实例 getter，未渲染聊天。 |
+| 2 | 复现 95+16+26 个强导入差异，另补齐 libSystem 探针。四份报告由原件重新生成。 | 导出清单针对模拟器。设备 dyld 和签名仍需另验。 |
+| 3 | 两个异步调用最终使用同一函数与 Tu，旧版均为桩。已换成明确的系统不支持错误。旧 ObjC 入口不再以空 scheme 代替 HTTPS 约束，+0x1e1c1bc 有 start 失败分支。 | **浏览器授权可能不可用**。未实现登录、模拟身份或验证任何入口。 |
+| 4 | 修正 +0x425ef50、+0x4233dfc、+0x425f138 和两条条件一致性，重定位 1+4 个见证与两个类覆盖。查询的第 24 字为父类所需的输出，第 25、26 字保留数组，第 27 字存计数。对 8 条查询名称改用标量或元组。 | 观测参数数量为 1–5。未读写应用数据库，未验证分页请求或实际行。 |
+| 5 | 两个 Body 引用及关联不透明底层共用的名称确含空包。两处原位名称与四条索引记录调用独立的零项特化，保留六项实例。 | 未操作组织切换器、项目详情或图库。 |
+| 6 | +0x29964d0 工厂涉及四桩，HTML、SVG 与本地预览可进入。对有此限制的非持久数据存储设空网络主机集合，创建前和创建后均读取配置。无法确认限制时拒绝创建。 | 未加载页面或发起网络请求。无法确认所有设备的 SPI 或上层是否能处理创建失败。 |
+| 7 | +0x259eaec 要求分配型 tcfC。除修复旧桩和缺失类外，查出 ce009 误配实例 tcfc。现有独立分配入口及设备导出断言。保留系统 PKToolPicker 与旧式画笔。 | 未实际涂写或上传。 |
+| 8 | +0x1bcdf38 早于 +0x1bcdf5c 的绑定读取。管理弹层及 FQOMQ 均指向旧版无组实现。 | 不能预选组，未打开商店。 |
+| 9 | +0x57e4c4 获取更新序列，不要求已有活动。静态和实例入口都提供无事件的结束序列。 | 未验证账户调度器，不支持远程启动。 |
+| 10 | +0x16616cc 取的第 3 字原为字段偏移。AtomicVMn 现为受约束的 CCAtomicStorage，头部为 1/1/2/0，Bool 按 UInt8 编解码。旧导出继续服务独立的引用布局。 | 不承诺任意不可复制存储类型。 |
+| 11 | +0x2dce5d0 缺失类会导致等待。设置辅助类在主队列一次返回 NSFeatureUnsupportedError。 | 不打开系统设置。 |
+| 12 | 两个 Claude 顶层着色器包的目标为 iOS 18、Metal 3.2。Metal16 已扫描实际目录，现有普通内容和无特效路径保留。 | 没有修改资源、伪降版本或验证真实音频。语音动画及设置波纹可能消失。 |
+| 13 | 旧 CCChartTuple 本身仍含参数包。Claude 的 25 个索引名称及 1 个捕获名使用普通元组参数，原 4 个 BuilderTuple 导出保留，新增 CCPlot 与 3 个无条件一致性。 | 图表标记和轴可为空。未证实普通聊天必经图表。 |
+| 14 | 余下 81 项逐个与旧桩比对。Vision 21、HealthKit 21、CryptoKit 13、libswiftXPC 9、WidgetKit 8、AppIntents 3、AuthenticationServices 5、LocalAuthentication 1。另 9 项对应上表 3、6、7、8、9。 | 功能、局部版本检查及替代行为按两份 TSV 列出。不能从局部缺少版本检查推断所有外层调用。 |
+
+另核对压缩名称池 96,924 条，37 条转换，96,887 条原样保留。布局守卫检查输入名称摘要、访问器、绑定槽、形状、覆盖和引用偏移，异常即停止补丁。绝对偏移仅适用本应用版本和薄 arm64 切片。保留的反射字段、捕获名、LINK 的 FinanceKit 谓词以及其他运行时内部解析不在通用保证内。未推断新系统的隔离语义能在旧 Swift 中等价实现。
+
+### 复核期间的对照与失败
+
+- 第一轮应用进程均未点按。16.2 的 ce010_app162 51939958287 / 9f1458f 三次安装 PID 10245、28961、53706，末帧均为完整欢迎页，场景 3/3 及 ready、background、active 均为 37、0 次重置。16.4 的 ce011_app164 51941870107 / f6bea27 首次 PID 9814 显示欢迎页。第二次 PID 30399 切换前后相同，末帧也为欢迎页，场景基础自测 3/3，生命周期文件仅有 ready、background，缺 active，整项失败。该轮未运行第三项。系统日志 11:59:23.390 启动场景测试，12:00:01.739 进入后台，12:00:08.781 恢复 active。没有证据显示测试状态丢失，也未记录此前观察器实际移除时间。旧实现会在 ready 之后固定 38 秒移除观察器。现改为观察到后台及随后激活、延迟 1 秒读回后清理，另有 180 秒兜底。原检查仍要求按序读到 37 且重置为 0。
+- ce012_abi 51944161585 / 16ba595 完成 Atomic 约束和画笔分配入口检查。ce013_device 51944824704 / 2bcb8f2 三库保留双亲，合并 1,161 项 F/A 无桩，空包与查询仍在验证。
+- ce014_packs162 51944844461 / 2aba0d6、ce015_packs164 51945112262 / 719051f 整体失败。两版 Cards 与 ChatFeatures 五项、两个 opaque、ChatViewContent.Body 以及三个可选映像加载、Atomic 最终释放和四个图表元数据均通过。空包停在 Item 和两个视图的构造阶段。前者查询直接和索引都通过，后者查询没有输出。后续另修正 Tagged 的条件协议要求为 QueryBindable。
+- ce017_void162 51946754429、ce018_void164 51946771134 / 4b18045 引入并复现启动回归。+0xd6458 取得空元组，+0xd6470 取布局时有访问 0x340 的 SIGSEGV。对照 +0x27758、+0x27e08，Swift 空元组元数据在符号地址后 8 字节。ce019_shapes162 51948260027 / 295cf8a 用系统返回值确认了地址点。聊天、加载、查询及图表组通过，空包仍失败。all_crashes.txt 显示 +0x425ef50 的零项 Item 在 libswiftCore 的 _swift_getGenericMetadata+1036 访问 0，日志未到完成函数的元组分支。后续撤销对 swift_getTupleTypeMetadata 的全局改绑。
+- 复核前宿主 ce007_hosts162 51938060788 和 ce008_hosts164 51938087311 / ad4b622 各 475/475。扩充后的 16.2 ce016_hosts162 51945617803 / 6a6d87a 和 16.4 ce020_hosts164 51948276671 / 295cf8a 各 477/477。相关断言包括真实画笔选择、关闭的订阅修饰器、无事件更新流、空白 WKWebView 配置读回和一次设置错误回调。首轮结果保留作定位依据。
+- ce021_cache162 51950185300 和 ce022_cache164 51950202818 / f6b0235 只改空包首键，均在 _swift_getGenericMetadata 访问 0x6。ce023_keys162 51951858266 和 ce025_keys164 51952678901 / 320f00c 同时改变两个长度的键，分配时恢复实参。结果均在启动时 Claude +0x31d5ac 调 swift_checkMetadataState 后访问 0x6。该次 ce024_device 51952496716 虽然保留了全部双亲导出，不能使用。最终撤销 swift_allocateGenericValueMetadata 改绑，缓存和实例都保留原始长度。
+- ce027_split162 51953814813 / 3f0eb9f 给零项和六项 Action 独立缓存。聊天、加载、查询、图表通过，空包三项缓存、两个直接名称与索引名称同一性、五项关联类型通过。此时 OrganizationNoticePresentation.Body 仍然中止，报 subject type x does not conform to protocol ChatFeature。此前两组 ExactlyOne 都给出 705/712，分开后 Action 为 705/712，Destination 为 41/48。原来的自检未检查两组是否混用缓存，现增加数组与类型同一性和再次访问的断言。
+- ce028_split164 51954245941 / a6c699a 在 16.4 同样通过聊天、加载、查询、图表和空包五项，组织提示的 Body 报同一错误。随后补上空包 ChatFeature 一致性的独立相对记录及登记，探针增加三项动态一致性和两项外层名称检查。
+- 320f00c 的 ce026_finalhost162 51952753760 整项失败。c、d、g、h、Claude 合计 456 项通过，libSystem 209/209。os 组未到场景，找不到进程，三个自测无 DONE。日志有 FBSOpenApplicationServiceErrorDomain code 4，没有足够证据确定原因。该轮不计作 os 通过。
+
+---
+
+# JOB B · 历史记录
+
 # Claude 1.261223.19 · iOS 16.6.1 交接
 
 **交付结论**　Claude 1.261223.19 在 iOS 16.4 模拟器全新安装后显示正常未登录欢迎页，另一次启动完成前后台切换。三次正常欢迎页运行均未见崩溃或 trap。设备构建为 `cb040_device`（51934464569，8e78c5e）。[由 lead 执行设备打包](gpt/claude_package.md)。未制作 IPA，未验证 iPhone XS Max 上的 16.6.1、登录、登录后界面及可选功能。
