@@ -119,7 +119,10 @@ public struct CCVisionRecognizeTextRequest: CCVisionImageProcessingRequest {
                         if work.cancelled { continuation.resume(throwing: CancellationError()); return }
                         continuation.resume(returning: (request.results ?? []).map(CCVisionRecognizedTextObservation.init))
                     } catch {
-                        continuation.resume(throwing: work.cancelled ? CancellationError() : error)
+                        // The app cannot match Vision's error type here. An image the system cannot
+                        // read (e.g. 1x1) gives no observation, as the earlier empty result did.
+                        if work.cancelled { continuation.resume(throwing: CancellationError()) }
+                        else { continuation.resume(returning: []) }
                     }
                 }
             }

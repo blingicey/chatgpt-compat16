@@ -60,7 +60,13 @@ static void ccCallURLPart(void *context) {
 // part: host, path, user, password, query, fragment. Returns ccForkProbe's code, or -10 if unavailable.
 int cc_gap_system_url_part(const char *part, const void *urlAddress, bool encoded) {
     static void *foundation;
-    if (!foundation) foundation = dlopen("/usr/lib/swift/libswiftFoundation.dylib", RTLD_NOLOAD | RTLD_LAZY);
+    if (!foundation) {
+        // Find the image that defines URL's type descriptor (this library does not export it).
+        Dl_info owner;
+        void *descriptor = dlsym(RTLD_DEFAULT, "$s10Foundation3URLVMn");
+        if (descriptor && dladdr(descriptor, &owner) && owner.dli_fname)
+            foundation = dlopen(owner.dli_fname, RTLD_NOLOAD | RTLD_LAZY);
+    }
     if (!foundation) return -10;
     char symbol[96];
     const char *suffix = strcmp(part, "path") ? "SSSgSb_tF" : "SSSb_tF";
@@ -68,7 +74,7 @@ int cc_gap_system_url_part(const char *part, const void *urlAddress, bool encode
     void *function = dlsym(foundation, symbol);
     if (!function) return -10;
     Dl_info info;
-    if (!dladdr(function, &info) || !info.dli_fname || !strstr(info.dli_fname, "libswiftFoundation")) return -11;
+    if (!dladdr(function, &info) || !info.dli_fname || !strstr(info.dli_fname, "Foundation")) return -11;
     struct CCURLCall call = { (CCURLPartSelf)function, urlAddress, encoded };
     return ccForkProbe(ccCallURLPart, &call, 1500);
 }
