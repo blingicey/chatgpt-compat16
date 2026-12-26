@@ -91,6 +91,10 @@ def audited_stubs(rows):
 def check_pack(path):
     """Verify the pinned descriptor, conformance and type-name offsets in the patched main image."""
     data = path.read_bytes()
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from claude_intents import ORIGINAL, HIDDEN
+    for at, expected in {**ORIGINAL, **HIDDEN}.items():
+        check(struct.unpack_from("<I", data, at)[0] == expected, "Intent card visibility")
 
     def relative(at):
         return at + struct.unpack_from("<i", data, at)[0]

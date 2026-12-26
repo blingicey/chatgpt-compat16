@@ -23,6 +23,7 @@
 #imports retargeted: {'reloc': 297, 'func': 811, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #Claude: 2+4 empty packs, 1+25 chart tuples, 8 query names
+#ClaudeAskCard: hide the intent button or emit Optional.none at two sites
 #executor witnesses patched: 5
 #compat targets: F=811 A=31 D=578
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ

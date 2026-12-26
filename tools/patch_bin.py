@@ -212,6 +212,8 @@ if leaf.startswith('genuine_') and os.path.isfile(decoder):
     del targets[METHOD]  # descriptor removed, its only live call now uses Tj
     from claude_empty import adapt as adapt_names
     adapt_names(b, log, imports, fo + imp_off, fo + sym_off, ORD_COMPAT)
+    from claude_intents import hide_ask_buttons
+    hide_ask_buttons(b, log)
 
 def rel_indirect(addr):
     d = struct.unpack_from('<i', b, va2off(addr))[0]

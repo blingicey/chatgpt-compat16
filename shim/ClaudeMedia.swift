@@ -44,7 +44,7 @@ extension Toggle {
 extension View {
     public func g16_accessibilityAction<I: AppIntent>(_ kind: AccessibilityActionKind,
         intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityAction(kind) {}
+        accessibilityHidden(true)
     }
 }
 

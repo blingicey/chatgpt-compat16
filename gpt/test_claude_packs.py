@@ -4,6 +4,33 @@ from unittest.mock import patch
 
 from gpt.test_claude_decoder import Sparse
 from tools import claude_packs as packs
+from tools import claude_intents as intents
+
+
+class CardVisibility(unittest.TestCase):
+    def test_both_sites_and_abi_fail_closed(self):
+        data = Sparse()
+        for at, value in intents.ORIGINAL.items():
+            data.word(at, value)
+        with patch.object(intents, "struct", data):
+            for at, value in intents.ORIGINAL.items():
+                data.word(at, value ^ 1)
+                before = dict(data)
+                with self.assertRaises(ValueError):
+                    intents.hide_ask_buttons(data, [])
+                self.assertEqual(before, data)
+                data.word(at, value)
+            intents.hide_ask_buttons(data, [])
+            def read(at):
+                return data.unpack_from("<I", data, at)[0]
+            self.assertEqual(0x1b20258 + 4 * (read(0x1b20258) & 0x3ffffff), 0x1b2030c)
+            self.assertEqual(read(0x1b20254), 0x52800038)
+            self.assertEqual(read(0x1a0d5c4), 0x52800035)
+            self.assertEqual(read(0x1a0d5d8), 0x52800035)
+            for at, value in intents.ORIGINAL.items():
+                if at not in intents.HIDDEN:
+                    self.assertEqual(read(at), value)
+
 
 
 def witness(count):

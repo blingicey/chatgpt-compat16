@@ -111,8 +111,7 @@ def lower(b, sec, rows, log):
     isolate_empty(b, 0x425ef50, 0x7380, 3, 0x39b48b8)
     isolate_empty(b, 0x4233dfc, 0x7400, 0, 0x39b4938)
     # The two six-element ExactlyOne arguments can also have a common
-    # prefix. Keep Destination on its original (conditionally Hashable)
-    # descriptor and give Action a separate cache with the same pattern.
+    # prefix. Keep the caches distinct without altering either pattern.
     isolate_empty(b, 0x4233dfc, 0x7480, 0, 0x39b4938)
     # Dynamic Hashable discovery must never decode the count (6) as a
     # scalar type. Give just this Destination vector a nominal identity
