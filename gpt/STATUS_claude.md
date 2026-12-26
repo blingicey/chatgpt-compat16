@@ -1,6 +1,6 @@
-STATE: BLOCKED waiting for the profiles merge
+STATE: WORKING
 
-Phase 1 已交接，wip/gpt-claude，基线 9a9b704。详见 HANDOFF_claude.md。当前产物不可打包。
+Phase 2 已开放，合并 398fd64，开始重打补丁和联合构建。Phase 1 已交接，wip/gpt-claude，基线 9a9b704。详见 HANDOFF_claude.md。当前产物不可打包。
 
 - apps/claude 选 MAIN、GMAPS、BRIDGE、LINK，四套 genuine、relocated 和 report 已生成。补丁副本复查 14,562 个导入。Sentry 空壳和扩展不随包。
 - gpt/claude_survey.md、claude_runtime.md、claude_kit.md 和 claude_classification.tsv 已完成。verify_claude.py 离线通过 1,742 行、1,726 个名称。P0/P1 新增 36/168 项按族实现，实际别名、布局和调用待验。

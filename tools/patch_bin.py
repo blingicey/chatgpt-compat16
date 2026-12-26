@@ -37,7 +37,10 @@ ABSENT_FW = ('AlarmKit', 'DeclaredAgeRange', 'FinanceKit', 'FinanceKitUI', 'Mana
              'TipKit', 'JournalingSuggestions', 'SensitiveContentAnalysis', 'AccessorySetupKit',
              'LockedCameraCapture', 'WorkoutKit', 'ContactProvider', 'FoundationModels', 'ImagePlayground',
              'DeviceDiscoveryUI')
-ABSENT_LIBS = ('/usr/lib/swift/libswift_errno.dylib', '/usr/lib/swift/libswift_stdio.dylib')   # Swift 6 Darwin splits
+# New Swift overlays and Darwin splits. Moving their imports does not remove a
+# strong load command. The image must also be loadable on an older system.
+ABSENT_LIBS = tuple('/usr/lib/swift/libswift' + lib + '.dylib'
+                    for lib in ('_errno', '_stdio', '_math', '_signal', 'XPC'))
 STATIC_ARRAY = '_$ss20__StaticArrayStorageCN'
 EMPTY_ARRAY = '_$ss19__EmptyArrayStorageCN'
 
