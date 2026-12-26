@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 297, 'func': 733, 'asyncfp': 27, 'data': 561, 'null': 2, 'weakfunc': 276}
+#imports retargeted: {'reloc': 297, 'func': 734, 'asyncfp': 27, 'data': 561, 'null': 2, 'weakfunc': 276}
 #executor witnesses patched: 5
-#compat targets: F=733 A=27 D=561
+#compat targets: F=734 A=27 D=561
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -1329,6 +1329,7 @@ F	_swift_conformsToProtocol2
 F	_swift_getAssociatedConformanceWitness
 F	_swift_getAssociatedTypeWitness
 F	_swift_getExtendedFunctionTypeMetadata
+F	_swift_getGenericMetadata
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getOpaqueTypeMetadata2
 F	_swift_getTypeByMangledNameInContext

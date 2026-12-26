@@ -1,0 +1,144 @@
+// One concrete Swift parameter pack in the Claude 1.261223.19 root scene.
+// Reuse the original app's instantiators, layouts and witness tables. No
+// attempt to teach Swift 5.7 how to parse arbitrary Qp associated types.
+#include <stdint.h>
+#include <string.h>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
+#include <pthread.h>
+#include <TargetConditionals.h>
+#if TARGET_OS_SIMULATOR
+#include <stdio.h>
+#define TRACE(...) fprintf(stderr, "[GPTCompat16][pack] " __VA_ARGS__)
+#else
+#define TRACE(...) ((void)0)
+#endif
+
+typedef const void *Ptr;
+typedef struct { Ptr type; uintptr_t state; } Response;
+typedef Response (*Generic)(uintptr_t, Ptr const *, Ptr);
+typedef Response (*Accessor)(uintptr_t);
+extern Ptr swift_getWitnessTable(Ptr, Ptr, Ptr);
+extern const char optional_desc __asm__("_$sSqMn");
+static Generic original;
+static const char *base;
+static pthread_once_t setup = PTHREAD_ONCE_INIT;
+static Ptr cards, types[6], witnesses[6], modifiers[6], vector[6];
+static pthread_once_t specialize = PTHREAD_ONCE_INIT;
+
+static int32_t rel(const char *s) {
+    int32_t d;
+    memcpy(&d, s, 4);
+    return d;
+}
+static void configure(void) {
+    void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_NOLOAD | RTLD_LAZY);
+    original = (Generic)dlsym(core, "swift_getGenericMetadata");
+    const struct mach_header_64 *h = (const void *)_dyld_get_image_header(0);
+    unsigned long n = 0;
+    const char *b = (const void *)h;
+    if ((const char *)getsectiondata(h, "__TEXT", "__swift5_typeref", &n) != b+0x3e11b20 ||
+        n != 0xebfe5) return;
+    if ((const char *)getsectiondata(h, "__TEXT", "__constg_swiftt", &n) != b+0x41e2930 ||
+        n != 0x150b94) return;
+    if ((const char *)getsectiondata(h, "__DATA_CONST", "__got", &n) != b+0x4a32b50 ||
+        n != 0x1f2d8) return;
+    if (rel(b+0x425eed8) != 0xd1 || rel(b+0x425eefc) != 0x30001 ||
+        rel(b+0x425ef00) != 0x10005 || b+0x425eee4+rel(b+0x425eee4) != b+0x31a7c0) return;
+    base = b;
+}
+
+static void materialize(void) {
+    static const uint32_t desc[6] = {0x4245340,0x43261fc,0x41f3cd0,0x41f3fc4,0x423e950,0x423ea7c};
+    static const uint32_t conf[6] = {0x39ede5c,0x39e9860,0x39f0f68,0x39f454c,0x39e9268,0x39f1370};
+    TRACE("materialize six feature arguments\n");
+    for (int i=0; i<6; ++i) {
+        const char *p = base + desc[i] + 12;
+        Accessor get = (Accessor)(p + rel(p));
+        types[i] = get(0).type;
+        if (!types[i]) return;
+        witnesses[i] = swift_getWitnessTable(base+conf[i], types[i], NULL);
+        if (!witnesses[i]) return;
+        modifiers[i] = base+0x487b4f0;
+    }
+    // Same shape as +0x361c74. Inline construction uses temporary arrays;
+    // iOS 16 keys its generic cache by pointer and won't intern their contents.
+    // Leave an extra zero word for the old interpretation of the flags word.
+    vector[0] = (Ptr)6;
+    vector[1] = types;
+    vector[2] = witnesses;
+    vector[3] = vector[4] = modifiers;
+    TRACE("instantiate feature tuple\n");
+    Response features = original(0, vector, base+0x425eed8);
+    if (!features.type || features.state) return;
+    Ptr args[] = {features.type, swift_getWitnessTable(base+0x39b4760, features.type, NULL)};
+    if (!args[1]) return;
+    TRACE("instantiate enclosing feature\n");
+    Response r = original(0, args, base+0x425a200);
+    if (r.type && !r.state) cards = r.type;
+    TRACE("complete=%d\n", cards != NULL);
+}
+
+// Preserve identity between direct compiled accesses and type-name lookups.
+Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descriptor) {
+    pthread_once(&setup, configure);
+    if (base && descriptor == base+0x425eed8 && args && args[0] == (Ptr)6) {
+        pthread_once(&specialize, materialize);
+        if (cards && !memcmp((Ptr)((uintptr_t)args[1] & ~(uintptr_t)1), types, sizeof types))
+            args = vector;
+    }
+    return original(request, args, descriptor);
+}
+
+__attribute__((visibility("hidden")))
+const char *cc_pack_prepare(const char *s, size_t n, Ptr *context, Ptr const **arguments) {
+    if (n < 47 || n > 227 || *context || *arguments) return NULL;
+    pthread_once(&setup, configure);
+    if (!base || (uintptr_t)s-(uintptr_t)base-0x3ed1f52 > 0x2180) return NULL;
+    // Cards<ChatFeatures<each Feature>>. Validate the descriptors and every
+    // separator, so unrelated names and empty packs pass through unchanged.
+    static const uint8_t pos[] = {0,6,12,18,23,28,33,38};
+    static const uint32_t slot[] = {0x4a3c1f0,0x4a394d8,0x4a3b628,0x4a373c0,
+                                    0x4a3a410,0x4a3c5a8,0x4a38260,0x4a39748};
+    for (size_t i=0; i+47<=n; ++i) {
+        const char *p = s+i;
+        if (*p != 2 || p[5]!='y' || p[11]!='y' || p[17]!='_' || memcmp(p+43,"QPGG",4)) continue;
+        int j=0;
+        for (; j<8; ++j) {
+            const char *q = p+pos[j];
+            if (*q != 2 || q+1+rel(q+1) != base+slot[j]) break;
+        }
+        if (j!=8) continue;
+        pthread_once(&specialize, materialize);
+        if (!cards) return NULL;
+        // A single unconstrained generic parameter x holds the concrete type.
+        *context = &optional_desc;
+        *arguments = &cards;
+        return p;
+    }
+    return NULL;
+}
+
+// Removing two constructors, their six arguments and two bound types
+// removes ten substitution slots. The only suffixes with back-references
+// are the two RootScene names and a TupleView name. The caller walks
+// symbolic references atomically, so bytes inside a rel32 are never edited.
+__attribute__((visibility("hidden")))
+size_t cc_pack_piece(const char *s, size_t n, const char *pack, char *dst, size_t *k) {
+    if (s == pack) { dst[(*k)++] = 'x'; return 47; }
+    if (n<2 || s[0]!='A') return 0;
+    if (s[1]=='N') { dst[(*k)++] = 'x'; return 2; }
+    if (s[1]=='Y') { memcpy(dst+*k,"AO",2); *k+=2; return 2; }
+    if (n<3) return 0;
+    if (s[1]=='f' && s[2]=='P') { memcpy(dst+*k,"AFx",3); *k+=3; return 3; }
+    if ((s[1]=='2' || s[1]=='0') && s[2]=='_') {
+        memcpy(dst+*k,s[1]=='2' ? "AT" : "AR",2); *k+=2; return 3;
+    }
+    return 0;
+}
+
+__attribute__((visibility("hidden")))
+void cc_pack_result(const char *p, Ptr result) {
+    TRACE("binding +0x%lx resolved=%d\n", (unsigned long)(p-base), result!=NULL);
+}

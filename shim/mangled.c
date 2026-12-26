@@ -119,7 +119,12 @@ static size_t cc_emit_proto(char *o, const char *nm, Protocol *protocol) {
     return k;
 }
 
-static const char *cc_rewrite(const char *s, size_t n, size_t *outlen) {
+// An app-specific concrete pack can be resolved before parsing its enclosing
+// name. The common copier still owns all relative offsets and the arena.
+extern const char *cc_pack_prepare(const char *, size_t, const void **, const void *const **);
+extern size_t cc_pack_piece(const char *, size_t, const char *, char *, size_t *);
+extern void cc_pack_result(const char *, const void *);
+static const char *cc_rewrite(const char *s, size_t n, size_t *outlen, const char *pack) {
     // The Arena only holds image-owned typerefs. Keep the original name
     // on unsupported or incomplete input, without partially rebasing it.
     *outlen = n;
@@ -147,6 +152,10 @@ static const char *cc_rewrite(const char *s, size_t n, size_t *outlen) {
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
         if (c && c <= 0x1f && (c <= 0x17 ? 5 : 9) > n - i) goto unchanged;
+        if (pack && s+i >= pack) {
+            size_t used = cc_pack_piece(s+i, n-i, pack, tmp, &k);
+            if (used) { i += used-1; continue; }
+        }
         if (c == 0x0c) {
             int32_t r; memcpy(&r, s + i + 1, 4);
             const char *T = s + i + 1 + r;
@@ -219,16 +228,22 @@ unchanged:
 __attribute__((visibility("default")))
 pair2 swift_getTypeByMangledNameInContext(const char *name, size_t len, const void *ctx, const void *const *args) {
     pthread_once(&types_once, cc_resolve_real);
-    if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
-    return real_getty(name, len, ctx, args);
+    const char *pack = cc_pack_prepare(name, len, &ctx, &args);
+    if (pack || cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len, pack);
+    pair2 result = real_getty(name, len, ctx, args);
+    if (pack) cc_pack_result(pack, result.a);
+    return result;
 }
 
 __attribute__((visibility("default")))
 pair2 swift_getTypeByMangledNameInContextInMetadataState(size_t state, const char *name, size_t len,
                                                                const void *ctx, const void *const *args) {
     pthread_once(&types_once, cc_resolve_real);
-    if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
-    return real_getty_state(state, name, len, ctx, args);
+    const char *pack = cc_pack_prepare(name, len, &ctx, &args);
+    if (pack || cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len, pack);
+    pair2 result = real_getty_state(state, name, len, ctx, args);
+    if (pack) cc_pack_result(pack, result.a);
+    return result;
 }
 
 // ---- associated-type lookups for requirements that don't exist on iOS 16 (see AsyncIter.swift)

@@ -1741,3 +1741,4 @@ LINK	W	FinanceKit	_$s10FinanceKit11TransactionV15transactionDate10Foundation0E0V
 LINK	W	FinanceKit	_$s10FinanceKit11TransactionV9accountID10Foundation4UUIDVvpMV	FinanceKit.Transaction.accountID	missing	NEW	P3	D	weak	推断为金融查询分支。LINK +0x2c9ac 检查 iOS 17.4，失败到 +0x2cc58，成功 +0x2c9b8 取 FinanceStore。非逐调用证明	-
 LINK	S	libswiftCore.dylib	_swift_getTypeByMangledNameInContext	Swift.getTypeByMangledNameInContext	forced	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 LINK	S	libswiftCore.dylib	_swift_getTypeByMangledNameInContextInMetadataState	Swift.getTypeByMangledNameInContextInMetadataState	forced	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
+MAIN	S	libswiftCore.dylib	_swift_getGenericMetadata	Swift.getGenericMetadata	forced	NEW	P0	F	direct	复用已实例化的六项参数包，统一根场景与直接构造的元数据身份	+0x31a7c0、+0x361c88
