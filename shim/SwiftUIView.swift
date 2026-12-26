@@ -34,20 +34,29 @@ extension View {
 
 // MARK: - onChange(of:initial:)  (iOS 17)
 
+// The iOS 16 action captures the *previous* view. Carry the iOS 17 action in
+// the new value supplied by SwiftUI, comparing just the observed property.
+// This pairs the action with its own update even across coalesced writes.
+private struct CCChangeValue<V: Equatable>: Equatable {
+    let value: V
+    let action: (V, V) -> Void
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.value == rhs.value }
+}
+
 struct CCOnChange<V: Equatable>: ViewModifier {
     let value: V
     let initial: Bool
     let action: (V, V) -> Void
-    @State private var old: V?
+    @State private var started = false
     func body(content: Content) -> some View {
         content
             .onAppear {
-                if old == nil { old = value; if initial { action(value, value) } }
+                guard !started else { return }
+                started = true
+                if initial { action(value, value) }
             }
-            .onChange(of: value, perform: { new in
-                let prev = old ?? new
-                old = new
-                action(prev, new)
+            .onChange(of: CCChangeValue(value: value, action: action), perform: { [value] new in
+                new.action(value, new.value)
             })
     }
 }
