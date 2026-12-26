@@ -57,7 +57,8 @@ def scan(path):
     return res
 
 app=sys.argv[1]
-targets=[os.path.join(app,os.path.basename(app)[:-4])]
+with open(os.path.join(app, 'Info.plist'), 'rb') as f:
+    targets = [os.path.join(app, plistlib.load(f)['CFBundleExecutable'])]
 targets+=glob.glob(os.path.join(app,'Frameworks','*.framework'))
 targets+=glob.glob(os.path.join(app,'PlugIns','*.appex'))
 for t in targets:

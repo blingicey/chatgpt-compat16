@@ -36,7 +36,7 @@ ABSENT_FW = ('AlarmKit', 'DeclaredAgeRange', 'FinanceKit', 'FinanceKitUI', 'Mana
              'TranslationUIProvider', 'Translation', 'ExtensionFoundation', 'ExtensionKit', 'BrowserEngineKit',
              'TipKit', 'JournalingSuggestions', 'SensitiveContentAnalysis', 'AccessorySetupKit',
              'LockedCameraCapture', 'WorkoutKit', 'ContactProvider', 'FoundationModels', 'ImagePlayground',
-             'DeviceDiscoveryUI')
+             'DeviceDiscoveryUI', 'PaperKit')
 ABSENT_LIBS = ('/usr/lib/swift/libswift_errno.dylib', '/usr/lib/swift/libswift_stdio.dylib')   # Swift 6 Darwin splits
 STATIC_ARRAY = '_$ss20__StaticArrayStorageCN'
 EMPTY_ARRAY = '_$ss19__EmptyArrayStorageCN'
@@ -126,7 +126,8 @@ assert imp_fmt == 1, imp_fmt
 imports = []
 for i in range(imp_cnt):
     v = u32(fo + imp_off + i*4)
-    nm = bytes(b[fo+sym_off+(v >> 9):]).split(b'\0', 1)[0].decode('utf8', 'replace')
+    start = fo + sym_off + (v >> 9)
+    nm = b[start:b.index(0, start, fo + fs)].decode('utf8', 'replace')
     imports.append([v & 0xff, (v >> 8) & 1, nm])
 by_name = {}
 for i, (lib, w, nm) in enumerate(imports): by_name.setdefault(nm, []).append(i)

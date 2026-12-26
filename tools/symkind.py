@@ -3,11 +3,11 @@ or 'func' (code: can be a trap stub) or 'asyncfp' (async function pointer record
 import re
 
 # Swift mangling suffixes of data entities
-DATA_SUFFIX = ('Mn', 'Mp', 'Mc', 'Mf', 'MV', 'Tq', 'Tb', 'Tl', 'Tn', 'WP', 'Wp', 'WC', 'CN', 'MXX', 'MXE',
+DATA_SUFFIX = ('Mn', 'Mp', 'Mc', 'Mf', 'MV', 'Tq', 'Tb', 'Tl', 'TL', 'Tn', 'WP', 'Wp', 'WC', 'CN', 'MXX', 'MXE',
                'QOMQ', 'Wvd', 'Mm', 'Mo', 'Mq')
 
 def kind(sym):
-    if sym.startswith('_OBJC_'):
+    if sym.startswith('_OBJC_') or sym == '_UIAccessibilityTraitToggleButton':
         return 'data'
     if not sym.startswith('_$s'):
         # C: constants exported as data (k*, NS string constants, ...) vs functions
