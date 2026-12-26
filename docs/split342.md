@@ -13,7 +13,7 @@
 | FIN | 240 | 146 | 79 | 0 |
 
 - 系统绑定共 15,567 条，Swift 去重后 8,899 个。第二个导入表读取器复核了五件的计数，所有系统 Swift 名字都出现在 iOS 16.5 的 tbd 中。非 Swift 的 `_OBJC_EHTYPE_$_NSException` 在 CGF、XPLAT 未被此简易名称解析器识别，需区分 tbd 的异常类型专用字段。
-- 以转到兼容库的名义类型描述符、元数据、协议描述符和 Objective-C 类名归并，共 383 种，包含弱空候选。与 16.5 同名的只有 `SwiftUI.ListSectionSpacing`、`SwiftUI.Section`、`SwiftUI.Tab`。以 51898727447 为基准，兼容库绑定且 16.5 也有同名导出的 20 个符号在旧设备库中都有定义。新库须单独核对。
+- 以转到兼容库的名义类型描述符、元数据、协议描述符和 Objective-C 类名归并，共 383 种，包含弱空候选。与 16.5 同名的只有 `SwiftUI.ListSectionSpacing`、`SwiftUI.Section`、`SwiftUI.Tab`。以 51898727447 为基准，兼容库绑定且 16.5 也有同名导出的 20 个符号在旧设备库中都有定义。设备构建 51919067458 的 exported.txt 也包含全部 20 项。
 - A 组按每件及五件并集扫描系统导入的 demangle 签名，没有命中上述 383 种类型。函数和不透明类型描述符 QOMQ 同时导入但分属两侧的配对为 0。脚本另外列出 7 个未匹配到同名函数的描述符，分别为 AppIntents 两个、AlarmKit、ManagedApp、Tab 各一个及 popover 两个。该结果不覆盖所有间接调用。
 - B 组共 237 个不透明返回值函数和 159 个描述符。80 个函数有可内联声明。6 个提示与 s12 相同。`focusable` 与 `payWithApplePayButtonStyle` 各自的函数和描述符均在系统侧，后者没有本地 SDK 声明。两条 popover 描述符在 CGF 的 `+0x523560`、`+0xebe1b0` 做 iOS 18.1 判断，失败时分别跳到 `+0x523578`、`+0xebe1c8`，加载旧四参版本。新 `popoverCore` 的描述符只在通过分支加载。
 - C 组 99 个提示与 s12 的差集只有已改绑的 Tab 描述符从清单移除。94 个因同标签重载无法唯一归类。其余 5 个为 `ButtonBorderShape.circle`、`SeparatorShapeStyle` 的 init 和 Mn、`focusable` 的函数和 QOMQ，均有 16.5 的同名导出。SDK 声明匹配统计为精确匹配 6,755，缺模块 933，歧义 779，未找到 191，回退到类型 227，间接一致性 10，跳过 4。
@@ -23,7 +23,7 @@
 
 | 版本 | 342 的静态证据 | 仍需运行时确认 |
 |---|---|---|
-| s8 | 按 ChartGuard.c 的直接 View 一致性、非泛型 struct、跳过匿名父上下文及模块名规则，在 CGF 匹配四个目标。LabeledSeriesChartView、ScatterChartView、SiteTrafficAnalyticsChart、StockWidgetChart 的一致性描述符分别为 `+0x9c9de60`、`+0x9c9df00`、`+0x9ec3908`、`+0xa1e3bb0`，均有元数据访问器。Observation 和 Synchronization 的加载路径仍转到随包库，ScrollPosition 等仍由兼容库提供。六个 default.metallib 与 Assets 资源包位置仍在。 | 匹配不能证明四张见证表已被成功改写，也未穷尽新增图表。刷新、滚动、地图、ObjC 兜底及 Metal 渲染仍依赖运行时。 |
+| s8 | 按 ChartGuard.c 的直接 View 一致性、非泛型 struct、跳过匿名父上下文及模块名规则，在 CGF 匹配四个目标。LabeledSeriesChartView、ScatterChartView、SiteTrafficAnalyticsChart、StockWidgetChart 的一致性描述符分别为 `+0x9c9de60`、`+0x9c9df00`、`+0x9ec3908`、`+0xa1e3bb0`，均有元数据访问器。Observation 和 Synchronization 的加载路径仍转到随包库，ScrollPosition 等仍由兼容库提供。仍有六个 default.metallib 和 Assets 资源包。六个库均标注 iOS 18.0、Metal 3.2，342 中有一项换成 ChatGPTVoice_ChatGPTVoice.bundle。 | 匹配不能证明四张见证表已被成功改写，也未穷尽新增图表。刷新、滚动、地图、ObjC 兜底及 Metal 渲染仍依赖运行时。metal16 的拒绝计数只针对两个 TibroCore 库，未验证 Voice 特效的调用方降级。 |
 | s9 | MAIN、CGF、XPLAT、EXP 仍强绑 `swift_task_isCurrentExecutor` 到兼容库，FIN 已无此导入。两种关联见证查询在 CGF、XPLAT 强绑兼容库。CGF 还保留两个不带 2 后缀的按名查类型入口，`+0x97b5030`、`+0x97b5d7c` 各有调用。 | 动态调用、系统事件和滚动行为需自测。未做会话或权限操作。 |
 | s10 | CGF #12232–12235 的 Section init、Ma、Mn、View Mc 及 XPLAT #2311 的 Mn 均转到兼容库。init 有 `+0x5f46710` 的调用。Section Mn 在 CGF 和 XPLAT 的类型引用区分别找到 1,580 和 6 个间接符号引用。 | 布局和见证由 section 自测验证。弱引用的 iOS 26 分支见下。 |
 | s11 | 原有库内 Observation、刷新统计和故障日志不靠应用地址识别。按五件报告并集比较，328 的 758 个 F/A 中 751 个仍在 342，减少的 7 个均为 ScrollTarget、ScrollTargetBehavior 或其 Context 接口，另减少同族 5 个 D。双应用构建仍须保留这些旧导出。 | 无法用静态匹配评估主线程时延和背压。 |
