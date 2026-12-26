@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import Observation
+import Combine
 
 // Synthetic fixed-width conversation cell. Only this view and the app's
 // MarkdownTextBlockView should exercise the compatibility draw path.
@@ -190,23 +191,31 @@ private final class ReplyModel: Observable, @unchecked Sendable {
     }
     var seen = [Bool]()
     var renders = 0
+    var variant = ""
+    let subject = PassthroughSubject<[Int], Never>()
 }
 
 @available(iOS 17, *)
 private struct ReplyRow: View {
     let model: CCBindable<ReplyModel>
+    @State var signal = [1]
     let legacy: Bool
     @Environment(\.colorScheme) var scheme
     var body: some View {
         let m = model.wrappedValue
-        let values = m.counts
+        let values = m.variant == "native" ? signal : m.counts
         m.renders += 1; print("reply row", values)
         let blocks = ReplyStack(counts: values, legacy: legacy, record: { _, done in m.seen.append(done) })
-        return Group(subviews: blocks) { (rows: CCSubviewsCollection) in
+        let grouped = Group(subviews: blocks) { (rows: CCSubviewsCollection) in
             VStack(spacing: 0) {
                 ForEach(rows) { row in row }
             }
         }
+        return Group {
+            if m.variant == "direct" { blocks }
+            else { grouped }
+        }
+        .onReceive(m.subject) { signal = $0 }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -268,10 +277,11 @@ private struct ReplyList: UIViewRepresentable {
 }
 
 @available(iOS 17, *)
-@MainActor private func reply(_ legacy: Bool) {
-    let name = legacy ? "reply12" : "reply13"
+@MainActor private func reply(_ legacy: Bool, _ variant: String = "") {
+    let name = variant.isEmpty ? (legacy ? "reply12" : "reply13") : "reply" + variant
     let log = CCRoundLog(name, afterHost: true)
     let model = ReplyModel()
+    model.variant = variant
     let root = ReplyList(model: model, legacy: legacy).background(CCObsPumpView())
     guard let window = log.host(root) else { return }
     log.afterInitialLayout(in: window) {
@@ -286,7 +296,16 @@ private struct ReplyList: UIViewRepresentable {
         let start = DispatchTime.now()
         for (i, values) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: start + Double(i + 1) / 24) {
-                model.update(values)
+                if variant == "native" { model.subject.send(values) }
+                else { model.update(values) }
+                if variant == "size" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                        if let cell = CCRoundLog.find(UICollectionViewCell.self, in: window) {
+                            cell.contentView.invalidateIntrinsicContentSize()
+                            cell.contentView.setNeedsLayout()
+                        }
+                    }
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: start + Double(steps.count) / 24 + 1.1) {
@@ -365,4 +384,10 @@ private struct ReplyList: UIViewRepresentable {
 @MainActor @_cdecl("cc_selftest_reply12") public func ccSelftestReply12() { reply(true) }
 @available(iOS 17, *)
 @MainActor @_cdecl("cc_selftest_reply13") public func ccSelftestReply13() { reply(false) }
+@available(iOS 17, *)
+@MainActor @_cdecl("cc_selftest_replynative") public func ccSelftestReplynative() { reply(false, "native") }
+@available(iOS 17, *)
+@MainActor @_cdecl("cc_selftest_replysize") public func ccSelftestReplysize() { reply(false, "size") }
+@available(iOS 17, *)
+@MainActor @_cdecl("cc_selftest_replydirect") public func ccSelftestReplydirect() { reply(false, "direct") }
 #endif
