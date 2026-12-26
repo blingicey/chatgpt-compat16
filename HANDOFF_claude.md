@@ -1,8 +1,8 @@
 # Claude 1.261223.19 · iOS 16.6.1 交接
 
-## 截止 Phase 1
+## Phase 1 · 基线记录
 
-分支 `wip/gpt-claude` 从 s13 的 `9a9b704` 起步。等 JOB A 的 profiles 合并，**当前产物不可打包**。只运行了独立测试宿主，没有运行 Claude，没有验证首屏、应用进程的 ABI 或 iPhone XS Max。没有处理登录、凭据或设备证明，没有联系厂商服务。继续工作需由 lead 通知。
+分支 `wip/gpt-claude` 从 s13 的 `9a9b704` 起步。第一阶段只运行了独立测试宿主，没有运行 Claude，没有验证首屏、应用进程的 ABI 或 iPhone XS Max。没有处理登录、凭据或设备证明，没有联系厂商服务。后续验证见下文。
 
 - [profile](apps/claude/app.env) 和 [补丁输入及报告](apps/claude/data/) 保留主程序和三个框架。工作副本在本地忽略目录 `.ci/local/`，原件在树外。不要把工作副本、IPA、资源或 CI 二进制放进提交。
 - [全应用调查](gpt/claude_survey.md) 包含启动顺序、各缺失库的版本分支、绑定、同名类型和 ABI 检查。[运行时](gpt/claude_runtime.md) 补充见证表与并发，[系统配置与 ObjC](gpt/claude_kit.md) 补充资源、清单和选择器证据。
@@ -18,7 +18,7 @@
 | ClaudeSystem.swift | WidgetCenter 当前配置、空控件、AppIntents 描述与失败路径、选择器模式、相机硬件事件 | 保留普通照片选择器，不触发硬件事件。只在有系统支持的路径查询，远程启动信息返回 nil。 |
 | ClaudeUIView.swift、ClaudeUIText.swift、ClaudeUIGraphics.swift | 列表间距和环境、控件样式、图形、文本、日期与呈现 | 文本由系统绘制，自定义布局为空，s13 Run.Element 与 SDK RunSlice 不同。时间取快照，网格渐变退为线性，录屏状态不订阅变化。 |
 
-另附四个 T_Claude*.swift 自测。只在 `tools/aliases.py` 末段追加映射，未改原 shim、构建工具、工作流或旧数据。已有 Section 跨库构造、Observation 桥、LazyState、延迟窗口和 onChange 继续共用 s13 实现。没有因为静态出现符号就改动已有路径。
+另附四个 T_Claude*.swift 自测。第一阶段只在 `tools/aliases.py` 末段追加映射，未改原 shim、构建工具、工作流或旧数据。已有 Section 跨库构造、Observation 桥、LazyState、延迟窗口和 onChange 继续共用 s13 实现。没有因为静态出现符号就改动已有路径。
 
 ## 已见的 relay 回执
 
@@ -32,7 +32,7 @@
 
 cb004 的环境为 `CC_TEST_HOST=1` 和 `CC_SELFTEST=claudesystem,claude_runtime,claudekit,claudeui`。四项依次为 7/7、16/16、20/20、10/10。测试直接调用兼容实现。SDK 构建保留 Job 过时和 enqueue 重载等警告。宿主通过不证明链接别名、真实业务流或硬件行为。
 
-### 当前负结果与复查方法
+### 合并前负结果与复查方法
 
 在工作树根用 Python 3 执行以下命令。第二条特意用合并前的旧目标构建检查 Claude，预期退出 1。合并后替换成新产物路径。
 
@@ -41,22 +41,30 @@ python gpt/verify_claude.py
 python gpt/verify_claude.py --device .ci/results/cb005_build/gptcompat16/iphoneos
 ```
 
-第一条已通过，核对四套表、报告、分类和 Atomic 路由。第二条实测缺 344 个不同的必要导出，其中 248 F、12 A，另有 84 个属于其余必要项。必要集合取全部 F/A、所有 P0/P1、ALIAS、s13 以及 direct 的并集。当前无关键桩、无意外覆盖 NULL。检查器只比名字和生成桩，还要复读实际数据段、别名来源和见证。D 中允许空的弱地址需要逐项判断，不能按统一函数桩处理。
+第一条已通过，核对四套表、报告、分类和 Atomic 路由。第二条实测缺 344 个不同的必要导出，其中 248 F、12 A，另有 84 个属于其余必要项。必要集合取全部 F/A、所有 P0/P1、ALIAS、s13 以及 direct 的并集。当前无关键桩、无意外覆盖 NULL。Phase 2 已扩展检查器，复读实际设备库及别名。D 中允许空的弱地址需要逐项判断，不能按统一函数桩处理。
 
 204 个新增 P0/P1 绑定中，27 个直接命中，165 个仅有本地预配对，1 个 Text.LayoutKey 的 PreferenceKey WP 待由 Mc 解析，6 个数据和 5 个函数或异步入口未被本地解名工具配对。优先看 TaskExecutor、withTaskExecutorPreference、AsyncDropFirstSequence.Iterator.next 和 Tu。P2 有 90 个未配对 F/A，不能把有导出等同于可以执行。P3 的局部检查和同族推断不能证明所有访问都受保护。
 
-## Phase 2 顺序
+## Phase 2 · 联合构建与补丁
 
-1. 合并后先查 `tools/patch_bin.py`。MAIN 对 `/usr/lib/swift/libswiftXPC.dylib`、`/usr/lib/swift/libswift_math.dylib`、`/usr/lib/swift/libswift_signal.dylib` 的 LC_LOAD_DYLIB **仍为强加载**。在 ABSENT_LIBS 补上未覆盖的路径并重新打补丁，复查弱加载和实际导入。另核实 GMAPS 的 GLKit，16.5 缓存缺 tbd 且没有相关导入，尚不足以认定系统缺库。
-2. 以 `APP=claude` 使用合并后的工具和原始输入重新生成四份 report。避免对已补丁文件反复处理。保留 MAIN 七个 Atomic 源库的绝对路径，短名会被 SKIP_LIBS 跳过。检查 5 个 Executor 见证、两处 StaticArrayStorage、Section/Tab/ListSectionSpacing 和运行时钩子，复核实际 @rpath。
-3. 通过中继运行合并后的 build.yml，核对确实消费所有 profiles。要求 Claude 各映像无缺失导出。检查 missing_exports.txt、missing_data.txt、stubs.s、实际别名和 WP，重跑上面两条命令。确认 ShapeViewTL、AtomicRepresentableTL 和 17 个常量不是 trap，且没有旧库导出回退。逐一处理剩余桩和未覆盖数据。
-4. 通过中继用 `sim.yml` 的 `app=claude` 运行未登录进程。按 dyld、运行时、根场景、可交互首屏顺序定位。检查 RootApp、ClaudeScene、WindowGroup 的延迟闭包、AppRootView 的 LaunchLogo 和状态变化。另留意 DecodingExecutor 的 TaskExecutor 一致性、0x0c 引用、ChatFeatures 五个参数包关联类型槽。只走未登录界面，保存进程、截图、日志、崩溃或 trap 的实际证据。未运行的功能保留为未验证。
-5. 按 HANDOFF.md s12/s13 的 c、d、g、h 分组回归，并重跑四个新增自测。根据合并后的工作流和实测结果更新本文及状态。中继仍限最多三个并行请求，不自行提交。
+Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配对结论。第一阶段原始报告与 cb005 的 344 个缺口只用于对比。
 
-## 给 lead 的设备包清单（待 Phase 2 验证）
+- `c97be4a` 的 tools/patch_bin.py 补入三个缺失的 Swift 库路径。四份原件经同一补丁流程重做，只有 MAIN 的报告多三条弱加载，分别为 libswiftXPC、libswift_math 和 libswift_signal。复读 14,562 个导入和三份随包库，16.5 缓存中没有剩余绝对路径强导入缺口。GMAPS 强加载的 GLKit 未列入该缓存。
+- `75ae01e` 用 apps/claude/app.env 的 VERSION 校验原件。tools/app_profile.py 验证可选配置。tools/sim_bundle.sh、tools/sim_run.sh、tools/make_ipa.ps1 和 tools/compat_plist.py 共用剔除、最低版本和隐私文案规则，保留 Claude 的文档共享设置。没有修改其他应用的数据。
+- `e8815e8` 的 shim/Tabs18.swift 给 TypographicBounds、DrawingOptions 补 @frozen。保留旧的整数下标导出，实际 Collection 见证改走 ClaudeUIText.swift 的 RunSlice。直接复读 __swift5_assocty，51917579094 在 +0xefb44 仍为 Int 和 Slice<Run>，51917991298 在 +0xf039c 的 Element 和 SubSequence 均为 RunSlice，RunSlice 自身 +0xef6dc 同样正确。保留原生文本绘制和空布局，未实现字形遍历。
 
-- 原始资产用 `claude-1.261223.19` 的 `orig.ipa`。从未改动的 `Payload/Claude.app` 副本开始。四个相对路径和键严格使用 [app.env](apps/claude/app.env)。每个键 K 的现有补丁参数顺序为 `python tools/patch_bin.py <原始映像> .ci/local/K.patched apps/claude/data/genuine_K.tsv apps/claude/data/relocated_K.tsv --report apps/claude/data/report_K.txt`。K 和原始映像是占位符。只在打包副本相应位置替换四个映像。
-- MAIN、ClaudeGoogleMapsBridge、ClaudeLinkKitBridge 的 Mach-O 和对应 Info.plist 最低系统为 16.0。LinkKit 保留 15.0。只嵌入同一最终设备构建的 `libGPTCompat16.dylib`、`libswiftObservation.dylib`、`libswiftSynchronization.dylib` 到 `Claude.app/Frameworks/`，不混用模拟器或 pass0。核查所有嵌套签名、加载路径和最终清单。
-- 打包副本不带独立的 Sentry.framework 空壳、PlugIns、Watch 或 Extensions。失去两套小组件及相关控件和实时活动、系统分享扩展、通知服务和通知内容扩展、手表应用及 widgetHelper 扩展注册。无法据此判断普通通知或内嵌 Sentry 的行为。
-- 保留 bundle 标识、启动故事板、场景、URL schemes 和后台模式，不扩大 entitlements。主 Info.plist 及 37 份主包本地化 InfoPlist.strings 中，把各自 NSCalendarsFullAccessUsageDescription 和 NSRemindersFullAccessUsageDescription 的原值分别复制给 NSCalendarsUsageDescription 和 NSRemindersUsageDescription。保留原键，不用照片写入说明代替读取许可。
-- 当前 make_ipa.ps1 尚未合入多应用参数。待核对实际脚本后记录最终命令、构建 run 和设备结果。没有制作或交付 IPA。
+### 设备构建证据
+
+| 请求 | run | 结果 |
+|---|---|---|
+| cb007_build | 51917579094 | 首次合并 9 份报告，1,053 个 F/A 中 963 个真实实现、90 个桩，缺失导出 0。328 基线检查通过。 |
+| cb010_build，cb011_fetch | 51917991298 | 中继第一次取件出现 PermissionError。用同一 run 重取确认构建成功，未算作两次。修正 RunSlice 后原有导出丢失 0。 |
+| cb009_host | 51917922564 | Swift 6.1.2 对自测 emptySlice 的双重泛型约束报 Malformed rewrite rule。0a96841 分开核对类型，未降低断言。 |
+
+`python gpt/verify_claude.py --device .ci/results/cb011_fetch/gptcompat16/iphoneos` 从 pass0、最终库、compile.txt、stubs.s 及导出清单交叉复查。按映像的 F/A 目标为 MAIN 760、GMAPS 4、BRIDGE 3、LINK 2，缺失均为 0。合并 Claude 同名目标后 934 个别名的源和目标同节同址，83 个 pass0 直出，3 个 WP 缓冲区有 Mc 来源，90 个 P2 桩，257 个 D 保持未导出。21 个有实现的 Tu 记录指向对应函数，帧大小非零。P0/P1、ALIAS 均无缺失、无桩。所列 NULL 无意外导出。另以 `python gpt/check_exports.py` 复核固定 328 基线。
+
+**已知功能边界。** 90 个桩全在 MAIN，含 84 F 与 6 A。按库归属为 HealthKit 和 Vision 各 21，CryptoKit 13，libswiftXPC 9，WidgetKit 8，AuthenticationServices 5，Network 与 _AppIntents_SwiftUI 各 3，_AuthenticationServices_SwiftUI 2，LocalAuthentication、ActivityKit、PencilKit、_StoreKit_SwiftUI、libswiftWebKit 各 1。若调用仍会 trap。另有 49 个原始强数据引用属于 P2 且补丁后留空。XPC 的一条客户端建连路径实测有 26.0 分支，详见[运行时调查](gpt/claude_runtime.md)。未将其他反射或访问一并视为安全。
+
+## 设备交付
+
+参见 [设备包操作](gpt/claude_package.md)，其中给出逐文件相对路径、PowerShell 7 命令、三份设备库和清单变更。待应用验证后指定最终构建。未制作或部署 IPA。
