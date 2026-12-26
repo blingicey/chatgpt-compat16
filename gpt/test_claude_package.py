@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools import app_profile, compat_plist
+from tools import app_profile, compat_plist, os16_floor
+from gpt import verify_claude
 
 
 class ClaudePackageTests(unittest.TestCase):
@@ -19,6 +20,27 @@ class ClaudePackageTests(unittest.TestCase):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     path.write_text(base + f'OMIT_FRAMEWORKS={bad}\n', encoding="utf8")
                     app_profile.profile('demo')
+
+    def test_original_traps_have_individual_reviews(self):
+        rows, _ = verify_claude.profile()
+        self.assertEqual(len(verify_claude.audited_stubs(rows)), 90)
+
+    def test_floor_omits_only_excluded_frameworks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp, "Demo.app")
+            fw = bundle / "Frameworks"
+            (fw / "Empty.framework").mkdir(parents=True)
+            # No Info.plist inside the excluded shell. No nested image in
+            # that shell should be scanned, even when it has a dylib suffix.
+            (fw / "Empty.framework/ignored.dylib").touch()
+            (fw / "kept.dylib").touch()
+            (bundle / "Info.plist").write_bytes(b"fixture")
+            config = {"OMIT_FRAMEWORKS": "Empty.framework", "APP_DATA": "."}
+            with patch.object(compat_plist, "app_version"), patch.object(app_profile, "binaries", return_value={}), \
+                    patch.object(os16_floor, "compat_images", return_value={}), patch.object(os16_floor, "scan") as scan:
+                images = os16_floor.inputs(config, bundle, None, tmp)
+            scan.assert_called_once_with(fw / "kept.dylib")
+            self.assertEqual(set(images), {"/App/Frameworks/kept.dylib"})
 
     def test_stage(self):
         config = app_profile.profile('claude')
