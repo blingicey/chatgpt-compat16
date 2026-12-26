@@ -94,3 +94,32 @@ class PackTests(unittest.TestCase):
                 data.word(at, 0)
                 with self.assertRaises(ValueError):
                     packs.lower_query(data, QUERY, [])
+
+    def test_isolated_descriptor_rebases_all_references(self):
+        d, out = 0x425ef50, 0x7380
+        b = Sparse()
+        b.word(d, 0xd1)
+        b.word(d+24, 7)
+        b.word(d+36, 0x30001)
+        b.word(d+40, 5)
+        b.word(d+4, 0x425eed8-d-4)
+        refs = (8, 12, 16, 32, 52, 56, 64, 68, 76, 80)
+        for j in refs:
+            b.word(d+j, 0x1001-j if j & 4 else -0x1804)
+        for j in (48, 60, 72):
+            b.word(d+j, 0x80)
+        pattern = b.relative(d+32)
+        before = Sparse(b)
+        packs.isolate_empty(b, d, out, 3, pattern)
+        self.assertEqual(b.relative(out+4), 0x7300)
+        for j in refs:
+            self.assertEqual(b.relative(out+j), before.relative(d+j))
+        self.assertEqual(b[out+36:out+52], before[d+36:d+52])
+        self.assertEqual(b[d:d+84], before[d:d+84])
+        # Never write over load commands, prior data, or a changed cache.
+        for at in (20, out+80, d+28, d+32, d+4, d+56):
+            with self.subTest(bad=at):
+                bad = Sparse(before)
+                bad.word(at, {20: out, d+56: 0}.get(at, 1))
+                with self.assertRaises(ValueError):
+                    packs.isolate_empty(bad, d, out, 3, pattern)

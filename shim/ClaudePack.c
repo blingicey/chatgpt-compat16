@@ -256,8 +256,8 @@ static int matches(Ptr tagged) {
 Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descriptor) {
     pthread_once(&setup, configure);
     if (base && args) {
-        if (!args[0] && (uintptr_t)descriptor-(uintptr_t)base<=UINT32_MAX &&
-            empty_offset((uint32_t)((uintptr_t)descriptor-(uintptr_t)base))) {
+        uintptr_t offset=(uintptr_t)descriptor-(uintptr_t)base;
+        if (offset<=UINT32_MAX && empty_offset((uint32_t)offset) && !args[0]) {
             pthread_once(&empty_once,make_empty);
             Ptr result=descriptor==base+0x425eed8 ? empty.features :
                        empty.associated[descriptor==base+0x425ef50 ? Item : Action];
