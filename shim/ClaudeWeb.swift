@@ -5,7 +5,7 @@ import WebKit
 
 typealias CCWebDone = @convention(block) (NSURL?, NSError?) -> Void
 @_silgen_name("cc_web_session_create")
-private func makeWeb(_ url: NSURL, _ callback: AnyObject, _ block: CCWebDone) -> Unmanaged<ASWebAuthenticationSession>?
+private func makeWeb(_ url: NSURL, _ callback: AnyObject, _ block: @escaping CCWebDone) -> Unmanaged<ASWebAuthenticationSession>?
 @_silgen_name("cc_web_scheme_create")
 func ccWebScheme(_ scheme: NSString) -> Unmanaged<AnyObject>?
 @_silgen_name("cc_web_send_headers")

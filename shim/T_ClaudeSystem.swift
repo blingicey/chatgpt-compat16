@@ -58,6 +58,7 @@ public func ccSelftestClaudeSystem() {
         await ccTestClaudeMedia(log)
         await ccTestClaudeServices(log)
         await ccTestClaudeAuthorization(log)
+        await ccTestClaudeWeb(log)
         log.done()
     }
 }

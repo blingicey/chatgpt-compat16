@@ -161,6 +161,32 @@ BOOL cc_web_send_headers(CCSession *session, NSDictionary *fields) {
 }
 
 #if TARGET_OS_SIMULATOR
+int32_t cc_web_test_objc(id callback, NSURL *start, NSURL *target, BOOL userCancelled) {
+    if (!testing) return -1;
+    __block int calls=0;
+    __block BOOL correct=NO;
+    NSHashTable *weak=[[NSHashTable weakObjectsHashTable] retain];
+    @autoreleasepool {
+        CCSession *s=cc_web_session_create(start,callback,^(NSURL *value, NSError *error) {
+            ++calls;
+            correct=userCancelled ?
+                (!value && [error.domain isEqual:ASWebAuthenticationSessionErrorDomain] &&
+                 error.code==ASWebAuthenticationSessionErrorCodeCanceledLogin) :
+                (!error && [target isEqual:value]);
+        });
+        if (s) {
+            [weak addObject:s];
+            CCWebReply *reply=objc_getAssociatedObject(s,&testReply);
+            if (userCancelled) [reply finish:nil error:failure(ASWebAuthenticationSessionErrorCodeCanceledLogin)];
+            else [reply finish:target error:nil];
+            [reply finish:nil error:unsupported()];
+            [s release];
+        }
+    }
+    BOOL released=weak.anyObject==nil;
+    [weak release];
+    return !released ? -2 : !correct ? -3 : calls;
+}
 void cc_web_test_enabled(BOOL enabled) { testing=enabled; }
 id cc_web_test_https(void) {
     Class cls=NSClassFromString(@"ASWebAuthenticationSessionCallback");

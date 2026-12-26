@@ -1,0 +1,134 @@
+#if targetEnvironment(simulator)
+import Foundation
+import UIKit
+import AuthenticationServices
+import SwiftUI
+
+@_silgen_name("cc_web_test_enabled")
+private func enableDouble(_ enabled: Bool)
+@_silgen_name("cc_web_test_https")
+private func testHTTPS() -> Unmanaged<AnyObject>?
+@_silgen_name("cc_web_test_reply")
+private func sendDouble(_ s: ASWebAuthenticationSession, _ url: NSURL?, _ error: NSError?)
+@_silgen_name("cc_web_test_objc")
+private func exerciseObjC(_ cb: AnyObject, _ location: NSURL, _ target: NSURL, _ cancel: Bool) -> Int32
+
+// Never call start or open a URL. Drive the real ObjC completion gate
+// synchronously and again after cancellation, as a hostile ordering test.
+@MainActor final class CCWebDouble {
+    static var current: CCWebDouble?
+    enum Event { case redirect, user, task, precancel, startDenied, mismatch, blank }
+    var event: Event = .redirect
+    var ephemeral = false
+    var begins = 0, cancels = 0
+    var accepted = false
+    let target: URL
+    weak var session: ASWebAuthenticationSession?
+    weak var provider: CCWebCall?
+    init(_ target: URL) { self.target = target }
+
+    func begin(_ s: ASWebAuthenticationSession, _ owner: CCWebCall) -> Bool {
+        begins += 1
+        session = s
+        provider = owner
+        accepted = s.prefersEphemeralWebBrowserSession == ephemeral &&
+                   s.presentationContextProvider === owner && owner.presentationAnchor(for: s) === ccAuthAnchor()
+        switch event {
+        case .startDenied: return false
+        case .task: withUnsafeCurrentTask { $0?.cancel() }; return true
+        case .redirect: sendDouble(s, target as NSURL, nil)
+        case .user: sendDouble(s, nil, ASWebAuthenticationSessionError(.canceledLogin) as NSError)
+        case .mismatch: sendDouble(s, NSURL(string: "fixture-other:wrong"), nil)
+        case .blank: sendDouble(s, nil, nil)
+        case .precancel: return false
+        }
+        sendDouble(s, target as NSURL, nil)
+        return true
+    }
+
+    func cancel(_ s: ASWebAuthenticationSession) {
+        cancels += 1
+        sendDouble(s, target as NSURL, nil)
+    }
+}
+
+@MainActor func ccTestClaudeWeb(_ log: CCRoundLog) async {
+    guard let callback = ccWebScheme("fixture-return")?.takeRetainedValue(),
+          let https = testHTTPS()?.takeRetainedValue(),
+          let origin = URL(string: "https://fixture.invalid/start"),
+          let web = URL(string: "https://fixture.invalid/return"),
+          let scheme = URL(string: "fixture-return:complete") else {
+        log.check(false, "web.fixture", "available", "missing")
+        return
+    }
+    enableDouble(true)
+    defer { enableDouble(false); CCWebDouble.current = nil }
+    let session = EnvironmentValues().g16_webAuthenticationSession
+    for (name, cb, final) in [("scheme",callback,scheme), ("https",https,web)] {
+        for cancel in [false, true] {
+            let count = exerciseObjC(cb, origin as NSURL, final as NSURL, cancel)
+            log.check(count == 1, "web.objc." + name + (cancel ? ".cancel" : ".redirect"),
+                      "once and released", "result=\(count)")
+        }
+        let events: [(CCWebDouble.Event,String)] = [(.redirect,"redirect"),(.user,"user"),(.task,"task"),
+            (.precancel,"precancel"),(.startDenied,"start"),(.mismatch,"mismatch"),(.blank,"blank")]
+        for (event,label) in events {
+            let double = CCWebDouble(final)
+            double.event = event
+            double.ephemeral = event == .redirect || event == .task
+            CCWebDouble.current = double
+            let outcome = await Task { @MainActor () -> Bool in
+                if event == .precancel { withUnsafeCurrentTask { $0?.cancel() } }
+                do {
+                    let value = try await session.authenticate(using: origin, callback: cb,
+                         preferredBrowserSession: double.ephemeral ? .ephemeral : nil, additionalHeaderFields: [:])
+                    return value == final && event == .redirect
+                } catch is CancellationError {
+                    return event == .task || event == .precancel
+                } catch let e as ASWebAuthenticationSessionError {
+                    if event == .startDenied { return e.code == .presentationContextInvalid }
+                    return (event == .user || event == .blank) && e.code == .canceledLogin
+                } catch let e as CocoaError {
+                    return event == .mismatch && e.code == .featureUnsupported
+                } catch { return false }
+            }.value
+            await withCheckedContinuation { (done: CheckedContinuation<Void,Never>) in
+                DispatchQueue.main.async { done.resume() }
+            }
+            let once = event == .precancel ? double.begins == 0 : double.begins == 1 && double.accepted
+            let gone = double.session == nil && double.provider == nil
+            log.check(once && gone && outcome && double.cancels == (event == .task ? 1 : 0),
+                      "web.swift." + name + "." + label, "expected outcome, once and released",
+                      "outcome=\(outcome) once=\(once) released=\(gone) cancels=\(double.cancels)")
+        }
+    }
+    let legacy = CCWebDouble(scheme)
+    CCWebDouble.current = legacy
+    let result = try? await session.authenticate(using: origin, callbackURLScheme: "fixture-return",
+                                                  preferredBrowserSession: .shared)
+    log.check(result == scheme && legacy.begins == 1 && legacy.accepted, "web.legacy", "shared preference", "starts=\(legacy.begins)")
+    let invalid = CCWebDouble(scheme)
+    CCWebDouble.current = invalid
+    let bad = try? await session.authenticate(using: origin, callbackURLScheme: "https")
+    log.check(bad == nil && invalid.begins == 0, "web.invalid", "no wildcard scheme", "starts=\(invalid.begins)")
+
+    var called = 0
+    let sheet = CCWebSheet16(location: origin as NSURL, callback: https) { _,_ in called += 1 }
+    let badNames = ["http://fixture.invalid/return","https://other.invalid/return","https://fixture.invalid:444/return",
+        "https://fixture.invalid/return/","https://fixture.invalid/%72eturn","https://fixture.invalid/Return"]
+    let rejects = badNames.allSatisfy { name in
+        guard let url = URL(string: name) else { return false }
+        return !sheet.returning(url, main: true)
+    }
+    log.check(sheet.returning(web,main:true) && !sheet.returning(web,main:false) && rejects,
+              "web.boundary", "only exact top frame", "rejected=\(rejects)")
+    sheet.headers(["X-Claude-Apple-State": "fixture"])
+    let set = sheet.initialRequest()?.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
+    sheet.headers(["X-Unknown": "fixture"])
+    let refused = sheet.initialRequest() == nil
+    sheet.stop()
+    sheet.stop()
+    log.check(set && refused && called == 1, "web.header", "initial request only, once",
+              "initial=\(set) refused=\(refused) count=\(called)")
+}
+#endif
