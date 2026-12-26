@@ -187,7 +187,7 @@ public protocol CCAtomicRepresentable {
     static func decodeAtomicRepresentation(_ storage: consuming AtomicRepresentation) -> Self
 }
 
-// The only call in this client creates 1,024 different AnyKeyPath keys in
+// The only call in this client creates 512 different AnyKeyPath keys in
 // a loop and uses them as opaque observation identifiers. Never read a byte
 // at an arbitrary offset of a caller-provided root on older runtimes.
 private struct CCObservationKeyRoot {

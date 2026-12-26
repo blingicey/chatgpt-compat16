@@ -263,3 +263,13 @@ SUBS.extend([
     ('Synchronization.Atomic', 'GPTCompat16.CCAtomic'),
 ])
 g_pair_remaining()
+
+SUBS.extend([
+    ('PhotosUI.PHPickerMode', 'GPTCompat16.CCPHPickerMode'),
+    ('WidgetKit.ControlInfo', 'GPTCompat16.CCControlInfo'),
+])
+SUBS.extend(('AppIntents.' + n, 'GPTCompat16.CC' + n) for n in (
+    'WidgetConfigurationIntent', 'ProgressReportingIntent', 'CustomURLRepresentationParameterConvertible',
+    'URLRepresentableEnum', 'EnumURLRepresentation', 'OpenURLIntent',
+))
+g_pair_remaining()

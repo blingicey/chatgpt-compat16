@@ -39,7 +39,7 @@ extension CCCustomHoverEffect where Self == CCHighlightHoverEffect {
 public struct CCPaletteControlGroupStyle: ControlGroupStyle {
     nonisolated public init() {}
     @MainActor public func makeBody(configuration: Configuration) -> some View {
-        AutomaticControlGroupStyle().makeBody(configuration: configuration)
+        AutomaticControlGroupStyle.automatic.makeBody(configuration: configuration)
     }
 }
 
@@ -130,7 +130,7 @@ private struct ClaudeImport: ViewModifier {
     let multiple: Bool
     let completion: (Result<[URL], Error>) -> Void
     let cancellation: () -> Void
-    @State private var picked: [URL]?
+    @State private var picked: [URL]? = nil
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $presented, onDismiss: {
