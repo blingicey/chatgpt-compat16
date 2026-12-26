@@ -302,3 +302,61 @@ Everything below is verified in the iOS 16.4 simulator only. No device build was
   app-process group b. `tabrows` had not been run in the host before; cause not identified. Keep it in group b.
 - Not proven: any of this on iOS 16.6.1; whether back-pressure removes the lag (it only spaces refreshes; the cause is to
   be read from the `perf 10s mut` / `top` lines of the next device log); the real two-install sequence of the log rename.
+
+## s13（2026-12-26 KST，wip/gpt）Codex 输入焦点
+
+**真机结论待定。** iPhone XS Max / iOS 16.6.1 上，s12 每次新进 Codex 点输入框无键盘，切回桌面再回来恢复，普通聊天正常。没有这次的设备日志。以下证据来自 iOS 16.4 独立宿主，自测直接执行占位文字的轻点回调，没有走应用内的触摸命中或登录后界面。
+
+### 已复现并修复的兼容性问题
+
+- `shim/SwiftUIView.swift` 的 `onChange(of:initial:)` 旧实现把 iOS 17 的回调直接交给 iOS 16 的 `onChange(of:perform:)`。后者使用变化前的闭包。新实现让被观察的值携带对应回调，判等只比较值，从旧闭包取旧值，从本次投递取新值和回调。两种重载共享这条路径。首次出现仍从 `onAppear` 触发一次，传入相同的两个值。
+- `shim/T_OnChange17.swift` 同输入对照，修前 `aee3d7f` / 51896169358 为 16/27，修后 `4d78e90` / 51896342041 为 27/27。0 → 1 时捕获的 a 从 0 纠正到 1。测试屏幕的无参数闭包曾在键盘状态变成 true 时错误清焦，修后保持。使用新值参数的对照组修前就通过。两次 `codexfocus` 均为 35/35，故不能据此认定真机根因。
+- 历史 51891907949 实际跑的是 g 组，唯一失败为 `obspressure` 的 deadline。前三项 spaced / held / final 已通过，耗时 10,195 ms，日志中相邻主线程最长单轮分别 3,512 / 3,822 ms。该次未跑完后续断言。保留原限时与断言。
+
+### 复现范围和取舍
+
+- `shim/T_CodexFocus.swift` 的旧版 `a3efee1` 三组各 35/35。51891049672 为默认，51892087813 关闭背压，51892097232 关闭首次单次求值。首次、重进、延迟投递、并发写入都实际获得焦点。原检查点只等 0.5 秒，曾在窗口拆除时才收到 didShow，不能把之前的 willShow 当作键盘已显示。
+- 复核 `0x31b8e04`、`0x31b8eb0` 和 `0x31b8ecc` 后按两个绑定的偏移 0x6c、0x70 建模，第二个观察 isComposing。第三个 Bool 在 draft worktree progress 比较附近，其完整条件及两个 publisher 仍是假设。复核 `0x3118fb8` 后为常驻输入框增加稳定的 `ObjectIdentifier?` 和占位覆盖层，保留兼容层动画和事务、异步单次请求、同值跳过通知、LazyState 和 scenePhase。新增外部预建绑定、同值连点、主动结束编辑的阳性对照。检查拆窗前的 didShow 和屏幕内键盘高度。
+- `shim/T_ObsOnce.swift` 历史 51890407584、51891674900 均为 63/63。Binding 初始化可能立即调用 getter，因此将额外的 Bool 绑定放在所有 body 外创建，只有 representable 的 updateUIView 使用 wrappedValue，单独投递首写并取首次强制更新和单次求值的计数差。
+- `vendor/Observation/obs_support.c` 不改设备上的 `force_body` 或背压逻辑，`CC_OBS_ONCE` 仅在模拟器编译。未加定时强制刷新。一次注册读取不能证明某个子视图是否需要更新，超时也不能区分已卸载、已主动清焦和真正漏刷。没有证据证明额外求值无副作用。兼容层不代应用请求焦点或重写状态。
+
+### 最终代码和证据
+
+- 最终代码 `3e94771`，build.yml **51898727447**。758 个 F/A 目标全部有实现，桩、缺失导出、设备自测入口均为 0。`missing_data.txt` 的 238 项与 s12 build 51821964762 完全相同。`data/*.tsv` 和 `data/report_*.txt` 没有变化。沿用 **s12** 的应用补丁，替换本次构建的兼容库和 Observation 库。未制作或部署 IPA。
+- h 组 **51898904640**，`obsonce` 65/65、`onchange17` 27/27、`codexfocus` 46/46。隔离首写的 first=1、once=1、calls=1、seen=1。五种场景在挂载期间均只有一次成功的 become，willShow=1、didShow=1，屏幕内高度 336 pt。首次写到 updateUIView 5.8 ms，到异步块 19.9 ms，become 返回时已经 2,134.5 ms，主线程恢复后 2,144.8 ms 才采到第一响应者。自测在轮询时先看是否成功再检查超时，不能据此保证 2 秒内完成。其他四种场景的 become 在 16.2–69.1 ms 返回。预建绑定的第二次等值写入无通知，主动把 isComposing 改为 false 后只清焦一次，日志能区分两种写入来源。
+- 先前 51897184012 和 51897673890 在独立 UIKit 宿主的第一个 SwiftUI 图创建前构造 Binding，getter 经 Observation 访问 AttributeGraph 时崩溃（+0x2614c）。参照 `T_ObsDefects.swift` 的 rootloop 先加载一个无读者的 UIHostingController，再于 body 外构造 Binding。没有改变生产刷新行为。这是宿主初始化限制，未证明图创建前的任意 Observation 读取安全。
+- 最终版对照，51902363861 关闭首次单次求值、51902731856 关闭背压，`codexfocus` 均为 46/46。首次强制更新 5 个属性，单次求值计数在默认、关闭单次求值、关闭背压三种配置下依次为 5、0、5。三次共 15 个场景全部在拆窗前收到 didShow，键盘高度均为 336 pt。
+- 设备诊断涉及 `shim/FocusDiag.m`、`shim/SwiftUIView.swift`、`vendor/Observation/ObservationRegistrar.swift`、`vendor/Observation/obs_support.c`。首次测试原诊断 51896184759 为 53/53，去除文本长度读取和触点坐标日志、增加来源和封顶测试后的 51897876957 为 55/55。两个模拟器测试文件仍有 Swift 5 模式下的 Sendable 警告，未进入设备库。
+
+### 回归边界
+
+所有请求都通过本地中继，sim.yml 均为 `taps=none`，同时最多 3 个。以下各行不跨组累加。最终代码的设备构建先于这些模拟器请求。
+
+| 项目 | run | 结果 |
+|---|---|---|
+| c · 独立宿主 | 51899020180 | 8 组 60/60。含 obsqueue、trailing、rootloop、rootstorm。 |
+| d · 独立宿主 | 51899354121 | 6 组和 safety 共 85/85。 |
+| g · 独立宿主 | 51900063357 | **97/98**。只有 obspressure.burst 失败，见下。 |
+| h · 独立宿主 | 51898904640 | 3 组 138/138。 |
+| h · 诊断专用进程 | 51900312085 | focusdiag 55/55。99 个模拟事件全部原样转发，400 条事件、7 条上限提示和 1 条安装行。故意耗尽次数，单独运行。 |
+
+- g 的 burst 要求最后显示 180 且延后不超过两次。实际 180、延后 3 次共 173 ms。cheap 的 12 次写入全到且没有延后，multi 三项全过。上个代码版本 `210bc2e` 的 51898042874 g 为 98/98，burst 延后 0 次。这两版仅 `T_ObsOnce.swift`、`T_CodexFocus.swift` 不同，g 没有执行它们。两次相邻 perf 统计中 walk_max_ms 分别为 14.59 和 0.19。不能据此确定因果，保留原断言和失败记录。s12 只记载了 sectionmenu / trailing 超时，本次 burst 断言失败不在允许重跑的范围内。
+- 复核 `scratch_p/s12/finalreview_evidence/log_*.txt` 后确认 c、d、g 的用例、顺序和 extra 与 s12 相同，d 的 wait/dump_at 为原始 109/103 秒。c 和 g 本轮分别用了 125/119、131/125 秒，原始值分别为 133/127、130/120 秒。独立宿主不执行应用 UI dump，两组都有完整的 DONE。没有按原秒数复验。
+- **应用进程回归未放行。** a、b、bare、f 需要启动真实应用。`tools/sim_run.sh` 的应用路径没有启动前断网保证。之前独立宿主 51810964187 的 sandbox_init 报缺 libsandbox.1.dylib，outboundDenied=0。本轮没有得到中继隔离确认或临时限制 CI 出站的授权，未启动应用，未尝试登录或访问厂商。下面仅为独立宿主补充证据，不能替代应用进程回归。
+
+按 s9 记录的首次本地化停顿和独立宿主首帧超时，每组补充测试仅按相同参数复验一次。表中为实际输出的通过和失败数，超时后未执行的断言不计。复验仍有失败，不能将这些结果全部归因于机器负载。
+
+| 独立宿主补充范围 | 首次 | 复验 |
+|---|---|---|
+| a 的 19/22 组，缺 sceneprompt、chart、metal16，scene 未切后台 | 51901682833，121 通过、4 失败。lazyread、obs、renderread、scroll 超时。 | 51903495151，133 通过、6 失败。obs 耗时 53.234 秒，scroll 超时。obssheet 首次未挂载，更新及标签仍为 0，预期 3，随后超时。 |
+| b 的 20 组及 safety | 51900693666，222 通过、1 失败。obs 耗时 48.592 秒。 | 51903174743，249 通过、2 失败。obs 36/36，obsnav 耗时 10.020 秒，targets.first 得到空数组，预期 [0, 1, 2, 3]。第二次定位通过。 |
+| f 的 15 组 | 51901145006，132 通过、1 失败。scrollsettle 在首项检查前耗时 10.705 秒。 | 51903806342，134 通过、1 失败。scrollsettle 7/7，tabreplacement 在首项检查前耗时 32.572 秒，上限 8 秒。 |
+
+### 真机验证和日志判读
+
+1. 安装后划掉旧进程再打开，确认 `GPTCompat16.log` 的 launch 行里 `lib=` 和 `obs=` 对应本次构建。先新进 Codex，静置约 3 秒，轻点一次底部输入框，再等 3 秒。若无键盘，返回桌面再切回，记录是否恢复。退出 Codex 重新进入复测，再对照普通聊天。无需输入内容。
+2. 在“文件 → 我的 iPhone → ChatGPT → GPTCompat16.log”里从 `focus: hooks` 开始，按 `t=` 毫秒和 `#` 序号看这一段。序号在调用前分配，返回行可能晚于嵌套通知。目标输入框的 `dlg=` 含 `CodexRemoteComposerTextView`，普通聊天可能使用同一 UITextView 类。
+3. `write=chatFieldIsFocused source=other readers=1` 表示焦点属性发生了可观察写入且有读者排队，不保证已执行 updateUIView。若随后 `tap-no-keyboard` 中 `become=+0` 且无目标 become 行，优先查绑定、刷新或异步条件。readers=0 表示本次没有排入读者，可能已合并。第二次等值点击可以没有新写入。连第一次写入都没有时，需查手势、同值、其他焦点源或名称不可用。
+4. `become ... ret=0` 看 `shouldBegin ... answer=`、win/key、edit、app、window 和 scene。返回 1 且 first=1 却没有有效的 `keyboard didShow` 时，核对结束帧、是否立即 hide、resign 或 editing end，并比较重新激活前后。只有 willShow 不表示键盘已显示。
+5. 若同一段中出现第二次 `write=chatFieldIsFocused source=onChange`，结合首次请求、后续 resign / editing end 判断是否由兼容回调同步清焦。source=initial 为初始回调，other 只表示在同步回调之外。记录不读取焦点值，异步写入不沿用来源，`composerBoolUnknown` 表示运行时不能识别属性名，不能单凭它认定清焦。
+6. `shim/FocusDiag.m` 观察原调用及通知。单进程上限 400 条事件，另有安装行和各类一次上限提示。单击后 1.5 秒仍未收到 didShow 才查找输入框，查找间隔至少 3 秒，最多查 6,000 个视图，每个连续相同输入框最多 3 张快照。快照是按时间关联，计数覆盖整个进程，不能证明手势命中目标。没有读取输入内容、文本长度或记录触点坐标。诊断没有主动切换窗口、调用响应者或改写应用状态。
