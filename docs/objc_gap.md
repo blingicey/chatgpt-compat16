@@ -36,6 +36,13 @@
 
 仅对 342 固定清单中的 `-[AVSampleBufferDisplayLayer isReadyForDisplay]`，当来源、版本、标志与参考编码均吻合且运行时结果为 GAP 时，验证器才将此项计入已审查。该项仍在原始缺口清单中，`verify` 仍以非零退出。缺类、记录不全和编码不符不会被豁免。`tools/objc_gap.py inc` 从已提交的两个 TSV 再生成清单，与扫描产物直接生成的 include 逐字节相同。
 
+### 342 的独立宿主与设备构建证据
+
+- 51916294759（1fa1e60）在启动独立宿主时收到 FBSOpenApplicationServiceErrorDomain 4，未执行任何断言。
+- 在 33c42dc 上，51917461120 的模拟器构建明确排除两组新实现，`objc342` 为 1 项通过、9 项失败，只有原生 AVPlayerLayer 的检查通过。未找到目标类或方法时不会进入依赖它的断言。启用实现的 51917476886 为 19/19，涵盖 block 写读与清除、四个类绑定、两个 Swift 构造器、套索选择和 accessoryItem 往返。该轮工作流因另一组 `std342` 失败。
+- 51917672577（303ea65）在 iOS 16.4 独立宿主完成 `objc342` 19/19、`objc` 35/35。运行时检查覆盖全部 988 对、35 个类。17 个强导入类均由兼容库提供，18 个弱类仍缺失。292 个必查项中，兼容层实现 262，系统实现 9，动态响应 1，已审查缺口 20，未审查缺口 0。262 个替身中 210 个有参考编码且匹配，其余 52 个无直接参考编码。清单或 ABI 错误为 0。宿主未加载原应用，未验证应用动态方法、VoiceOver 或实际绘图路径。
+- 设备构建 51918392946（023a2e1）的 `exported.txt` 包含四组 Picker class/metaclass 和两个 Swift 构造器，未列入 `stubs.s` 或 `missing_data.txt`，没有 `objc342` 和 `pencil342` 自测入口。未在设备运行。
+
 ## 328 integrated checks
 
 The iOS 16.4 application workflow `049_integrated` passed. The standard Objective-C test passed 35/35, the ownership test 8/8, the composer 22/22 and the combined conversation fixture 16/16. The latter two run in independent windows in the application process. They do not exercise the signed-in conversation controller.
