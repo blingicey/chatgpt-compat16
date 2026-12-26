@@ -61,8 +61,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(kind('_$ss8IterableTL'), 'data')
         self.assertEqual(kind('__swiftImmortalRefCount'), 'data')
         for app, expected, arc in (
-            ('chatgpt328', 856, [28, 45, 31, 0, 20]),
-            ('chatgpt342', 909, [28, 45, 30, 0, 20]),
+            ('chatgpt328', 862, [28, 45, 31, 0, 20]),
+            ('chatgpt342', 915, [28, 45, 30, 0, 20]),
         ):
             cfg = profiles.profile(app)
             folder = profiles.ROOT / cfg["APP_DATA"]
@@ -84,6 +84,9 @@ class ProfileTests(unittest.TestCase):
                             self.assertIn(f"{tag}\t{sym}", report)
                             if sym.startswith("_SKAdNetwork"):
                                 self.assertEqual(tag, "D")
+                    # Foundation's iOS 16 getters trap for a missing part (tools/url_parts.sh).
+                    url = sorted(re.findall(r"^F\t(_\$s10Foundation3URLV\d+\w+?14percentEncoded\w+)$", "\n".join(report), re.M))
+                    self.assertEqual(len(url), {"MAIN": 3, "CGF": 6}.get(key, 0))
                     names = re.findall(r"^S\tlibswiftCore\.dylib\t\t(__swiftImmortalRefCount|_swift_(?:retain|release)_x\d+)$",
                                        source, re.M)
                     self.assertEqual(len(set(names)), count)
@@ -112,7 +115,7 @@ class ProfileTests(unittest.TestCase):
         targets = set()
         for path in (profiles.ROOT / "apps/chatgpt328/data").glob("report_*.txt"):
             targets.update(re.findall(r"^[FA]\t(\S+)$", path.read_text(encoding="utf8"), re.M))
-        self.assertEqual(len(targets), 856)
+        self.assertEqual(len(targets), 862)
         self.assertFalse(targets - set((d / "exported.txt").read_text(encoding="utf8").split()))
         traps = re.findall(r'^\s*\.globl\s+"([^"]+)"', (d / "stubs.s").read_text(encoding="utf8"), re.M)
         self.assertFalse(targets.intersection(traps))
