@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from tools import os16_device
 from tools.os16_floor import APP, LIBS, Answer, Namespace, Need, check, compat_images, report, requirements
 
 
@@ -19,6 +20,80 @@ def image(name, exports=(), imports=(), loads=(), reexports=(), aliases=(), **mo
 
 
 class FloorTests(unittest.TestCase):
+    def test_simulator_probe_matches_only_exact_runtime_and_libsystem(self):
+        lib = os16_device.SYSTEM
+        app = {MAIN: image("", imports=[("S", lib, "_found"), ("S", "/Other", "_found"),
+                                        ("S", lib, "_wide"), ("S", lib, "_lost")])}
+        needs = requirements(app)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp, "inventory.jsonl.gz")
+            with gzip.open(root, "wt", encoding="utf8") as out:
+                print(json.dumps(dict(format=1, runtime="16.2", build="fixture")), file=out)
+                for row in [image(lib), image("/Other")]:
+                    print(json.dumps(row), file=out)
+            probe = Path(tmp, "libsystem.tsv")
+            lines = ("libSystem.B\t16.2\tfixture\n"
+                     "_found\t1\tlibsystem_kernel.dylib\t1\tlibsystem_kernel.dylib\n"
+                     "_wide\t0\t-\t1\tlibsystem_kernel.dylib\n"
+                     "_lost\t0\t-\t0\t-\n")
+            probe.write_text(lines, encoding="utf8")
+            with self.assertRaises(ValueError):
+                os16_device.probes([probe])
+            probe.write_text(lines.replace("fixture", "wrong") + "DONE\n", encoding="utf8")
+            _, wrong = check(root, MAIN, app, needs, os16_device.probes([probe]))
+            self.assertFalse(any(r.provider for r in wrong.values()))
+            probe.write_text(lines + "DONE\n", encoding="utf8")
+            _, results = check(root, MAIN, app, needs, os16_device.probes([probe]))
+            self.assertEqual([n for n, r in results.items() if r.provider], [Need(MAIN, "S", lib, "_found")])
+            out = io.StringIO()
+            counts = report(out, results, results)
+            self.assertEqual(counts["unanswered"], 3)
+            self.assertEqual(counts["probed_S"], 1)
+            self.assertIn("probe_both", out.getvalue())
+            self.assertIn("RTLD_FIRST", out.getvalue())
+
+    def test_ordinary_probe_requires_complete_runtime_reexport_chain(self):
+        root = os16_device.SYSTEM
+        sim = "/usr/lib/system/libsystem_sim_platform.dylib"
+        host = "/usr/lib/system/libsystem_sim_platform_host.dylib"
+        terminal = "/usr/lib/system/libsystem_platform.dylib"
+        images = {root: image(root, reexports=[sim]), sim: image(sim, reexports=[host]),
+                  host: image(host, loads=[terminal])}
+        row = ("", "libsystem_platform.dylib")
+        self.assertIsNone(os16_device.probe_match(row, os16_device.host_reexports(images)))
+        images[host] = image(host, reexports=[terminal])
+        known = os16_device.host_reexports(images)
+        self.assertTrue(os16_device.probe_match(row, known))
+        self.assertIsNone(os16_device.probe_match(("", "libother.dylib"), known))
+
+    def test_tbd_filters_targets_reexports_and_unrelated_documents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "libSystem.B.tbd")
+            path.write_text("""--- !tapi-tbd
+install-name: '/usr/lib/libSystem.B.dylib'
+reexported-libraries:
+  - targets: [ arm64-ios ]
+    libraries: [ '/lib' ]
+  - targets: [ arm64e-ios ]
+    libraries: [ '/unreachable' ]
+--- !tapi-tbd
+install-name: '/lib'
+exports:
+  - targets: [ armv7-ios, arm64-ios ]
+    symbols: [ _foo ]
+  - targets: [ armv7-ios ]
+    symbols: [ _not_arm64 ]
+reexports:
+  - targets: [ arm64-ios ]
+    symbols: [ _alias ]
+--- !tapi-tbd
+install-name: '/unreachable'
+exports:
+  - targets: [ arm64-ios ]
+    symbols: [ _other ]
+""", encoding="utf8")
+            self.assertEqual(os16_device.device_exports(path), {"_foo": "/lib", "_alias": "/lib"})
+
     def test_compressed_inputs(self):
         main = image("", imports=[("S", "/System", "_required")], loads=["/System"])
         libs = [image("@rpath/" + lib) for lib in LIBS]

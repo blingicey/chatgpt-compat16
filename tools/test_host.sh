@@ -64,6 +64,9 @@ UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* || "${HOST_GROUP:-}" == os ]]; then
+  bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
+fi
 xcrun simctl install "$UDID" "$FIXTURE"
 # The compatibility constructor schedules CC_SELFTEST and CC_OBSTEST once. Disable
 # the app-specific dumps, automation, survey and route diagnostics in this fixture.

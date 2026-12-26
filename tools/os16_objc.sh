@@ -23,6 +23,7 @@ udid=$(xcrun simctl create "objc-$runtime" "iPhone 13" "$runtime")
 trap 'xcrun simctl shutdown "$udid" || true' EXIT
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b > /dev/null
+bash tools/os16_device_probe.sh "$udid" "$out/libsystem.tsv"
 xcrun simctl spawn "$udid" "$tmp/probe" "$tmp/symbols" "$tmp/objc.tsv"
 tail -1 "$tmp/objc.tsv" | grep -x DONE
 gzip -c "$tmp/objc.tsv" > "$out/objc.tsv.gz"

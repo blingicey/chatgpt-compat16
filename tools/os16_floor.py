@@ -6,7 +6,8 @@ python tools/os16_floor.py --app chatgpt328 --bundle path/to/ChatGPT.app \
 --compat accepts either a directory containing the three device dylibs or
 compat.jsonl.gz from build.yml. --floor can take multiple inventories. Only
 temporary files below .ci/local/ are patched. Differences and unresolved
-binds go to a TSV per runtime there.
+binds go to a TSV per runtime there. Pass --libsystem with libsystem.tsv
+from each corresponding simulator to include verified host re-exports.
 """
 import argparse
 import csv
@@ -25,7 +26,7 @@ from typing import NamedTuple
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gpt import check_exports
-from tools import app_profile, compat_plist, os16_macho
+from tools import app_profile, compat_plist, os16_device, os16_macho
 
 
 ROOT = app_profile.ROOT
@@ -115,6 +116,7 @@ class Need(NamedTuple):
 class Answer(NamedTuple):
     provider: str
     alternatives: str = ""
+    evidence: str = ""
 
 
 def requirements(images):
@@ -255,7 +257,7 @@ class Namespace:
                 for n, hit in providers.items()}
 
 
-def check(path, main, images, needs):
+def check(path, main, images, needs, probes=None):
     rows = inventory(path)
     meta = next(rows)
     if not re.fullmatch(r"16\.\d+(?:\.\d+)?", meta["runtime"]) or not meta["build"]:
@@ -263,7 +265,19 @@ def check(path, main, images, needs):
     space = Namespace(main, images, rows)
     if len(space.images) == len(images):
         raise ValueError(f"No system images: {path}")
-    return meta, space.answers(needs)
+    results = space.answers(needs)
+    key = (os16_device.version(meta["runtime"]), meta["build"])
+    if probes and key in probes and os16_device.SYSTEM in space.images:
+        terminals = os16_device.host_reexports(space.images)
+        for n, result in results.items():
+            if (n.library != os16_device.SYSTEM or result.provider
+                    or not n.symbol or n.symbol not in probes[key]):
+                continue
+            match = os16_device.probe_match(probes[key][n.symbol], terminals)
+            if match:
+                actual, method = match
+                results[n] = Answer(actual, result.alternatives, method)
+    return meta, results
 
 
 def report(output, baseline, floor, downgraded=()):
@@ -272,15 +286,22 @@ def report(output, baseline, floor, downgraded=()):
                 if check_exports.scope(row).startswith("null-")}
     writer = csv.writer(output, delimiter="\t", lineterminator="\n")
     writer.writerow(("change", "resolution", "binary", "strength", "library", "symbol",
-                     "baseline_provider", "floor_provider", "other_floor_exports"))
+                     "baseline_provider", "floor_provider", "other_floor_exports",
+                     "baseline_probe", "floor_probe"))
     for n, after in floor.items():
         before = baseline[n]
         if not before.provider and n.strength == "S":
             counts["baseline_unanswered" if n.symbol else "baseline_missing_loads"] += 1
-        if after.provider and before.provider == after.provider:
+        if before.evidence:
+            counts["baseline_probed_" + n.strength] += 1
+        if after.evidence:
+            counts["probed_" + n.strength] += 1
+        if after.provider and before.provider == after.provider and not (before.evidence or after.evidence):
             continue
         if after.provider:
             change = "provider_changed" if before.provider else "floor_only"
+            if before.provider == after.provider:
+                change = "probe_both"
             result = "resolved"
         else:
             change = "lost" if before.provider else "missing_both"
@@ -307,12 +328,12 @@ def report(output, baseline, floor, downgraded=()):
             else:
                 counts["other_weak_null"] += 1
         writer.writerow((change, result, n.owner[len(APP):], n.strength, n.library, n.symbol,
-                         before.provider, after.provider, after.alternatives))
+                         before.provider, after.provider, after.alternatives, before.evidence, after.evidence))
     return counts
 
 
-def compare(path, executable, images, needs, base_meta, base, work):
-    meta, floor = check(path, executable, images, needs)
+def compare(path, executable, images, needs, base_meta, base, work, probes):
+    meta, floor = check(path, executable, images, needs, probes)
     path = work / f"floor-{meta['runtime']}.tsv"
     downgraded = {Need(owner, "W", lib, sym) for owner, image in images.items()
                   for lib, sym in image.get("downgraded", ())}
@@ -322,7 +343,8 @@ def compare(path, executable, images, needs, base_meta, base, work):
     print(" ".join(f"{key}={counts[key]}" for key in (
         "unanswered", "missing_loads", "lost_strong", "lost_weak", "unexpected_null",
         "reserved_descriptor", "reserved_default", "compat_weak_null", "other_weak_null",
-        "weak_missing_loads", "baseline_unanswered", "baseline_missing_loads")))
+        "weak_missing_loads", "baseline_unanswered", "baseline_missing_loads",
+        "baseline_probed_S", "baseline_probed_W", "probed_S", "probed_W")))
     print(path)
     return bool(counts["unanswered"] or counts["missing_loads"] or
                 counts["baseline_unanswered"] or counts["baseline_missing_loads"])
@@ -334,7 +356,10 @@ def main():
     for arg in ("bundle", "compat", "baseline"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--floor", type=Path, required=True, nargs="+")
+    parser.add_argument("--libsystem", type=Path, nargs="+", default=[],
+                        help="libsystem.tsv from each runtime, including the baseline")
     args = parser.parse_args()
+    probes = os16_device.probes(args.libsystem)
     config = app_profile.profile(args.app)
     work = ROOT / ".ci/local" / config["APP_ID"]
     work.mkdir(parents=True, exist_ok=True)
@@ -344,10 +369,10 @@ def main():
     needs = requirements(images)
     print(f"{config['APP_ID']} unique_imports={sum(bool(n.symbol) for n in needs)}")
     executable = APP + config["EXE"]
-    base_meta, base = check(args.baseline, executable, images, needs)
+    base_meta, base = check(args.baseline, executable, images, needs, probes)
     failed = False
     for path in args.floor:
-        failed |= compare(path, executable, images, needs, base_meta, base, work)
+        failed |= compare(path, executable, images, needs, base_meta, base, work, probes)
     return int(failed)
 
 

@@ -92,6 +92,9 @@ codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
 
 UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null || exit 1
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
+  bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
+fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
 if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then

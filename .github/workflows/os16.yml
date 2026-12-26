@@ -56,3 +56,4 @@ jobs:
             inventory/runtime.txt
             inventory/exports.jsonl.gz
             inventory/objc.tsv.gz
+            inventory/libsystem.tsv
