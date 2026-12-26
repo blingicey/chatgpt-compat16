@@ -44,6 +44,7 @@ jobs:
           python3 tools/async_sdk_probe.py 2>&1 | tee -a build/compile.txt || echo "SDK probe inconclusive or failed"
           python3 -m unittest gpt.test_backfill gpt.test_plist gpt.test_sim_report gpt.test_evidence gpt.test_profiles
           python3 gpt/check_exports.py build/"$PLATFORM"
+          python3 tools/os16_macho.py compat build/"$PLATFORM" --platform "$PLATFORM"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -56,3 +57,4 @@ jobs:
             build/${{ inputs.platform || 'iphoneos' }}/stubs.s
             build/${{ inputs.platform || 'iphoneos' }}/exported.txt
             build/${{ inputs.platform || 'iphoneos' }}/missing_data.txt
+            build/${{ inputs.platform || 'iphoneos' }}/compat.jsonl.gz

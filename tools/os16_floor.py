@@ -12,6 +12,7 @@ import csv
 import gzip
 import json
 from pathlib import Path
+import plistlib
 import posixpath
 import re
 import subprocess
@@ -80,7 +81,6 @@ def inputs(config, bundle, compat, work):
     frameworks = bundle / "Frameworks"
     embedded = list(frameworks.rglob("*.dylib"))
     for directory in frameworks.rglob("*.framework"):
-        import plistlib
         info = plistlib.loads((directory / "Info.plist").read_bytes())
         embedded.append(directory / info["CFBundleExecutable"])
     for path in sorted(embedded):

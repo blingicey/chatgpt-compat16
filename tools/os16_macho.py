@@ -180,7 +180,7 @@ def read_image(b, base, system):
     if system:
         if not rec["id"]:
             raise ValueError("missing LC_ID_DYLIB")
-        del rec["loads"], rec["rpaths"]
+        del rec["rpaths"]
     elif fixups:
         rec["imports"] = list(chained_imports(block(*fixups), loads))
     elif streams:
@@ -199,3 +199,76 @@ def scan(path, system=False):
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as b:
             base = arm_offset(b)
             return read_image(b, base, system) if base is not None else None
+
+
+def runtime_images(root):
+    root = root.resolve(strict=True)
+    # Do not traverse symlinks out of the simulator.
+    aliases, images = {}, {}
+    def fail(error):
+        raise error
+    for folder, _, files in os.walk(root, onerror=fail):
+        for filename in files:
+            path = Path(folder, filename)
+            if path.is_symlink():
+                link = os.readlink(path)
+                target = ((root / link[1:]) if link.startswith("/") else path.parent / link).resolve()
+                if root in target.parents:
+                    aliases.setdefault(target, []).append("/" + path.relative_to(root).as_posix())
+                continue
+            if not path.is_file():
+                continue
+            try:
+                rec = scan(path, system=True)
+            except Exception as exc:
+                raise RuntimeError(f"{path}: {exc}") from exc
+            if rec:
+                images.setdefault(rec["id"], []).append((path, rec))
+    if len(images) < 100 or not any(k.endswith("/SwiftUI.framework/SwiftUI") for k in images):
+        raise ValueError(f"incomplete arm64 RuntimeRoot: {len(images)} libraries")
+    for install, candidates in sorted(images.items()):
+        # Never merge exports of nested copies into the system install name.
+        path, rec = min(candidates, key=lambda item: (
+            item[0] != root / install.lstrip("/"), len(str(item[0])), str(item[0])))
+        paths = ["/" + path.relative_to(root).as_posix(), *aliases.get(path, ())]
+        rec["paths"] = sorted(set(paths) - {install})
+        yield rec
+        for other, alt in candidates:
+            if other != path:
+                alt["install_name"] = install
+                alt["id"] = "/" + other.relative_to(root).as_posix()
+                alt["paths"] = sorted(aliases.get(other, ()))
+                yield alt
+
+
+def inventories(output, header, images):
+    n = symbols = 0
+    with gzip.open(output, "wt", encoding="utf8", newline="\n", compresslevel=5) as out:
+        print(json.dumps(dict(format=1, **header)), file=out)
+        for rec in images:
+            n += 1
+            symbols += len(rec["exports"]) + len(rec["aliases"])
+            if "imports" in rec:
+                print(rec["id"], "imports", len(rec["imports"]), "exports", len(rec["exports"]))
+            print(json.dumps(rec, ensure_ascii=False, separators=(",", ":")), file=out)
+    print(header, "arm64 images", n, "exports including forwards", symbols)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="command", required=True)
+    rt = sub.add_parser("runtime")
+    rt.add_argument("root", type=Path)
+    rt.add_argument("version")
+    rt.add_argument("build")
+    rt.add_argument("out", type=Path)
+    cc = sub.add_parser("compat")
+    cc.add_argument("directory", type=Path)
+    cc.add_argument("--platform", choices=("iphoneos", "iphonesimulator"), default="iphoneos")
+    cc.add_argument("--out", type=Path)
+    a = ap.parse_args()
+    if a.command == "runtime":
+        inventories(a.out, dict(runtime=a.version, build=a.build), runtime_images(a.root))
+    else:
+        inventories(a.out or a.directory / "compat.jsonl.gz", dict(platform=a.platform),
+                    (scan(a.directory / (name + ".dylib")) for name in COMPAT))

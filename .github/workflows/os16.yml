@@ -1,0 +1,53 @@
+name: iOS 16 simulator inventories
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 'JSON array of iOS runtime versions or builds'
+        type: string
+        default: '["16.2","16.4","16.0","16.1","16.3"]'
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: macos-15
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        version: ${{ fromJSON(inputs.versions) }}
+    env:
+      SIM_RUNTIME: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - name: Install and verify runtime build
+        run: |
+          mkdir -p inventory
+          source tools/sim_runtime.sh
+          echo "requested=$SIM_VERSION build=$SIM_BUILD" > inventory/runtime.txt
+          if ! ensure_sim_runtime; then
+            echo 'unavailable' >> inventory/runtime.txt
+            xcrun simctl list runtimes >> inventory/runtime.txt
+            exit 1
+          fi
+          echo "installed=$SIM_ID build=$SIM_BUILD" >> inventory/runtime.txt
+      - name: Collect arm64 exports and re-exports
+        run: |
+          source tools/sim_runtime.sh
+          require_sim_runtime
+          python3 tools/os16_macho.py runtime "$SIM_ROOT" "$SIM_VERSION" "$SIM_BUILD" inventory/exports.jsonl.gz
+      - name: Probe ObjC and SwiftUI in an isolated simulator
+        run: |
+          source tools/sim_runtime.sh
+          bash tools/os16_objc.sh "$SIM_ID" inventory
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: os16-${{ matrix.version }}
+          compression-level: 0
+          path: |
+            inventory/runtime.txt
+            inventory/exports.jsonl.gz
+            inventory/objc.tsv.gz
