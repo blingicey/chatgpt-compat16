@@ -559,7 +559,9 @@ static void cc_note(NSString *name, const char *what) {
 }
 
 __attribute__((constructor)) static void cc_route_init(void) {
-    if (!getenv("SIMULATOR_DEVICE_NAME") || !cc_env_on("CC_ROUTE", 0)) return;
+    // Isolate startup errors from interaction, state and network tracing.
+    int errorsOnly = cc_env_on("CC_ERRORS_ONLY", 0);
+    if (!getenv("SIMULATOR_DEVICE_NAME") || (!errorsOnly && !cc_env_on("CC_ROUTE", 0))) return;
     cc_t0 = cc_proc_start();
     cc_outdir = [[NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"] retain];
     [NSFileManager.defaultManager createDirectoryAtPath:cc_outdir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -568,6 +570,7 @@ __attribute__((constructor)) static void cc_route_init(void) {
 #else
     cc_log("[init] route diagnostics loaded (compat build), iOS %s", UIDevice.currentDevice.systemVersion.UTF8String);
 #endif
+    if (errorsOnly) { cc_hook_throws(); return; }
     if (cc_env_on("CC_ROUTE_THROWS", 1)) cc_hook_throws();
     if (cc_env_on("CC_ROUTE_NET", 1)) cc_hook_net();
     cc_hook_asauth();
