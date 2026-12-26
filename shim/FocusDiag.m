@@ -181,7 +181,8 @@ static BOOL observeResponder(Class cls, BOOL become) {
 enum { fShow = 1, fHide = 2 };
 typedef struct { NSNotificationName const *name; const char *label; int kind, effect; } Note;
 static const Note notes[] = {
-    { &UIKeyboardWillShowNotification, "keyboard willShow", kKeyboard, fShow },
+    // A request alone is not confirmation. Keep a pending snapshot until didShow.
+    { &UIKeyboardWillShowNotification, "keyboard willShow", kKeyboard, 0 },
     { &UIKeyboardDidShowNotification, "keyboard didShow", kKeyboard, fShow },
     { &UIKeyboardWillHideNotification, "keyboard willHide", kKeyboard, fHide },
     { &UIKeyboardDidHideNotification, "keyboard didHide", kKeyboard, fHide },
@@ -241,18 +242,19 @@ static void noted(unsigned index, NSNotification *n) {
 }
 
 // (7) One snapshot when a tap is followed by no keyboard while a "MessageInput" text view is on screen.
-static UITextView *findInput(UIView *view, unsigned *budget) {
+static UITextView *findInput(UIView *view, unsigned *budget, UITextView **fallback) {
     if (!*budget) return nil;
     --*budget;
     if ([view isKindOfClass:UITextView.class]) {
-        // The mangled name carries the module, e.g. _TtC21ChatGPTMessageInputUI…
+        // Both composers can be mounted during a transition. Prefer Codex.
+        if (strstr(className(delegateOf(view)), "CodexRemoteComposerTextView")) return (UITextView *)view;
         for (Class c = object_getClass(view); c && c != UITextView.class; c = class_getSuperclass(c))
-            if (strstr(class_getName(c), "MessageInput")) return (UITextView *)view;
+            if (!*fallback && strstr(class_getName(c), "MessageInput")) *fallback = (UITextView *)view;
         return nil;
     }
     for (UIView *child in view.subviews) {
         if (!*budget) break;
-        UITextView *found = findInput(child, budget);
+        UITextView *found = findInput(child, budget, fallback);
         if (found) return found;
     }
     return nil;
@@ -266,7 +268,7 @@ static void snapshot(unsigned becameBefore, unsigned resignedBefore) {
     if (lastTime && now - lastTime < tapGap * 1000) return;
     lastTime = now;                 // also throttle searches that found nothing
     UIWindow *key = nil;
-    UITextView *input = nil;
+    UITextView *input = nil, *fallback = nil;
     unsigned long windows = 0;
     unsigned budget = 6000;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -276,14 +278,15 @@ static void snapshot(unsigned becameBefore, unsigned resignedBefore) {
             if (w.isKeyWindow) key = w;
         }
     }
-    if (key) input = findInput(key, &budget);
+    if (key) input = findInput(key, &budget, &fallback);
     if (!input) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class]) continue;
             for (UIWindow *w in ((UIWindowScene *)scene).windows)
-                if (!input && w != key && !w.hidden) input = findInput(w, &budget);
+                if (!input && w != key && !w.hidden) input = findInput(w, &budget, &fallback);
         }
     }
+    if (!input) input = fallback;
     if (!input) return;
     if (objc_loadWeak(&lastInput) == input) {
         if (lastInputCount >= kPerInput) return;

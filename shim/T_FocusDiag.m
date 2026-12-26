@@ -209,6 +209,7 @@ static void step(int i) {
     CGPoint p = CGPointMake(120, 320);
     if (i == 0) {
         tap(p, CGPointMake(123, 322));
+        postKeyboard(UIKeyboardWillShowNotification);        // a request alone must not suppress the snapshot
     } else if (i == 1) {
         NSString *line = lineWith(log, @"focus: tap-no-keyboard");
         expect(snaps == 1, @"tapSnapshot", line);
@@ -221,6 +222,7 @@ static void step(int i) {
               [line containsString:@"dlg=CCFocusTestDelegate"], @"tapSnapshotFields", nil);
         tap(p, p);
         postKeyboard(UIKeyboardWillShowNotification);
+        postKeyboard(UIKeyboardDidShowNotification);
     } else if (i == 2) {
         expect(snaps == 1, @"keyboardShownNoSnapshot", nil);
         tap(p, p);                                           // keyboard up: not even scheduled

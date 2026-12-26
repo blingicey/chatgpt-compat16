@@ -44,6 +44,7 @@ private func cfBridge() -> [UInt] {
 
 private final class CFKeyboard {
     var willShow = 0, didShow = 0
+    var height: CGFloat = 0
 }
 
 private final class CFProbe {
@@ -558,12 +559,15 @@ private struct CFRoot: View {
         log.check(bridge[1] == bp && bridge[2] == once, "switches", "backpressure=\(bp) once=\(once)",
                   "backpressure=\(bridge[1]) once=\(bridge[2])")
         let keyboard = self.keyboard
+        let bounds = scene.screen.bounds
         let center = NotificationCenter.default
         tokens.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: nil) { _ in
             keyboard.willShow += 1
         })
-        tokens.append(center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: nil) { _ in
+        tokens.append(center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: nil) { n in
             keyboard.didShow += 1
+            let frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+            keyboard.height = bounds.intersection(frame).height
         })
         after(40) {
             guard !self.finished else { return }
@@ -586,6 +590,7 @@ private struct CFRoot: View {
         holdNote = ""
         stats0 = cfPressure()
         keys0 = (keyboard.willShow, keyboard.didShow)
+        keyboard.height = 0
         let w = UIWindow(windowScene: scene)
         w.windowLevel = .normal
         let m = model
@@ -684,7 +689,7 @@ private struct CFRoot: View {
         if p.textView?.isFirstResponder == true {
             respondedMS = p.ms
             p.note("isFirstResponder observed")
-            after(0.5) { self.judge() }
+            after(0.5) { self.awaitKeyboard() }
             return
         }
         if p.ms > 2000 {
@@ -693,6 +698,15 @@ private struct CFRoot: View {
             return
         }
         after(0.02) { self.poll() }
+    }
+
+    // Dismantling a window can itself finish the keyboard animation. Require
+    // the notification and a visible end frame while the input is still mounted.
+    private func awaitKeyboard() {
+        guard !finished else { return }
+        if keyboard.didShow > keys0.1 || probe.ms - respondedMS >= 3000 {
+            judge()
+        } else { after(0.05) { self.awaitKeyboard() } }
     }
 
     private func judge() {
@@ -714,8 +728,9 @@ private struct CFRoot: View {
         log.check(kept, "\(name).kept", "0.5 s later still first responder, flag true, nothing cleared it",
                   "isFirstResponder=\(first) flag=\(flag) cleared_by=\(p.clears) resign=\(p.resignCalls) didEnd=\(p.ended) "
                   + "onChange(focus)=\(p.focusFires) writes=\(p.writes)" + (kept ? "" : " timeline: \(p.timeline)"))
-        log.check(true, "\(name).keyboard", "informational",
-                  "willShow=\(keyboard.willShow - keys0.0) didShow=\(keyboard.didShow - keys0.1) screenSawKeyboard=\(p.keyboardPresented)")
+        log.check(keyboard.willShow > keys0.0 && keyboard.didShow > keys0.1 && keyboard.height > 0 && p.keyboardPresented,
+                  "\(name).keyboard", "visible keyboard frame and didShow before teardown",
+                  "willShow=\(keyboard.willShow - keys0.0) didShow=\(keyboard.didShow - keys0.1) height=\(keyboard.height) screenSawKeyboard=\(p.keyboardPresented)")
         log.check(true, "\(name).bridge", "informational",
                   "first_forces=\(stats[5] - stats0[5]) evaluated_once=\(stats[6] - stats0[6]) held=\(stats[0] - stats0[0]) "
                   + "held_ms=\((stats[1] - stats0[1]) / 1_000_000) renders_timed=\(stats[2] - stats0[2]) "
