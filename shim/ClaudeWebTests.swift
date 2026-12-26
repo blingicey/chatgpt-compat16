@@ -130,5 +130,27 @@ private func exerciseObjC(_ cb: AnyObject, _ location: NSURL, _ target: NSURL, _
     sheet.stop()
     log.check(set && refused && called == 1, "web.header", "initial request only, once",
               "initial=\(set) refused=\(refused) count=\(called)")
+    CCWebDouble.current = nil
+    let nav = await localWebNavigation(origin, https, web)
+    log.check(nav, "web.navigation", "in-memory redirect and dismissal", "finished=\(nav)")
+}
+
+// Exercise the same UI and navigation delegate, with no provider, no network
+// connection and a bounded wait. The test document contains only a redirect.
+@MainActor private func localWebNavigation(_ start: URL, _ callback: AnyObject, _ expected: URL) async -> Bool {
+    guard let anchor = ccAuthAnchor() else { return false }
+    var replies = 0, passed = false
+    let page = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
+        replies += 1
+        passed = (location as URL?) == expected && error == nil
+    }
+    page.localProbe = true
+    guard page.present(in: anchor, ephemeral: true) else { return false }
+    for _ in 0..<150 {
+        if replies > 0 { break }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    page.stop()
+    return passed && replies == 1
 }
 #endif

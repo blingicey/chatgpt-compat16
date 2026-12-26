@@ -15,6 +15,10 @@ static NSError *unsupported(void) {
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil];
 }
 
+BOOL cc_web_same_origin(id cb, NSURL *url) {
+    NSString *host=ccWebPart(cb,1);
+    return host.length && url.host.length && [host caseInsensitiveCompare:url.host]==NSOrderedSame;
+}
 BOOL cc_web_matches(id cb, NSURL *url) {
     return cb && url && ((BOOL(*)(id,SEL,id))objc_msgSend)(cb,sel_registerName("matchesURL:"),url);
 }

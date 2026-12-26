@@ -111,6 +111,9 @@ extension CCWebAuthenticationSession {
     private var browser: WKWebView?
     private var sheet: UINavigationController?
     private var started = false
+    #if targetEnvironment(simulator)
+    var localProbe = false
+    #endif
 
     @objc(initWithLocation:callback:completion:)
     init(location: NSURL, callback: AnyObject, completion: @escaping CCWebDone) {
@@ -135,6 +138,9 @@ extension CCWebAuthenticationSession {
         allowed.append("fixture.invalid")
         #endif
         guard allowed.contains(host) else { return nil }
+        // ProviderBrowserPage supplies fields only for a same-origin
+        // handoff. Recheck this even if other clients use the overload.
+        guard initialHeaders.isEmpty || ccWebSameOrigin(callback, location as NSURL) else { return nil }
         var request = URLRequest(url: location)
         // Only this optional first-party handoff header was found in MAIN.
         // Never add it to subsequent navigations or synthesize its value.
@@ -170,7 +176,15 @@ extension CCWebAuthenticationSession {
         nav.presentationController?.delegate = self
         parent.present(nav, animated: true) { [weak self, weak web] in
             guard let web, self?.browser === web else { return }
-            web.load(request)
+            #if targetEnvironment(simulator)
+            if self?.localProbe == true {
+                // In-memory top-level redirect. Refuse all traffic before
+                // asking WebKit to retrieve any resource.
+                web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return'>", baseURL: nil)
+                return
+            }
+            #endif
+            if web.load(request) == nil { self?.end(nil, CocoaError(.featureUnsupported)) }
         }
         return true
     }
@@ -198,11 +212,28 @@ extension CCWebAuthenticationSession {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard webView === browser, let frame = navigationAction.targetFrame,
-              let url = navigationAction.request.url else { decisionHandler(.cancel); return }
+        guard webView === browser else { decisionHandler(.cancel); return }
+        guard let frame = navigationAction.targetFrame, let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            end(nil, CocoaError(.featureUnsupported))
+            return
+        }
         if returning(url, main: frame.isMainFrame) {
             decisionHandler(.cancel)
             end(url, nil)
+            return
+        }
+        #if targetEnvironment(simulator)
+        if localProbe {
+            if url.absoluteString == "about:blank" { decisionHandler(.allow) }
+            else { decisionHandler(.cancel); end(nil, CocoaError(.featureUnsupported)) }
+            return
+        }
+        #endif
+        if navigationAction.request.value(forHTTPHeaderField: "X-Claude-Apple-State") != nil &&
+           (url.host?.lowercased() != location.host?.lowercased() || !Self.transport(url)) {
+            decisionHandler(.cancel)
+            end(nil, CocoaError(.featureUnsupported))
         } else if !frame.isMainFrame || Self.transport(url) {
             decisionHandler(.allow)
         } else {
@@ -221,5 +252,7 @@ extension CCWebAuthenticationSession {
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { end(nil, CocoaError(.featureUnsupported)) }
 }
+@_silgen_name("cc_web_same_origin")
+private func ccWebSameOrigin(_ callback: AnyObject, _ location: NSURL) -> Bool
 @_silgen_name("cc_web_matches")
 private func ccWebMatches(_ callback: AnyObject, _ location: NSURL) -> Bool
