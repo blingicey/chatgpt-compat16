@@ -1,7 +1,8 @@
 // Adapted from px86-dev/Encore-Lite tests/mobile/URLParts.swift at af53e2a (GPL-3.0).
 // Changes: one getter per process so a trap in one Foundation getter cannot hide
 // the others; synthetic example hosts; extra cases for a missing authority, an
-// empty user, IPv6, escaped separators, Punycode and local file/data URLs; a
+// empty user, IPv6, escaped separators, Punycode, local file/data URLs and
+// URLs relative to a base; a
 // second mode that asks libGPTCompat16's replacement (C entry cc16_url_part).
 //
 // Simulator probe only. No network: URLs are parsed locally and never opened.
@@ -29,6 +30,8 @@ let cases = [
     "data:image/png;base64,AAAA",
     "https://example.com",
     "about:blank",
+    "sub/page%20x?q=1#f | https://us:pw@example.com/dir/",
+    "//other.example.org/p | https://example.com/",
 ]
 let getters = ["user", "password", "host", "path", "query", "fragment"]
 
@@ -66,7 +69,10 @@ guard args.count == 5 && args[1] == "system" || compat,
     exit(2)
 }
 guard #available(iOS 16, *) else { exit(3) }
-guard let url = URL(string: cases[index]) else { print("NOURL"); exit(0) }
+// "<relative> | <base>" builds a URL relative to a base, as an app resolves a link.
+let pieces = cases[index].components(separatedBy: " | ")
+let parsed = pieces.count == 2 ? URL(string: pieces[0], relativeTo: URL(string: pieces[1])) : URL(string: pieces[0])
+guard let url = parsed else { print("NOURL"); exit(0) }
 if compat {
     typealias Entry = @convention(c) (UnsafePointer<CChar>, Int32, Bool, UnsafeMutablePointer<Bool>) -> UnsafeMutablePointer<CChar>?
     guard let lib = dlopen(args[2], RTLD_NOW | RTLD_FIRST), let sym = dlsym(lib, "cc16_url_part") else {

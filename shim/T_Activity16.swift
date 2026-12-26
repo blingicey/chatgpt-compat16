@@ -21,7 +21,9 @@ private func cc16ActivityProbe<A: ActivityAttributes>(
 @available(iOS 16.1, *)
 @MainActor @_cdecl("cc_selftest_activity16")
 public func cc_selftest_activity16() {
-    let log = CCRoundLog("activity16")
+    // Local closures only. jf036 saw a 53 s main-thread stall on the 16.1
+    // runner after all functional checks had passed.
+    let log = CCRoundLog("activity16", timeout: 60)
     var own = Dl_info()
     let flags = RTLD_LAZY | RTLD_NOLOAD | RTLD_FIRST
     let path = "/System/Library/Frameworks/ActivityKit.framework/ActivityKit"

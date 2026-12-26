@@ -2,7 +2,7 @@ STATE: WORKING
 
 ## JOB F
 
-12/27 起由 Opus 接手。428c0e8 的四系统证据已核齐：16.1 宿主六组取 jf036（51999437593），os 组取 jf039（52008792772，80/80），jf036/jf038 的 os 组仅 7.7 秒时限超时、功能断言全过。已从 main 带入 LICENSE 与 THIRD_PARTY_NOTICES.md。正在做审计第 5 项：新增 `tools/url_parts.{swift,sh}`，宿主组 url 与 os 组在各系统逐进程调用 Foundation 六个 percentEncoded 取值器，先只取系统行为数据。
+12/27 起由 Opus 接手。428c0e8 的四系统证据已核齐：16.1 宿主六组取 jf036（51999437593），os 组取 jf039（52008792772，80/80），jf036/jf038 的 os 组仅 7.7 秒时限超时、功能断言全过。已从 main 带入 LICENSE 与 THIRD_PARTY_NOTICES.md。审计第 5 项：新增 `tools/url_parts.{swift,sh}`，宿主组 url 与 os 组在各系统逐进程调用 Foundation 六个 percentEncoded 取值器。jf040（16.0 52012135992、16.1 52012154130、16.2 52012172458）三系统结果逐行相同，192 次调用 122 次 SIGTRAP（rc=133）：缺 user/password/query/fragment 必陷阱，file:///、自定义 scheme、相对 URL 的 host 陷阱，mailto:/data:/about: 的 path 陷阱。两版 MAIN 导入 host/user/password，CGF 导入全部六个；资料库静态图可达 host 与 path（328 +2ba36a8/+2b76cd8，342 +3344afc/+3315e3c）。据此改为补丁转向 `shim/URLParts.swift`（改编自 Encore-Lite，CF 实现，缺项返回 nil，path 返回空串），两版 MAIN 3 项、CGF 6 项写入 genuine 表并重生成报告。设备库与应用表因此变更，最终矩阵需在新构建上重跑。另加 `tools/relaunch.sh`（审计第 6 项，同容器三次冷启动）和 `tools/incident.py`（审计第 2 项，导出一次即可对上启动与崩溃，单测 5/5）。bounce16、activity16 的时限放宽到 40、60 秒。
 
 当前候选代码为 428c0e8，设备库 51979790428，尚在复测，暂不出包。916/916 真实实现，0 缺失，0 陷阱桩，保留 51936974040 全部导出。两版四个系统均复核静态 0/0，预检 1563、1645 项。最终宿主及应用进程要等中继结果。
 

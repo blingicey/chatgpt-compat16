@@ -36,7 +36,9 @@ private struct CCBounceRoot: View {
 
 @MainActor @_cdecl("cc_selftest_bounce16")
 public func cc_selftest_bounce16() {
-    let log = CCRoundLog("bounce16", afterHost: true)
+    // 3.25 s of steps. Runner stalls on the 16.1 and 16.4 simulators took
+    // 9.3 to 28 s (jf029, jf030, jf036, jf038) with every check passing.
+    let log = CCRoundLog("bounce16", afterHost: true, timeout: 40)
     // A new view may attach before the former probe's detach. Replay the
     // callbacks in that order, then in the weak-owner-already-gone case.
     let box = CCLegacyBounce.Box()

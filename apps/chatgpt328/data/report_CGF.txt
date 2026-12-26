@@ -17,9 +17,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 797, 'asyncfp': 22, 'data': 655, 'null': 1, 'weakfunc': 383}
+#imports retargeted: {'reloc': 491, 'func': 803, 'asyncfp': 22, 'data': 655, 'null': 1, 'weakfunc': 383}
 #executor witnesses patched: 8
-#compat targets: F=797 A=22 D=655
+#compat targets: F=803 A=22 D=655
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -55,7 +55,13 @@ F	_$s10Foundation16AttributedStringV13CharacterViewV6_index_8offsetBy07limitedH0
 F	_$s10Foundation16AttributedStringV13CharacterViewV6_index_8offsetByAC5IndexVAI_SitF
 F	_$s10Foundation16AttributedStringV13CharacterViewV9_distance4from2toSiAC5IndexV_AJtF
 D	_$s10Foundation16AttributedStringV8CoreTextE10LineHeightVMn
+F	_$s10Foundation3URLV4host14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV4path14percentEncodedSSSb_tF
+F	_$s10Foundation3URLV4user14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV5query14percentEncodedSSSgSb_tF
 F	_$s10Foundation3URLV6string25encodingInvalidCharactersACSgSSh_SbtcfC
+F	_$s10Foundation3URLV8fragment14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV8password14percentEncodedSSSgSb_tF
 F	_$s10Foundation4DateV11FormatStyleV010attributedD0AE10AttributedVvg
 D	_$s10Foundation4DateV11FormatStyleV10AttributedVAadAMc
 F	_$s10Foundation4DateV11FormatStyleV10AttributedVMa
