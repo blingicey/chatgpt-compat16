@@ -42,6 +42,14 @@ private func cfBridge() -> [UInt] {
     return values
 }
 
+// Index the diagnostic lines around the actual focus setter. Older Swift
+// runtimes describe all Bool key paths on this model with the same type.
+private func cfFocusWrites() -> Int {
+    guard let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "gptc_test_focus_used") else { return -1 }
+    let count = unsafeBitCast(p, to: (@convention(c) (UnsafePointer<CChar>) -> UInt32).self)
+    return "write".withCString { Int(count($0)) }
+}
+
 private final class CFKeyboard {
     var willShow = 0, didShow = 0
     var height: CGFloat = 0
@@ -64,6 +72,7 @@ private final class CFProbe {
     var focusFires = 0                      // calls of the onChange(of: focus, initial: true) action
     var clears: [String] = []               // onChange actions that wrote focus = false
     var writes: [String] = []               // writes of the model's flag
+    var focusLines: [Int] = []             // zero-based write diagnostics for this setter only
     var keyboardPresented = false
 
     init(_ name: String) { self.name = name }
@@ -107,7 +116,9 @@ private final class CFModel: Observable {
             }
             probe?.writes.append("\(newValue):notified")
             probe?.note("model focus=\(newValue) withMutation")
+            let before = probe?.name == "cached" ? cfFocusWrites() : nil
             reg.withMutation(of: self, keyPath: \.chatFieldIsFocused) { _chatFieldIsFocused = newValue }
+            if let before { probe?.focusLines.append(cfFocusWrites() == before + 1 ? before : -1) }
         }
     }
     var isComposing: Bool {
@@ -751,13 +762,25 @@ private struct CFRoot: View {
             after(0.8) {
                 let path = NSHomeDirectory() + "/Documents/GPTCompat16.log"
                 let report = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-                let outside = report.contains("write=chatFieldIsFocused source=other readers=1")
-                let inside = report.contains("write=chatFieldIsFocused source=onChange readers=1")
+                // Only accept an unnamed diagnostic when the runtime itself
+                // returns a key path type. An isComposing write can have
+                // exactly the same text, so require one synchronous line
+                // per focus mutation in tap / deliberate clear order.
+                let key: KeyPath<CFModel, Bool> = \CFModel.chatFieldIsFocused
+                let desc = String(describing: key)
+                let typeOnly = !desc.hasPrefix("\\") && desc.contains("KeyPath<") && desc.hasSuffix(">")
+                let field = typeOnly ? "composerBoolUnknown" : "chatFieldIsFocused"
+                let writes = report.components(separatedBy: "\n").filter {
+                    $0.contains(" M focus: #") && $0.contains(" write=")
+                }
+                let lines = p.focusLines.map { writes.indices.contains($0) ? writes[$0] : "" }
+                let outside = lines.count == 2 && lines[0].hasSuffix("write=\(field) source=other readers=1")
+                let inside = lines.count == 2 && lines[1].hasSuffix("write=\(field) source=onChange readers=1")
                 self.log.check(!self.model.focusNow && p.textView?.isFirstResponder == false && p.ended == 1
                                && p.clears == ["isComposing=false"], "cached.dismiss",
                                "one deliberate focus clear", "clears=\(p.clears) ended=\(p.ended) writes=\(p.writes)")
                 self.log.check(outside && inside, "cached.source", "tap and synchronous onChange distinguished",
-                               "external=\(outside) onChange=\(inside)")
+                               "external=\(outside) onChange=\(inside) field=\(field) indices=\(p.focusLines)")
                 self.teardown()
             }
         } else { teardown() }

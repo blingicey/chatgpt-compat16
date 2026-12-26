@@ -3,9 +3,9 @@
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 0, 'func': 34, 'asyncfp': 2, 'data': 53, 'null': 0, 'weakfunc': 35}
+#imports retargeted: {'reloc': 0, 'func': 63, 'asyncfp': 3, 'data': 56, 'null': 0, 'weakfunc': 35}
 #executor witnesses patched: 0
-#compat targets: F=34 A=2 D=53
+#compat targets: F=63 A=3 D=56
 D	_$s10AppIntents0A10UnionValueMp
 D	_$s10AppIntents0A10UnionValueP26caseDisplayRepresentationsSDy5CasesQzAA0F14RepresentationVGvgZTq
 D	_$s10AppIntents0A10UnionValueP5CasesAC_AA0acdE9ProvidingTn
@@ -76,6 +76,10 @@ D	_$s10AppIntents25_IntentValueRepresentableP03allcD5TypesSayAA01_cD0_pXpGvgZTq
 D	_$s10AppIntents25_IntentValueRepresentablePAA01_cD0Tb
 D	_$s10AppIntents26ControlConfigurationIntentMp
 D	_$s10AppIntents26ControlConfigurationIntentPAA0aE0Tb
+D	_$s10AppIntents27ForegroundContinuableIntentMp
+D	_$s10AppIntents27ForegroundContinuableIntentPAA0aE0Tb
+F	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12continuationqd__AA0E6DialogVSg_qd__yYaKScMYcXEtYaKs8SendableRd__lF
+A	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12continuationqd__AA0E6DialogVSg_qd__yYaKScMYcXEtYaKs8SendableRd__lFTu
 D	_$s10AppIntents28ResolverSpecificationBuilderO0D0VMn
 D	_$s10AppIntents28ResolverSpecificationBuilderO0D0Vyx_qd__qd_0_qd_0_Qp_QPGAA0cD0AAMc
 F	_$s10AppIntents28ResolverSpecificationBuilderO15buildExpressionyqd__qd__6OutputQyd__RszAA0C0Rd__lFZ
@@ -92,6 +96,35 @@ F	_$s7SwiftUI8BindableVMa
 D	_$s7SwiftUI8BindableVMn
 F	_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlF
 A	_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlFTu
+D	__swiftImmortalRefCount
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
+F	_swift_release_x1
+F	_swift_release_x19
+F	_swift_release_x20
+F	_swift_release_x21
+F	_swift_release_x22
+F	_swift_release_x23
+F	_swift_release_x24
+F	_swift_release_x25
+F	_swift_release_x26
+F	_swift_release_x27
+F	_swift_release_x28
+F	_swift_release_x8
+F	_swift_release_x9
+F	_swift_retain_x1
+F	_swift_retain_x19
+F	_swift_retain_x2
+F	_swift_retain_x20
+F	_swift_retain_x21
+F	_swift_retain_x22
+F	_swift_retain_x23
+F	_swift_retain_x24
+F	_swift_retain_x25
+F	_swift_retain_x26
+F	_swift_retain_x27
+F	_swift_retain_x28
+F	_swift_retain_x8
+F	_swift_retain_x9
+F	_swift_task_isCurrentExecutor

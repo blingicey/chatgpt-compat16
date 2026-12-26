@@ -3,9 +3,29 @@
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 0, 'func': 3, 'asyncfp': 0, 'data': 0, 'null': 0, 'weakfunc': 0}
+#imports retargeted: {'reloc': 0, 'func': 22, 'asyncfp': 0, 'data': 1, 'null': 0, 'weakfunc': 0}
 #executor witnesses patched: 0
-#compat targets: F=3 A=0 D=0
+#compat targets: F=22 A=0 D=1
+D	__swiftImmortalRefCount
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
+F	_swift_release_x10
+F	_swift_release_x19
+F	_swift_release_x20
+F	_swift_release_x21
+F	_swift_release_x23
+F	_swift_release_x24
+F	_swift_release_x25
+F	_swift_release_x26
+F	_swift_release_x27
+F	_swift_release_x8
+F	_swift_release_x9
+F	_swift_retain_x10
+F	_swift_retain_x20
+F	_swift_retain_x23
+F	_swift_retain_x24
+F	_swift_retain_x25
+F	_swift_retain_x26
+F	_swift_retain_x8
+F	_swift_retain_x9

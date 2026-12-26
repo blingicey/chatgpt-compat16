@@ -151,7 +151,8 @@ assert imp_fmt == 1, imp_fmt
 imports = []
 for i in range(imp_cnt):
     v = u32(fo + imp_off + i*4)
-    nm = bytes(b[fo+sym_off+(v >> 9):]).split(b'\0', 1)[0].decode('utf8', 'replace')
+    start = fo + sym_off + (v >> 9)
+    nm = b[start:b.index(0, start)].decode('utf8', 'replace')
     imports.append([v & 0xff, (v >> 8) & 1, nm])
 by_name = {}
 for i, (lib, w, nm) in enumerate(imports): by_name.setdefault(nm, []).append(i)
@@ -180,7 +181,10 @@ for f in GEN:
         if sym in NULL_EXACT:
             set_imp(i, ORD_COMPAT, 1); cnt['null'] += 1
         elif k == 'data':
-            set_imp(i, ORD_COMPAT, 1); cnt['data'] += 1; targets[sym] = 'D'
+            # Static Swift arrays bind their refcount word to an absolute value.
+            # A missing value here cannot be replaced by a NULL or code address.
+            set_imp(i, ORD_COMPAT, int(sym != '__swiftImmortalRefCount'))
+            cnt['data'] += 1; targets[sym] = 'D'
         elif imports[i][1]:
             set_imp(i, ORD_COMPAT, 1); cnt['weakfunc'] += 1      # availability-guarded newer API: leave NULL
         else:
