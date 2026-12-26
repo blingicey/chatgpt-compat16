@@ -1,10 +1,15 @@
 #if targetEnvironment(simulator)
 import SwiftUI
 import UIKit
+import PencilKit
 
 @MainActor @_cdecl("cc_selftest_os16ui")
 public func cc_selftest_os16ui() {
     let log = CCRoundLog("os16ui")
+    let bitmap = PKEraserTool.EraserType.bitmap
+    let eraser = PKEraserTool(bitmap, g16_width: 12)
+    log.check(eraser.eraserType == bitmap && bitmap.g16_validWidthRange.contains(12),
+              "eraser", "bitmap eraser with a usable range", "\(eraser.eraserType)")
     let detail = CCPresentationBackgroundInteraction.enabled(upThrough: .medium)
     log.check(detail.detent == .medium, "detent", "preserve bound", "\(String(describing: detail.detent))")
     let scroll = UIScrollView()

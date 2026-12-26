@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 786, 'asyncfp': 19, 'data': 643, 'null': 1, 'weakfunc': 385}
+#imports retargeted: {'reloc': 491, 'func': 788, 'asyncfp': 19, 'data': 644, 'null': 1, 'weakfunc': 385}
 #executor witnesses patched: 8
-#compat targets: F=786 A=19 D=643
+#compat targets: F=788 A=19 D=644
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -1192,6 +1192,9 @@ D	_$s9MetricKit15CrashDiagnosticV19TerminationCategoryVSQAAMc
 D	_$s9MetricKit16DiagnosticReportVMn
 D	_$s9MetricKit16DiagnosticResultO15memoryExceptionyAcA06MemoryfC0VcACmFWC
 D	_$s9MetricKit16DiagnosticResultO5crashyAcA05CrashC0VcACmFWC
+F	_$s9PencilKit12PKEraserToolV10EraserTypeO15validWidthRangeSNy12CoreGraphics7CGFloatVGvg
+D	_$s9PencilKit12PKEraserToolV10EraserTypeO16fixedWidthBitmapyA2EmFWC
+F	_$s9PencilKit12PKEraserToolV_5widthA2C10EraserTypeO_12CoreGraphics7CGFloatVtcfC
 D	_$s9PencilKit12PKInkingToolV7InkTypeO8monolineyA2EmFWC
 F	_$s9WidgetKit13ControlCenterC14reloadControls6ofKindySS_tFTj
 F	_$s9WidgetKit13ControlCenterC6sharedACvgZ
