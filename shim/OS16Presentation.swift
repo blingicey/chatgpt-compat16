@@ -68,7 +68,10 @@ extension ButtonBorderShape {
 
 extension UIHostingController {
     public var g16_safeAreaRegions: SafeAreaRegions {
-        get { _disableSafeArea ? [] : .all }
+        get {
+            if #available(iOS 16.4, *) { return safeAreaRegions }
+            return _disableSafeArea ? [] : .all
+        }
         set { cc16HostRegions(self, newValue) }
     }
 }

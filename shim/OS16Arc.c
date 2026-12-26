@@ -39,7 +39,7 @@ static void resolve_arc16(void) {
 #include <string.h>
 
 // Call the exported Swift stub as the compiler does. x0 carries a
-// separate live object and only xN carries the requested reference.
+// separate marker object and only xN carries the requested reference.
 typedef struct { void *x[30]; uint64_t q[4]; } Registers;
 extern uintptr_t swift_retainCount(void *);
 extern void cc_arc16_call(void *fn, Registers *r);
@@ -89,7 +89,12 @@ int cc_arc16_check(void *object, void *marker, uint64_t *out) {
             Registers after = before;
             cc_arc16_call(fn, &after);
             if (swift_retainCount(object) != base + !release) return 200 + i;
-            if (after.x[0] != marker) return 300 + i;
+            // Retain returns the selected object. Release has no result.
+            // The old runtime path also preserves the remaining live inputs.
+            if (!release) {
+                if (after.x[0] != object) return 300 + i;
+                before.x[0] = object;
+            }
             if (!native && memcmp(&before, &after, sizeof before)) return 400 + i;
         }
     }

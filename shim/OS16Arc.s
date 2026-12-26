@@ -1,5 +1,5 @@
-// arm64, not arm64e. The caller supplies its object in xN and can have
-// live values in x0 and the other argument/result registers. x16 and x17
+// arm64. The caller supplies its object in xN. Retain returns it in x0.
+// Preserve other argument/result registers on older runtimes. x16 and x17
 // are the two linker scratch registers. Do not use the platform's x18.
     .text
     .p2align 2
@@ -35,6 +35,7 @@ __ZNSt3__122__libcpp_verbose_abortEPKcz:
 Lnative:
     br x16
 Lretain:
+    mov x0, x16
     adrp x17, _swift_retain@GOTPAGE
     ldr x17, [x17, _swift_retain@GOTPAGEOFF]
     b _cc_arc16_saved_call

@@ -14,7 +14,7 @@ public func cc_selftest_arc16() {
     let status = withExtendedLifetime((a, b)) {
         ccArc16Check(Unmanaged.passUnretained(a).toOpaque(), Unmanaged.passUnretained(b).toOpaque(), &out)
     }
-    log.check(status == 0, "retain-release", "25 register pairs, balanced retain counts, live x0",
+    log.check(status == 0, "retain-release", "25 register pairs, balanced retain counts, retain result in x0",
               "status=\(status) native=\(out[5])")
     log.check(out[0] != 0 && out[0] == out[2] && (out[1] == 0 || out[1] == out[0]),
               "immortal", "absolute value matches system empty array header and export when present",

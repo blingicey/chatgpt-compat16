@@ -42,10 +42,10 @@ public func cc_selftest_os16ui() {
     window.isHidden = false
     host.g16_safeAreaRegions = []
     host.view.layoutIfNeeded()
-    log.check(host._disableSafeArea, "disable", "all insets disabled", "\(host._disableSafeArea)")
+    log.check(host.g16_safeAreaRegions.isEmpty, "disable", "all insets disabled", "\(host.g16_safeAreaRegions.rawValue)")
     host.g16_safeAreaRegions = .all
     host.view.layoutIfNeeded()
-    log.check(!host._disableSafeArea, "enable", "insets enabled", "\(host._disableSafeArea)")
+    log.check(host.g16_safeAreaRegions == .all, "enable", "insets enabled", "\(host.g16_safeAreaRegions.rawValue)")
     log.check(!host.view.bounds.isEmpty, "mount", "nonempty hosted view", "\(host.view.bounds)")
     window.isHidden = true
     window.rootViewController = nil
