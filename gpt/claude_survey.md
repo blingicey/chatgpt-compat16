@@ -10,6 +10,8 @@
 
 **推断。** iOS 16 将长度 6 当作第一个泛型类型指针。调整参数标记以避免将长度作为类型遍历。该实现仅适用此版 MAIN 的一组六项实参，不代表支持通用参数包、嵌套关联类型或应用内全部功能。
 
+**CI 核验。** 16.4 主程序 51931213359 在保留源应用组后显示未登录欢迎页。截图有完整标志、插画和 The AI for problem solvers。AppWiring 的 root 和 feature 均为 1，六项参数包 22 次解析覆盖 17 个不同偏移，均为 resolved=1。该结果不证明其他类型引用可解析。
+
 ## 核验 · 保留的 Mach-O
 
 | profile 键 | 原始 min / SDK | imports | 原始强缺 / 弱缺 | 原始 relocated | 最终 genuine / relocated | report F / A / D |

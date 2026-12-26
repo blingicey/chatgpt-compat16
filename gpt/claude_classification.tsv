@@ -1445,7 +1445,7 @@ MAIN	S	HealthKit	_HKQuantityTypeIdentifierEstimatedWorkoutEffortScore	HealthKit.
 MAIN	S	HealthKit	_HKQuantityTypeIdentifierPhysicalEffort	HealthKit.HKQuantityTypeIdentifierPhysicalEffort	missing	NEW	P2	F	direct	ClaudeKit.m，导出同名 NSString 查询键，16 查询仍可返回 nil，未创建样本或虚构类型	-
 MAIN	S	HealthKit	_HKQuantityTypeIdentifierTimeInDaylight	HealthKit.HKQuantityTypeIdentifierTimeInDaylight	missing	NEW	P2	F	direct	ClaudeKit.m，导出同名 NSString 查询键，16 查询仍可返回 nil，未创建样本或虚构类型	-
 MAIN	S	HealthKit	_HKQuantityTypeIdentifierWorkoutEffortScore	HealthKit.HKQuantityTypeIdentifierWorkoutEffortScore	missing	NEW	P2	F	direct	ClaudeKit.m，导出同名 NSString 查询键，16 查询仍可返回 nil，未创建样本或虚构类型	-
-MAIN	S	Metal	_NSDeviceCertificationiPhonePerformanceGaming	Metal.NSDeviceCertificationiPhonePerformanceGaming	missing	NEW	P1	F	direct	ClaudeKit.m，性能配置键，+0x25d144c 发送 isDeviceCertifiedFor:，系统缺时返回 NO	-
+MAIN	S	Metal	_NSDeviceCertificationiPhonePerformanceGaming	Metal.NSDeviceCertificationiPhonePerformanceGaming	missing	NEW	P1	F	direct	ClaudeKit.m，+0x25d1448 读取整数，+0x25d144c 发送 isDeviceCertifiedFor:，18.6 签名 B24@0:8q16，16 返回 NO	-
 MAIN	S	Network	_$s7Network18ProxyConfigurationV07socksv5B0AcA10NWEndpointO_tcfC	Network.ProxyConfiguration.init	missing	NEW	P2	F	unpaired	可选网络属性或代理配置，不代替系统代理逻辑	-
 MAIN	S	Network	_$s7Network18ProxyConfigurationV13allowFailoverSbvs	Network.ProxyConfiguration.allowFailover.setter	missing	NEW	P2	F	unpaired	可选网络属性或代理配置，不代替系统代理逻辑	-
 MAIN	S	Network	_$s7Network18ProxyConfigurationVMa	Network.ProxyConfiguration	missing	NEW	P2	F	unpaired	可选网络属性或代理配置，不代替系统代理逻辑	-

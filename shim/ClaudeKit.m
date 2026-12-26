@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include <math.h>
+#include <string.h>
 
 // These names are data even if symkind.py lists them as F. The speech
 // attribute is retained as an inert key on 16. Do not invent UIKit trait bits.
@@ -23,10 +24,11 @@ NSString *const ccExternalDeviceType __asm__("_AVCaptureDeviceTypeExternal") = @
 CC_QUANTITY_FIELDS(CC_QUANTITY)
 #undef CC_QUANTITY
 
-// Metal's performance-gaming profile is not available on iOS 16.
-NSString *const ccGamingProfile __asm__("_NSDeviceCertificationiPhonePerformanceGaming")
-    = @"NSDeviceCertificationiPhonePerformanceGaming";
-static BOOL ccNoProfile(NSProcessInfo *info, SEL selector, id profile) { return NO; }
+// Metal's performance-gaming profile is unavailable on 16. The client loads
+// a signed machine word (iOS 18.6 method encoding B24@0:8q16). Use an inert
+// local key for this unsupported query, never an Objective-C object.
+const NSInteger ccGamingProfile __asm__("_NSDeviceCertificationiPhonePerformanceGaming") = -1;
+static BOOL ccNoProfile(NSProcessInfo *info, SEL selector, NSInteger profile) { return NO; }
 
 // The shared ObjC17.m implementation records these three timestamps on
 // display-link ticks. Outside a link, supply a fresh monotonic approximation.
@@ -64,6 +66,7 @@ static id ccNoKitCoordinator(id receiver, SEL selector) { return nil; }
 static double ccDisplayZoom(id receiver, SEL selector) { return 1.0; }
 static void ccIgnoreKitFlag(id receiver, SEL selector, BOOL flag) {}
 static void ccIgnoreKitMode(id receiver, SEL selector, NSInteger mode) {}
+static void ccIgnoreKitOptions(id receiver, SEL selector, NSUInteger options) {}
 
 // Approximate duration with the natural period of the oscillator. Preserve
 // the requested initial velocity; avoid zero stiffness or unbounded damping.
@@ -107,7 +110,7 @@ static void ccInstallKit(void) {
         ccAddKitMethod(objc_getClass("NSUndoManager"), "setActionUserInfoValue:forKey:", (IMP)ccSetUndoInfo, "v@:@@");
         ccAddKitMethod(objc_getClass("NSUndoManager"), "undoCount", (IMP)ccUndoCount, "Q@:");
         ccAddKitMethod(objc_getClass("NSUndoManager"), "redoCount", (IMP)ccUndoCount, "Q@:");
-        ccAddKitMethod(objc_getClass("NSProcessInfo"), "isDeviceCertifiedFor:", (IMP)ccNoProfile, "B@:@");
+        ccAddKitMethod(objc_getClass("NSProcessInfo"), "isDeviceCertifiedFor:", (IMP)ccNoProfile, "B@:q");
         ccAddKitMethod(objc_getClass("UISpringTimingParameters"), "initWithDuration:bounce:", (IMP)ccSpring, "@@:dd");
         ccAddKitMethod(objc_getClass("UISpringTimingParameters"), "initWithDuration:bounce:initialVelocity:",
                        (IMP)ccSpringV, "@@:dd{CGVector=dd}");
@@ -126,7 +129,7 @@ static void ccInstallKit(void) {
                                        @"setAccessibilityFrameBlock:", @"setAccessibilityMagicTapBlock:"]) {
                 ccAddKitMethod(cls, setter.UTF8String, (IMP)ccIgnoreKitBlock, "v@:@?");
             }
-            ccAddKitMethod(cls, "setAccessibilityDirectTouchOptions:", (IMP)ccIgnoreKitMode, "v@:Q");
+            ccAddKitMethod(cls, "setAccessibilityDirectTouchOptions:", (IMP)ccIgnoreKitOptions, "v@:Q");
             ccAddKitMethod(cls, "accessibilityHitTest:withEvent:", (IMP)ccNoKitHit, "@@:{CGPoint=dd}@");
         }
         ccAddKitMethod(objc_getClass("AVCaptureDevice"), "displayVideoZoomFactorMultiplier", (IMP)ccDisplayZoom, "d@:");
@@ -164,8 +167,10 @@ int cc_claudekit_methods(void) {
     NSProcessInfo *process = [NSProcessInfo processInfo];
     SEL check = sel_registerName("isDeviceCertifiedFor:");
     IMP profile = [process respondsToSelector:check] ? [process methodForSelector:check] : NULL;
-    if (profile == (IMP)ccNoProfile &&
-        !((BOOL (*)(id, SEL, id))profile)(process, check, ccGamingProfile)) bits |= 32;
+    NSMethodSignature *sig = [process methodSignatureForSelector:check];
+    if (profile == (IMP)ccNoProfile && sig.numberOfArguments == 3 &&
+        strcmp([sig getArgumentTypeAtIndex:2], @encode(NSInteger)) == 0 &&
+        !((BOOL (*)(id, SEL, NSInteger))profile)(process, check, ccGamingProfile)) bits |= 32;
 #define CC_QUANTITY_VALUE(name) ccQuantity##name,
     NSArray *quantities = @[ CC_QUANTITY_FIELDS(CC_QUANTITY_VALUE) ];
 #undef CC_QUANTITY_VALUE

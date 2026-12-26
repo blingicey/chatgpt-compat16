@@ -1,5 +1,11 @@
 # Claude 1.261223.19 · iOS 16.6.1 交接
 
+**交付结论**　Claude 1.261223.19 在 iOS 16.4 模拟器全新安装后显示正常未登录欢迎页，另一次启动完成前后台切换。两个 run 均未见崩溃或 trap。设备构建为 `cb037_device`（51933589572，188b811）。[由 lead 执行设备打包](gpt/claude_package.md)。未制作 IPA，未验证 iPhone XS Max 上的 16.6.1、登录、登录后界面及可选功能。
+
+- 首屏证据为 `cb034_welcome` 51931213359 和 `cb035_welcome_cycle` 51931951190。截图及日志保留在本地 `.ci/results/<请求>/sim-result/`，不进入仓库。
+- 同一设备库覆盖本分支 Claude 与 ChatGPT 328 的 9 份报告。Claude 37 项 P0 和 168 项 P1 都有真实导出，仍有 90 个 P2 陷阱和 257 个不同的未导出数据目标。不要由首屏通过推断整个应用可用。合并其他 profile 后需用更新的报告并集重验。
+- 交接优先看文末的未登录对照、共享改动与设备交付。以下按阶段记录，旧构建中的缺口与阻塞已保留供复查。
+
 ## Phase 1 · 基线记录
 
 分支 `wip/gpt-claude` 从 s13 的 `9a9b704` 起步。第一阶段只运行了独立测试宿主，没有运行 Claude，没有验证首屏、应用进程的 ABI 或 iPhone XS Max。没有处理登录、凭据或设备证明，没有联系厂商服务。后续验证见下文。
@@ -90,7 +96,7 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 | g | cb018_g 51921142487 | 原顺序和阈值 98/98。慢渲染 18 次，快写 12/12，burst 末值 180、held=0。第一次失败的原因未证实。 |
 | h | cb019_h 51921262507 | 138/138，obsonce 65、onchange17 27、codexfocus 46。 |
 
-每组均以 `CC_TEST_HOST=1` 运行，按各自 fixture_checks 和 DONE 核对，未跨运行累计。应用版本限定的描述符处理不在独立宿主中触发。
+每组均以 `CC_TEST_HOST=1` 运行，按各自 fixture_checks 和 DONE 核对，未跨运行累计。c、d 末次运行在 528044d，g、h 在 85f2451。与 188b811 对照，后续 shim 变更限于 Claude 映像特定逻辑及未在这些宿主请求开启的模拟器诊断。没有将不同提交的回执视为同一次最终构建测试。
 
 ### 主程序到达未登录界面
 
@@ -108,8 +114,14 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 | cb031_group_only | 51928661009 | 新模拟器只沿用原包声明的应用组，shot_20.png 首次看到正常欢迎页。随后进入 viewdebug，栈含 AG::swift::metadata::append_description。此轮失败。 |
 | cb032_retry | 51929674958 | 与 cb029 同一点击和采样时序，仍未带应用组，关闭私有 SwiftUI 调试。Try again 的 SwiftUI.AccessibilityNode 报 activated=1，最终仍为 Couldn’t load。UIKit 和进程检查通过，无缺失 API 陷阱。 |
 | cb033_scene | 51930460983 | 未带原应用组，通过 3/3。cycle.txt 记录前后同一进程，lifecycle.txt 在 ready、background、active 三次均为 value=37 resets=0。最终截图仍为错误页。 |
+| cb034_welcome | 51931213359 | 438dc9f，iOS 16.4，全新安装。按 profile 保留原应用组，关闭额外诊断，无点击。shot_10.png 和 screen.png 都是 Claude 标志、插画和 The AI for problem solvers，插画帧不同。启动和结束 PID 一致，checks.txt 失败 0，未见崩溃或 trap。 |
+| cb035_welcome_cycle | 51931951190 | 438dc9f，iOS 16.4，启用 UIKit 诊断，无点击。cycle.txt、launch.txt 与 running.txt 确认同一进程，日志有 didEnterBackground、willEnterForeground、didActivate。scene 3/3，最终截图为正常欢迎页，未见崩溃或 trap。 |
 
-模拟器在全新安装中复用原清单的共享容器声明后页面发生变化。签名组合、界面和进程状态均有直接证据，具体是哪一次容器读取影响界面仍属推断。没有修改应用状态、凭据或证明，没有进入登录流程。
+两次正常欢迎页运行各记录 22 次参数包解析，17 个不同偏移，全部 resolved=1。AppWiring 两个槽均为 1。cb035 的 shot_10.png 是临时测试视图，其 lifecycle.txt 在 ready、background、active 三次均为 value=37 resets=0。这一值只验证测试视图的状态保留。应用本身的界面以移除测试视图后的 screen.png 为准。
+
+复现时用 sim.yml，app=claude，taps=none，不传 ent_keys。cb034 的 wait=63、dump_at=51、extra 为 `CC_BARE=1 CC_QUICK=1 CC_LAUNCH_ONLY=1`。cb035 的 wait=79、dump_at=62、extra 为 `CC_QUICK=1 CC_SCENE_CYCLE=1 CC_SELFTEST=scene`。使用各自独立的 tag。未登录错误页的重试测试来自早期未保留原应用组的提交。
+
+模拟器在全新安装中复用原清单的共享容器声明后页面发生变化。签名组合、界面和进程状态均有直接证据，具体是哪一次容器读取影响界面仍属推断。没有修改应用状态、凭据或证明，没有进入登录流程。欢迎页可见的其余入口为登录、邮箱和外部条款链接，未触碰。该页的测试止于渲染和应用生命周期，未把错误页的重试结果计为正常欢迎页交互。
 
 ### 合并时的共享改动补充
 
@@ -119,4 +131,16 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 
 ## 设备交付
 
-参见 [设备包操作](gpt/claude_package.md)，其中给出逐文件相对路径、PowerShell 7 命令、三份设备库和清单变更。待应用验证后指定最终构建。未制作或部署 IPA。
+选用 `cb037_device` 51933589572 的 `.ci/results/cb037_device/gptcompat16/iphoneos/`，源码 188b811。其与欢迎页运行 438dc9f 之间只改了文档、状态和离线 ObjC 盘点。不要混入 pass0 或模拟器库。参见[设备包操作](gpt/claude_package.md)中的 PowerShell 7 命令、加载位置和清单变更。
+
+- 联合构建成功。9 份报告的 1,054 个 F/A 中 964 个真实实现、90 个桩，缺失 0。5,345 个导出包含 s13 全部 4,532 项。ChatGPT 328 的 758 个 F/A 无缺失、无桩，check_exports.py 报 failures 0。原 37 个 NULL 描述符检查通过。
+- Claude 的 MAIN、GMAPS、BRIDGE、LINK 分别为 761、4、3、2 个 F/A，全部覆盖。对 Claude 的 1,368 个不同目标核得同址别名 934、直出 84、有来源的 WP 3、桩 90、未导出 D 257。P0/P1、ALIAS 均无桩。P2 仅原强数据转弱且留空就有 49 条。不要将 0 缺失导出解释为所有数据可读。
+- 本地按打包文档复跑至压缩前的补丁校验，四份报告逐行一致，四个补丁的 SHA-256 与前次相同。复读 28 个类型引用、6 对描述符与一致性、AppWiring 模板。对照原始 14,562 项导入和三库，16.5 tbd 缓存未见剩余绝对路径强导入缺失，主兼容库仍有 35 个弱缺失。GMAPS 的 GLKit 加载另见上文。
+- 本地 unittest 的 25 项里 23 项通过，另两项需 build/ 下的链接产物而跳过。直接从 cb037 复查 328 基线和 ButtonBorderShape 一致性别名的节号与地址，均匹配。可复验以下两条命令。
+
+```text
+python gpt/verify_claude.py --main .ci/local/MAIN.patched --device .ci/results/cb037_device/gptcompat16/iphoneos
+python gpt/check_exports.py .ci/results/cb037_device/gptcompat16/iphoneos
+```
+
+设备安装需核对原包共享容器声明。包中不带 Watch、PlugIns、Extensions 和空的 Sentry.framework。未制作或部署 IPA。

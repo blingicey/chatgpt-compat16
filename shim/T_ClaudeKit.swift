@@ -32,7 +32,7 @@ public func cc_selftest_claudekit() {
     log.check(methods & 4 == 4, "region", "US", "bits=\(methods)")
     log.check(methods & 8 == 8, "undo", "getter installed", "bits=\(methods)")
     log.check(methods & 16 == 16, "constants", "button and strings", "bits=\(methods)")
-    log.check(methods & 32 == 32, "gaming", "unsupported", "bits=\(methods)")
+    log.check(methods & 32 == 32, "gaming", "NSInteger argument, unsupported", "bits=\(methods)")
     log.check(methods & 64 == 64, "quantities", "12 distinct identifiers", "bits=\(methods)")
     log.check(methods & 128 == 128, "phases", "early and pre-commit phases", "bits=\(methods)")
     log.check(methods & 256 == 256, "spring", "velocity unchanged", "bits=\(methods)")

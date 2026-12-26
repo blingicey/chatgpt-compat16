@@ -1,14 +1,14 @@
 # Claude 1.261223.19 设备包操作
 
-由 lead 在 [交接](../HANDOFF_claude.md) 指定最终设备构建后执行。下列命令从工作树根目录运行，PowerShell 7 的 PATH 需含 Python 3。步骤不联网，不改原包，不写仓库内的 IPA。导出检查通过仍需另看应用进程和回归记录。
+由 lead 在本工作树执行。应用进程、设备库与回归证据见[交接](../HANDOFF_claude.md)。下列命令从工作树根目录运行，PowerShell 7 的 PATH 需含 Python 3。步骤不联网，不改原包，不写仓库内的 IPA。导出检查通过仍需另看应用进程和回归记录。
 
 ## 输入与命令
 
-使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。将 `$request` 换成最终 **iphoneos** 构建请求名，将 `$tag` 设为本次唯一的设备包标签。不要混用不同 run 的库。
+使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。`$request` 指向本工作树的 **iphoneos** 构建 51933589572（188b811）。若合并 JOB A 的更新后重新构建，应重新执行整套检查并将 `$request` 指向新产物。每次用不同的 `$tag`。不要混用不同 run 的库。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$request = '<最终设备构建请求名>'
+$request = 'cb037_device'
 $tag = 'claude-s1'
 $src = 'D:\AI\claudeios\x\Payload'
 $dl = ".ci/results/$request/gptcompat16/iphoneos"
@@ -49,8 +49,8 @@ if ($LASTEXITCODE) { throw 'Check the pinned pack layout' }
 
 - Frameworks 另放 `libGPTCompat16.dylib`、`libswiftObservation.dylib` 和 `libswiftSynchronization.dylib`，不含 pass0。剔除 Sentry.framework 空壳、Watch、PlugIns、Extensions、扫描产生的 *.imports.txt。失去手表应用、系统分享扩展、通知内容和服务扩展、两套 widget、对应控件与实时活动以及 widgetHelper 扩展注册。
 - 主 Info.plist 和 37 份主包本地化 InfoPlist.strings 将 NSCalendarsFullAccessUsageDescription、NSRemindersFullAccessUsageDescription 原文分别补到 NSCalendarsUsageDescription、NSRemindersUsageDescription。保留原键及已有旧键，保留 URL、场景、后台模式和文件共享策略。设备主清单另记 GPTCompat16Build，三个已有 Observation 开关 GPTCompat16ObsDyn、GPTCompat16ObsUnmask、GPTCompat16ObsPump 缺省为 true。
-- 不扩展 entitlements。替换映像后原签名已失效，make_ipa.ps1 不重签，沿用项目的设备安装流程核查最终签名。
+- 不扩展 entitlements。替换映像后原签名已失效，make_ipa.ps1 不重签。沿用项目设备安装流程，核对最终签名是否保留原包的 com.apple.security.application-groups 及对应共享容器访问。模拟器的 SIM_APP_GROUPS 只在测试时从原件复制这一项，不改变设备打包，也不能作为设备签名模板。
 
 ## 核验范围
 
-原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。未创建实际 IPA，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。
+原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。另用 cb037_device 复跑四个原文件的补丁及上方检查，报告逐行一致，四份补丁与前次 SHA-256 相同。未执行最后的 make_ipa.ps1 实包命令，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。

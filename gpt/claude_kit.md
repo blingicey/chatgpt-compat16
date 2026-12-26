@@ -25,11 +25,13 @@
 | GooglePlacesSwift 资源包 | 5 | 105 | 1 |
 | 其余 6 个目录 | 0 | 0 | — |
 
-**推断。** 本批 138 条没有旧移植中出现缩放异常的版本 7。未据此增加全面缩放钩子。版本号不足以证明 iOS 16 CoreUI 能正确渲染，仍需检查首屏标志和主包的 8 个图标是否裁切。
+**推断。** 本批 138 条没有旧移植中出现缩放异常的版本 7。未据此增加全面缩放钩子。版本号不足以证明 iOS 16 CoreUI 能正确渲染。
+
+**CI 核验。** 51931213359 的 shot_10.png 和 screen.png 中，欢迎页的橙色标志、文字和主插画完整可见。其他界面的图标没有逐项验证。
 
 ## 已核验 · ObjC 静态扫描
 
-在内存中将 `tools/objc_gap.py` 的 BINS 指向 MAIN、GMAPS、BRIDGE 和 LINK，再运行 `cmd_app`。下表记录的是各映像去重值，不能直接相加得到跨映像总数。
+第一阶段在内存中将 `tools/objc_gap.py` 的 BINS 指向 MAIN、GMAPS、BRIDGE 和 LINK，再运行 `cmd_app`。第二阶段在 `APP=claude` 下直接执行 `python tools/objc_gap.py app <Claude.app> --data apps/claude/data/objc_app_objc.tsv`，跳过 profile 中明确去掉的 Sentry。工具识别短桩后，20,401 条选择器散列及标志逐行匹配第一阶段的手工校正表。下表记录的是各映像去重值，不能直接相加得到跨映像总数。
 
 | 映像 | selector 引用 | 自定义类 | 分类 |
 |---|---:|---:|---:|
@@ -39,7 +41,7 @@
 | LINK | 715 | 122 | 0 |
 
 - 并集为 20,401 个 selector，14,576 个有应用侧方法定义。静态工具识别 539 个外部类和 136 个系统库路径。原工具标记 10,895 个代码引用。
-- `tools/selcallers.py` 按 32 字节步进。MAIN 的 `__objc_stubs` 长 103,416 字节，实际是 8,618 个连续 12 字节条目。逐个解码 `adrp x1`、`ldr x1` 和 `b`，再由 `__text` 的 B/BL 反查，8,618 个目标均有引用。并入原标记后新增 5,064 个 selector，合计 15,959。另三个映像按 32 字节布局检查，分别有 9,321、9、436 个条目。例子为 MAIN `+0x25d144c` 调用 `+0x3938d50`，指向 `__objc_selrefs +0x4bb8380` 的 `isDeviceCertifiedFor:`。
+- 原 `tools/selcallers.py` 按 32 字节步进。MAIN 的 `__objc_stubs` 长 103,416 字节，实际是 8,618 个连续 12 字节条目。逐个解码 `adrp x1`、`ldr x1` 和 `b`，再由 `__text` 的 B/BL 反查，8,618 个目标均有引用。并入原标记后新增 5,064 个 selector，合计 15,959。另三个映像按 32 字节布局检查，分别有 9,321、9、436 个条目。例子为 MAIN `+0x25d144c` 调用 `+0x3938d50`，指向 `__objc_selrefs +0x4bb8380` 的 `isDeviceCertifiedFor:`。
 - 使用 `tools/objc_new_api.py` 生成的本地 SDK 全表 `scratch_objc/r1/api_all.tsv`。取版本高于 16.6、未标 unavailable、selector 有代码引用、类名有导入的类或分类成员，得到 109 个不同的「类、正负号、selector」组合，42 个没有旧应用 M 级记录。另有 60 个协议和 selector 组合。此交集只表示有同名调用和类引用。
 - 以 `objc_gap.py cand` 交叉检查旧 18.6 / 16.4 运行时差集，只统计同时有新应用静态代码标记和直接类导入的行，得到 M 77、W 3、I 67。缓存按旧应用筛过，不能用它的总数推断 Claude 的完整缺口，也不能借此证明收到消息的实例类型。未重新运行 Apple 平台上的运行时盘点。
 - 对比 genuine 表和 s13 导出，11 个强缺失类中 8 个已有同名导出，分别为 AVAudioApplication、AVCaptureDeviceRotationCoordinator、ASWebAuthenticationSessionCallback、UITab、UITextSelectionDisplayInteraction、UIUpdateActionPhase、UIUpdateInfo 和 UIUpdateLink。其余 3 个为 ASSettingsHelper、PKToolPickerItem、PKToolPickerInkingItem。另有 5 个弱缺失类，分别为 MKReverseGeocodingRequest、AVAudioSessionDeactivationContext、UIGlassEffect、UIScrollEdgeEffectStyle 和 UIScrollEdgeElementContainerInteraction。
