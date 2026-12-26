@@ -19,6 +19,7 @@ import Observation
 //   second  a new screen instance over the same model (the user enters the screen again)
 //   hold    the write happens while the bridge is holding a refresh back after an expensive render
 //   noise   an unrelated property of the same model is written every few milliseconds
+//   cached  construct the binding outside body, repeat the tap, then deliberately end composition
 // CC_OBS_BACKPRESSURE=0 and CC_OBS_ONCE=0 (simulator only) repeat all of them with those paths off.
 //
 // What is modelled on the app and what is assumed is marked [app] / [assumed] below.
@@ -88,7 +89,7 @@ private final class CFModel: Observable {
     private let lock = NSLock()
     private var _chatFieldIsFocused = false
     private var _isComposing = false
-    private var _isThreadVisible = true
+    private var _hasDraftProgress = false
     private var _realtimeVoice: AnyObject?
     private var _focusRequestID: UUID?
     private var _noise = 0
@@ -115,9 +116,9 @@ private final class CFModel: Observable {
             reg.withMutation(of: self, keyPath: \.isComposing) { _isComposing = newValue }
         }
     }
-    var isThreadVisible: Bool {
-        get { reg.access(self, keyPath: \.isThreadVisible); return _isThreadVisible }
-        set { reg.withMutation(of: self, keyPath: \.isThreadVisible) { _isThreadVisible = newValue } }
+    var hasDraftProgress: Bool {
+        get { reg.access(self, keyPath: \.hasDraftProgress); return _hasDraftProgress }
+        set { reg.withMutation(of: self, keyPath: \.hasDraftProgress) { _hasDraftProgress = newValue } }
     }
     var realtimeVoice: AnyObject? {
         get { reg.access(self, keyPath: \.realtimeVoice); return _realtimeVoice }
@@ -414,10 +415,9 @@ private struct CFNoiseLabel: View {
 
 // [app] NewThreadScreen / CodexRemoteThreadView: externalChatFieldIsFocused and isComposing bindings, three
 // LazyState flags, onAppear, two onReceive, onScrollPhaseChange, three onChange(of:initial:):
-// initial: true writes isComposing; one writes focus = false when a Bool becomes false; one writes
-// focus = false when another becomes true.
-// [assumed] which values those three observe (here: the focus flag, the model's isThreadVisible, the
-// LazyState isKeyboardDismissalScrollActive); what the onReceive publishers are (here: keyboard notices).
+// The first two observe the bindings at 0x6c and 0x70 respectively (31b8e04 and 31b8eb0).
+// [assumed] The third Bool computed near 31b9218 models a change in draft progress.
+// The exact condition and the publishers (here: keyboard notices) are unknown.
 @available(iOS 17.0, *)
 private struct CFThreadScreen: View {
     let model: CFModel
@@ -442,8 +442,8 @@ private struct CFThreadScreen: View {
         self.probe.count("thread")
         let probe = self.probe, model = self.model
         let focusValue = externalChatFieldIsFocused
-        let visible = model.isThreadVisible
-        let dismissing = isKeyboardDismissalScrollActive
+        let composing = isComposing
+        let progress = model.hasDraftProgress
         let noise = model.noise                 // an unrelated property of the same model, read by this body
         return VStack(spacing: 0) {
             ScrollView {
@@ -475,20 +475,21 @@ private struct CFThreadScreen: View {
         }
         .cfOnChange(of: focusValue, initial: true) { (old: Bool, new: Bool) in
             probe.focusFires += 1
+            if !new && self.isAwaitingInteractiveKeyboardDismissal { return }
             probe.note("onChange(focus, initial) \(old)->\(new): isComposing = \(new)")
             self.isComposing = new
         }
-        .cfOnChange(of: visible, initial: false) { (_: Bool, new: Bool) in
-            probe.note("onChange(isThreadVisible) new=\(new)")
+        .cfOnChange(of: composing, initial: false) { (_: Bool, new: Bool) in
+            probe.note("onChange(isComposing) new=\(new)")
             if !new {
-                probe.clears.append("isThreadVisible=false")
+                probe.clears.append("isComposing=false")
                 self.externalChatFieldIsFocused = false
             }
         }
-        .cfOnChange(of: dismissing, initial: false) { (_: Bool, new: Bool) in
-            probe.note("onChange(isKeyboardDismissalScrollActive) new=\(new)")
+        .cfOnChange(of: progress, initial: false) { (_: Bool, new: Bool) in
+            probe.note("onChange(hasDraftProgress) new=\(new)")
             if new {
-                probe.clears.append("isKeyboardDismissalScrollActive=true")
+                probe.clears.append("hasDraftProgress=true")
                 self.externalChatFieldIsFocused = false
             }
         }
@@ -501,11 +502,12 @@ private struct CFThreadScreen: View {
 private struct CFRoot: View {
     let model: CFModel
     let probe: CFProbe
+    let cached: Binding<Bool>?
     var body: some View {
         self.probe.count("root")
         let model = self.model, probe = self.probe
         let voice = model.realtimeVoice
-        let focus = Binding<Bool>(get: { model.chatFieldIsFocused }, set: { model.chatFieldIsFocused = $0 })
+        let focus = cached ?? Binding<Bool>(get: { model.chatFieldIsFocused }, set: { model.chatFieldIsFocused = $0 })
         let composing = Binding<Bool>(get: { model.isComposing }, set: { model.isComposing = $0 })
         return ZStack {
             CFThreadScreen(model: model, probe: probe, externalChatFieldIsFocused: focus, isComposing: composing)
@@ -521,7 +523,7 @@ private struct CFRoot: View {
 @MainActor private final class CFRunner {
     private let log: CCRoundLog
     private let scene: UIWindowScene
-    private let names = ["first", "second", "hold", "noise"]
+    private let names = ["first", "second", "hold", "noise", "cached"]
     private let keyboard = CFKeyboard()
     private var tokens: [NSObjectProtocol] = []
     private weak var previousKey: UIWindow?
@@ -550,7 +552,11 @@ private struct CFRoot: View {
     func start() {
         previousKey = scene.windows.first(where: { $0.isKeyWindow })
         let bridge = cfBridge()
-        log.check(true, "switches", "informational", "backpressure=\(bridge[1]) once=\(bridge[2]) (9 = not reported)")
+        let env = ProcessInfo.processInfo.environment
+        let bp = UInt(env["CC_OBS_BACKPRESSURE"] ?? "1") ?? 1
+        let once = UInt(env["CC_OBS_ONCE"] ?? "1") ?? 1
+        log.check(bridge[1] == bp && bridge[2] == once, "switches", "backpressure=\(bp) once=\(once)",
+                  "backpressure=\(bridge[1]) once=\(bridge[2])")
         let keyboard = self.keyboard
         let center = NotificationCenter.default
         tokens.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: nil) { _ in
@@ -582,7 +588,9 @@ private struct CFRoot: View {
         keys0 = (keyboard.willShow, keyboard.didShow)
         let w = UIWindow(windowScene: scene)
         w.windowLevel = .normal
-        w.rootViewController = UIHostingController(rootView: CFRoot(model: model, probe: probe))
+        let m = model
+        let cached = name == "cached" ? Binding(get: { m.chatFieldIsFocused }, set: { m.chatFieldIsFocused = $0 }) : nil
+        w.rootViewController = UIHostingController(rootView: CFRoot(model: model, probe: probe, cached: cached))
         window = w
         w.makeKeyAndVisible()
         probe.note("window visible key=\(w.isKeyWindow)")
@@ -664,6 +672,7 @@ private struct CFRoot: View {
         p.writeAt = cfNow()
         p.note("tap action begins")
         p.tap?()
+        if name == "cached" { p.tap?() }
         flagAfterTap = model.focusNow
         p.note("tap action returned flag=\(flagAfterTap)")
         poll()
@@ -697,11 +706,11 @@ private struct CFRoot: View {
         log.check(p.focusedUpdateMS >= 0, "\(name).update", "updateUIView ran after the write and read isFocused=true",
                   "after_ms=\(text(p.focusedUpdateMS)) updates_after_write=\(p.updatesAfterWrite) scheduled=\(p.scheduled) "
                   + "blocks_run=\(p.asyncRuns) bodies=\(p.bodies)")
-        log.check(p.becomeTrue >= 1, "\(name).become", "becomeFirstResponder called and returned true",
+        log.check(p.becomeCalls == 1 && p.becomeTrue == 1, "\(name).become", "one successful becomeFirstResponder",
                   "calls=\(p.becomeCalls) true=\(p.becomeTrue) after_ms=\(text(p.becomeMS))")
         log.check(respondedMS >= 0 && p.began >= 1, "\(name).responder", "first responder within 2 s, editing began",
                   "after_ms=\(text(respondedMS)) didBegin=\(p.began)" + (respondedMS >= 0 ? "" : " timeline: \(p.timeline)"))
-        let kept = first && flag && p.clears.isEmpty && p.resignCalls == 0 && p.ended == 0
+        let kept = first && flag && model.isComposing && p.focusFires == 2 && p.clears.isEmpty && p.resignCalls == 0 && p.ended == 0
         log.check(kept, "\(name).kept", "0.5 s later still first responder, flag true, nothing cleared it",
                   "isFirstResponder=\(first) flag=\(flag) cleared_by=\(p.clears) resign=\(p.resignCalls) didEnd=\(p.ended) "
                   + "onChange(focus)=\(p.focusFires) writes=\(p.writes)" + (kept ? "" : " timeline: \(p.timeline)"))
@@ -711,7 +720,25 @@ private struct CFRoot: View {
                   "first_forces=\(stats[5] - stats0[5]) evaluated_once=\(stats[6] - stats0[6]) held=\(stats[0] - stats0[0]) "
                   + "held_ms=\((stats[1] - stats0[1]) / 1_000_000) renders_timed=\(stats[2] - stats0[2]) "
                   + (holdNote.isEmpty ? "" : holdNote + " ") + "timeline: \(p.timeline)")
-        teardown()
+        if name == "cached" {
+            log.check(p.writes.prefix(2).elementsEqual(["true:notified", "true:same"]), "cached.repeat",
+                      "only the first tap notified", "\(p.writes)")
+            // Positive control for the diagnostic: a known clear from the *second*
+            // onChange after the user-requested focus has already been tested.
+            model.isComposing = false
+            after(0.8) {
+                let path = NSHomeDirectory() + "/Documents/GPTCompat16.log"
+                let report = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+                let outside = report.contains("write=chatFieldIsFocused source=other readers=1")
+                let inside = report.contains("write=chatFieldIsFocused source=onChange readers=1")
+                self.log.check(!self.model.focusNow && p.textView?.isFirstResponder == false && p.ended == 1
+                               && p.clears == ["isComposing=false"], "cached.dismiss",
+                               "one deliberate focus clear", "clears=\(p.clears) ended=\(p.ended) writes=\(p.writes)")
+                self.log.check(outside && inside, "cached.source", "tap and synchronous onChange distinguished",
+                               "external=\(outside) onChange=\(inside)")
+                self.teardown()
+            }
+        } else { teardown() }
     }
 
     private func teardown() {

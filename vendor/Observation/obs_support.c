@@ -65,7 +65,11 @@ static _Atomic int ag_state;                          // 0 unresolved, 1 ok, -1 
 static _Atomic int use_pump = 1;
 static int use_render = 1;                    // 0 = never walk the hosting views after a delivery (experiments only)
 static _Atomic int use_bp = 1;                // 0 = never postpone a refresh after an expensive render
-static int use_once = 1;                      // simulator tests only (CC_OBS_ONCE=0): 0 = the first forced update always flips as well
+#if TARGET_OS_SIMULATOR
+static int use_once = 1;                      // CC_OBS_ONCE=0: the first forced update always flips as well
+#else
+enum { use_once = 1 };
+#endif
 // Identity of this build of the library, printed by the shim's launch line: a library left over from an
 // earlier install (a process the system kept prewarmed) then shows a different value than the shim's own.
 #ifndef CC_BUILD_ID
@@ -113,7 +117,9 @@ static void resolve_symbols(void *unused) {
     use_pump = obs_option(CFSTR("GPTCompat16ObsPump"), "CC_OBS_PUMP");
     use_render = obs_option(CFSTR("GPTCompat16ObsRender"), "CC_OBS_RENDER");
     use_bp = obs_option(CFSTR("GPTCompat16ObsBackpressure"), "CC_OBS_BACKPRESSURE");
-    if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_OBS_ONCE")) use_once = atoi(getenv("CC_OBS_ONCE")) != 0;
+#if TARGET_OS_SIMULATOR
+    if (getenv("CC_OBS_ONCE")) use_once = atoi(getenv("CC_OBS_ONCE")) != 0;
+#endif
     obs_log_fn log = obs_log();
     if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d backpressure=%d",
         !!ag_current, !!ag_make_weak, !!ag_weak_get, !!ag_invalidate, !!ag_clear_update, !!ag_set_update,
@@ -962,7 +968,24 @@ static void top_report(char *out, int size) {
 // Writes that reached a reader (hit), and where they came from. Any thread.
 static _Atomic unsigned long stat_mut, stat_mut_hit, stat_mut_main, stat_mut_body, stat_mut_layout, stat_mut_link;
 
-int _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {            // 1 = report this property's name (see top_note)
+// Only inspect key path names for this one model on the main thread. The shim
+// is optional, as for the other reporters. No model, key path or value escapes.
+static unsigned focus_reports;
+int _cc_obs_focus_subject(Class cls) {
+    if (!pthread_main_np() || focus_reports >= 40) return 0;
+    const char *name = class_getName(cls);
+#if TARGET_OS_SIMULATOR
+    if (strstr(name, "CFModel")) return 1;  // codexfocus fixture
+#endif
+    return strstr(name, "CodexHomeComposerViewModel") != NULL;
+}
+void _cc_obs_focus_write(int named, int hit) {
+    static void (*report)(int, int);
+    if (focus_reports++ == 0) report = dlsym(RTLD_DEFAULT, "gptc_focus_write");
+    if (report) report(named, hit);
+}
+
+int _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {   // bit 0: request name (top_note), bit 1: enqueued readers
     size_t b = bidx2(ctx, kp);
     struct ent *hit = NULL;
     const int on_main = pthread_main_np();
@@ -1001,7 +1024,7 @@ int _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {            // 1 = report this 
     }
     int want = top_note(kp);
     enqueue(hit);
-    return want;
+    return want | 2;
 }
 
 // A LazyState location can be shared by several child bodies. The Swift

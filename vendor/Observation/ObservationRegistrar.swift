@@ -348,9 +348,20 @@ public struct ObservationRegistrar: Sendable {
       keyPath: KeyPath<Subject, Member>
   ) {
     context.didSet(subject, keyPath: keyPath)
+    var delivery: Int32 = 0
     if _ccObsHasAny() != 0 {                       // GPTCompat16: iOS 16 SwiftUI bridge
-      // Non-zero: the bridge's periodic log wants this property's name (a few often written ones per interval).
-      if _ccObsMutated(UInt(bitPattern: context.id), keyPath.hashValue) != 0 { _ccObsReportName(keyPath) }
+      delivery = _ccObsMutated(UInt(bitPattern: context.id), keyPath.hashValue)
+      if delivery & 1 != 0 { _ccObsReportName(keyPath) }
+    }
+    // Do not read subject[keyPath:] here. That would invoke an app getter
+    // and could itself register an observation during an update.
+    if Member.self == Bool.self, let cls = Subject.self as? AnyClass, _ccObsFocusSubject(cls) != 0 {
+      let name = String(describing: keyPath)
+      if name.hasSuffix(".chatFieldIsFocused") {
+        _ccObsFocusWrite(1, delivery >> 1)
+      } else if name.hasSuffix(">") || !name.hasPrefix("\\") {
+        _ccObsFocusWrite(0, delivery >> 1)
+      }
     }
   }
   
@@ -403,6 +414,8 @@ extension ObservationRegistrar: Hashable {
 @_silgen_name("_cc_obs_forget") func _ccObsForget(_ ctx: UInt)
 @_silgen_name("_cc_obs_access") func _ccObsAccess(_ ctx: UInt, _ kp: Int)
 @_silgen_name("_cc_obs_mutated") func _ccObsMutated(_ ctx: UInt, _ kp: Int) -> Int32
+@_silgen_name("_cc_obs_focus_subject") func _ccObsFocusSubject(_ type: AnyClass) -> Int32
+@_silgen_name("_cc_obs_focus_write") func _ccObsFocusWrite(_ named: Int32, _ hit: Int32)
 @_silgen_name("_cc_obs_name_kp") func _ccObsNameKp(_ kp: Int, _ name: UnsafePointer<CChar>)
 // Type and property name of a key path, never a value. A runtime that cannot describe key paths gives the
 // key path's type name; the subject's type is then put in front.

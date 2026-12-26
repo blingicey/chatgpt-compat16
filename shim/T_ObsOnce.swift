@@ -301,7 +301,12 @@ public func cc_selftest_obsonce() {
     let log = CCRoundLog("obsonce", afterHost: true), p = CCOnceProbe()
     let cases = ccOnceCases(p, "", all: true)
     let held = ccOnceCases(p, "hold.", all: false)     // not written before the back-pressure phase
+    // Binding(get:set:) can call get eagerly. Construct it *outside* any body,
+    // so rebuilding a parent that read the getter can't rescue the child.
+    let isolated = CCOnceModel()
+    let only = CCOnceFlagRep(p: p, name: "only", on: Binding(get: { isolated.on }, set: { isolated.on = $0 }))
     guard let window = log.host(VStack(spacing: 0) {
+        only.frame(width: 8, height: 2)
         ForEach(0..<cases.count, id: \.self) { cases[$0].view }
         ForEach(0..<held.count, id: \.self) { held[$0].view }
         CCOnceSlow(p: p)
@@ -318,6 +323,21 @@ public func cc_selftest_obsonce() {
         }
     }
     log.afterInitialLayout(in: window) {
+        log.check(p.seen["only"] == 0, "only.mounted", "false read by updateUIView", "seen=\(p.seen["only"] ?? -1)")
+        let start = ccOnceStats()
+        let runs = p.runs["only"] ?? 0
+        isolated.on = true
+        after(0.4) {
+            let end = ccOnceStats()
+            let fresh = end[5] - start[5], once = end[6] - start[6]
+            let calls = (p.runs["only"] ?? 0) - runs
+            log.check(fresh == 1 && once == 1 && calls > 0 && p.seen["only"] == 1,
+                      "only.first", "isolated first force reached updateUIView with true",
+                      "first=\(fresh) once=\(once) calls=\(calls) seen=\(p.seen["only"] ?? -1)")
+            runBatch()
+        }
+    }
+    func runBatch() {
         let missing = (cases + held).filter { p.seen[$0.name] == nil }.map { $0.name }
         log.check(missing.isEmpty, "mounted", "every reader was evaluated once", "cases=\(cases.count + held.count) missing=\(missing)")
         let s0 = ccOnceStats()

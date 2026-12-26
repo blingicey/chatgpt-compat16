@@ -34,6 +34,9 @@ extension View {
 
 // MARK: - onChange(of:initial:)  (iOS 17)
 
+@_silgen_name("gptc_focus_change_scope")
+private func ccFocusChangeScope(_ phase: Int32) -> Int32
+
 // The iOS 16 action captures the *previous* view. Carry the iOS 17 action in
 // the new value supplied by SwiftUI, comparing just the observed property.
 // This pairs the action with its own update even across coalesced writes.
@@ -41,6 +44,12 @@ private struct CCChangeValue<V: Equatable>: Equatable {
     let value: V
     let action: (V, V) -> Void
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.value == rhs.value }
+    func run(from old: V, initial: Bool) {
+        // Mark the synchronous call only. Never retain or log its arguments.
+        let saved = ccFocusChangeScope(initial ? 1 : 2)
+        defer { _ = ccFocusChangeScope(saved) }
+        action(old, value)
+    }
 }
 
 struct CCOnChange<V: Equatable>: ViewModifier {
@@ -49,14 +58,15 @@ struct CCOnChange<V: Equatable>: ViewModifier {
     let action: (V, V) -> Void
     @State private var started = false
     func body(content: Content) -> some View {
-        content
+        let change = CCChangeValue(value: value, action: action)
+        return content
             .onAppear {
                 guard !started else { return }
                 started = true
-                if initial { action(value, value) }
+                if initial { change.run(from: value, initial: true) }
             }
-            .onChange(of: CCChangeValue(value: value, action: action), perform: { [value] new in
-                new.action(value, new.value)
+            .onChange(of: change, perform: { [value] new in
+                new.run(from: value, initial: false)
             })
     }
 }

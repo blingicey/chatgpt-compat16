@@ -1,7 +1,7 @@
 // Passive diagnostics of the text-input focus / keyboard path. Every wrapped method calls the
 // original with the same arguments and returns its answer. Nothing is made first responder,
 // resigned, shown, hidden or answered by this file. No text content is logged: class names,
-// flags, sizes and lengths only. At most 400 lines per launch (plus one notice per line kind).
+// flags and sizes only. At most 400 lines per launch (plus hooks and one notice per kind).
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <TargetConditionals.h>
@@ -11,9 +11,9 @@
 #include <time.h>
 #include "SafetyNet.h"
 
-enum { kResponder, kKeyboard, kEditing, kDelegate, kWindow, kApp, kTap, kKinds };
-static const unsigned caps[kKinds] = { 140, 80, 40, 50, 40, 30, 20 };
-static const char *const kindNames[kKinds] = { "responder", "keyboard", "editing", "delegate", "window", "app", "tap" };
+enum { kResponder, kKeyboard, kEditing, kDelegate, kWindow, kApp, kTap, kWrite, kKinds };
+static const unsigned caps[kKinds] = { 100, 80, 40, 50, 40, 30, 20, 40 };
+static const char *const kindNames[kKinds] = { "responder", "keyboard", "editing", "delegate", "window", "app", "tap", "write" };
 static atomic_uint used[kKinds];
 static atomic_uint sequence, becomes, resigns, keyboardShows;
 static atomic_bool keyboardVisible;
@@ -35,6 +35,22 @@ static BOOL take(int kind) {
     return NO;
 }
 
+// Attribute a synchronous mutation to the compat action that is running.
+// A subsequent main-queue block is outside this scope. No values are sampled.
+static _Thread_local int changeScope;
+int gptc_focus_change_scope(int phase) {
+    int previous = changeScope;
+    changeScope = phase;
+    return previous;
+}
+
+__attribute__((visibility("default"))) void gptc_focus_write(int named, int hit) {
+    if (!take(kWrite)) return;
+    gptc_log("focus: #%u t=%llu write=%s source=%s readers=%d", next(), ms(),
+             named ? "chatFieldIsFocused" : "composerBoolUnknown",
+             changeScope == 2 ? "onChange" : changeScope == 1 ? "initial" : "other", hit);
+}
+
 static const char *className(id object) {
     return object ? class_getName(object_getClass(object)) : "nil";
 }
@@ -52,18 +68,17 @@ static long appState(void) {
 }
 
 // win: in a window; key: that window is key; first: is first responder; edit: isEditable (text view)
-// or isEnabled (text field); ui: isUserInteractionEnabled; alpha: alpha > 0; len: characters, never the text.
+// or isEnabled (text field); ui: isUserInteractionEnabled; alpha: alpha > 0.
+// Do not access even textStorage: it can change the text system used by a UITextView.
 static void describe(UIView *view, char *out, size_t size) {
     if (![view isKindOfClass:UIView.class]) { snprintf(out, size, "win=-1"); return; }
     UIWindow *window = view.window;
     CGSize s = view.bounds.size;
     int edit = [view isKindOfClass:UITextView.class] ? ((UITextView *)view).isEditable :
                [view isKindOfClass:UIControl.class] ? ((UIControl *)view).isEnabled : -1;
-    long length = [view isKindOfClass:UITextView.class] ? (long)((UITextView *)view).textStorage.length :
-                  [view isKindOfClass:UITextField.class] ? (long)((UITextField *)view).text.length : -1;
-    snprintf(out, size, "win=%d key=%d first=%d edit=%d ui=%d hidden=%d alpha=%d size=%.0fx%.0f len=%ld",
+    snprintf(out, size, "win=%d key=%d first=%d edit=%d ui=%d hidden=%d alpha=%d size=%.0fx%.0f",
              window != nil, window.isKeyWindow, view.isFirstResponder, edit, view.isUserInteractionEnabled,
-             view.isHidden, view.alpha > 0, s.width, s.height, length);
+             view.isHidden, view.alpha > 0, s.width, s.height);
 }
 
 typedef BOOL (*Answer0)(id, SEL);
@@ -102,8 +117,17 @@ static BOOL once(Method m, IMP (^replacement)(IMP)) {
 // (4) The delegate's own answer to "should begin editing", for the class that is the delegate at the
 // time the input is asked to become first responder. An absent method stays absent.
 static void observeDelegate(id input) {
+    if (atomic_load(&used[kDelegate]) >= caps[kDelegate]) return;
     id delegate = delegateOf(input);
     if (!delegate) return;
+    const char *name = className(delegate);
+    if (!strstr(name, "CodexRemoteComposerTextView")) {
+#if TARGET_OS_SIMULATOR
+        if (!strstr(name, "CFComposerTextView") && strcmp(name, "CCFocusTestDelegate")) return;
+#else
+        return;
+#endif
+    }
     SEL sel = [input isKindOfClass:UITextView.class] ? @selector(textViewShouldBeginEditing:)
                                                       : @selector(textFieldShouldBeginEditing:);
     Method m = class_getInstanceMethod(object_getClass(delegate), sel);
@@ -128,6 +152,7 @@ static BOOL observeResponder(Class cls, BOOL become) {
     if (!answersBool(m, 0)) return NO;
     IMP old = method_getImplementation(m);
     IMP hook = imp_implementationWithBlock(^BOOL(UIView *input) {
+        if (!NSThread.isMainThread) return ((Answer0)old)(input, sel);
         // UIKit resigns text inputs that hold no focus all the time (twice while a text view is
         // created): such a call goes straight to the original, uncounted.
         BOOL was = input.isFirstResponder;
@@ -226,16 +251,20 @@ static UITextView *findInput(UIView *view, unsigned *budget) {
         return nil;
     }
     for (UIView *child in view.subviews) {
+        if (!*budget) break;
         UITextView *found = findInput(child, budget);
         if (found) return found;
     }
     return nil;
 }
 
-static void snapshot(CGPoint touch, unsigned becameBefore, unsigned resignedBefore) {
+static void snapshot(unsigned becameBefore, unsigned resignedBefore) {
     static id lastInput;            // weak
     static unsigned lastInputCount;
-    static CFAbsoluteTime lastTime;
+    static unsigned long long lastTime;
+    unsigned long long now = ms();
+    if (lastTime && now - lastTime < tapGap * 1000) return;
+    lastTime = now;                 // also throttle searches that found nothing
     UIWindow *key = nil;
     UITextView *input = nil;
     unsigned long windows = 0;
@@ -252,12 +281,10 @@ static void snapshot(CGPoint touch, unsigned becameBefore, unsigned resignedBefo
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class]) continue;
             for (UIWindow *w in ((UIWindowScene *)scene).windows)
-                if (!input && w != key) input = findInput(w, &budget);
+                if (!input && w != key && !w.hidden) input = findInput(w, &budget);
         }
     }
     if (!input) return;
-    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (now - lastTime < tapGap) return;
     if (objc_loadWeak(&lastInput) == input) {
         if (lastInputCount >= kPerInput) return;
         lastInputCount++;
@@ -266,10 +293,6 @@ static void snapshot(CGPoint touch, unsigned becameBefore, unsigned resignedBefo
         lastInputCount = 1;
     }
     if (!take(kTap)) return;
-    lastTime = now;
-    id first = nil;
-    SEL getter = NSSelectorFromString(@"firstResponder");
-    if ([key respondsToSelector:getter]) first = [key performSelector:getter];
     BOOL hiddenAbove = NO, clearAbove = NO, disabledAbove = NO;
     for (UIView *p = input.superview; p; p = p.superview) {
         hiddenAbove |= p.isHidden;
@@ -280,13 +303,13 @@ static void snapshot(CGPoint touch, unsigned becameBefore, unsigned resignedBefo
     describe(input, flags, sizeof flags);
     UIWindow *own = input.window;
     CGPoint origin = [input convertPoint:CGPointZero toView:nil];
-    gptc_log("focus: tap-no-keyboard n=%u #%u t=%llu state=%s first=%.80s input=%.80s %s above=hidden%d,clear%d,disabled%d "
-             "at=%.0f,%.0f touch=%.0f,%.0f keyWindow=%.80s inputWindow=%.80s level=%.0f windows=%lu become=+%u resign=+%u "
+    gptc_log("focus: tap-no-keyboard n=%u #%u t=%llu state=%s input=%.80s %s above=hidden%d,clear%d,disabled%d "
+             "at=%.0f,%.0f keyWindow=%.80s inputWindow=%.80s level=%.0f windows=%lu become=+%u resign=+%u "
              "app=%ld dlg=%.80s",
              atomic_load(&used[kTap]), next(), ms(),
              input.isFirstResponder ? "first-responder-no-keyboard" : "not-first-responder",
-             first ? className(first) : ([key respondsToSelector:getter] ? "nil" : "unknown"), className(input), flags,
-             hiddenAbove, clearAbove, disabledAbove, origin.x, origin.y, touch.x, touch.y,
+             className(input), flags,
+             hiddenAbove, clearAbove, disabledAbove, origin.x, origin.y,
              className(key), className(own), own ? own.windowLevel : -1, windows,
              atomic_load(&becomes) - becameBefore, atomic_load(&resigns) - resignedBefore,
              appState(), className(delegateOf(input)));
@@ -316,7 +339,7 @@ static void observeEvent(UIEvent *event) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(tapDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         pending = NO;
         if (atomic_load(&keyboardShows) != shows || atomic_load(&keyboardVisible)) return;
-        snapshot(at, b, r);
+        snapshot(b, r);
     });
 }
 

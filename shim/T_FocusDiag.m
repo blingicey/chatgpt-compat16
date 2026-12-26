@@ -124,6 +124,19 @@ static void postKeyboard(NSNotificationName name) {
 static void finish(void) {
     BOOL (*note)(NSNotification *) = dlsym(RTLD_DEFAULT, "gptc_test_focus_note");
     unsigned (*usedLines)(const char *) = dlsym(RTLD_DEFAULT, "gptc_test_focus_used");
+    void (*writeEvent)(int, int) = dlsym(RTLD_DEFAULT, "gptc_focus_write");
+    int (*scope)(int) = dlsym(RTLD_DEFAULT, "gptc_focus_change_scope");
+    if (scope && writeEvent) {
+        int saved = scope(1);
+        writeEvent(1, 0);
+        int nested = scope(2);
+        writeEvent(1, 1);
+        scope(nested);
+        writeEvent(1, 1);
+        scope(saved);
+        writeEvent(1, 0);
+        for (int i = 0; i < 50; ++i) writeEvent(0, 1);
+    }
     // Caps. Every call below still reaches the original.
     UITextField *loose = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 50, 20)];
     int answers = 0;
@@ -160,15 +173,20 @@ static void finish(void) {
     NSUInteger app = count(log, @" app will") + count(log, @" app did") + count(log, @" scene will") + count(log, @" scene did");
     NSUInteger taps = count(log, @"focus: tap-no-keyboard");
     NSUInteger notices = count(log, @"focus: cap kind="), total = count(log, @"focus: ");
-    expect(responder == 140 && keyboard == 80 && editing == 40 && delegate == 50 && window == 40 && app == 30 && taps == 20,
+    expect(responder == 100 && keyboard == 80 && editing == 40 && delegate == 50 && window == 40 && app == 30 && taps == 20,
           @"capPerKind", [NSString stringWithFormat:@"responder=%lu keyboard=%lu editing=%lu delegate=%lu window=%lu app=%lu tap=%lu",
           (unsigned long)responder, (unsigned long)keyboard, (unsigned long)editing, (unsigned long)delegate,
           (unsigned long)window, (unsigned long)app, (unsigned long)taps]);
-    expect(notices == 6 && total == 400 + notices + 1, @"capTotal",
+    expect(count(log, @" write=chatFieldIsFocused source=initial readers=") == 2 &&
+           count(log, @" write=chatFieldIsFocused source=onChange readers=1") == 1 &&
+           count(log, @" write=chatFieldIsFocused source=other readers=0") == 1 &&
+           count(log, @" write=composerBoolUnknown ") == 36, @"writeScopesAndCap", nil);
+    expect(notices == 7 && total == 400 + notices + 1, @"capTotal",
           [NSString stringWithFormat:@"lines=%lu of which cap notices=%lu and 1 hooks line", (unsigned long)total, (unsigned long)notices]);
     expect(usedLines && usedLines("responder") > 140 && usedLines("tap") == 20, @"capCounters",
           [NSString stringWithFormat:@"responder=%u tap=%u", usedLines ? usedLines("responder") : 0, usedLines ? usedLines("tap") : 0]);
-    expect(count(log, @"focus: cap kind=responder lines=140") == 1, @"capNoticeOnce", lineWith(log, @"cap kind=responder"));
+    expect(count(log, @"focus: cap kind=responder lines=100") == 1, @"capNoticeOnce", lineWith(log, @"cap kind=responder"));
+    expect(![log containsString:@" len="] && ![log containsString:@" touch="], @"noLengthsOrTapCoordinates", nil);
     expect(![whole containsString:kTyped] && ![whole containsString:@"must-stay-private"], @"noTypedText", nil);
     expect(gApp.sent == gEvents && !gApp.wrong, @"everyEventForwarded",
           [NSString stringWithFormat:@"sent=%d forwarded=%d", gEvents, gApp.sent]);
@@ -197,8 +215,8 @@ static void step(int i) {
         NSString *want = [NSString stringWithFormat:@"keyWindow=%s inputWindow=%s", class_getName(object_getClass(gKey)),
                           class_getName(object_getClass(gKey))];
         expect([line containsString:@"n=1 "] && [line containsString:@"state=not-first-responder"] &&
-              [line containsString:@"input=CCFocusTestMessageInputTextView win=1 key=1 first=0 edit=1 ui=1 hidden=0 alpha=1 size=200x40 len=36"] &&
-              [line containsString:@"above=hidden0,clear0,disabled0 at=20,300 touch=123,322"] && [line containsString:want] &&
+              [line containsString:@"input=CCFocusTestMessageInputTextView win=1 key=1 first=0 edit=1 ui=1 hidden=0 alpha=1 size=200x40"] &&
+              [line containsString:@"above=hidden0,clear0,disabled0 at=20,300 "] && [line containsString:want] &&
               [line containsString:@" windows="] && [line containsString:@"become=+0 resign=+0"] &&
               [line containsString:@"dlg=CCFocusTestDelegate"], @"tapSnapshotFields", nil);
         tap(p, p);
@@ -282,7 +300,7 @@ void cc_selftest_focusdiag(void) {
     NSString *events1 = since(mark);
     expect(became && first, @"becomeOriginal", [NSString stringWithFormat:@"ret=%d first=%d", became, first]);
     NSString *line = lineWith(events1, @" become cls=");
-    expect(count(events1, @" become cls=CCFocusTestMessageInputTextView ret=1 was=0 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x40 len=36 ") == 1 &&
+    expect(count(events1, @" become cls=CCFocusTestMessageInputTextView ret=1 was=0 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x40 ") == 1 &&
           [line containsString:@"dlg=CCFocusTestDelegate"] && [line containsString:@" app=0 "], @"becomeLine", line);
     expect(gDelegate.asked >= 1 && !gDelegate.wrong &&
           count(events1, @" shouldBegin dlg=CCFocusTestDelegate input=CCFocusTestMessageInputTextView answer=1") == (NSUInteger)gDelegate.asked,
@@ -336,7 +354,7 @@ void cc_selftest_focusdiag(void) {
     resigned = [field resignFirstResponder];
     NSString *events4 = since(mark);
     expect(became && first && resigned && !field.isFirstResponder && !gDelegate.wrong &&
-          count(events4, @" become cls=UITextField ret=1 was=0 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x30 len=36 ") == 1 &&
+          count(events4, @" become cls=UITextField ret=1 was=0 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x30 ") == 1 &&
           count(events4, @" resign cls=UITextField ret=1 was=1 ") == 1 &&
           count(events4, @" shouldBegin dlg=CCFocusTestDelegate input=UITextField answer=1") >= 1 &&
           count(events4, @" editing begin cls=UITextField") == 1 && count(events4, @" editing end cls=UITextField") == 1,
