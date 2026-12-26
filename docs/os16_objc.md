@@ -38,3 +38,7 @@ python3 -m unittest gpt.test_os16_objc
 四版的 dlsym 结果逐项相同。`_UIHostingView._viewDebugData` 和 `_ViewDebug.serializedData` 的名字可解析。未查到的 `AGGraphCurrentAttributeWasModified` 只用于输出诊断字段 `wasmod`。另一项是 `$s7SwiftUI17ButtonBorderShapeVAA0E0AAMc`，由 `libGPTCompat16` 导出。另核实 `ObjC17.m` 查找的 `_cc_obs_in_link` 在 `libswiftObservation` 内导出。
 
 16.2 独立宿主 c 组 `os001_c162`（51923352250，`3536a6d`）八项共 60/60。该次 `stderr.txt` 记录 `base=1111 update=11 dynamic=1111111`。DynamicBody 选用 `_container@0`，CanvasDisplayList 选用 `_view@4`，PlatformViewChild 和 TimelineView.UpdateFilter 均选用 `_view@0`。`obs layout dynamic=1 supported=0` 在 `obsdiag` 自测中由 `cc_obs_test_layout_warning` 主动触发，日志计数为 1。这次没有 HostPreferencesTransform 布局记录。现有证据未发现需要额外替补的 16.4 专有 ObjC 调用，不能证明每个动态接收者、私有结构布局或设备行为都相同。
+
+## 最终构建复核
+
+对 `717b78b` 的设备库（51933292647）重新运行上述 16.4 与 16.2 对照，接收类引用 65 个、协议引用 8 个、选择器候选 704 个、dlsym 目标 25 个。没有新增缺失类、协议、选择器或方法编码差异。两侧仍有上述四个未枚举到的类和两个未解析的 dlsym 名字。两个 UIScrollView 方法、五项 ForEach 和栈布局结果均相同。独立宿主 c 组日志（16.4 为 51930168557，16.2 为 51931050453）均输出四种规则，逐项复核后字段名、偏移和选用位置相同。没有从这些日志推断其他未执行的规则。
