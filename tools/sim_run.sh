@@ -99,6 +99,10 @@ START=$(date +%s)
 # automation, no scripted tap, no UI dump.
 if [ "${SIMCTL_CHILD_CC_BARE:-0}" = 1 ]; then
   CC_TAPS=; CC_DUMP_AT=100000
+elif [ "${SKIP_SWIFTUI_VIEWDEBUG:-0}" = 1 ]; then
+  # Keep the UI dump and scripted interactions, but skip private SwiftUI
+  # graph traversal on builds where it aborts in AttributeGraph.
+  export SIMCTL_CHILD_CC_SKIP_SWIFTUI_VIEWDEBUG=1
 else
   export SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27}
 fi

@@ -215,7 +215,7 @@ static void cc_dump_ui(void) {
             NSString *d = [w performSelector:NSSelectorFromString(@"recursiveDescription")];
             NSArray *lines = [d componentsSeparatedByString:@"\n"];
             for (NSUInteger i = 0; i < lines.count && i < 120; i++) NSLog(@"[GPTCompat16][ui] %@", lines[i]);
-            cc_find_hosts(w);
+            if (!getenv("CC_SKIP_SWIFTUI_VIEWDEBUG")) cc_find_hosts(w);
             UIViewController *vc = w.rootViewController;
             for (int k = 0; vc && k < 8; k++) {
                 NSLog(@"[GPTCompat16][ui] vc %@ presented=%@ children=%lu", vc, vc.presentedViewController,

@@ -9,7 +9,7 @@ import shlex
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = "chatgpt328"
 REQUIRED = {"APP_ID", "BUNDLE", "EXE", "BUNDLE_ID", "ASSET_TAG", "BINARIES"}
-FLAGS = {"COPY_LEGACY_USAGE", "KEEP_DOCUMENT_POLICY"}
+FLAGS = {"COPY_LEGACY_USAGE", "KEEP_DOCUMENT_POLICY", "SKIP_SWIFTUI_VIEWDEBUG"}
 
 
 def binaries(values):
