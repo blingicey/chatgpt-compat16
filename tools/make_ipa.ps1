@@ -57,6 +57,8 @@ foreach ($lib in $libs) {
 $plists = @(Join-Path $staged 'Info.plist') + (Get-ChildItem -LiteralPath (Join-Path $staged 'Frameworks') -Directory | ForEach-Object { Join-Path $_.FullName 'Info.plist' } | Where-Object { Test-Path -LiteralPath $_ })
 python -I $plistTool --app $App '--' $Tag $BuildDate @plists
 if ($LASTEXITCODE) { throw 'Staged plist update failed' }
+python -I (Join-Path $PSScriptRoot 'program_header.py') (Join-Path $staged $config.EXE)
+if ($LASTEXITCODE) { throw 'Invalid staged main executable header' }
 python -I -c @"
 import os,sys,zipfile
 w,out=sys.argv[1],sys.argv[2]

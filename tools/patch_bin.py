@@ -19,6 +19,7 @@ Code signature is left stale (TrollStore re-signs)."""
 import sys, struct, argparse, os
 sys.path.insert(0, os.path.dirname(__file__))
 from symkind import kind
+from program_header import MH_EXECUTE, check_program
 
 ap = argparse.ArgumentParser()
 ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('genuine'); ap.add_argument('relocated')
@@ -55,6 +56,9 @@ b = bytearray(open(A.inp, 'rb').read())
 u32 = lambda o: struct.unpack_from('<I', b, o)[0]
 assert u32(0) == 0xfeedfacf, 'thin arm64 expected'
 ncmds, sizeofcmds = struct.unpack_from('<II', b, 16)
+program = u32(12) == MH_EXECUTE
+before = (ncmds, 32 + sizeofcmds)
+uuid = None
 log = []
 
 segs = []; dylibs = []; fix = None; off = 32; first_text = None
@@ -83,6 +87,8 @@ for _ in range(ncmds):
         elif cmd == 0xc and (path in ABSENT_LIBS or any(path == f'/System/Library/Frameworks/{f}.framework/{f}' for f in ABSENT_FW)):
             struct.pack_into('<I', b, off, 0x80000018); log.append(f'LC weak {path}')
         dylibs.append(path)
+    elif cmd == 0x1b:
+        uuid = b[off+8:off+24].hex()
     elif cmd == 0x32:
         if u32(off+12) > (16 << 16):
             struct.pack_into('<I', b, off+12, 16 << 16); log.append('minos -> 16.0')
@@ -123,14 +129,10 @@ if leaf.startswith('genuine_') and os.path.isfile(packs):
 
 def rel_path(w): return w if w.startswith('/') else OVERLAYS[w]
 need_rel = sorted({rel_path(f[2]) for f in REL})
-for path in need_rel + [COMPAT]:
-    if path in dylibs: continue
-    raw = path.encode() + b'\0'; size = (24 + len(raw) + 7) & ~7
-    assert lc_end + size <= first_text, 'no header room'
-    b[lc_end:lc_end+size] = (struct.pack('<IIIIII', 0xc, size, 24, 2, 0x10000, 0x10000) + raw).ljust(size, b'\0')
-    lc_end += size; ncmds += 1; sizeofcmds += size; dylibs.append(path)
-    log.append(f'+LC_LOAD_DYLIB {path}')
-struct.pack_into('<II', b, 16, ncmds, sizeofcmds)
+# Keep new ordinals provisional until all chained imports have been retargeted.
+additions = [path for path in need_rel + [COMPAT] if path not in dylibs]
+load_log = len(log)
+dylibs.extend(additions)
 ordinal = {p: i+1 for i, p in enumerate(dylibs)}
 ORD_COMPAT = ordinal[COMPAT]
 assert len(dylibs) < 0xf0, f'too many dylibs for import format 1: {len(dylibs)}'
@@ -246,6 +248,32 @@ for k in range(s[2] // 4 if s else 0):
         ra, _ = old
         struct.pack_into('<i', b, va2off(ra + 4), new[1] - (ra + 4)); patched += 1
 log.append(f'executor witnesses patched: {patched}')
+
+def load_command(path, size=None):
+    raw = path.encode() + b'\0'
+    if size is None:
+        size = (24 + len(raw) + 7) & ~7
+    if 24 + len(raw) > size:
+        raise ValueError(f'LC_LOAD_DYLIB does not fit: {path}')
+    return (struct.pack('<IIIIII', 0xc, size, 24, 2, 0x10000, 0x10000) + raw).ljust(size, b'\0')
+
+changes = []
+if program and uuid == '4fd9e70cfb133da59571a8baa090e45a':
+    from claude_header import reuse
+    changes = reuse(b, fo + imp_off, imp_cnt, additions, load_command)
+else:
+    for path in additions:
+        command = load_command(path)
+        if lc_end + len(command) > first_text:
+            raise ValueError('no header room')
+        b[lc_end:lc_end+len(command)] = command
+        lc_end += len(command); ncmds += 1; sizeofcmds += len(command)
+        changes.append(f'+LC_LOAD_DYLIB {path}')
+    struct.pack_into('<II', b, 16, ncmds, sizeofcmds)
+if program:
+    count, end = check_program(b)
+    changes.append(f'MH_EXECUTE: {before[0]} commands / {before[1]} bytes -> {count} commands / {end} bytes')
+log[load_log:load_log] = changes
 
 open(A.out, 'wb').write(b)
 log.append(f'compat targets: F={sum(1 for v in targets.values() if v=="F")} A={sum(1 for v in targets.values() if v=="A")} D={sum(1 for v in targets.values() if v=="D")}')
