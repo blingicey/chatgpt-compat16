@@ -189,6 +189,24 @@ def check_link(folder, targets, exports, stubs):
     witnesses = dict(re.findall(r"^\s*wp (\S+) <- (\S+)", log, re.M))
     direct = symbols(folder / "pass0.dylib")[0]
     final, sections, data = symbols(folder / "libGPTCompat16.dylib")
+    # App code switches using imported resilient enum tags. Keep the three
+    # original aliases and check all six payloads before shipping a bridge.
+    tags = ("passkeyAssertion", "passkeyRegistration", "securityKeyAssertion",
+            "securityKeyRegistration", "appleID", "password")
+    for index, case in enumerate(tags):
+        suffix = str(len(case)) + case + "y"
+        local, = (s for s in final if "CCASAuthorizationResultO" + suffix in s and s.endswith("FWC"))
+        section, addr = final[local]
+        _, vm, _, file_pos = sections[section]
+        check(struct.unpack_from("<I", data, file_pos + addr - vm)[0] == index,
+              f"Invalid native authorization tag {case}")
+        if index < 3:
+            system, = (s for s in targets if "UI21ASAuthorizationResultO" + suffix in s and s.endswith("FWC"))
+            check(final.get(system) == final[local], f"Misbound authorization tag {case}")
+    check("_OBJC_CLASS_$_CCWebHTTPS" in final and b"CCWebSheet16" in data and
+          "_cc_web_session_create" in final and b"fixture.invalid" not in data and
+          not any(s.startswith(("_cc_web_test_", "_cc_check_authorization_", "_cc_authorization_ready"))
+                  for s in final), "Incomplete web bridge or simulator code in device library")
     atomic = "_$s15Synchronization6AtomicVMn"
     storage = "_$s11GPTCompat1615CCAtomicStorageVMn"
     check(aliases.get(atomic) == storage and final[atomic] == final[storage], "Unconstrained Atomic descriptor")

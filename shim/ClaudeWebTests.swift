@@ -52,6 +52,23 @@ private func exerciseObjC(_ cb: AnyObject, _ location: NSURL, _ target: NSURL, _
     }
 }
 
+// Independent fixture group. The WebKit process and both modal
+// transitions have their own bounded wait. No regular group deadline changes.
+@MainActor @_cdecl("cc_selftest_claudeauth")
+public func ccClaudeAuthHost() {
+    guard getenv("CC_TEST_HOST") != nil else { return }
+    let log = CCRoundLog("claudeauth", afterHost: true)
+    Task { @MainActor in
+        for _ in 0..<40 {
+            if ccAuthAnchor() != nil { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        await ccTestClaudeAuthorization(log)
+        await ccTestClaudeWeb(log)
+        log.done()
+    }
+}
+
 @MainActor func ccTestClaudeWeb(_ log: CCRoundLog) async {
     guard let callback = ccWebScheme("fixture-return")?.takeRetainedValue(),
           let https = testHTTPS()?.takeRetainedValue(),
@@ -135,22 +152,38 @@ private func exerciseObjC(_ cb: AnyObject, _ location: NSURL, _ target: NSURL, _
     log.check(nav, "web.navigation", "in-memory redirect and dismissal", "finished=\(nav)")
 }
 
+@_silgen_name("cc_web_test_present")
+private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
+
 // Exercise the same UI and navigation delegate, with no provider, no network
 // connection and a bounded wait. The test document contains only a redirect.
 @MainActor private func localWebNavigation(_ start: URL, _ callback: AnyObject, _ expected: URL) async -> Bool {
     guard let anchor = ccAuthAnchor() else { return false }
     var replies = 0, passed = false
-    let page = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
-        replies += 1
-        passed = (location as URL?) == expected && error == nil
+    let provider = CCWebCall(anchor)
+    defer { withExtendedLifetime(provider) {} }
+    weak var held: ASWebAuthenticationSession?
+    do {
+        let reply: CCWebDone = { location,error in
+            replies += 1
+            passed = (location as URL?) == expected && error == nil
+        }
+        guard let session = makeWeb(start as NSURL, callback, reply)?.takeRetainedValue() else { return false }
+        session.presentationContextProvider = provider
+        session.prefersEphemeralWebBrowserSession = true
+        held = session
+        guard presentLocalSession(session) else { return false }
+        // Drop the caller's reference now. A started session owns its UI.
     }
-    page.localProbe = true
-    guard page.present(in: anchor, ephemeral: true) else { return false }
     for _ in 0..<150 {
         if replies > 0 { break }
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
-    page.stop()
-    return passed && replies == 1
+    if replies == 0 { held?.cancel(); return false }
+    for _ in 0..<15 {
+        if held == nil { break }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    return passed && replies == 1 && held == nil
 }
 #endif

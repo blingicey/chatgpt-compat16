@@ -5,7 +5,7 @@ import WebKit
 
 typealias CCWebDone = @convention(block) (NSURL?, NSError?) -> Void
 @_silgen_name("cc_web_session_create")
-private func makeWeb(_ url: NSURL, _ callback: AnyObject, _ block: @escaping CCWebDone) -> Unmanaged<ASWebAuthenticationSession>?
+func makeWeb(_ url: NSURL, _ callback: AnyObject, _ block: @escaping CCWebDone) -> Unmanaged<ASWebAuthenticationSession>?
 @_silgen_name("cc_web_scheme_create")
 func ccWebScheme(_ scheme: NSString) -> Unmanaged<AnyObject>?
 @_silgen_name("cc_web_send_headers")
@@ -110,9 +110,12 @@ extension CCWebAuthenticationSession {
     private var initialHeaders: [String:String] = [:]
     private var browser: WKWebView?
     private var sheet: UINavigationController?
+    // Match the system's self-retention after a successful start. Neither
+    // UIKit's delegate slots nor a bar button's target retain their owner.
+    @objc var activeSession: ASWebAuthenticationSession?
     private var started = false
     #if targetEnvironment(simulator)
-    var localProbe = false
+    @objc var localProbe = false
     #endif
 
     @objc(initWithLocation:callback:completion:)
@@ -173,7 +176,6 @@ extension CCWebAuthenticationSession {
         let nav = UINavigationController(rootViewController: content)
         browser = web
         sheet = nav
-        nav.presentationController?.delegate = self
         parent.present(nav, animated: true) { [weak self, weak web] in
             guard let web, self?.browser === web else { return }
             #if targetEnvironment(simulator)
@@ -186,6 +188,13 @@ extension CCWebAuthenticationSession {
             #endif
             if web.load(request) == nil { self?.end(nil, CocoaError(.featureUnsupported)) }
         }
+        guard nav.presentingViewController != nil else {
+            web.navigationDelegate = nil
+            browser = nil
+            sheet = nil
+            return false
+        }
+        nav.presentationController?.delegate = self
         return true
     }
 
@@ -200,7 +209,11 @@ extension CCWebAuthenticationSession {
         sheet?.presentationController?.delegate = nil
         let nav = sheet
         sheet = nil
-        let deliver = { done(url as NSURL?, error as NSError?) }
+        let owner = activeSession
+        activeSession = nil
+        let deliver = {
+            withExtendedLifetime(owner) { done(url as NSURL?, error as NSError?) }
+        }
         if let nav, nav.presentingViewController != nil, !nav.isBeingDismissed {
             nav.dismiss(animated: true, completion: deliver)
         } else { deliver() }
@@ -240,6 +253,15 @@ extension CCWebAuthenticationSession {
             decisionHandler(.cancel)
             end(nil, CocoaError(.featureUnsupported))
         }
+    }
+    // Some redirects reach response policy without a second action.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard webView === browser else { decisionHandler(.cancel); return }
+        if let url = navigationResponse.response.url, returning(url, main: navigationResponse.isForMainFrame) {
+            decisionHandler(.cancel)
+            end(url, nil)
+        } else { decisionHandler(.allow) }
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         sheet?.topViewController?.title = webView.url?.host

@@ -69,9 +69,6 @@ static BOOL httpsCallback(id cb) {
         url=nil;
         error=unsupported();
     }
-    if ([error.domain isEqualToString:ASWebAuthenticationSessionErrorDomain] &&
-        error.code==ASWebAuthenticationSessionErrorCodeCanceledLogin)
-        error=failure(ASWebAuthenticationSessionErrorCodeCanceledLogin);
     block(url,error);
     [block release];
 }
@@ -85,6 +82,10 @@ static BOOL httpsCallback(id cb) {
 - (BOOL)presentIn:(UIWindow *)window ephemeral:(BOOL)ephemeral;
 - (void)stop;
 - (void)setAdditionalHeaderFields:(NSDictionary *)headers;
+- (void)setActiveSession:(CCSession *)owner;
+#if TARGET_OS_SIMULATOR
+- (void)setLocalProbe:(BOOL)value;
+#endif
 @end
 
 @interface CCWebHTTPS : ASWebAuthenticationSession {
@@ -107,9 +108,20 @@ static BOOL httpsCallback(id cb) {
     if (_started || !_sheet || !NSThread.isMainThread) return NO;
     _started=YES;
     UIWindow *window=[self.presentationContextProvider presentationAnchorForWebAuthenticationSession:self];
-    return window && [_sheet presentIn:window ephemeral:self.prefersEphemeralWebBrowserSession];
+    if (!window || ![_sheet presentIn:window ephemeral:self.prefersEphemeralWebBrowserSession]) return NO;
+    [_sheet setActiveSession:self];
+    return YES;
 }
-- (void)cancel { [_sheet stop]; }
+- (void)cancel {
+    if (NSThread.isMainThread) [_sheet stop];
+    else dispatch_async(dispatch_get_main_queue(), ^{ [_sheet stop]; });
+}
+#if TARGET_OS_SIMULATOR
+- (BOOL)beginLocalProbe {
+    [_sheet setLocalProbe:YES];
+    return [self start];
+}
+#endif
 - (void)dealloc { [(id)_sheet release]; [super dealloc]; }
 @end
 
@@ -190,6 +202,9 @@ int32_t cc_web_test_objc(id callback, NSURL *start, NSURL *target, BOOL userCanc
     BOOL released=weak.anyObject==nil;
     [weak release];
     return !released ? -2 : !correct ? -3 : calls;
+}
+BOOL cc_web_test_present(CCSession *s) {
+    return testing && [s isMemberOfClass:CCWebHTTPS.class] && [(CCWebHTTPS *)s beginLocalProbe];
 }
 void cc_web_test_enabled(BOOL enabled) { testing=enabled; }
 id cc_web_test_https(void) {
