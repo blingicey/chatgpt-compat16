@@ -4,6 +4,7 @@ Both the runtime's own witness decoder and the app's compressed-name
 decoder must see these changes. Do not depend on an imported name lookup
 being called for a tagged Body or for an opaque underlying type.
 """
+import hashlib
 import struct
 
 DESC = 0x7000
@@ -168,6 +169,14 @@ def adapt(b, log, imports, table, strings, compat):
     from claude_packs import query_pool
 
     check(word(b, 0x3B79E9C) == COUNT and word(b, 0x3B79E94) == 0x17aa, "indexed pool")
+    check(word(b, 0x4A50660) == 0x2b9d and imports[0x2b9d] == [compat, 0, "_swift_getGenericMetadata"],
+          "generic metadata stub destination")
+    # A compressed reference operand can itself spell 'QP'. Pin the
+    # reviewed length-prefixed inputs before replacing any such sequence.
+    inputs = [block(b, k//16)[2][k] for k in (*EMPTY, *PLOTS)] + [b[0x3EB4E56:0x3EB4F13]]
+    digest = hashlib.sha256(b"".join(struct.pack("<I", len(s)) + s for s in inputs))
+    check(digest.hexdigest() == "d5a236caf47c680052c37538e3ec49a2a6b8b90f6f6eb99d7d3c7c8e0b1e949a",
+          "reviewed empty and chart names")
     empty_descriptor(b)
     changes = {}
     for key in EMPTY:
@@ -181,7 +190,8 @@ def adapt(b, log, imports, table, strings, compat):
         # Pairs through eight-element builders already contain Swift's
         # first-element separator. 't' closes a tuple, 'QP' closed a pack.
         changes[key] = old, old.replace(b"QPG", b"tG")
-    check(rel(b, 0x3EB4E64) == 0x4A4B2B8 and word(b, 0x4A4B2B8) == 2644 and b[0x3EB4F07:0x3EB4F13] == b"QPG5markstG\0",
+    check(rel(b, 0x3EB4E64) == 0x4A4B2B8 and word(b, 0x4A4B2B8) == word(b, 0x49A4770) == 2644
+          and b[0x3EB4F07:0x3EB4F13] == b"QPG5markstG\0",
           "chart capture")
     b[0x3EB4F07:0x3EB4F13] = b"tG5markstG\0\0"
     plot_bindings(b, imports, table, strings, compat)

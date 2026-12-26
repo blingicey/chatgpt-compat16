@@ -4,7 +4,7 @@
 
 ## 未登录启动所需的六项参数包
 
-- **CI 实证**　启动时已经用到 ChatFeatures。51917795420 在 Optional 元数据构造失败，51920119231 在参数包完整性检查失败，51921853923 在 AppWiring 关联类型解析中止。51924047146 报告 AppWiring root=1 feature=1 并显示未登录错误页。修复仅覆盖本版本实际检查的六项参数包和两个关联类型，具体布局与后续欢迎页验证见[交接](../HANDOFF_claude.md)。
+- **CI 实证**　启动时已经用到 ChatFeatures。51917795420 在 Optional 元数据构造失败，51920119231 在参数包完整性检查失败，51921853923 在 AppWiring 关联类型解析中止。51924047146 报告 AppWiring root=1 feature=1 并显示未登录错误页。JOB B 当时只处理六项参数包和 AppWiring 的两个关联类型，具体布局与后续欢迎页验证见[交接](../HANDOFF_claude.md)。
 
 ### 其他泛型路径的静态风险
 
@@ -20,7 +20,15 @@
 | +0x4c98670 | +0x3e51e7c | TupleView，DestinationView 可选项的参数包 |
 
 - **二进制实证**　同一模板 +0x4c98638、+0x4c98640 分别经 +0x3ec7f70、+0x3ec7f78 的相对引用到 +0x57829c、+0x578270。两处取 +0x42e8550、+0x42e84e0 的 opaque 描述符，跳到 +0x693ba8，在 +0x693c1c 调 swift_getOpaqueTypeConformance2。描述符 +0x42e85b8 和 +0x42e8548 的字段指向上述两个 TupleView 名称。
-- **推断**　s13 的 runtime.s 把 *2 调用转发给旧入口，只覆盖无参数包的 ABI。ChartGuard 对四个指定图表的处理不覆盖这些类型。聊天的关联类型解析、有条件的一致性和泛型元数据实例化均可能失败。存在相关名称和见证表不能证明某次刷新会访问其全部槽，也不能证明目前会崩溃。没有替换聊天视图或改写这些见证。
+### JOB E 在 16.2 和 16.4 的处理
+
+**普通聊天**　ChatsDestinationView +0x3fb5048 经 ChatView +0x3fb2130 到 ChatViewContent +0x3faf8f8。Body 见证 +0x3faf918 引用 +0x3e66934，里面有 ChatMessages、ChatOverlays 和可选的 ItemView。+0x5854e4 的 getter 接收原始状态，转到 +0x5a67e0。+0x5a6964 在尚未选择卡片内容时请求第 7 槽，+0x5a6974 构造 Optional。+0x4c567d0 的 Cards 见证转发至 ChatFeatures。由此不能用“未选择某项功能”排除旧 Swift 对 Qp 的解析。
+
+- 先从六个原始类型和 ChatFeature 见证取各自的五种关联类型。+0x6235cc 先取各项的视图，再调用 Optional、元组和 TupleView 访问器。兼容层按同样的顺序取得两个真实 TupleView 及其 View 一致性。Item 使用 +0x425ef50。两个 ExactlyOne 使用 +0x4233dfc，分别传入各元素的 Action 和 Destination。Hashable 及 Equatable 使用原始 +0x3f83510 和 +0x3f3ce28，条件参数由各 Destination 的 Hashable 见证组成。
+- 五种类型和三个一致性只写入该参数组合的实例化表。原表、Cards 的转发与其他参数组合分离。对 +0x42e84e0 和 +0x42e8550 的 *2 入口单独分派，其他调用仍交回旧 Swift。原始 Root 的两个 AppWiring 见证继续使用同一 Cards 类型。静态地址和表头须匹配该版本，不能直接移植到更新的应用。
+- 旧 Swift 按指针缓存泛型。类型包、见证包和键数组分别按长度、逐项指针内容驻留，去掉输入指针的最低位标志。旧版本会把参数包长度当作类型、把 flags 当作额外参数个数。对应值类型保留实际键数，跳过长度的类型完整性遍历。两条条件一致性记录去掉插入的 8 字节形状后重新定位 1 和 4 个 resilient witnesses。
+- 空参数使用独立的零项实例。+0x3fc63e8 与 +0x40fb1a8 转到的两个 Body 名称同时供底层不透明类型使用。保留相同的替换序号，通过一个常规单参数描述符的访问器返回空实例。压缩池中另有四项。查询游标的八项使用独立入口，由元素的 QueryOutput 建立旧系统可解码的父类。图表的 25 项和 1 个捕获引用改用单个元组作为参数，图表内容及坐标标记可缺失。两类新增描述符都位于 MAIN 原有代码段的空余位置，补丁会先核对长度、空闲范围和重定位目标。
+- **范围**　仅对指定编译产物的访问器、关联类型和相关名称适配。剩余反射字段、捕获上下文、LINK 的 FinanceKit 谓词、系统内部对其他名称的解析仍可能失败。模拟器探针只解析类型，不能调用缺少真实模型和环境的聊天视图实例。没有构造账户或聊天记录。运行结果见[交接中的下限记录](../HANDOFF_claude.md)。
 
 ## 运行时特性和可用性分支
 
@@ -48,7 +56,7 @@
 ## 存储、等待和跨进程依赖
 
 - **二进制实证**　Synchronization 4 个 Mutex/_Cell 导入由现有随包库导出。另有 7 个 Atomic 目标。+0x3e81c82、+0x3ed1d24 的标称符号引用均为 Atomic<Bool>。AtomicLazyReference.load 在 +0x858c4、+0x15dea0，storeIfNil 在 +0x3abbcc，x20 指向存储。+0x16616d0 / +0x16616d8 取 AtomicRepresentable 需求基址和关联类型描述符，+0x166172c 调 decodeAtomicRepresentation。
-- **推断**　lib_Synchronization.swiftinterface 第 9、38、229、856 行分别描述 Atomic、Bool 的 UInt8 表示、AtomicLazyReference 单个 Unmanaged 可选指针和 AtomicRepresentable 的要求。兼容层按观察到的 Bool 大小和可选指针大小提供可复制布局，以适应 iOS 16。没有复现 ~Copyable、任意 Value 的 AtomicRepresentation 或全部额外枚举标记。引用通过原地址上的原子 CAS 安装，胜者由存储持有，返回值另获一次引用，失败时释放未安装对象。析构依赖客户端的内联代码。
+- **推断**　lib_Synchronization.swiftinterface 第 9、38、229、856 行分别描述 Atomic、Bool 的 UInt8 表示、AtomicLazyReference 单个 Unmanaged 可选指针和 AtomicRepresentable 的要求。JOB B 的 Atomic 布局只满足大小。JOB E 在 +0x16616cc 确认调用方还会取元数据第 2、3 字。现在 AtomicVMn 指向带约束的 CCAtomicStorage，Bool 使用 UInt8 并提供真实的协议见证。保留旧 CCAtomic 供 AtomicLazyReference 的独立指针存储使用。没有复现 ~Copyable、任意 Value 的 AtomicRepresentation 或全部额外枚举标记。引用通过原地址上的原子 CAS 安装，胜者由存储持有，返回值另获一次引用，失败时释放未安装对象。析构依赖客户端的内联代码。
 - **二进制实证**　os_sync_wait_on_address 在 +0x362bb40、+0x36336d0，带超时版在 +0x362bb64，wake_any / wake_all 在 +0x361e078、+0x361e084。调用使用 4 字节、flags 为 0，超时调用还传入时钟值 32。
 - **推断**　ClaudeRuntimeSync.c 用单进程地址登记和条件变量实现，超时按相对纳秒处理。不支持进程共享、其他时钟或内核的调度优先级保证。
 - **二进制实证**　15 个 XPC 强导入对应 XPCSession、XPCDictionary、XPCPeerHandler。+0x4158e48 为 ClaudeWidgetScript.WidgetHelperService.Handler 的 XPCPeerHandler 一致性，+0x2b55eb8 调 ExtensionFoundation 的 makeXPCSession，+0x2b56000 调 activate。补丁后 MAIN 的 libswiftXPC、libswift_math 和 libswift_signal 仍是强加载命令。七个 Darwin 重定位目标均在 16.5 的 libswiftDarwin.tbd。

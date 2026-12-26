@@ -87,7 +87,7 @@ extern Ptr swift_getOpaqueTypeConformance(Ptr const *, Ptr, uintptr_t);
 
 enum { Item, ItemView, Action, Destination, DestinationView, NTypes };
 typedef struct {
-    Ptr features, table, associated[NTypes], view[2], hash, equatable;
+    Ptr features, table, associated[NTypes], view[2], hash, equatable, conditional;
 } FeatureSet;
 static FeatureSet six, empty;
 static pthread_once_t empty_once = PTHREAD_ONCE_INIT;
@@ -151,7 +151,9 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     a[Destination]=exactly_one(count,destinations);
     for (int i=0; i<NTypes; ++i) if (!a[i]) return 0;
     if (!set->view[0] || !set->view[1]) return 0;
-    Ptr conditional[] = {cc_pack_array(count,hashable)};
+    set->conditional=cc_pack_array(count,hashable);
+    if (!set->conditional) return 0;
+    Ptr conditional[] = {set->conditional};
     TRACE("pack=%zu: resolve conditional witnesses\n", count);
     set->equatable=swift_getWitnessTable(base+0x3f3ce28,a[Destination],conditional);
     set->hash=swift_getWitnessTable(base+0x3f83510,a[Destination],conditional);

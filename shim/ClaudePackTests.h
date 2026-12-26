@@ -3,7 +3,6 @@
 // Resolve metadata and load images. Never construct a session or call a UI action.
 #include <stdlib.h>
 #include <dispatch/dispatch.h>
-extern int cc_probe_query(const char *);
 extern Ptr swift_getTypeByMangledNameInContext(const char *, size_t, Ptr, Ptr const *);
 extern void *swift_allocObject(Ptr, size_t, size_t);
 extern void swift_release(void *);
@@ -14,7 +13,9 @@ static void check_case(const char *name, int success) {
 }
 static void probe_feature(FeatureSet *s, Ptr type, Ptr wt) {
     static const int order[]={ItemView,Item,Action,Destination,DestinationView};
-    int ok=1;
+    int ok=((Ptr const *)s->hash)[-1]==s->conditional &&
+           ((Ptr const *)s->equatable)[-1]==s->conditional;
+    check_case("conditional-witness-storage",ok);
     for (int i=0; i<NTypes; ++i) {
         int k=order[i];
         TRACE("asking %s slot=%d\n",type==cards ? "Cards" : type==six.features ? "six" : "empty",k+6);

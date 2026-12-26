@@ -95,7 +95,21 @@ plistlib.dump(d, open(sys.argv[1], 'wb'))
 PY
 done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP_DIR" 2>&1 | tail -2
-codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
+if [[ "$APP" == claude && "${SIM_ENT_KEYS:-}" == com.apple.security.application-groups ]]; then
+  codesign -d --entitlements :- "$APP_DIR" > "$W/signed.plist" 2>/dev/null || exit 1
+  python3 - "$W/ent.plist" "$W/signed.plist" > "$R/groups.txt" <<'PY' || exit 1
+import plistlib, sys
+def groups(path):
+    with open(path, 'rb') as f:
+        return plistlib.load(f).get('com.apple.security.application-groups')
+original, signed = map(groups, sys.argv[1:])
+if not isinstance(original, list) or not original or original != signed:
+    raise SystemExit("App group declaration differs after simulator signing")
+print("original app groups preserved", len(signed))
+PY
+else
+  codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
+fi
 
 # Run the already signed bundle. Keep exported SIMCTL_CHILD flags local to
 # each installation, even when one job tests several fresh devices.
