@@ -96,8 +96,8 @@ int32_t cc_chat_make_caption(void *value, uintptr_t size, int32_t human) {
 // Metadata and the actual View conformance. No new class or conformance is
 // registered. These call sites are View getters for local content.
 // No environment, account, session, closure, State or model is synthesized.
-int32_t cc_chat_leaf(int32_t index, Type textType, Type textView, uintptr_t second,
-                     Type *outType, Type *outTable) {
+int32_t cc_chat_leaf(int32_t index, Type content, Type viewTable, uintptr_t second,
+                     uintptr_t third, uintptr_t fourth, Type *outType, Type *outTable) {
     if (!getenv("CC_CLAUDE_PROBE") && !getenv("CC_SCENE_CYCLE")) return 0;
     static const struct {
         uint32_t type, fields, metadata, conformance, getter, code, count;
@@ -109,9 +109,15 @@ int32_t cc_chat_leaf(int32_t index, Type textType, Type textView, uintptr_t seco
         // IncognitoLabel()
         {0x41e5d78,0x43eb554,0x4719750,0x3fa35b8,0x132acb0,0x141b8f61,0},
         // RecentsSectionHeaderWithTrailing<Text>(Text, Text)
-        {0x42364a8,0x4488ce0,0,0x3fb0ef8,0x7b2248,0x140067de,2}
+        {0x42364a8,0x4488ce0,0,0x3fb0ef8,0x7b2248,0x140067de,2},
+        // The two TurnStartCaptionRow values are initialized below.
+        {}, {},
+        // UserMessageBubble<Text>(Color, Text, Bool, Bool)
+        {0x4238c44,0x448af70,0,0x3fb2de8,0xbd39bc,0x1403b01d,4},
+        // UserMessageRow<AnyView>(HorizontalEdge, AnyView)
+        {0x42c280c,0x4540204,0,0x40ddcd8,0xbd43c4,0x1403d77b,2}
     };
-    if (index<0 || index>5) return 0;
+    if (index<0 || (size_t)index>=sizeof leaves/sizeof *leaves) return 0;
     const struct mach_header_64 *h=(const void *)_dyld_get_image_header(0);
     const char *base=(const char *)h;
     unsigned long bytes=0;
@@ -123,7 +129,7 @@ int32_t cc_chat_leaf(int32_t index, Type textType, Type textView, uintptr_t seco
         bytes!=1522580 ||
         (const char *)getsectiondata(h,"__DATA_CONST","__const",&bytes)!=base+0x4714000 ||
         bytes!=0x2eeb38) return 0;
-    if (index>=4) return caption(base,outType,outTable);
+    if (index==4 || index==5) return caption(base,outType,outTable);
     __typeof__(*leaves) *l=leaves+index;
     const char *d=base+l->type, *f=base+l->fields, *c=base+l->conformance;
     if (word(d)!=(l->metadata ? 0x51 : 0xd1) || relative(d+16)!=f ||
@@ -137,12 +143,18 @@ int32_t cc_chat_leaf(int32_t index, Type textType, Type textView, uintptr_t seco
         type=base+l->metadata;
     } else {
         // The descriptor has one generic parameter with one View requirement.
-        // Only use (Text, Text) if its two field types and offsets all match.
-        if (!textType || !textView || word(d+36)!=0x10001 || word(d+40)!=2 ||
-            relative(f+20)!=base+0x3e26136 || relative(f+32)!=base+0x3e11b20 ||
-            relative(base+0x3e26137)!=base+0x4a42700 || relative(d+56)!=base+0x4968bc1)
+        if (!content || !viewTable || word(d+36)!=0x10001 || word(d+40)!=2 ||
+            relative(f+32)!=base+0x3e11b20 || relative(d+56)!=base+(index==3 ? 0x4968bc1 : 0x494c511))
             return 0;
-        Type args[]={textType,textView};
+        if (index==3 && (relative(f+20)!=base+0x3e26136 ||
+                         relative(base+0x3e26137)!=base+0x4a42700)) return 0;
+        if (index==6 && (relative(f+20)!=base+0x3e26112 ||
+                         relative(base+0x3e26113)!=base+0x4a43708 ||
+                         relative(f+44)!=base+0x3e11b26 || relative(f+56)!=base+0x3e11b26 ||
+                         word(base+0x3e11b26)!=0x6253)) return 0;
+        if (index==7 && (relative(f+20)!=base+0x3e262bc ||
+                         relative(base+0x3e262bd)!=base+0x4a3fb40)) return 0;
+        Type args[]={content,viewTable};
         struct Metadata r=swift_getGenericMetadata(0,args,d);
         if (!r.type || r.state) return 0;
         type=r.type;
@@ -150,8 +162,10 @@ int32_t cc_chat_leaf(int32_t index, Type textType, Type textView, uintptr_t seco
     Type const *meta=type;
     if ((uintptr_t)meta[0]!=0x200 || meta[1]!=d ||
         (l->count && word((const char *)type+word(d+24)*8)!=0) ||
-        (!l->metadata && (meta[2]!=textType || meta[3]!=textView ||
-                          word((const char *)type+36)!=second))) return 0;
+        (!l->metadata && (meta[2]!=content || meta[3]!=viewTable ||
+                          word((const char *)type+36)!=second)) ||
+        (l->count==4 && (word((const char *)type+40)!=third ||
+                         word((const char *)type+44)!=fourth))) return 0;
     Type table=swift_getWitnessTable(c,type,NULL);
     if (!table || *(Type const *)table!=c) return 0;
     *outType=type;

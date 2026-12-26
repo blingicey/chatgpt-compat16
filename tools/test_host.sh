@@ -80,10 +80,24 @@ for kv in "${settings[@]}"; do
 done
 touch "$TMP/launch-start"
 if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"; then
+  started=$SECONDS
   for (( t=0; t<WAIT; t+=5 )); do
     if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
     xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
     grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt" || break
+    if [[ "$APP" == claude ]]; then
+      printf '%s\t' "$((SECONDS-started))" >> "$R/timing.tsv"
+      awk '/\[selftest:[a-z_0-9]+\] (start|DONE )/ { for(i=1;i<=NF;i++) if ($i ~ /selftest:/) {gsub(/[^a-z0-9:_]/,"",$i); printf "%s:%s ",$i,($(i+1)=="start"?"begin":"done")} } END {print ""}' "$R/stderr.txt" >> "$R/timing.tsv"
+      if [[ "${HOST_GROUP:-}" == os && "$t" -eq 50 ]] && ! grep -q 'DONE os16intents' "$R/stderr.txt"; then
+        pid=$(awk 'NR==1 {print $1}' "$R/running.txt")
+        # Sample only the standalone host. Keep counts, never the raw trace.
+        if [[ "$pid" =~ ^[0-9]+$ ]] && sample "$pid" 1 -file "$TMP/stall.txt" >/dev/null 2>&1; then
+          for word in swift_get ViewGraph UIHostingController dispatch_sync CFRunLoopRun os16ui os16intents; do
+            printf '%s %s\n' "$word" "$(grep -cF "$word" "$TMP/stall.txt" || true)" >> "$R/stall_counts.txt"
+          done
+        fi
+      fi
+    fi
   done
 else
   : > "$R/running.txt"

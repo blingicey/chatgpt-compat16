@@ -4,7 +4,7 @@ import SwiftUI
 
 @_silgen_name("cc_chat_leaf")
 private func ccChatLeaf(_ kind: Int32, _ type: UnsafeRawPointer, _ table: UnsafeRawPointer,
-                        _ second: UInt, _ output: UnsafeMutablePointer<UnsafeRawPointer?>,
+                        _ second: Int, _ third: Int, _ fourth: Int, _ output: UnsafeMutablePointer<UnsafeRawPointer?>,
                         _ witness: UnsafeMutablePointer<UnsafeRawPointer?>) -> Int32
 
 @_silgen_name("cc_chat_make_caption")
@@ -46,12 +46,25 @@ func ccChatLabelFields(_ dest: UnsafeMutableRawPointer, _ icon: UnsafeRawPointer
 
     static func body(_ kind: Int32, input: String = "") -> AnyView? {
         guard MemoryLayout<any View.Type>.size == MemoryLayout<TypeAndTable>.size,
-              Bundle.main.bundleIdentifier == "com.anthropic.claude",
-              let offset = MemoryLayout<(Text,Text)>.offset(of: \.1) else { return nil }
-        let text: any View.Type = Text.self
-        let pair = unsafeBitCast(text, to: TypeAndTable.self)
+              Bundle.main.bundleIdentifier == "com.anthropic.claude" else { return nil }
+        var content: any View.Type = Text.self
+        var second = 0, third = 0, fourth = 0
+        if kind == 3 { second = MemoryLayout<Text>.stride }
+        if kind == 6 {
+            typealias Bubble = (Color, Text, Bool, Bool)
+            guard let x = MemoryLayout<Bubble>.offset(of: \.1),
+                  let y = MemoryLayout<Bubble>.offset(of: \.2),
+                  let z = MemoryLayout<Bubble>.offset(of: \.3) else { return nil }
+            (second, third, fourth) = (x, y, z)
+        }
+        if kind == 7 {
+            content = AnyView.self
+            guard let x = MemoryLayout<(HorizontalEdge, AnyView)>.offset(of: \.1) else { return nil }
+            second = x
+        }
+        let pair = unsafeBitCast(content, to: TypeAndTable.self)
         var type, table: UnsafeRawPointer?
-        guard ccChatLeaf(kind, pair.0, pair.1, UInt(offset), &type, &table) == 1,
+        guard ccChatLeaf(kind, pair.0, pair.1, second, third, fourth, &type, &table) == 1,
               let type, let table else { return nil }
         let view = unsafeBitCast((type, table), to: (any View.Type).self)
         switch kind {
@@ -59,6 +72,10 @@ func ccChatLabelFields(_ dest: UnsafeMutableRawPointer, _ icon: UnsafeRawPointer
         case 1, 2: return evaluate(view, input: ())
         case 3: return evaluate(view, input: (Text(verbatim: "Local"), Text(verbatim: "2")))
         case 4, 5: return caption(view, human: kind == 4)
+        case 6: return evaluate(view, input: (Color.gray, Text(verbatim: input), false, false))
+        case 7:
+            guard let bubble = body(6, input: input) else { return nil }
+            return evaluate(view, input: (HorizontalEdge.trailing, bubble))
         default: return nil
         }
     }
@@ -70,7 +87,7 @@ func ccChatLabelFields(_ dest: UnsafeMutableRawPointer, _ icon: UnsafeRawPointer
 public func ccProbeChatLeaves() -> Int32 {
     guard getenv("CC_CLAUDE_PROBE") != nil else { return 0 }
     var passed = 0
-    for i: Int32 in 0...5 {
+    for i: Int32 in 0...7 {
         fputs("[GPTCompat16][pack] local-body \(i) start\n", stderr)
         for _ in 0..<2 {
             if let result = CCChatLeaves.body(i, input: "A **local** line with `code`") {
@@ -79,6 +96,6 @@ public func ccProbeChatLeaves() -> Int32 {
         }
         fputs("[GPTCompat16][pack] local-body \(i) completed=\(passed)\n", stderr)
     }
-    return passed == 12 ? 1 : 0
+    return passed == 16 ? 1 : 0
 }
 #endif

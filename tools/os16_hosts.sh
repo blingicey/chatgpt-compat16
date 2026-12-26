@@ -4,6 +4,7 @@
 set -euo pipefail
 IFS=, read -r -a groups <<< "$1"
 failed=0
+mkdir -p work/result
 for group in "${groups[@]}"; do
   case "$group" in
     c) wait_s=133; dump=127; tests=renderread,obs,obsqueue,trailing,obsdiag,rootcancel,rootloop,rootstorm ;;
@@ -16,7 +17,12 @@ for group in "${groups[@]}"; do
   esac
   [[ ! -e work/result/"$group" ]] || exit 2
   echo "== $SIM_RUNTIME fixture $group"
+  started=$SECONDS
+  printf '%s\tstart\t%s\n' "$group" "$(date -u +%T)" >> work/result/schedule.tsv
+  rc=0
   HOST_GROUP="$group" WAIT="$wait_s" CC_DUMP_AT="$dump" EXTRA_ENV="CC_TEST_HOST=1 CC_SELFTEST=$tests" \
-    bash tools/test_host.sh || failed=1
+    bash tools/test_host.sh || rc=$?
+  printf '%s\tend\t%s\t%s\t%s\n' "$group" "$(date -u +%T)" "$((SECONDS-started))" "$rc" >> work/result/schedule.tsv
+  if ((rc)); then failed=1; fi
 done
 exit "$failed"

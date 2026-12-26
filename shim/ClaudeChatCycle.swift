@@ -44,7 +44,7 @@ import UIKit
               reply.text == visible[step],
               first.convert(first.bounds, to: window).midY < second.convert(second.bounds, to: window).midY,
               prompt.convert(prompt.bounds, to: window).midY < reply.convert(reply.bounds, to: window).midY,
-              appeared.count == 6, update != nil else { return false }
+              appeared.count == 7, update != nil else { return false }
         return true
     }
 
@@ -158,6 +158,7 @@ import UIKit
             }.listStyle(.plain).frame(height: 130)
             leaf(2).frame(height: 36)
             leaf(4).frame(height: 24)
+            leaf(7, input: "Prompt").frame(height: 48)
             CCChatLine(probe: probe, index: 2, value: "Prompt").frame(height: 30)
             leaf(5).frame(height: 24)
             leaf(0, input: step == 0 ? probe.pieces[0] : markdown).frame(height: 64)

@@ -27,6 +27,17 @@ def evidence(source, name):
 
 if __name__ == "__main__":
     raw, result = map(Path, sys.argv[1:3])
+    # Count diagnostics before reducing the app logs. No free-form text.
+    warnings = ("Unbalanced calls", "AttributeGraph: cycle", "Swift runtime failure",
+                "failed to demangle", "Fatal error", "unrecognized selector", "Library not loaded:")
+    counts = dict.fromkeys(warnings, 0)
+    for name in ["stdout.txt", "stderr.txt", "log.txt"]:
+        if (raw/name).is_file():
+            with (raw/name).open(errors="replace") as source:
+                for line in source:
+                    for warning in warnings:
+                        counts[warning] += int(warning in line)
+    (result/"warning_counts.tsv").write_text("".join(f"{k}\t{v}\n" for k,v in counts.items()))
     for name in ["stdout.txt", "stderr.txt", "log.txt", "sample.txt", "images.txt", "concurrency.txt"]:
         if (raw/name).is_file():
             with (raw/name).open(errors="replace") as src, (result/name).open("w") as dst:
