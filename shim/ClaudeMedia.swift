@@ -103,7 +103,7 @@ public struct CCVisionRecognizeTextRequest: CCVisionImageProcessingRequest {
         let height = minimumTextHeightFraction, correction = usesLanguageCorrection
         let detect = automaticallyDetectsLanguage
         let work = CCVisionWork()
-        return try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let request = VNRecognizeTextRequest()
@@ -123,7 +123,7 @@ public struct CCVisionRecognizeTextRequest: CCVisionImageProcessingRequest {
                     }
                 }
             }
-        } onCancel: { work.cancel() }
+        }, onCancel: { work.cancel() }, isolation: nil)
     }
 }
 

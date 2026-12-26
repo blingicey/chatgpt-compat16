@@ -63,7 +63,7 @@ private func ccSystemPart(_ part: String, _ url: URL, _ encoded: Bool) -> Int32 
     }
 }
 
-private func ccTestLocalAuth(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
+@MainActor private func ccTestLocalAuth(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
     var native1 = 0, guarded1 = 0, native2 = 0, guarded2 = 0
     var domain: NSString?
     let n1 = ccLANative(1, &native1), g1 = ccLAGuarded(1, true, &guarded1, &domain)
@@ -91,7 +91,7 @@ private func ccTestLocalAuth(_ log: CCRoundLog, _ finish: @escaping @MainActor (
     }
 }
 
-private func ccTestURLParts(_ log: CCRoundLog) {
+@MainActor private func ccTestURLParts(_ log: CCRoundLog) {
     var wrong: [String] = []
     for (text, written, decoded) in ccURLCases {
         guard let url = URL(string: text) else { wrong.append("no URL \(text)"); continue }
@@ -119,7 +119,7 @@ private func ccTestURLParts(_ log: CCRoundLog) {
 
 private final class CCStartBox { var order: [String] = []; var runs = 0, thrown = 0; var main = true }
 
-private func ccTestStart(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
+@MainActor private func ccTestStart(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
     let box = CCStartBox()
     _ = Task<Void, Never>.ccStartOnMainActor(priority: nil) {
         box.runs += 1; box.main = box.main && Thread.isMainThread; box.order.append("submit")
@@ -188,7 +188,7 @@ private struct CCGapRepHost: View {
 }
 
 @available(iOS 17.0, *)
-private func ccTestRepresentable(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
+@MainActor private func ccTestRepresentable(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
     let graph = UIHostingController(rootView: Color.clear)
     graph.loadViewIfNeeded()
     let model = withExtendedLifetime(graph) { CCGapModel() }
@@ -227,7 +227,7 @@ private func ccTestRepresentable(_ log: CCRoundLog, _ finish: @escaping @MainAct
 
 private struct CCNameBox<T>: View { var body: some View { Color.clear } }
 
-private func ccTestNames(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
+@MainActor private func ccTestNames(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
     typealias Extended = UIHostingController<CCNameBox<any Collection<Int>>>
     typealias Ordinary = UIHostingController<CCNameBox<[Int]>>
     let extended: AnyClass = Extended.self, ordinary: AnyClass = Ordinary.self
