@@ -61,7 +61,7 @@ public func cc_selftest_bounce16() {
 
     let model = CCBounceModel()
     _ = log.host(CCBounceRoot(model: model), staged: true) { w in
-        func check(_ step: String, always: Bool?) {
+        @MainActor func check(_ step: String, always: Bool?) {
             w.layoutIfNeeded()
             guard let outer = CCRoundLog.find(UIScrollView.self, in: w),
                   let inner = outer.subviews.compactMap({ CCRoundLog.find(UIScrollView.self, in: $0) }).first else {

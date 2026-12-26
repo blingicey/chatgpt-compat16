@@ -5,8 +5,8 @@ STATE: WORKING
 排查两版在 iOS 16.0、16.1 的启动兼容性和 16.2 资料库崩溃。起点 5132864。尚无设备崩溃日志。
 
 - 改前取证已发 51961381729、51961399648（16.0、16.1 宿主），51961522381（342 16.1 首屏）。首屏已复现 DYLD code 4，CGF 缺 Activity.ContentUpdates.makeAsyncIterator()。仅解释模拟器 20B72，未证实机主的 20B101。
-- 已重打两版共十件并回读，MAIN 3、CGF 51 处强导入继续使用系统 ActivityKit，改为按公开、私有路径找库。每版 CGF 另有 21 处强绑定转入 libGPTCompat16。尚未验证三库构建、完整 floor 和运行结果。
-- 资料库排查覆盖文件、图片两个入口，正在核实 DirectoryListContent 的滚动修饰器。现有材料无法锁定设备根因。
+- 已重打两版共十件并回读，MAIN 3、CGF 51 处强导入继续使用系统 ActivityKit，改为按公开、私有路径找库。每版 CGF 另有 21 处强绑定转入 libGPTCompat16。候选设备库 51963286267（8194b5f）实查 916/916、0 trap、0 缺失，保留 s14 三库全部导出。16.2/16.4 初检均 0/0，16.0/16.1 待 libSystem 运行探针。
+- 资料库排查覆盖文件、图片两个入口，正在核实 DirectoryListContent 的滚动修饰器。现有材料无法锁定设备根因。见 docs/library_static.md。改前行为自测 jf005_os160 正在运行。
 
 ## JOB D（已完成）
 

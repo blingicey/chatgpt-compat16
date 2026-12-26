@@ -27,7 +27,10 @@ def check_bindings(main, images):
     for need in floor.requirements(images):
         if need.library not in libraries:
             continue
-        if need.strength == "W":
+        # ActivityKit availability makes Swift emit weak imports even for
+        # our own bridge. All seven entry points must ship together.
+        bridge = need.library == "@rpath/libswiftSynchronization.dylib" and need.symbol.startswith("_cc16_activity_")
+        if need.strength == "W" and not bridge:
             # Data imports can become weak in the patch. Keep checking those that were strong.
             if ((need.library, need.symbol) not in images[need.owner].get("downgraded", ())
                     or need.symbol in allow_null):

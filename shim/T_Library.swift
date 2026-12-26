@@ -274,7 +274,7 @@ public func cc_selftest_library16() {
     env[CCLibraryTrait.self] = 7
     log.check(env[CCLibraryTrait.self] == 7, "traits", "round trip", "value=\(env[CCLibraryTrait.self])")
     _ = log.host(CCLibraryOwner(model: model, probe: probe), staged: true) { window in
-        func visible(_ kind: String) -> Bool { CCLibraryMark.find(kind, in: window) != nil }
+        @MainActor func visible(_ kind: String) -> Bool { CCLibraryMark.find(kind, in: window) != nil }
         var initial = Set<Int>()
         ccReadSteps([
             (0.85, {

@@ -32,6 +32,13 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "_data"):
             check_bindings(MAIN, self.images)
 
+    def test_activity_bridge_required_even_when_weak(self):
+        self.libs[GPT]["imports"].append(("W", SYNC, "_cc16_activity_endTu"))
+        with self.assertRaisesRegex(ValueError, "libswiftSynchronization.*_cc16_activity_endTu"):
+            check_bindings(MAIN, self.images)
+        self.libs[SYNC]["exports"].append("_cc16_activity_endTu")
+        self.assertEqual(check_bindings(MAIN, self.images), 3)
+
     def test_wrong_provider(self):
         self.app["imports"].append(("S", OBS, "_required"))
         with self.assertRaisesRegex(ValueError, "libswiftObservation.*_required"):
