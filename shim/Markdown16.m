@@ -20,11 +20,12 @@ typedef struct {
     unsigned writesAtDraw;
     const char *last;
     BOOL watching;
-    unsigned lastScheduled;
+    NSHashTable *owner;
     CFTimeInterval lastSample;
 }
 @end
 @implementation CCMarkdownStats
+- (void)dealloc { [owner release]; [super dealloc]; }
 @end
 
 static char ccViewKey, ccManagerKey;
@@ -37,6 +38,8 @@ static CCMarkdownStats *ccStats(UIView *view) {
     if (!s) {
         s = [[[CCMarkdownStats alloc] init] autorelease];
         s->serial = ++ccSerial;
+        s->owner = [[NSHashTable weakObjectsHashTable] retain];
+        [s->owner addObject:view];
         objc_setAssociatedObject(view, &ccViewKey, s, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return s;
@@ -51,12 +54,18 @@ static void ccSample(UIView *view, CCMarkdownStats *s, const char *event) {
     ccSamples++;
     s->lastSample = CACurrentMediaTime();
     CGRect b = view.bounds, visible = b;
-    CGFloat alpha = 1;
+    CGFloat alpha = 1, presented = 1;
+    BOOL cellHost = NO, inCell = NO;
     BOOL hidden = NO, mask = NO;
     UIView *p = view;
     for (int i = 0; p && i < 32; i++, p = p.superview) {
         hidden |= p.hidden;
-        alpha *= p.layer.opacity;
+        CALayer *layer = p.layer;
+        alpha *= layer.opacity;
+        presented *= (layer.presentationLayer ?: layer).opacity;
+        const char *name = object_getClassName(p);
+        cellHost |= strncmp(name, "_TtGC7SwiftUI", 13) == 0 && strstr(name, "20UIHostingContentView") != NULL;
+        inCell |= [p isKindOfClass:UICollectionViewCell.class];
         mask |= p.layer.mask != nil;
         if (p.clipsToBounds || p == view.window) {
             visible = CGRectIntersection(visible, [view convertRect:p.bounds fromView:p]);
@@ -65,26 +74,22 @@ static void ccSample(UIView *view, CCMarkdownStats *s, const char *event) {
     CGRect ink = s->extent;
     CCInkChanges c = s->changes;
     gptc_log("text: v=%u %s layout=%u draw=%u win=%d box=%.1fx%.1f parent=%.1f visible=%.1fx%.1f "
-             "alpha=%.2f hidden=%d mask=%d dirty=%.1f,%.1f,%.1fx%.1f width=%.1f frag=%u lines=%u "
+             "alpha=%.2f pres=%.2f cellHost=%d inCell=%d hidden=%d mask=%d dirty=%.1f,%.1f,%.1fx%.1f width=%.1f frag=%u lines=%u "
              "paint=%u extent=%.1f,%.1f,%.1fx%.1f set=%u clear=%u mid=%u full=%u remove=%u last=%s pending=%u lineW=%.1f",
              s->serial, event, s->layouts, s->draws, !!view.window, b.size.width, b.size.height,
              view.superview.bounds.size.width, visible.size.width, visible.size.height,
-             alpha, hidden, mask, s->dirty.origin.x, s->dirty.origin.y, s->dirty.size.width, s->dirty.size.height,
+             alpha, presented, cellHost, inCell, hidden, mask, s->dirty.origin.x, s->dirty.origin.y, s->dirty.size.width, s->dirty.size.height,
              s->containerWidth, s->fragments, s->lines, s->paints,
              ink.origin.x, ink.origin.y, ink.size.width, ink.size.height,
              c.sets, c.clear, c.partial, c.opaque, c.removes, s->last ?: "-", c.sets + c.removes - s->writesAtDraw, s->maxLine);
     if (ccSamples == 240) gptc_log("text: sample limit 240");
 }
 
-static void ccWatch(UIView *view, CCMarkdownStats *s) {
+static void ccWatch(CCMarkdownStats *s) {
     if (s->watching || ccWatches >= 100 || (!s->changes.sets && ccWatches >= 24) || ccSamples >= 240) return;
-    unsigned activity = s->draws + s->layouts;
-    if (s->lastScheduled == activity) return;
-    s->lastScheduled = activity;
-    ++ccWatches;
+    if (++ccWatches == 100) gptc_log("text: delayed sample limit 100");
     s->watching = YES;
-    NSHashTable *owner = [NSHashTable weakObjectsHashTable];
-    [owner addObject:view];
+    NSHashTable *owner = s->owner;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         UIView *live = owner.anyObject;
         if (!live) return;
@@ -104,13 +109,13 @@ static void ccLayout(UIView *view, SEL sel) {
     if (!pthread_main_np() || ccSamples >= 240) return;
     CCMarkdownStats *s = ccStats(view);
     if (++s->layouts == 1) ccSample(view, s, "layout");
-    ccWatch(view, s);
+    ccWatch(s);
 }
 
 static void ccDraw(UIView *view, SEL sel, CGRect rect) {
     if (!pthread_main_np() || ccSamples >= 240 || !ccDrawBudget) { ccOldDraw(view, sel, rect); return; }
     CCMarkdownStats *s = ccStats(view), *previous = ccDrawing;
-    --ccDrawBudget;
+    if (--ccDrawBudget == 0) gptc_log("text: draw limit 12000");
     s->dirty = rect;
     s->draws++;
     s->fragments = s->lines = s->paints = 0;
@@ -123,7 +128,7 @@ static void ccDraw(UIView *view, SEL sel, CGRect rect) {
     if (ccSamples < 240) {
         if (s->draws == 1 || CACurrentMediaTime() - s->lastSample >= 0.75)
             ccSample(view, s, "draw");
-        ccWatch(view, s);
+        ccWatch(s);
     }
 }
 
@@ -135,7 +140,7 @@ static CCMarkdownStats *ccInkOwner(NSTextLayoutManager *lm) {
 }
 
 static void ccChanged(CCMarkdownStats *s, id foreground) {
-    --ccWriteBudget;
+    if (--ccWriteBudget == 0) gptc_log("text: foreground limit 60000");
     if (!foreground) {
         ++s->changes.removes;
         s->last = "remove";
@@ -149,6 +154,8 @@ static void ccChanged(CCMarkdownStats *s, id foreground) {
             else { ++s->changes.partial; s->last = "mid"; }
         }
     }
+    // Catch a late display-link change even if it never caused another draw.
+    ccWatch(s);
 }
 
 typedef void (*CCSetInk)(NSTextLayoutManager *, SEL, NSDictionary *, NSTextRange *);
@@ -186,17 +193,21 @@ static id ccEnumerateInk(NSTextLayoutManager *lm, SEL sel, id start, NSUInteger 
         CGRect box = fragment.layoutFragmentFrame;
         s->extent = s->fragments ? CGRectUnion(s->extent, box) : box;
         ++s->fragments;
-        NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
-        for (NSUInteger i = 0; s->lines + i < 128 && i < lines.count; i++)
-            s->maxLine = MAX(s->maxLine, lines[i].typographicBounds.size.width);
-        s->lines += (unsigned)lines.count;
         return body(fragment);
     });
 }
 
 static void ccPaintInk(NSTextLayoutFragment *fragment, SEL sel, CGPoint at, CGContextRef context) {
-    if (pthread_main_np() && ccDrawing) ++ccDrawing->paints;
     ccOldPaint(fragment, sel, at, context);
+    if (!pthread_main_np() || !ccDrawing) return;
+    CCMarkdownStats *s = ccDrawing;
+    if (++s->paints > 128) return;
+    // Inspect only fragments the app has just drawn. Leave all deferred
+    // layout and viewport rejection to the unmodified TextKit call.
+    NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
+    for (NSUInteger i = 0; s->lines + i < 128 && i < lines.count; i++)
+        s->maxLine = MAX(s->maxLine, lines[i].typographicBounds.size.width);
+    s->lines += (unsigned)lines.count;
 }
 
 static Method ccOwnMethod(Class cls, SEL sel, unsigned nargs) {
@@ -229,7 +240,7 @@ static void ccInstallMarkdown(void) {
     if (!ready) return;
     ccOldLayout = (CCMarkdownLayout)method_getImplementation(layout);
     if (!class_addMethod(view, @selector(layoutSubviews), (IMP)ccLayout, method_getTypeEncoding(layout)))
-        method_setImplementation(layout, (IMP)ccLayout);
+        method_setImplementation(class_getInstanceMethod(view, @selector(layoutSubviews)), (IMP)ccLayout);
     ccOldSet = (CCSetInk)method_getImplementation(set);
     method_setImplementation(set, (IMP)ccSetInk);
     ccOldRemove = (CCRemoveInk)method_getImplementation(remove);
