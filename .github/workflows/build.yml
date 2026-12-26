@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       app: { description: 'Profile in apps/ (all profiles contribute to the libraries)', type: string, default: 'chatgpt328' }
+      inventory_versions: { description: 'Optional iOS 16 runtime versions (JSON array) instead of building', type: string, default: '' }
       platform:
         description: 'iphoneos or iphonesimulator'
         default: 'iphoneos'
@@ -10,7 +11,13 @@ on:
         description: 'Optional source run of the SDK/runtime inventory'
         default: ''
 jobs:
+  inventory:
+    if: inputs.inventory_versions != ''
+    uses: ./.github/workflows/os16.yml
+    with:
+      versions: ${{ inputs.inventory_versions }}
   build:
+    if: inputs.inventory_versions == ''
     runs-on: macos-15
     env:
       APP: ${{ inputs.app || 'chatgpt328' }}

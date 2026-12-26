@@ -1,5 +1,10 @@
 name: iOS 16 simulator inventories
 on:
+  workflow_call:
+    inputs:
+      versions:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       versions:
