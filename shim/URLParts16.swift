@@ -2,9 +2,10 @@
 // Changes: only the six component getters, renamed, exported for the Claude MAIN table (genuine_MAIN.tsv),
 // not the string initializers; the host keeps the system's own nil for an empty name.
 //
-// iOS 16 has URL.host/path/user/password/query/fragment(percentEncoded:), but its implementation stops the
-// process for a URL that lacks the requested part (path on every 16.x; host and the four other optional parts
-// before 16.7 share one routine that does the same). Newer systems answer nil, or "" for the path. Claude MAIN
+// iOS 16 has URL.host/path/user/password/query/fragment(percentEncoded:). Encore-Lite documents that its
+// implementation stops the process for a URL that lacks the requested part (path on every 16.x; host and the
+// four other optional parts before 16.7). Not observed here: the claudegap child probe could not call the
+// system getters at all. Newer systems answer nil, or "" for the path. Claude MAIN
 // calls host(percentEncoded:) from 11 sites (for example +0xf7fac) and path(percentEncoded:) from 5
 // (for example +0x85f1c). Its imports of all six are bound to these functions by tools/patch_bin.py. They ask
 // CoreFoundation, as Foundation does: a relative path stays relative, a Punycode host stays Punycode.

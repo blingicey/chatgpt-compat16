@@ -1,7 +1,7 @@
 #if targetEnvironment(simulator)
 // The URL cases below are adapted from px86-dev/Encore-Lite tests/mobile/URLParts.swift at af53e2a (GPL-3.0).
-// Changes: run against this library's exported getters inside the test host, compared with the system
-// Foundation overlay only in a forked child.
+// Changes: run against this library's exported getters inside the test host, with two Claude-shaped URLs
+// added; the system getters are not called.
 //
 // CC_SELFTEST=claudegap: the audit items in .ci/handoff/encore_gap.md that the Claude profile can reach.
 //   la.*    LAContext with iOS 18 companion policies 3/4 (MAIN +0x25d1414): native answer kept for 1/2,
@@ -25,8 +25,6 @@ private func ccLAGuarded(_ policy: Int, _ withError: Bool, _ code: UnsafeMutable
 @_silgen_name("cc_la_test_evaluate")
 private func ccLAEvaluate(_ policy: Int, _ done: @escaping @convention(block) (Bool, Int, Bool) -> Void) -> Int32
 @_silgen_name("cc_la_test_classify") private func ccLAClassify() -> Int32
-@_silgen_name("cc_gap_system_url_part")
-private func ccSystemURLPart(_ part: UnsafePointer<CChar>, _ url: UnsafeRawPointer, _ encoded: Bool) -> Int32
 @_silgen_name("cc_gap_name_in_child") private func ccNameInChild(_ cls: UnsafeRawPointer, _ original: Bool) -> Int32
 @_silgen_name("cc_names_nameable") private func ccNameable(_ cls: AnyClass) -> Int32
 
@@ -53,14 +51,6 @@ private let ccURLCases: [(String, [String?], [String?]?)] = [
 private func ccParts(_ url: URL, _ encoded: Bool) -> [String?] {
     [url.cc16User(percentEncoded: encoded), url.cc16Password(percentEncoded: encoded), url.cc16Host(percentEncoded: encoded),
      url.cc16Path(percentEncoded: encoded), url.cc16Query(percentEncoded: encoded), url.cc16Fragment(percentEncoded: encoded)]
-}
-
-// The system getter in a child process: 0 returned, 105 trap, see T_ClaudeGapC.c.
-private func ccSystemPart(_ part: String, _ url: URL, _ encoded: Bool) -> Int32 {
-    var copy = url
-    return withUnsafePointer(to: &copy) { address in
-        part.withCString { ccSystemURLPart($0, UnsafeRawPointer(address), encoded) }
-    }
 }
 
 @MainActor private func ccTestLocalAuth(_ log: CCRoundLog, _ finish: @escaping @MainActor () -> Void) {
@@ -101,21 +91,14 @@ private func ccSystemPart(_ part: String, _ url: URL, _ encoded: Bool) -> Int32 
     }
     log.check(wrong.isEmpty, "url.parts", "\(ccURLCases.count * 2) answers as on newer systems",
               wrong.isEmpty ? "\(ccURLCases.count * 2)" : wrong.joined(separator: "; "))
-    // The system's own getters, each in a child. A present part is the control for the call itself.
-    let full = URL(string: "https://user:pw@example.com/a?q=1#f")!
-    let controls = ["host", "path", "user", "password", "query", "fragment"].map { ccSystemPart($0, full, true) }
-    log.check(controls.allSatisfy { $0 == 0 }, "url.system.control", "all six return for present parts",
-              "\(controls) size=\(MemoryLayout<URL>.size)")
+    // Parts the URL does not have. The system getters were not called: in a forked child they stopped
+    // even for a URL with every part (cj004-cj008), so that probe could not tell a trap from its own failure.
     let mail = URL(string: "mailto:someone@example.com")!
     let bare = URL(string: "https://example.com")!
-    let missing = [("host", mail), ("path", mail), ("user", bare), ("query", bare), ("fragment", bare), ("password", bare)]
-    let outcomes = missing.map { "\($0.0)=\(ccSystemPart($0.0, $0.1, true))" }
     let ours = [mail.cc16Host(percentEncoded: true) == nil, mail.cc16Path(percentEncoded: true) == "",
                 bare.cc16User(percentEncoded: true) == nil, bare.cc16Query(percentEncoded: true) == nil,
                 bare.cc16Fragment(percentEncoded: true) == nil, bare.cc16Password(percentEncoded: true) == nil]
-    // Observation only: 0 = the system returned, 105 = the system stopped the child with a trap.
-    log.check(ours.allSatisfy { $0 }, "url.missing", "nil or empty here; system outcome recorded",
-              "system \(outcomes.joined(separator: " "))")
+    log.check(ours.allSatisfy { $0 }, "url.missing", "nil, or an empty path, for six missing parts", "\(ours)")
 }
 
 private final class CCStartBox { var order: [String] = []; var runs = 0, thrown = 0; var main = true }
