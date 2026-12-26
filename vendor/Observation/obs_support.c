@@ -65,6 +65,7 @@ static _Atomic int ag_state;                          // 0 unresolved, 1 ok, -1 
 static _Atomic int use_pump = 1;
 static int use_render = 1;                    // 0 = never walk the hosting views after a delivery (experiments only)
 static _Atomic int use_bp = 1;                // 0 = never postpone a refresh after an expensive render
+static int use_once = 1;                      // simulator tests only (CC_OBS_ONCE=0): 0 = the first forced update always flips as well
 // Identity of this build of the library, printed by the shim's launch line: a library left over from an
 // earlier install (a process the system kept prewarmed) then shows a different value than the shim's own.
 #ifndef CC_BUILD_ID
@@ -112,6 +113,7 @@ static void resolve_symbols(void *unused) {
     use_pump = obs_option(CFSTR("GPTCompat16ObsPump"), "CC_OBS_PUMP");
     use_render = obs_option(CFSTR("GPTCompat16ObsRender"), "CC_OBS_RENDER");
     use_bp = obs_option(CFSTR("GPTCompat16ObsBackpressure"), "CC_OBS_BACKPRESSURE");
+    if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_OBS_ONCE")) use_once = atoi(getenv("CC_OBS_ONCE")) != 0;
     obs_log_fn log = obs_log();
     if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d backpressure=%d",
         !!ag_current, !!ag_make_weak, !!ag_weak_get, !!ag_invalidate, !!ag_clear_update, !!ag_set_update,
@@ -730,7 +732,7 @@ static void force_body(ag_attr a, ag_weak w) {
                 // That update already evaluated the body with the new value (the body registered a read for
                 // this attribute while it ran): retargeting and invalidating again would only run it a second
                 // time. When no read was seen, go on as for an attribute that is already set up.
-                if (evaluated) {
+                if (evaluated && use_once) {
                     stat_dyn_once++;
                     if (stat_dyn_log++ < 12 && getenv("SIMULATOR_DEVICE_NAME"))
                         fprintf(stderr, "[GPTCompat16][obs] force body attr=%u off=%ld container=%u ind=%u alt=%u flip=%d fresh=1 once=1\n",
@@ -1102,6 +1104,14 @@ void _cc_obs_test_pressure(unsigned long *out) {
     out[0] = stat_bp_delayed; out[1] = stat_bp_delay_ns; out[2] = stat_renders;
     out[3] = (unsigned long)(bp_cost * 1e9); out[4] = (unsigned long)use_bp;
     out[5] = stat_dyn_new; out[6] = stat_dyn_once;
+}
+#endif
+
+#if TARGET_OS_SIMULATOR
+// For the simulator self-test codexfocus: whether a refresh is being held right now, and the two switches.
+void _cc_obs_test_focus(unsigned long *out) {
+    if (!out) return;
+    out[0] = atomic_load(&bp_held) != 0; out[1] = (unsigned long)use_bp; out[2] = (unsigned long)use_once;
 }
 #endif
 
