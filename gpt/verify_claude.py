@@ -7,6 +7,7 @@ No app, SDK, network or external packages required.
 import argparse
 import csv
 import re
+import struct
 from collections import Counter
 from pathlib import Path
 
@@ -66,6 +67,70 @@ def profile():
     return rows, union
 
 
+def symbols(path):
+    """Read external definitions from a thin arm64 build artifact, not the app."""
+    data = path.read_bytes()
+    check(struct.unpack_from("<II", data) == (0xfeedfacf, 0x100000c), path)
+    pos = 32
+    sections, table = {}, {}
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        cmd, length = struct.unpack_from("<II", data, pos)
+        if cmd == 0x19:  # LC_SEGMENT_64
+            for i in range(struct.unpack_from("<I", data, pos + 64)[0]):
+                name, _, addr, size, offset = struct.unpack_from("<16s16sQQI", data, pos + 72 + i*80)
+                sections[len(sections) + 1] = name.rstrip(b"\0"), addr, size, offset
+        if cmd == 2:  # LC_SYMTAB
+            start, count, strings, length_strings = struct.unpack_from("<IIII", data, pos + 8)
+            for i in range(start, start + count*16, 16):
+                index, flags, section, _, value = struct.unpack_from("<IBBHQ", data, i)
+                if flags & 0xef != 0x0f:  # non-debug N_SECT | N_EXT
+                    continue
+                end = data.index(b"\0", strings + index, strings + length_strings)
+                table[data[strings + index:end].decode("utf8")] = (section, value)
+        pos += length
+    check(table and sections, f"No exported symbol table in {path}")
+    return table, sections, data
+
+
+def check_link(folder, targets, exports, stubs):
+    """Prove the ld aliases and async entry points from a single relay build."""
+    log = (folder.parent / "compile.txt").read_text(encoding="utf8", errors="replace")
+    aliases = dict((target, source) for source, target in
+                   re.findall(r"^\s*(?:G_)?alias (\S+) -> (\S+)", log, re.M))
+    witnesses = dict(re.findall(r"^\s*wp (\S+) <- (\S+)", log, re.M))
+    direct = symbols(folder / "pass0.dylib")[0]
+    final, sections, data = symbols(folder / "libGPTCompat16.dylib")
+    counts = Counter()
+    for name, kind in targets.items():
+        check((name in exports) == (name in final), f"nm/dylib disagree for {name}")
+        if name not in final:
+            check(kind == "D", f"Missing {name}")
+            counts["NULL"] += 1
+            continue
+        section, addr = final[name]
+        segment, base, length, offset = sections[section]
+        if name in stubs:
+            check(kind in ("F", "A"), f"Data stub {name}")
+            counts["trap"] += 1
+            continue
+        if name in aliases:
+            source = aliases[name]
+            check(source in direct and final.get(source) == final[name], f"Bad alias {source} -> {name}")
+            counts["alias"] += 1
+        elif name in witnesses:
+            check(witnesses[name] in final and segment == b"__data", f"Bad WP source for {name}")
+            counts["WP"] += 1
+        else:
+            check(name in direct, f"No implementation or alias recorded for {name}")
+            counts["direct"] += 1
+        if kind == "A":
+            check(base <= addr and addr + 8 <= base + length, name)
+            rel, size = struct.unpack_from("<iI", data, offset + addr - base)
+            check(name.endswith("Tu") and name[:-2] in final and
+                  final[name[:-2]][1] == addr + rel and size > 0, f"Bad async record {name}")
+    print("Linked Claude targets", dict(counts))
+
+
 def check_device(folder, rows, targets):
     exports = set((folder / "exported.txt").read_text(encoding="utf8").splitlines())
     stubs = set(re.findall(r'^\s*\.globl\s+"([^"]+)"',
@@ -83,11 +148,19 @@ def check_device(folder, rows, targets):
             print(label, symbol)
     if missing or traps or skipped:
         raise SystemExit('Review merged bindings before running Claude')
+    check(not (folder / "missing_exports.txt").read_text().strip(), "Nonempty union missing_exports.txt")
+    nulls = set((folder / "missing_data.txt").read_text(encoding="utf8").splitlines())
+    check(nulls & targets.keys() == {s for s, k in targets.items() if k == "D" and s not in exports},
+          "Inconsistent missing data inventory")
+    for key in ("MAIN", "GMAPS", "BRIDGE", "LINK"):
+        names = {r["symbol"] for r in rows if r["binary"] == key and r["report"] in ("F", "A")}
+        print(f"{key} F/A={len(names)} missing={len(names - exports)} traps={len(names & stubs)}")
+    check_link(folder, targets, exports, stubs)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", type=Path, help="iphoneos directory with exported.txt and stubs.s")
+    parser.add_argument("--device", type=Path, help="complete build artifact's iphoneos directory")
     args = parser.parse_args()
     records, union = profile()
     if args.device:

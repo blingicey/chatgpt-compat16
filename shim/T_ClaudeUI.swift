@@ -53,13 +53,17 @@ public func cc_selftest_claudeui() {
 
     let run = CCTextLayout.Run()
     let slice = CCTextLayout.RunSlice(run: run, indices: 0..<0)
-    func emptySlice<C: RandomAccessCollection>(_ source: C) -> CCTextLayout.RunSlice
-        where C.Element == CCTextLayout.RunSlice, C.SubSequence == CCTextLayout.RunSlice {
+    // Xcode 16.4 crashes when both associated types are constrained to
+    // RunSlice. Check those same types at the call sites instead.
+    func emptySlice<C: RandomAccessCollection>(_ source: C) -> C.SubSequence {
         source[source.startIndex..<source.endIndex]
     }
+    let first: CCTextLayout.RunSlice = emptySlice(run)
+    let second: CCTextLayout.RunSlice = emptySlice(first)
+    let element: CCTextLayout.RunSlice? = run.first
     let bounds = MemoryLayout<CCTextLayout.TypographicBounds>.size
     let options = MemoryLayout<CCTextLayout.DrawingOptions>.size
-    log.check(emptySlice(run) == slice && emptySlice(slice) == slice &&
+    log.check(element == nil && first == slice && second == slice &&
               bounds == 48 && options == 4, "runSlice", "SDK slice and 48/4 bytes", "\(bounds)/\(options)")
     var library = Dl_info()
     _ = dladdr(#dsohandle, &library)
