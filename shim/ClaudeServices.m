@@ -1,0 +1,80 @@
+#import <Foundation/Foundation.h>
+#import <LocalAuthentication/LocalAuthentication.h>
+#import <AuthenticationServices/AuthenticationServices.h>
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+
+// There is no provider settings pane on this OS. Complete the caller's
+// asynchronous request with an error without opening any settings.
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+@implementation ASSettingsHelper
++ (void)openCredentialProviderAppSettingsWithCompletionHandler:(void (^)(NSError *))completion {
+    if (completion) dispatch_async(dispatch_get_main_queue(), ^{
+        completion([NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);
+    });
+}
+@end
+
+// MAIN +0x25d225c queries domainState.companion.availableCompanionTypes.
+// No other domain state is requested here. Nil is safe for the subsequent
+// Objective-C message and the Swift empty-set getter ignores the receiver.
+static id ccNoDomainState(id receiver, SEL command) { return nil; }
+__attribute__((constructor)) static void ccInstallDomainState(void) {
+    Class cls = [LAContext class];
+    SEL selector = sel_registerName("domainState");
+    if (cls && !class_getInstanceMethod(cls, selector))
+        class_addMethod(cls, selector, (IMP)ccNoDomainState, "@@:");
+}
+
+// MAIN +0x2996130 and +0x299655c both assign a non-failover SOCKS proxy
+// to an ephemeral store before creating the view. Never discard that
+// requirement by allowing a direct connection on iOS 16. Only install the
+// check after this particular setter is called. Leave other stores alone.
+static char ccRestrictedKey;
+static id (*ccWebInit)(id, SEL, CGRect, WKWebViewConfiguration *);
+
+static BOOL ccDenyWebHosts(WKWebViewConfiguration *config) {
+    SEL setter = sel_registerName("_setAllowedNetworkHosts:");
+    SEL getter = sel_registerName("_allowedNetworkHosts");
+    if (![config respondsToSelector:setter] || ![config respondsToSelector:getter]) return NO;
+    ((void (*)(id, SEL, id))objc_msgSend)(config, setter, [NSSet set]);
+    id hosts = ((id (*)(id, SEL))objc_msgSend)(config, getter);
+    return [hosts isKindOfClass:[NSSet class]] && [hosts count] == 0;
+}
+static BOOL ccCanCreateView(WKWebViewConfiguration *config) {
+    return !objc_getAssociatedObject(config.websiteDataStore, &ccRestrictedKey) || ccDenyWebHosts(config);
+}
+static id ccRestrictedInit(id view, SEL command, CGRect frame, WKWebViewConfiguration *config) {
+    if (!ccCanCreateView(config)) {
+        // Unknown WebKit runtime. Fail closed rather than ignoring the proxy.
+        [view release];
+        return nil;
+    }
+    return ccWebInit(view, command, frame, config);
+}
+void cc_restrict_web_store(WKWebsiteDataStore *store) {
+    if (!store || store.isPersistent) return;
+    objc_setAssociatedObject(store, &ccRestrictedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method method = class_getInstanceMethod([WKWebView class], @selector(initWithFrame:configuration:));
+        ccWebInit = (void *)method_getImplementation(method);
+        method_setImplementation(method, (IMP)ccRestrictedInit);
+    });
+}
+
+#if TARGET_OS_SIMULATOR
+int cc_check_restricted_store(WKWebsiteDataStore *store, WKWebsiteDataStore *other) {
+    if (!getenv("SIMULATOR_DEVICE_NAME") || !ccWebInit) return -1;
+    WKWebViewConfiguration *a = [[[WKWebViewConfiguration alloc] init] autorelease];
+    WKWebViewConfiguration *b = [[[WKWebViewConfiguration alloc] init] autorelease];
+    a.websiteDataStore = store;
+    b.websiteDataStore = other;
+    if (store == other || !objc_getAssociatedObject(store, &ccRestrictedKey) ||
+        objc_getAssociatedObject(other, &ccRestrictedKey) || !ccCanCreateView(b)) return -2;
+    if (![a respondsToSelector:sel_registerName("_setAllowedNetworkHosts:")]) return -3;
+    if (![a respondsToSelector:sel_registerName("_allowedNetworkHosts")]) return -4;
+    return ccCanCreateView(a) ? 1 : -5;
+}
+#endif

@@ -2,9 +2,35 @@
 #minos -> 16.0
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 0, 'func': 3, 'asyncfp': 0, 'data': 0, 'null': 0, 'weakfunc': 0}
+#imports retargeted: {'reloc': 0, 'func': 28, 'asyncfp': 0, 'data': 1, 'null': 0, 'weakfunc': 0}
 #executor witnesses patched: 0
-#compat targets: F=3 A=0 D=0
+#compat targets: F=28 A=0 D=1
+D	__swiftImmortalRefCount
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
+F	_swift_release_x1
+F	_swift_release_x19
+F	_swift_release_x20
+F	_swift_release_x22
+F	_swift_release_x23
+F	_swift_release_x24
+F	_swift_release_x25
+F	_swift_release_x26
+F	_swift_release_x27
+F	_swift_release_x28
+F	_swift_release_x8
+F	_swift_retain_x1
+F	_swift_retain_x19
+F	_swift_retain_x2
+F	_swift_retain_x20
+F	_swift_retain_x21
+F	_swift_retain_x22
+F	_swift_retain_x23
+F	_swift_retain_x24
+F	_swift_retain_x25
+F	_swift_retain_x26
+F	_swift_retain_x27
+F	_swift_retain_x28
+F	_swift_retain_x8
+F	_swift_retain_x9
 F	_swift_task_isCurrentExecutor

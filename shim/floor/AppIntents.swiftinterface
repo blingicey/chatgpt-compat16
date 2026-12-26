@@ -1,0 +1,15 @@
+// swift-interface-format-version: 1.0
+// swift-module-flags: -enable-library-evolution -swift-version 5 -module-name AppIntents
+// Only for the Never conformance. Preserve IntentResult requirement order.
+import Swift
+public protocol AppIntent {}
+public protocol _IntentValue {}
+extension Swift.Never : AppIntents.AppIntent {}
+extension Swift.Never : AppIntents._IntentValue {}
+public protocol IntentResult : Swift.Sendable {
+  associatedtype Value : AppIntents._IntentValue = Swift.Never
+  associatedtype Snippet = Swift.Never
+  associatedtype Dialog = Swift.Never
+  var value: Self.Value? { get }
+  associatedtype OpensAppIntent : AppIntents.AppIntent = Swift.Never
+}

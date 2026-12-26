@@ -57,6 +57,7 @@ cp shim/fake/SwiftUI.swiftinterface $B/fake/SwiftUI.swiftmodule/$TRIPLE.swiftint
 python3 tools/border_sdk_probe.py "$SDK" "$TRIPLE" "$B/fake"
 "${SW[@]}" -module-name GPTCompat16Conf -enable-library-evolution -I $B/fake -module-cache-path $B/mcache \
   -c shim/conf/Conformances.swift -o $B/conf.o
+source tools/claude_floor_conf.sh
 OBJS=($B/compat.o $B/conf.o "${COBJS[@]}")
 LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIKit -framework Security -framework AVFAudio -framework AVFoundation -framework SwiftUI -lc++ $B/libswiftSynchronization.dylib)
 echo '== pass 0 (no stubs, no aliases)'

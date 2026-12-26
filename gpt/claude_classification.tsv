@@ -1742,3 +1742,143 @@ LINK	W	FinanceKit	_$s10FinanceKit11TransactionV9accountID10Foundation4UUIDVvpMV	
 LINK	S	libswiftCore.dylib	_swift_getTypeByMangledNameInContext	Swift.getTypeByMangledNameInContext	forced	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 LINK	S	libswiftCore.dylib	_swift_getTypeByMangledNameInContextInMetadataState	Swift.getTypeByMangledNameInContextInMetadataState	forced	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	libswiftCore.dylib	_swift_getGenericMetadata	Swift.getGenericMetadata	forced	NEW	P0	F	direct	复用已实例化的六项参数包，统一根场景与直接构造的元数据身份	+0x31a7c0、+0x361c88
+MAIN	S	AppIntents	_$s10AppIntents27ForegroundContinuableIntentMp	AppIntents.ForegroundContinuableIntent	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。无前台交接，不执行 continuation	20E247/20C52
+MAIN	S	AppIntents	_$s10AppIntents27ForegroundContinuableIntentPAA0aE0Tb	AppIntents.ForegroundContinuableIntent	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。无前台交接，不执行 continuation	20E247/20C52
+MAIN	S	AppIntents	_$s10AppIntents27ForegroundContinuableIntentPAAE017needsToContinueInC5Error_12continuationAA0aeJ0VAA0E6DialogVSg_yyYaKScMYccSgtF	AppIntents.ForegroundContinuableIntent	floor16.2	NEW	P1	F	floor	16.4 可解析，16.2 缺失。无前台交接，不执行 continuation	20E247/20C52
+MAIN	S	AppIntents	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12continuationqd__AA0E6DialogVSg_qd__yYaKScMYcXEtYaKs8SendableRd__lF	AppIntents.ForegroundContinuableIntent	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。无前台交接，不执行 continuation	20E247/20C52
+MAIN	S	AppIntents	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12continuationqd__AA0E6DialogVSg_qd__yYaKScMYcXEtYaKs8SendableRd__lFTu	AppIntents.ForegroundContinuableIntent	floor16.2	PROVIDED	P1	A	os016	16.4 可解析，16.2 缺失。无前台交接，不执行 continuation	20E247/20C52
+MAIN	S	CoreFoundation	_NSURLFileIdentifierKey	Foundation.URLResourceValues.fileIdentifier	floor16.2	NEW	P1	D	floor	16.4 可解析，16.2 缺失。旧系统没有文件标识符时返回 nil	20E247/20C52
+MAIN	S	Foundation	_$s10Foundation17URLResourceValuesV14fileIdentifiers6UInt64VSgvg	Foundation.URLResourceValues.fileIdentifier	floor16.2	NEW	P1	F	floor	16.4 可解析，16.2 缺失。旧系统没有文件标识符时返回 nil	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI17ButtonBorderShapeV6circleACvgZ	SwiftUI.ButtonBorderShape	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI19UIHostingControllerC15safeAreaRegionsAA04SafefG0Vvs	SwiftUI.UIHostingController	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI20ScrollBounceBehaviorV11basedOnSizeACvgZ	SwiftUI.ScrollBounceBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI20ScrollBounceBehaviorV6alwaysACvgZ	SwiftUI.ScrollBounceBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI20ScrollBounceBehaviorVMa	SwiftUI.ScrollBounceBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI22PresentationAdaptationV5sheetACvgZ	SwiftUI.PresentationAdaptation	floor16.2	NEW	P1	F	floor	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI22PresentationAdaptationV7popoverACvgZ	SwiftUI.PresentationAdaptation	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI22PresentationAdaptationVMa	SwiftUI.PresentationAdaptation	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI25MenuActionDismissBehaviorV7enabledACvgZ	SwiftUI.MenuActionDismissBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI25MenuActionDismissBehaviorV8disabledACvgZ	SwiftUI.MenuActionDismissBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI25MenuActionDismissBehaviorVMa	SwiftUI.MenuActionDismissBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4TextV10monospacedyACSbF	SwiftUI.Text	floor16.2	NEW	P1	F	floor	16.4 可解析，16.2 缺失。iOS 16.2 退为系统等宽字体	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE20scrollBounceBehavior_4axesQrAA06ScrolleF0V_AA4AxisO3SetVtF	SwiftUI.scrollBounceBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE20scrollBounceBehavior_4axesQrAA06ScrolleF0V_AA4AxisO3SetVtFQOMQ	SwiftUI.scrollBounceBehavior	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE22presentationBackgroundyQrqd__AA10ShapeStyleRd__lF	SwiftUI.presentationBackground	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE22presentationBackgroundyQrqd__AA10ShapeStyleRd__lFQOMQ	SwiftUI.presentationBackground	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE24presentationCornerRadiusyQr12CoreGraphics7CGFloatVSgF	SwiftUI.presentationCornerRadius	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE24presentationCornerRadiusyQr12CoreGraphics7CGFloatVSgFQOMQ	SwiftUI.presentationCornerRadius	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VF	SwiftUI.menuActionDismissBehavior	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VFQOMQ	SwiftUI.menuActionDismissBehavior	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE29presentationCompactAdaptationyQrAA012PresentationF0VF	SwiftUI.presentationCompactAdaptation	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE29presentationCompactAdaptationyQrAA012PresentationF0VFQOMQ	SwiftUI.presentationCompactAdaptation	floor16.2	PROVIDED	P1	D	os016	16.4 可解析，16.2 缺失。沿用 JOB C 系统或旧版样式	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI03WebA7SessionV07BrowserF0V9ephemeralAEvgZ	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI03WebA7SessionV07BrowserF0VMa	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI03WebA7SessionV07BrowserF0VMn	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI03WebA7SessionVMa	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI03WebA7SessionVMn	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI21ASAuthorizationResultO16passkeyAssertionyACSo0e27PlatformPublicKeyCredentialH0CcACmFWC	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI21ASAuthorizationResultO19passkeyRegistrationyACSo0e27PlatformPublicKeyCredentialH0CcACmFWC	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI21ASAuthorizationResultO20securityKeyAssertionyACSo0e8Securityh6Publich10CredentialI0CcACmFWC	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI21ASAuthorizationResultOMa	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerV14performRequest_7optionsAA21ASAuthorizationResultOSo0jH0C_So0jfH7OptionsVtYaKF	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerV14performRequest_7optionsAA21ASAuthorizationResultOSo0jH0C_So0jfH7OptionsVtYaKFTu	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	A	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerV14performRequestyAA21ASAuthorizationResultOSo0iH0CYaKF	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerV14performRequestyAA21ASAuthorizationResultOSo0iH0CYaKFTu	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	A	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerV15performRequestsyAA21ASAuthorizationResultOSaySo0I7RequestCGYaKF	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerV15performRequestsyAA21ASAuthorizationResultOSaySo0I7RequestCGYaKFTu	_AuthenticationServices_SwiftUI.ASAuthorizationResult	floor16.2	NEW	P0	A	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerVMa	_AuthenticationServices_SwiftUI.AuthorizationController	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s31_AuthenticationServices_SwiftUI23AuthorizationControllerVMn	_AuthenticationServices_SwiftUI.AuthorizationController	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s7SwiftUI17EnvironmentValuesV024_AuthenticationServices_aB0E03webE7SessionAD03WebeH0Vvg	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s7SwiftUI17EnvironmentValuesV024_AuthenticationServices_aB0E03webE7SessionAD03WebeH0VvpMV	_AuthenticationServices_SwiftUI.WebAuthenticationSession	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s7SwiftUI17EnvironmentValuesV024_AuthenticationServices_aB0E23authorizationControllerAD013AuthorizationH0Vvg	_AuthenticationServices_SwiftUI.AuthorizationController	floor16.2	NEW	P0	F	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	_AuthenticationServices_SwiftUI	_$s7SwiftUI17EnvironmentValuesV024_AuthenticationServices_aB0E23authorizationControllerAD013AuthorizationH0VvpMV	_AuthenticationServices_SwiftUI.AuthorizationController	floor16.2	NEW	P0	D	floor	16.4 可解析，16.2 缺失。保持类型和可抛错接口，不生成凭证	20E247/20C52
+MAIN	S	libc++.1.dylib	__ZNSt3__122__libcpp_verbose_abortEPKcz	std::__libcpp_verbose_abort	floor16.2	PROVIDED	P1	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 终止契约	20E247/20C52
+MAIN	S	libswiftCore.dylib	__swiftImmortalRefCount	swiftImmortalRefCount	floor16.2	PROVIDED	P0	D	os016	16.4 可解析，16.2 缺失。保留绝对导出与强绑定	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x1	swift_release_x1	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x10	swift_release_x10	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x11	swift_release_x11	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x12	swift_release_x12	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x13	swift_release_x13	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x19	swift_release_x19	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x2	swift_release_x2	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x20	swift_release_x20	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x21	swift_release_x21	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x22	swift_release_x22	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x23	swift_release_x23	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x24	swift_release_x24	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x25	swift_release_x25	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x26	swift_release_x26	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x27	swift_release_x27	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x28	swift_release_x28	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x3	swift_release_x3	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x4	swift_release_x4	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x5	swift_release_x5	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x8	swift_release_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_release_x9	swift_release_x9	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x1	swift_retain_x1	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x10	swift_retain_x10	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x11	swift_retain_x11	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x12	swift_retain_x12	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x13	swift_retain_x13	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x15	swift_retain_x15	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x19	swift_retain_x19	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x2	swift_retain_x2	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x20	swift_retain_x20	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x21	swift_retain_x21	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x22	swift_retain_x22	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x23	swift_retain_x23	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x24	swift_retain_x24	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x25	swift_retain_x25	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x26	swift_retain_x26	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x27	swift_retain_x27	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x28	swift_retain_x28	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x3	swift_retain_x3	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x4	swift_retain_x4	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x5	swift_retain_x5	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x8	swift_retain_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	libswiftCore.dylib	_swift_retain_x9	swift_retain_x9	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C16PushTokenUpdatesVMa	ActivityKit.Activity.PushTokenUpdates	forced	NEW	P2	F	floor	统一静态与实例序列的元数据和一致性，旧版本不产生事件	explicit
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C16PushTokenUpdatesVyx_GSciAAMc	ActivityKit.Activity.PushTokenUpdates	forced	NEW	P2	D	floor	统一静态与实例序列的元数据和一致性，旧版本不产生事件	explicit
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C16pushTokenUpdatesAC04PushdE0Vyx_GvgTj	ActivityKit.Activity.PushTokenUpdates	forced	NEW	P2	F	floor	统一静态与实例序列的元数据和一致性，旧版本不产生事件	explicit
+GMAPS	S	libswiftCore.dylib	_swift_release_x1	swift_release_x1	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x19	swift_release_x19	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x20	swift_release_x20	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x21	swift_release_x21	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x22	swift_release_x22	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x24	swift_release_x24	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x25	swift_release_x25	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x27	swift_release_x27	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_release_x8	swift_release_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x19	swift_retain_x19	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x20	swift_retain_x20	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x21	swift_retain_x21	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x22	swift_retain_x22	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x23	swift_retain_x23	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x28	swift_retain_x28	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+GMAPS	S	libswiftCore.dylib	_swift_retain_x8	swift_retain_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	__swiftImmortalRefCount	swiftImmortalRefCount	floor16.2	PROVIDED	P0	D	os016	16.4 可解析，16.2 缺失。保留绝对导出与强绑定	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x1	swift_release_x1	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x19	swift_release_x19	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x20	swift_release_x20	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x22	swift_release_x22	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x23	swift_release_x23	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x24	swift_release_x24	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x25	swift_release_x25	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x26	swift_release_x26	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x27	swift_release_x27	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x28	swift_release_x28	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_release_x8	swift_release_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x1	swift_retain_x1	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x19	swift_retain_x19	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x2	swift_retain_x2	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x20	swift_retain_x20	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x21	swift_retain_x21	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x22	swift_retain_x22	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x23	swift_retain_x23	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x24	swift_retain_x24	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x25	swift_retain_x25	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x26	swift_retain_x26	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x27	swift_retain_x27	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x28	swift_retain_x28	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x8	swift_retain_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
+BRIDGE	S	libswiftCore.dylib	_swift_retain_x9	swift_retain_x9	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52

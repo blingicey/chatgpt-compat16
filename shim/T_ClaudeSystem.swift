@@ -3,6 +3,10 @@ import Foundation
 import PhotosUI
 import AppIntents
 import WidgetKit
+import PencilKit
+
+@_silgen_name("cc_picker_test")
+private func ccPickerTest(_ item: CCPickerInkingItem) -> Int32
 import SwiftUI
 
 @MainActor @_cdecl("cc_selftest_claudesystem")
@@ -40,6 +44,15 @@ public func ccSelftestClaudeSystem() {
             log.check((error as? CocoaError)?.code == .featureUnsupported,
                       "intent.unsupported", "unsupported", "\(error)")
         }
+        let item = CCPickerInkingItem(type: .pen, color: .blue, width: 8, identifier: "pen")
+        let picked = ccPickerTest(item)
+        log.check(item.identifier == "pen" && picked == 1, "picker.ink", "selected", "status=\(picked)")
+        let icon = Image(systemName: "pencil").g16_widgetAccentedRenderingMode(.desaturated)
+        log.check(icon is Image && EnvironmentValues.g16_ShowsWidgetBackgroundKey.defaultValue,
+                  "widget.original", "image, normal background", "\(type(of: icon))")
+        _ = Text("Test").g16_manageSubscriptionsSheet(isPresented: .constant(false), subscriptionGroupID: "")
+        await ccTestClaudeMedia(log)
+        await ccTestClaudeServices(log)
         log.done()
     }
 }

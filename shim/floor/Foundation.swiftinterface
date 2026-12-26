@@ -1,0 +1,8 @@
+// swift-interface-format-version: 1.0
+// swift-module-flags: -enable-library-evolution -swift-version 5 -module-name Foundation
+// Only for the UUID conformance. Use the existing resilient type and iOS 16 getters.
+import Swift
+public struct UUID : Swift.Equatable {
+  public static func == (lhs: Foundation.UUID, rhs: Foundation.UUID) -> Swift.Bool
+  public var uuidString: Swift.String { get }
+}

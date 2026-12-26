@@ -281,3 +281,10 @@ g_pair_remaining()
 
 SUBS.append(('__C.AVCaptureEvent)', 'GPTCompat16.CCCaptureEvent)'))
 g_pair_remaining()
+
+# Claude's 16.2 floor. Keep these after all previous mappings.
+SUBS.extend(('_AuthenticationServices_SwiftUI.' + name, 'GPTCompat16.CC' + name)
+            for name in ('WebAuthenticationSession', 'ASAuthorizationResult', 'AuthorizationController'))
+MODS = MODS[:-1] + '|Vision|ActivityKit|CryptoKit|XPC|Network)'
+from claude_aliases import add_claude_aliases
+add_claude_aliases(SUBS, g_pair_remaining)
