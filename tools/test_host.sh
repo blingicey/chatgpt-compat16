@@ -87,7 +87,7 @@ if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID"
     grep -Eq '^[[:space:]]*[1-9][0-9]*[[:space:]]' "$R/running.txt" || break
     if [[ "$APP" == claude ]]; then
       printf '%s\t' "$((SECONDS-started))" >> "$R/timing.tsv"
-      awk '/\[selftest:[a-z_0-9]+\] (start|DONE )/ { for(i=1;i<=NF;i++) if ($i ~ /selftest:/) {gsub(/[^a-z0-9:_]/,"",$i); printf "%s:%s ",$i,($(i+1)=="start"?"begin":"done")} } END {print ""}' "$R/stderr.txt" >> "$R/timing.tsv"
+      awk '/\[selftest:[a-z_0-9]+\] (start|DONE )/ { for(i=1;i<=NF;i++) if ($i ~ /selftest:/) {sub(/^.*selftest:/,"",$i); gsub(/[^a-z0-9_]/,"",$i); printf "%s:%s ",$i,($(i+1)=="start"?"begin":"done")} } END {print ""}' "$R/stderr.txt" >> "$R/timing.tsv"
       if [[ "${HOST_GROUP:-}" == os && "$t" -eq 50 ]] && ! grep -q 'DONE os16intents' "$R/stderr.txt"; then
         pid=$(awk 'NR==1 {print $1}' "$R/running.txt")
         # Sample only the standalone host. Keep counts, never the raw trace.

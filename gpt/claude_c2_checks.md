@@ -5,7 +5,7 @@
 - `CC_CLAUDE_PROBES=all` 的 chat 和 empty 分别启动新应用进程。empty 在首次六元素特化前强制创建空包。用原子记录断言首次特化顺序，反向遍历不是唯一依据。两个进程均对四个空索引、28 个含六元素类型的符号名各请求两次，核对身份、大小与步长有效性。对两个固定形状的 ItemView 和 DestinationView 各核对不透明结果及其见证，逐项比较五个关联类型布局，并检查两组 ExactlyOne 描述符不同。
 - 原条件见证的私有参数在 WT[-1]。旧版 Swift 不能按新式包约束安全解释长度字。为六元素 Destination 新增 +7580，与 +7480 Action、+7400 零元及原通用类型分离。仅在既定两种 Destination 完成时注册两项具体协议记录，使用原实现和原条件参数向量。没有给任意 Action 承诺 Hashable，也没有全局改写动态协议查找。
 - values 从 MAIN 得到真实元素类型和 Optional 元数据，检查元组和 ExactlyOne 布局，按偏移构造。六元素第 4 号槽（从 0 计）填入本地 FolderChangeReview 或由 +247d8b8 初始化的 FolderChangeReviewModel。其他槽用 Swift 初始化为 nil。执行值见证复制与两次销毁。对 Destination 另走 swift_conformsToProtocol、实际的 Swift 动态转换和 AnyHashable 相等性、hashValue 和固定 seed 哈希。零元也作动态对照。未对不承诺可哈希的 Action 调用 Hashable，未遍历每一种业务数据或进程间比较哈希。
-- 两个进程的类型和元数据检查不会调用登录后的 ChatViewContent getter。[真实子视图和独立场景](claude_chat_i.md)说明了不能安全构造的模型及最接近的可执行层级。查询比对和[内存 SQLite 零行与单行](claude_query_i.md)分别检查缓存与实际解码协议，未打开生产数据库。
+- 两个进程的类型和元数据检查不会调用登录后的 ChatViewContent getter。[真实子视图和独立场景](claude_chat_i.md)说明了不能安全构造的模型及最接近的可执行层级。query 比对缓存，rows 执行真实解码见证，cursor 另在应用自带的 GRDB 中构造完整的 QueryPackCursor，通过 Statement 步进和 +d4af0 读值，核对列号复位与迭代结束。参见[内存 SQLite 零行与单行](claude_query_i.md)，未打开生产数据库。
 
 ## 意图按钮
 
