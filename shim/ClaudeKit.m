@@ -10,6 +10,23 @@ NSString *const ccSpeechPriorityHigh __asm__("_UIAccessibilityPriorityHigh") = @
 const uint64_t ccToggleButtonTrait __asm__("_UIAccessibilityTraitToggleButton") = 1ULL; // button
 NSString *const ccExternalDeviceType __asm__("_AVCaptureDeviceTypeExternal") = @"AVCaptureDeviceTypeExternal";
 
+// Identifier strings are lookup keys only. The existing quantity initializer
+// asks HealthKit, and an unavailable measurement remains nil. Never map a
+// type to another measurement, register a type, or request any Health data.
+#define CC_QUANTITY_FIELDS(X) \
+    X(CyclingCadence) X(CyclingFunctionalThresholdPower) X(CyclingPower) X(CyclingSpeed) \
+    X(DistanceCrossCountrySkiing) X(DistancePaddleSports) X(DistanceRowing) X(DistanceSkatingSports) \
+    X(EstimatedWorkoutEffortScore) X(PhysicalEffort) X(TimeInDaylight) X(WorkoutEffortScore)
+#define CC_QUANTITY(name) NSString *const ccQuantity##name __asm__("_HKQuantityTypeIdentifier" #name) \
+    = @"HKQuantityTypeIdentifier" #name;
+CC_QUANTITY_FIELDS(CC_QUANTITY)
+#undef CC_QUANTITY
+
+// Metal's performance-gaming profile is not available on iOS 16.
+NSString *const ccGamingProfile __asm__("_NSDeviceCertificationiPhonePerformanceGaming")
+    = @"NSDeviceCertificationiPhonePerformanceGaming";
+static BOOL ccNoProfile(NSProcessInfo *info, SEL selector, id profile) { return NO; }
+
 // The shared ObjC17.m implementation records these three timestamps on
 // display-link ticks. Outside a link, supply a fresh monotonic approximation.
 @interface CC16UpdateInfo : NSObject
@@ -51,6 +68,7 @@ static void ccInstallKit(void) {
         ccAddKitMethod(objc_getClass("AVCaptureDeviceInput"), "isMultichannelAudioModeSupported:",
                        (IMP)ccMultichannelSupported, "B@:q");
         ccAddKitMethod(objc_getClass("NSUndoManager"), "undoActionUserInfoValueForKey:", (IMP)ccUndoInfo, "@@:@");
+        ccAddKitMethod(objc_getClass("NSProcessInfo"), "isDeviceCertifiedFor:", (IMP)ccNoProfile, "B@:@");
     }
 }
 
@@ -75,6 +93,17 @@ int cc_claudekit_methods(void) {
     if ([NSUndoManager instancesRespondToSelector:sel_registerName("undoActionUserInfoValueForKey:")]) bits |= 8;
     if (ccToggleButtonTrait == UIAccessibilityTraitButton && ccSpeechPriorityKey.length &&
         ccSpeechPriorityHigh.length && ccExternalDeviceType.length) bits |= 16;
+    NSProcessInfo *process = [NSProcessInfo processInfo];
+    SEL check = sel_registerName("isDeviceCertifiedFor:");
+    IMP profile = [process respondsToSelector:check] ? [process methodForSelector:check] : NULL;
+    if (profile == (IMP)ccNoProfile &&
+        !((BOOL (*)(id, SEL, id))profile)(process, check, ccGamingProfile)) bits |= 32;
+#define CC_QUANTITY_VALUE(name) ccQuantity##name,
+    NSArray *quantities = @[ CC_QUANTITY_FIELDS(CC_QUANTITY_VALUE) ];
+#undef CC_QUANTITY_VALUE
+    if (quantities.count == 12 && [NSSet setWithArray:quantities].count == 12 &&
+        [quantities.firstObject isEqual:@"HKQuantityTypeIdentifierCyclingCadence"] &&
+        [quantities.lastObject isEqual:@"HKQuantityTypeIdentifierWorkoutEffortScore"]) bits |= 64;
     return bits;
 }
 #endif
