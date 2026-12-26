@@ -65,6 +65,33 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 
 **已知功能边界。** 90 个桩全在 MAIN，含 84 F 与 6 A。按库归属为 HealthKit 和 Vision 各 21，CryptoKit 13，libswiftXPC 9，WidgetKit 8，AuthenticationServices 5，Network 与 _AppIntents_SwiftUI 各 3，_AuthenticationServices_SwiftUI 2，LocalAuthentication、ActivityKit、PencilKit、_StoreKit_SwiftUI、libswiftWebKit 各 1。若调用仍会 trap。另有 49 个原始强数据引用属于 P2 且补丁后留空。XPC 的一条客户端建连路径实测有 26.0 分支，详见[运行时调查](gpt/claude_runtime.md)。未将其他反射或访问一并视为安全。
 
+## Phase 2 · 启动和回归记录
+
+### 六项参数包
+
+1. `cb008_launch` 51917795420 在系统 16.4 成功启动主进程，进入 Claude +0x8010，随后经 +0x3166954 处的调用路径崩溃。虽然栈中有 ClosedRange.Index，复读 +0x3166ad4 对应的导入实际为 Optional.Ma。传入的类型来自 +0x3ed1f52，225 字节，包含六项 ChatFeatures 变长参数包。不能从这个栈推断 ClosedRange 本身有缺陷。
+2. `cb016_pack` 51920119231 的日志到了 instantiate feature tuple，在 checkTransitiveCompleteness 读 0x6，x21 指向 +0x425ef04。六项长度正好为 6。推断旧版把第一个键当成元数据指针。调整 tools/patch_bin.py，仅当 genuine 文件旁有同键 pack 表时才检查相应的泛型结构体。apps/claude/data/pack_MAIN.tsv 选 +0x425eed8 的 ChatFeatures，清除 Swift 5.7 会当作额外参数数目的新标志和参数包类型标记。没有删除五个缓存键。
+3. `cb020_shape` 51921853923 记录 complete=1 和两次 +0x3ed1f75 resolved=1。随后系统 swift_getAssociatedTypeWitnessSlowImpl 在取 WiredAppScope:AppWiring 的 Root 时中止，日志为 Node kind 205。系统内部查表不经过应用导入的解名入口。
+4. `shim/ClaudePack.c` 复用应用的六个元数据访问器、六个一致性和两个 modifier 见证包。向旧运行时传入已经构造好的 CardsChatFeature 类型。相同实参的直接调用经 swift_getGenericMetadata 共用进程期存储。shim/mangled.c 沿用原有的相对地址重定位和缓存，匹配后将完整的 47 字节类型子表达式替换为泛型参数 x，修正删除的十个替换槽。RootScene 的 AN、A2_、A0_、AY 变为 x、AT、AR、AO。另一条 TupleView 名称的 AfP 变为 AFx。程序入口在 +0x8010 先请求 WiredAppScope 元数据，再于 +0x8030 取 AppWiring 见证。此次在二者之间，将模板 +0x4d21398 中两个带标记的原名分别换成刚解析的 Root 和具体 feature 类型，只在原值完全匹配时写入。
+
+该实现绑定 1.261223.19 的具体映像布局。换版本必须重新核对。主程序 28 处同型六项组合可识别，不覆盖空包、所有 Qp 关联类型或其他泛型参数包。没有替换根视图或应用业务逻辑。tools/sim_run.sh 改用批量 replatform，另支持显式 CC_LAUNCH_ONLY=1 跳过完整统一日志及 SwiftUI 反查，仍采集生命周期、进程输出、崩溃报告、截图和兼容层诊断。
+
+### 增量验证
+
+- `cb012_host` 51918345114 已核对独立宿主四份 DONE 和 fixture_checks，claudesystem 8/8、claude_runtime 16/16、claudekit 20/20、claudeui 12/12，总计 56/56。GLKit 在模拟器可加载，RunSlice 的布局断言和 Text.LayoutKey 的 WP 首指针通过。
+- `cb017_build` 51921029849 和 `cb021_build` 51922535176 联合构建通过。自 64831ae 起 MAIN 还强制绑定 swift_getGenericMetadata，故以新数字为准。分类 1,743 行、1,727 个名字，新增 P0 合计 37。MAIN 的 F/A 从 760 增到 761，设备库全部 F/A 共 1,054，964 真实、90 个桩。Claude 934 个别名、84 个直出、3 个 WP 来源，90 个桩和 257 个空数据。逐映像缺失导出仍为 0。
+- 复核方法为 `python gpt/verify_claude.py --main .ci/local/MAIN.patched --device .ci/results/cb021_build/gptcompat16/iphoneos`。脚本核对描述符、六组一致性、AppWiring 见证及 28 个具体名称，也检查设备库别名地址、空数据、桩和异步记录。
+
+| 独立宿主 | 请求和 run | 结果 |
+|---|---|---|
+| c | cb014_c 51919550300 | 60/60。 |
+| d | cb015_d 51919817891，cb023_d 51923212897 | 分别 85/85，含 safety 24 项。 |
+| g | cb013_g 51918457845 | 6 项失败。obspressure 仅完成两次慢渲染，快写显示 8/12，burst 末值 170，两套检查超过 8 秒。tabdescriptor 的别名、解析和挂载均通过。 |
+| g | cb018_g 51921142487 | 原顺序和阈值 98/98。慢渲染 18 次，快写 12/12，burst 末值 180、held=0。第一次失败的原因未证实。 |
+| h | cb019_h 51921262507 | 138/138，obsonce 65、onchange17 27、codexfocus 46。 |
+
+每组均以 `CC_TEST_HOST=1` 运行，按各自 fixture_checks 和 DONE 核对，未跨运行累计。应用版本限定的描述符处理不在独立宿主中触发。
+
 ## 设备交付
 
 参见 [设备包操作](gpt/claude_package.md)，其中给出逐文件相对路径、PowerShell 7 命令、三份设备库和清单变更。待应用验证后指定最终构建。未制作或部署 IPA。
