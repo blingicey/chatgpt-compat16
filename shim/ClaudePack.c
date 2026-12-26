@@ -44,6 +44,8 @@ static void configure(void) {
         n != 0x150b94) return;
     if ((const char *)getsectiondata(h, "__DATA_CONST", "__got", &n) != b+0x4a32b50 ||
         n != 0x1f2d8) return;
+    if ((const char *)getsectiondata(h, "__DATA", "__data", &n) != b+0x4c0ddd0 ||
+        n < 0x4d213c0-0x4c0ddd0 || *(Ptr const *)(b+0x4d21398) != b+0x39f0bd8) return;
     if (rel(b+0x425eed8) != 0xd1 || rel(b+0x425eefc) != 0x30001 ||
         rel(b+0x425ef00) != 5 || b[0x425ef04] != 0 ||
         b+0x425eee4+rel(b+0x425eee4) != b+0x31a7c0) return;
@@ -142,4 +144,16 @@ size_t cc_pack_piece(const char *s, size_t n, const char *pack, char *dst, size_
 __attribute__((visibility("hidden")))
 void cc_pack_result(const char *p, Ptr result) {
     TRACE("binding +0x%lx resolved=%d\n", (unsigned long)(p-base), result!=NULL);
+    // LC_MAIN obtains WiredAppScope metadata at +0x8010 before requesting
+    // WiredAppScope:AppWiring at +0x8030. That conformance's writable
+    // template has two tagged type names. SwiftUI asks the system runtime
+    // for them internally, bypassing the app's imported name lookups.
+    // Install the same actual types the lookup just returned, never a view
+    // placeholder. A later lookup must not overwrite a resolved witness.
+    if (p != base+0x3ed1f75 || !result || ((uintptr_t)result & 1)) return;
+    Ptr *wp = (Ptr *)(base+0x4d21398);
+    Ptr expectCards = base+0x3ed24f9, expectRoot = base+0x3ed1f53;
+    __atomic_compare_exchange_n(wp+4, &expectCards, cards, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+    __atomic_compare_exchange_n(wp+3, &expectRoot, result, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+    TRACE("AppWiring root=%d feature=%d\n", wp[3]==result, wp[4]==cards);
 }

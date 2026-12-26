@@ -1,8 +1,9 @@
 STATE: WORKING
 
-Phase 2 · 398fd64 已合并 profiles。基线 9a9b704，Phase 1 交接 7283e2b。尚未验证 Claude 首屏或设备。
+Phase 2 · wip/gpt-claude · profiles 合并 398fd64。当前不可打包，未验证首屏或真机。
 
-- 四个映像已从原件重打和复查 14,562 个导入，新增 XPC、_math、_signal 弱加载。GMAPS 的 GLKit 等实际运行时复核。Sentry 空壳及扩展不随包，打包步骤见 gpt/claude_package.md。
-- cb007_build 51917579094 成功。联合 9 份报告，旧目标与 Claude 的缺失导出均为 0。一次核对 934 个同址别名、83 个直接导出、3 个 WP 来源、90 个 P2 桩和 257 个未导出数据。P0/P1 无桩。
-- cb008_launch 51917795420 通过中继请求 app=claude、无点击正常启动。cb009_host 51917922564 触发 Swift 6.1.2 自测泛型约束编译器错误，改为分开核对关联类型，cb012_host 待回传。cb010_build 51917991298 取件失败，cb011_fetch 按原 run 重新取件。
-- 下一步按实际诊断修正，核对未登录界面和 c、d、g、h 独立宿主。未制作 IPA。
+- 四个映像已重打，原始 14,562 个导入已复读。MAIN 新增三条弱加载、一项 swift_getGenericMetadata 绑定、一个带结构检查的六项参数包适配。当前 1,743 行，1,727 个不同符号。详见 HANDOFF_claude.md 和 gpt/claude_survey.md。
+- cb007_build 51917579094 首次联合成功，cb010_build 取件失败后经 cb011_fetch 取回 51917991298，cb017_build 51921029849 和 cb021_build 51922535176 成功。最新 934 个同址别名、84 个直出、3 个 WP 来源、90 个 P2 桩、257 个未导出数据。P0/P1 无桩，四个映像缺失导出均为 0。
+- cb008_launch 51917795420 进入 WiredAppScope，Optional 元数据构造空指针。cb016_pack 51920119231 进入 ChatFeatures 实例化，旧运行时把长度 6 当元数据指针。cb020_shape 51921853923 已按标记调整重新测试，等待回执。
+- cb009_host 51917922564 触发 Swift 编译器错误，拆分关联类型断言后 cb012_host 51918345114 通过 56/56，含 GLKit 和 WP。cb014_c 51919550300 通过 60/60，cb015_d 51919817891 通过 85/85。cb013_g 51918457845 有 6 项失败，cb018_g 51921142487 原样复验通过 98/98。cb019_h 51921262507 通过 138/138。cb022_c 和 cb023_d 在加载元数据适配后复查。
+- 继续按中继实际日志处理，限未登录界面。打包步骤见 gpt/claude_package.md，未制作 IPA。
