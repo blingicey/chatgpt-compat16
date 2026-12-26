@@ -1,7 +1,7 @@
 #!/bin/bash
 # Patch the decrypted IPA (profile release asset "orig.ipa"), retarget it to the iOS Simulator, run it on an
-# iOS 16.4 simulator and collect: stdout/stderr, unified log, crash reports, missing-API log, screenshot.
-# Needs: build/iphonesimulator/*.dylib (PLATFORM=iphonesimulator tools/build.sh), iOS 16.4 runtime, GH_TOKEN.
+# iOS 16 simulator and collect: stdout/stderr, unified log, crash reports, missing-API log, screenshot.
+# Needs: build/iphonesimulator/*.dylib, SIM_RUNTIME (default 16.4) installed, GH_TOKEN.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source tools/app_profile.sh || exit 1
@@ -9,6 +9,8 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   exec bash tools/test_host.sh
 fi
 W=work; R=$W/result; rm -rf $W; mkdir -p $R
+source tools/sim_runtime.sh || exit 1
+require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
 source tools/sim_bundle.sh || exit 1
 rm -rf "$APP_DIR/PlugIns" "$APP_DIR/Extensions"
@@ -85,9 +87,9 @@ done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP_DIR" 2>&1 | tail -2
 codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
 
-UDID=$(xcrun simctl create t16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
-xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
-xcrun simctl install $UDID "$APP_DIR" 2>&1 | tee $R/install.txt
+UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
+xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null || exit 1
+xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
 if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
   exec bash tools/survey_run.sh "$UDID" "$R"
@@ -131,15 +133,17 @@ fi
 DATA=$(xcrun simctl get_app_container $UDID "$BUNDLE_ID" data 2>/dev/null)
 cp "$DATA/Documents/GPTCompat16_missing.log" $R/ 2>/dev/null
 if [ "${SIMCTL_CHILD_CC_VIEWDEBUG:-0}" = 1 ]; then cp "$DATA/tmp/viewdebug.json" "$R/" 2>/dev/null; fi
-cp "$DATA"/tmp/logo_*.png $R/ 2>/dev/null
 cp "$DATA"/tmp/unimplemented_sels.txt $R/ 2>/dev/null
-cp -R "$DATA"/tmp/cc_out/. $R/ 2>/dev/null   # convention: text/PNG diagnostics the app writes to <tmp>/cc_out/ are collected (never binaries)
+for f in "$DATA"/tmp/cc_out/*.{txt,tsv,log,json,png}; do
+  [[ -f "$f" && ! -L "$f" ]] && cp "$f" "$R/"
+done
 cp "$DATA"/Documents/GPTCompat16*.log $R/ 2>/dev/null
-SUI=$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS\ 16.4.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/SwiftUI.framework/SwiftUI 2>/dev/null | head -1)
+SUI="$SIM_ROOT/System/Library/Frameworks/SwiftUI.framework/SwiftUI"
+[ -f "$SUI" ] || SUI=
 [ -n "$SUI" ] && nm -gU "$SUI" 2>/dev/null | grep -iE 'viewdebug|ViewDebug' | head -100 > $R/swiftui_viewdebug_syms.txt
 if [ -n "$SUI" ]; then  # symbolize SwiftUI frames of the [obsbt] backtraces (sim SwiftUI keeps local symbols)
   grep -ohE 'SwiftUI\+0x[0-9a-f]+' $W/raw/stderr.txt | sort -u | sed 's/SwiftUI+//' > $R/sui_offs.txt
-  printf '%s\n' 0x5691a4 0x527b74 0xbe13a0 0x527aa4 0xbe1964 0x383a00 >> $R/sui_offs.txt
+  [[ "$SIM_VERSION" == 16.4 ]] && printf '%s\n' 0x5691a4 0x527b74 0xbe13a0 0x527aa4 0xbe1964 0x383a00 >> $R/sui_offs.txt
   nm -n "$SUI" 2>/dev/null | grep -E '^[0-9a-f]+ [tT] ' > $W/raw/sui_nm.txt
   python3 - $R/sui_offs.txt $W/raw/sui_nm.txt > $R/obsbt_swiftui.txt <<'PY' || true
 import sys, bisect, subprocess

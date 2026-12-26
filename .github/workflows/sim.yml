@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       app: { description: 'Profile in apps/', type: string, default: 'chatgpt328' }
+      runtime: { description: 'iOS 16.0–16.4 version or build (e.g. 16.2 or 20C52)', type: string, default: '16.4' }
       wait: { description: 'seconds to let the app run', default: '60' }
       taps: { description: 'CC_TAPS sec:label;...', default: '20:Skip' }
       dump_at: { description: 'UI dump time (s)', default: '50' }
@@ -19,6 +20,7 @@ jobs:
     runs-on: macos-15
     env:
       APP: ${{ inputs.app || 'chatgpt328' }}
+      SIM_RUNTIME: ${{ inputs.runtime || '16.4' }}
       GH_TOKEN: ${{ github.token }}
       ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
       WAIT: ${{ github.event.inputs.wait || '60' }}
@@ -39,9 +41,11 @@ jobs:
             exit 1
           fi
           tail -20 work/result/compile.txt
-      - name: iOS 16.4 runtime
-        run: xcrun simctl list runtimes | grep -q iOS-16-4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 2>&1 | tail -2
-      - name: Run on iOS 16.4 simulator
+      - name: Install simulator runtime
+        run: |
+          source tools/sim_runtime.sh
+          ensure_sim_runtime
+      - name: Run on selected simulator
         run: bash tools/sim_run.sh
       - uses: actions/upload-artifact@v4
         if: always()
