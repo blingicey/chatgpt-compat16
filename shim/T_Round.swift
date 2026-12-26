@@ -13,10 +13,12 @@ final class CCRoundLog {
     private var finished = false
     private var window: UIWindow?
     private let start = DispatchTime.now().uptimeNanoseconds
+    private let timeout: Double
     private var timing = false
 
-    init(_ name: String, afterHost: Bool = false) {
+    init(_ name: String, afterHost: Bool = false, timeout: Double = 7.7) {
         self.name = name
+        self.timeout = timeout
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc_out")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         file = dir.appendingPathComponent("selftest_\(name).txt")
@@ -26,9 +28,9 @@ final class CCRoundLog {
         guard !timing else { return }
         timing = true
         let began = elapsedMS
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7.7) { [self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [self] in
             guard !finished else { return }
-            check(false, "deadline", "finished checks before 8 s",
+            check(false, "deadline", "finished checks within \(timeout) s",
                   "checks=\(elapsedMS - began)ms setup=\(began)ms")
             done()
         }

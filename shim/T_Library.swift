@@ -267,7 +267,9 @@ private struct CCLibraryDirectory: View {
 @available(iOS 17.0, *)
 @MainActor @_cdecl("cc_selftest_library16")
 public func cc_selftest_library16() {
-    let log = CCRoundLog("library16", afterHost: true)
+    // Last in the host run. This includes nine UI transactions, including
+    // a navigation push and two sheet animations, on a cold simulator.
+    let log = CCRoundLog("library16", afterHost: true, timeout: 35)
     let model = CCLibraryModel()
     log.trace("model")
     let probe = CCLibraryProbe()
@@ -296,7 +298,7 @@ public func cc_selftest_library16() {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll(left - 1) }
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + step.delay) { poll(24) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + step.delay) { poll(60) }
         }
         log.afterInitialLayout(in: window) {
             advance([
@@ -350,6 +352,7 @@ public func cc_selftest_library16() {
                 (0.4, { !visible("sheet") }, {
                     probe.selection = nil
                     log.check(!visible("sheet"), "dismiss", "information dismissed", "visible=\(visible("sheet"))")
+                    log.trace("completed")
                     log.done()
                 })
             ])

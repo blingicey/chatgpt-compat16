@@ -14,6 +14,8 @@ extension View {
 private func ccCheckSymbol() -> Int32
 @_silgen_name("cc_coarse_values_check")
 private func ccCoarseValuesCheck() -> Int32
+@_silgen_name("cc_coarse_postback_check")
+private func ccCoarsePostbackCheck() -> Int32
 
 @MainActor @_cdecl("cc_selftest_early16")
 public func cc_selftest_early16() {
@@ -31,6 +33,9 @@ public func cc_selftest_early16() {
     let expected: Int32
     if #available(iOS 16.1, *) { expected = 3 } else { expected = 0 }
     log.check(matches == expected, "coarse", "local values valid, \(expected) native matches", "\(matches)")
+    let postback = ccCoarsePostbackCheck()
+    log.check(postback == (expected == 0 ? 0 : 1), "postback",
+              "16.0 unsupported completion once, 16.1+ native", "native=\(postback)")
     log.done()
 }
 #endif
