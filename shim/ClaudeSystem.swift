@@ -102,3 +102,17 @@ extension Activity {
     @_silgen_name("$s11ActivityKit0A0C16pushToStartToken10Foundation4DataVSgvgZ")
     public static func ccUnsupportedRemoteStart() -> Data? { nil }
 }
+
+import SwiftUI
+
+// The optional camera hardware event modifier does not replace normal
+// onscreen controls. iOS 16 has no event to deliver. Keep the closure
+// signature as an object parameter and never call it or retain it.
+public final class CCCaptureEvent {
+    private init() {}
+}
+extension View {
+    public func g16_onCameraCaptureEvent(isEnabled: Bool, action: @escaping (CCCaptureEvent) -> Void) -> some View {
+        self
+    }
+}

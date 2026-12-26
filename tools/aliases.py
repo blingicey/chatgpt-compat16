@@ -273,3 +273,6 @@ SUBS.extend(('AppIntents.' + n, 'GPTCompat16.CC' + n) for n in (
     'URLRepresentableEnum', 'EnumURLRepresentation', 'OpenURLIntent',
 ))
 g_pair_remaining()
+
+SUBS.append(('__C.AVCaptureEvent)', 'GPTCompat16.CCCaptureEvent)'))
+g_pair_remaining()

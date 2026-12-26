@@ -40,3 +40,21 @@ Lnever_decodable_mc:
 Lnever_decodable_wp:
     .quad Lnever_decodable_mc
     .quad _cc_never_decode
+
+    .text
+    .p2align 2
+// The GRDB executor's replacement enqueue witness still calls this weak
+// conversion on 16. Job and ExecutorJob both hold exactly one Builtin.Job.
+    .globl "_$ss3JobVyABs08ExecutorA0VncfC"
+"_$ss3JobVyABs08ExecutorA0VncfC":
+    ret
+
+// Newer SDK clients store a priority-escalation closure separately from
+// the OS check. There is no per-task escalation on 16. Both methods have
+// borrowed inputs and a Void result; preserve the original priority.
+    .globl "_$sScT16escalatePriority2toyScP_tF"
+"_$sScT16escalatePriority2toyScP_tF":
+    ret
+    .globl "_$sSct16escalatePriority2toyScP_tF"
+"_$sSct16escalatePriority2toyScP_tF":
+    ret

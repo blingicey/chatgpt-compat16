@@ -3,10 +3,14 @@ import Foundation
 import PhotosUI
 import AppIntents
 import WidgetKit
+import SwiftUI
 
 @MainActor @_cdecl("cc_selftest_claudesystem")
 public func ccSelftestClaudeSystem() {
     let log = CCRoundLog("claudesystem")
+    var delivered = false
+    let label = Text("Capture").g16_onCameraCaptureEvent(isEnabled: true) { _ in delivered = true }
+    log.check(!delivered && label is Text, "camera.identity", "Text with no event", "\(type(of: label))")
     var config = PHPickerConfiguration()
     config.selectionLimit = 4
     config.filter = .images

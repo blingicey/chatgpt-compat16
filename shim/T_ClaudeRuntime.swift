@@ -1,6 +1,9 @@
 #if targetEnvironment(simulator)
 import Foundation
 
+@_silgen_name("cc_runtime_sync_probe")
+private func ccRuntimeSyncProbe() -> Int32
+
 private enum CCRuntimeTestError: Error { case sample }
 private struct CCNeverProbe: Decodable {
     init(from decoder: Decoder) throws { try ccNeverDecode(decoder) }
@@ -55,6 +58,8 @@ private func ccRoundTrip<T: CCAtomicRepresentable>(_ x: T) -> T {
 @MainActor @_cdecl("cc_selftest_claude_runtime")
 public func ccSelftestClaudeRuntime() {
     let log = CCRoundLog("claude_runtime")
+    let job = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "$ss3JobVyABs08ExecutorA0VncfC")
+    log.check(job != nil, "job", "executor conversion resolved", "found=\(job != nil)")
     let keys = Set((0..<512).map { ccOffsetKeyPath(root: Int.self, value: Void.self, offset: $0) })
     log.check(keys.count == 512 && keys.contains(ccOffsetKeyPath(root: Int.self, value: Void.self, offset: 42))
               && !keys.contains(ccOffsetKeyPath(root: Int.self, value: String.self, offset: 42)),
@@ -82,6 +87,8 @@ public func ccSelftestClaudeRuntime() {
     log.check(sizes == [8, 8, 16, 16], "abi", "[8,8,16,16]", "\(sizes)")
     let ref = ccTestReference()
     log.check(ref, "reference", "first wins, both released", "\(ref)")
+    let sync = ccRuntimeSyncProbe()
+    log.check(sync == 0, "sync", "wait, timeout, wake one and all", "status=\(sync)")
     let word = ccRoundTrip(CCRuntimeWord(value: 73))
     log.check(word.value == 73, "atomic", "73", "\(word.value)")
 
