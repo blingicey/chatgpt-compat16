@@ -185,6 +185,13 @@ public func withThrowingDiscardingTaskGroup<GroupResult>(
 
 private struct CCDiscardingDrain: @unchecked Sendable {
     let handle: CCDiscardingTaskGroup
+
+    // Client-emitted addTaskUnlessCancelled checks the runtime group's
+    // pending-task flag synchronously, before creating a child.
+    func cancelAll() {
+        unsafeBitCast(handle, to: TaskGroup<Void>.self).cancelAll()
+    }
+
     func run() async {
         var group = unsafeBitCast(handle, to: TaskGroup<Void>.self)
         while await group.next() != nil {}
@@ -201,9 +208,11 @@ public func withDiscardingTaskGroup<GroupResult>(
         g.addTask { await gate.wait() }
         let consumer = CCDiscardingDrain(handle: handle)
         let drain = Task.detached { await consumer.run() }
-        let result = await body(&handle)
-        await gate.finish()
-        await drain.value
-        return result
+        return await _unsafeInheritExecutor_withTaskCancellationHandler(operation: {
+            let result = await body(&handle)
+            await gate.finish()
+            await drain.value
+            return result
+        }, onCancel: { consumer.cancelAll() })
     }
 }

@@ -74,6 +74,11 @@ public func cc_selftest_std342() {
         let final = await counter.count
         log.check(value == 42 && final == 9, "join", "result and all children",
                   "result=\(value) count=\(final)")
+        let refused = await _unsafeInheritExecutor_withTaskGroup(of: Void.self, returning: Bool.self) { native in
+            native.cancelAll()
+            return !native.addTaskUnlessCancelled {}
+        }
+        log.check(refused, "nativeCancel", "native group rejects after cancelAll", "rejected=\(refused)")
         let cancelled = await Task {
             await withDiscardingTaskGroup(returning: Bool.self, isolation: nil) {
                 (handle: inout CCDiscardingTaskGroup) in
