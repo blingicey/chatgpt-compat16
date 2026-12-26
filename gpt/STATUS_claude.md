@@ -2,7 +2,7 @@ STATE: WORKING
 
 ## JOB I
 
-基线 86cbbc1，已于 6210b66 合并 wip/claude-hdr（fefdf2a，MAIN 143 条 / 16,256 字节）。cf5c70f 的全套证据：设备库 ci011 · 51997386228，16.2/16.4 宿主 ci013 · 52000261863、ci014 · 52000788716 各 528/528，探针 ci015 · 52003263174、ci012 · 51999494133，应用 ci016 · 52005608034、ci017 · 52006102775 均成功。之后按审计补充第 4、5、8、12、15 项新增 ClaudeLocalAuth.m、URLParts16.swift（六个 URL 取值导入改绑）、ClassNames16.c、Vision 文字识别，以及 claudegap、claudeocr 两组宿主自测。验证中：cj001_build、cj002_gap162。wip/int 仍为 WORKING，不合并，c2 保持 16.2。尚待最终证据，未出包。接手请看 HANDOFF_claude.md 顶部 JOB I。
+基线 86cbbc1，已于 6210b66 合并 wip/claude-hdr（fefdf2a，MAIN 143 条 / 16,256 字节）。cf5c70f（GPT）的全套证据：设备库 ci011 · 51997386228，16.2/16.4 宿主 ci013 · 52000261863、ci014 · 52000788716 各 528/528，探针 ci015 · 52003263174、ci012 · 51999494133，应用 ci016 · 52005608034、ci017 · 52006102775 均成功。Opus 按审计第 4、5、8、12、15 项新增 ClaudeLocalAuth.m、URLParts16.swift（六个 URL 取值导入改绑）、ClassNames16.c、Vision 文字识别，以及 claudegap、claudeocr 两组宿主自测。cj008（3926e82）16.2 全宿主 545/546，cj007（47edbe9）16.4 全宿主 545/546，唯一失败是系统 URL 取值的子进程对照（两种传参都崩溃，探针无效），已在 d535cb9 删除。最终运行中：cj009_build、cj010_hosts162，之后还需 16.4 宿主、两版探针和两版应用。wip/int 仍为 WORKING（674ad82），不合并，c2 保持 16.2。HANDOFF_claude.md 顶部 JOB I 已写入，最终 run id 与 gpt/claude_package.md（c2）待填。接手请看该节。
 
 ## JOB H · Claude 1.261223.19 · iOS 16 系统认证
 
