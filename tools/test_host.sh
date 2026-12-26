@@ -3,18 +3,19 @@
 # libraries. It does not fetch, patch or inspect the application.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tools/app_profile.sh
 B="$PWD/build/iphonesimulator"
 R="$PWD/work/result"
 mkdir -p "$R"
 TMP=$(mktemp -d "$PWD/work/test-host.XXXXXXXX")
-APP="$TMP/CompatFixture.app"
+FIXTURE="$TMP/CompatFixture.app"
 ID=org.compat16.fixture
-mkdir -p "$APP/Frameworks"
+mkdir -p "$FIXTURE/Frameworks"
 for f in libswiftObservation libswiftSynchronization libGPTCompat16; do
-  cp "$B/$f.dylib" "$APP/Frameworks/"
-  codesign --force --sign - "$APP/Frameworks/$f.dylib"
+  cp "$B/$f.dylib" "$FIXTURE/Frameworks/"
+  codesign --force --sign - "$FIXTURE/Frameworks/$f.dylib"
 done
-cat > "$APP/Info.plist" <<'EOF'
+cat > "$FIXTURE/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.compat16.fixture</string>
@@ -41,19 +42,19 @@ cat > "$APP/Info.plist" <<'EOF'
 </dict></plist>
 EOF
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_OBS_SWITCH=1 "* ]]; then
-  plutil -insert GPTCompat16ObsDyn -integer 0 "$APP/Info.plist"
-  plutil -insert GPTCompat16ObsUnmask -bool NO "$APP/Info.plist"
-  plutil -insert GPTCompat16ObsPump -bool NO "$APP/Info.plist"
+  plutil -insert GPTCompat16ObsDyn -integer 0 "$FIXTURE/Info.plist"
+  plutil -insert GPTCompat16ObsUnmask -bool NO "$FIXTURE/Info.plist"
+  plutil -insert GPTCompat16ObsPump -bool NO "$FIXTURE/Info.plist"
 fi
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 # Force the fixture to link the shim even though its normal entry point is a constructor.
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
   tools/test_host.m -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
-  "$APP/Frameworks/libswiftObservation.dylib" "$APP/Frameworks/libswiftSynchronization.dylib" \
-  "$APP/Frameworks/libGPTCompat16.dylib" -o "$APP/CompatFixture"
-codesign --force --sign - "$APP"
-otool -L "$APP/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.framework' > "$R/fixture_links.txt"
+  "$FIXTURE/Frameworks/libswiftObservation.dylib" "$FIXTURE/Frameworks/libswiftSynchronization.dylib" \
+  "$FIXTURE/Frameworks/libGPTCompat16.dylib" -o "$FIXTURE/CompatFixture"
+codesign --force --sign - "$FIXTURE"
+otool -L "$FIXTURE/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.framework' > "$R/fixture_links.txt"
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
 WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
@@ -67,7 +68,7 @@ done
 UDID=$(xcrun simctl create compat-fixture "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
-xcrun simctl install "$UDID" "$APP"
+xcrun simctl install "$UDID" "$FIXTURE"
 # The compatibility constructor schedules CC_SELFTEST and CC_OBSTEST once. Disable
 # the app-specific dumps, automation, survey and route diagnostics in this fixture.
 export SIMCTL_CHILD_CC_TEST_HOST=1 SIMCTL_CHILD_CC_DUMP_AT=3600
@@ -115,7 +116,7 @@ while :; do
   sleep 1
 done
 if [ -f "$R/objc_gap.txt" ]; then
-  python3 tools/objc_gap.py verify data/objc_candidates.tsv "$R" > "$R/objc_verify.txt" 2>&1 || true
+  python3 tools/objc_gap.py verify "$APP_DATA/objc_candidates.tsv" "$R" > "$R/objc_verify.txt" 2>&1 || true
 fi
 cat "$R/running.txt" "$R/test_host.txt" "$R/crash_summary.txt" 2>/dev/null || true
 grep -E 'DONE |FAIL |\[test-host\]|not found|Library not loaded|Symbol not found' "$R/stderr.txt" | tail -60 || true

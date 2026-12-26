@@ -2,6 +2,7 @@ name: sim-run
 on:
   workflow_dispatch:
     inputs:
+      app: { description: 'Profile in apps/', type: string, default: 'chatgpt328' }
       wait: { description: 'seconds to let the app run', default: '60' }
       taps: { description: 'CC_TAPS sec:label;...', default: '20:Skip' }
       dump_at: { description: 'UI dump time (s)', default: '50' }
@@ -11,12 +12,13 @@ on:
       tag: { description: 'label: runs with different tags do not cancel each other', default: 'default' }
   push:
     branches: [main]
-    paths: ['shim/**', 'vendor/**', 'tools/**', 'data/**', '.github/workflows/sim.yml']
-concurrency: { group: "sim-${{ github.ref }}-${{ github.event.inputs.tag || 'push' }}", cancel-in-progress: true }
+    paths: ['shim/**', 'vendor/**', 'tools/**', 'apps/**', '.github/workflows/sim.yml']
+concurrency: { group: "sim-${{ github.ref }}-${{ inputs.app || 'chatgpt328' }}-${{ github.event.inputs.tag || 'push' }}", cancel-in-progress: true }
 jobs:
   sim:
     runs-on: macos-15
     env:
+      APP: ${{ inputs.app || 'chatgpt328' }}
       GH_TOKEN: ${{ github.token }}
       ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
       WAIT: ${{ github.event.inputs.wait || '60' }}

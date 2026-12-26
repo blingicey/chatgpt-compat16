@@ -2,7 +2,7 @@
 """Pair our exported Swift symbols with the original iOS 17/18 names the app imports, for ld -alias_list.
 
 usage: aliases.py <dylib_without_stubs> <out_alias_list> <out_defined_list> report1 [report2 ...]
-  targets = F/A/D lines of data/report_*.txt
+  targets = F/A/D lines of apps/*/data/report_*.txt (default if no paths given)
   ours    = Swift exports of the pass-0 dylib, demangled
   Both demangled strings are normalised (SUBS: original type -> our CC type, drop "(extension in X):",
   conformance module " in X") and paired 1:1.
@@ -11,6 +11,9 @@ usage: aliases.py <dylib_without_stubs> <out_alias_list> <out_defined_list> repo
 import re, subprocess, sys
 
 dylib, out_alias, out_defined, reports = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+if not reports:
+    from app_profile import reports as all_reports
+    reports = all_reports()
 targets = {}
 for r in reports:
     for line in open(r, encoding='utf-8'):

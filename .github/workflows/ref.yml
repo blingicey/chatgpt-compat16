@@ -7,6 +7,7 @@ name: ref-run
 on:
   workflow_dispatch:
     inputs:
+      app: { description: 'Profile in apps/', type: string, default: 'chatgpt328' }
       mode: { description: 'check (compile only) | ref (reference run) | both', default: '' }
       wait: { description: 'seconds to let the app run', default: '' }
       ios: { description: 'simulator runtime version prefix, e.g. 18 or 18.5', default: '' }
@@ -16,8 +17,9 @@ on:
   push:
     branches: ['wip/route*']
     paths: ['tools/ref_request.txt']
-concurrency: { group: "ref-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "ref-${{ github.ref }}-${{ inputs.app || 'chatgpt328' }}", cancel-in-progress: true }
 env:
+  APP: ${{ inputs.app || 'chatgpt328' }}
   IN_MODE: ${{ github.event.inputs.mode }}
   IN_WAIT: ${{ github.event.inputs.wait }}
   IN_IOS: ${{ github.event.inputs.ios }}

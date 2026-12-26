@@ -1,4 +1,4 @@
-"""Patch one ChatGPT Mach-O (min iOS 18) so dyld on iOS 16 can bind it.
+"""Patch one profile Mach-O so dyld on iOS 16 can bind it.
 
 usage: patch_bin.py <in> <out> <genuine.tsv> <relocated.tsv> [--report r.txt]
 

@@ -1,4 +1,9 @@
-STATE: BLOCKED
+STATE: WORKING
+
+## JOB A · profiles / 342
+
+- 196_profiles 为多应用配置的 push_only 请求。默认 chatgpt328，17 个原始数据文件按 LF 核对与 9a9b704 相同。本地 21 项通过，2 项需要构建产物。复用 51898727447 导出表重算 758 个 F/A 目标，未生成桩。
+- 新设备构建和 c/d/g/h、342 移植及验证待完成。尚不建议打包。
 
 ## s13 Codex 输入焦点，2026-12-26
 

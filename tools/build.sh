@@ -1,10 +1,13 @@
 #!/bin/bash
-# Build the iOS 16 back-fill libraries for ChatGPT (run on macOS with Xcode):
+# Build the shared iOS 16 back-fill libraries (run on macOS with Xcode):
 #   libswiftObservation.dylib     — Swift 6.1.2 Observation sources (real)
 #   libswiftSynchronization.dylib — Mutex/_Cell layout clone
 #   libGPTCompat16.dylib          — runtime shims + real back-fills + trap stubs for the rest
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tools/app_profile.sh
+REPORTS=(apps/*/data/report_*.txt)
+echo "== APP=$APP, shared library from ${#REPORTS[@]} reports"
 PLATFORM=${PLATFORM:-iphoneos}
 SDK=$(xcrun --sdk $PLATFORM --show-sdk-path)
 T=arm64-apple-ios16.0; [ $PLATFORM = iphonesimulator ] && T=arm64-apple-ios16.0-simulator
@@ -60,8 +63,8 @@ echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
 # A system name this library both uses and exports as an alias would bind to the alias (the stand-in).
 if nm -uj $B/pass0.dylib | grep -q '7SwiftUI7SectionV'; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
-python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt data/report_*.txt
-python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt data/report_*.txt
+python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt "${REPORTS[@]}"
+python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt "${REPORTS[@]}"
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
 xcrun clang -target $T -isysroot "$SDK" -c $B/wp.s -o $B/wp.o
 echo '== link'
@@ -70,11 +73,11 @@ echo '== link'
 install_name_tool -change /usr/lib/swift/libswiftObservation.dylib @rpath/libswiftObservation.dylib $B/libGPTCompat16.dylib
 echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt
-grep -hE '^[FA]	' data/report_*.txt | cut -f2 | sort -u > $B/want.txt
-comm -23 $B/want.txt $B/exported.txt > $B/missing_exports.txt || true
-# strong binds added through data/genuine_*.tsv that data/report_*.txt does not list
+grep -hE '^[FA]	' "${REPORTS[@]}" | cut -f2 | sort -u > $B/want.txt
+comm -23 $B/want.txt $B/exported.txt > $B/missing_exports.txt
+# Strong binds added through a profile's genuine files outside the normal reports.
 grep -qx '_swift_task_isCurrentExecutor' $B/exported.txt || echo '_swift_task_isCurrentExecutor' >> $B/missing_exports.txt
-grep -hE '^D	' data/report_*.txt | cut -f2 | sort -u | comm -23 - $B/exported.txt > $B/missing_data.txt || true
+grep -hE '^D	' "${REPORTS[@]}" | cut -f2 | sort -u | comm -23 - $B/exported.txt > $B/missing_data.txt
 echo "data targets still NULL: $(wc -l < $B/missing_data.txt)"
 echo "missing exports: $(wc -l < $B/missing_exports.txt)"; head -20 $B/missing_exports.txt
 test ! -s $B/missing_exports.txt

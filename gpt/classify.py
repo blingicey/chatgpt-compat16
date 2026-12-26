@@ -11,8 +11,8 @@ import sys
 
 import numpy as np
 
-KEYS = dict(ChatGPT="CGF", OpenAIXPlat="XPLAT", ExperianIDVerifySDK="EXP",
-            ChatGPTFinanceExperianImplementation="FIN")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from app_profile import ROOT, binaries, profile
 
 
 def lines(path):
@@ -135,12 +135,15 @@ def main(app, dl, ifaces):
     syms = stubs | data
     assert not stubs & data
     dem = {s: d for _, s, d in (l.split("\t", 2) for l in lines(ifaces / "targets_demangled.tsv"))}
+    values = profile()
+    folder = ROOT / values["APP_DATA"]
     reports = {p.stem[7:]: {l[2:]: l[0] for l in lines(p) if l[:2] in ("F\t","A\t","D\t")}
-               for p in Path("data").glob("report_*.txt")}
+               for p in folder.glob("report_*.txt")}
     refs = defaultdict(dict)
-    for f in sorted(app.rglob("*.imports.txt")):
-        path = f.with_name(f.name[:-12])
-        key = "MAIN" if path.parent == app else KEYS.get(path.name, path.name)
+    syms.intersection_update(set().union(*(r.keys() for r in reports.values())))
+    for key, rel in binaries(values).items():
+        path = app / rel
+        f = path.with_name(path.name + ".imports.txt")
         imports = [l.split("\t", 2) for l in lines(f)]
         matches = [(w, m, s) for w, m, s in imports if s in syms]
         if not matches:
@@ -160,10 +163,10 @@ def main(app, dl, ifaces):
         frameworks = ",".join(sorted(set(t[1] for t in hits.values())))
         counts = [sum(t[i] for t in hits.values()) for i in (2, 3, 4)]
         by_image = ";".join(f"{key}:{w}:{n}/{b}/{l}" for key,(w,_,n,b,l) in hits.items())
-        route = plan(dict(symbol=s, strength=status, framework=frameworks, kind=kind(s, k)))
+        route = plan(dict(symbol=s, strength=status, framework=frameworks, kind=kind(s, k))) if values["APP"] == "chatgpt328" else "review"
         rows.append([s, status, frameworks, k, kind(s, k), *counts, by_image,
                      ",".join(sorted(patched)), dem.get(s, ""), route])
-    with Path("gpt/missing_classified.tsv").open("w", encoding="utf8", newline="") as f:
+    with (folder / "missing_classified.tsv").open("w", encoding="utf8", newline="") as f:
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
         writer.writerow("symbol strength framework target kind bindings stub_branches got_loads by_image_S_W_bind_branch_load reports demangled plan".split())
         writer.writerows(rows)
@@ -171,4 +174,6 @@ def main(app, dl, ifaces):
 
 
 if __name__ == "__main__":
-    main(*map(Path, sys.argv[1:] or ["../new/x/Payload/ChatGPT.app", "../compat16/dl", "../ifaces"]))
+    if len(sys.argv) == 1 and profile()["APP"] != "chatgpt328":
+        sys.exit("Specify app_dir dl_dir ifaces_dir for this profile")
+    main(*map(Path, sys.argv[1:] or ["../new/x/Payload/" + profile()["BUNDLE"], "../compat16/dl", "../ifaces"]))
