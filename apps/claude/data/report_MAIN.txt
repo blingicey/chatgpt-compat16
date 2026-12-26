@@ -8,6 +8,7 @@
 #LC weak /usr/lib/swift/libswift_errno.dylib
 #LC weak /usr/lib/swift/libswift_stdio.dylib
 #LC weak /usr/lib/swift/libswift_signal.dylib
+#pack ChatFeatures +0x425eed8: keep 5 keys, skip shape in type checks
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftNetwork.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotosUI.dylib

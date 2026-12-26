@@ -45,7 +45,8 @@ static void configure(void) {
     if ((const char *)getsectiondata(h, "__DATA_CONST", "__got", &n) != b+0x4a32b50 ||
         n != 0x1f2d8) return;
     if (rel(b+0x425eed8) != 0xd1 || rel(b+0x425eefc) != 0x30001 ||
-        rel(b+0x425ef00) != 0x10005 || b+0x425eee4+rel(b+0x425eee4) != b+0x31a7c0) return;
+        rel(b+0x425ef00) != 5 || b[0x425ef04] != 0 ||
+        b+0x425eee4+rel(b+0x425eee4) != b+0x31a7c0) return;
     base = b;
 }
 
