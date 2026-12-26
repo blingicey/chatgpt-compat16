@@ -21,3 +21,7 @@ Some files come from other projects under their own terms:
 Each file adapted from another project names its source, the commit it was taken from and what was changed
 in a comment at its top. Files that Encore-Lite itself took from Swift keep their original Swift headers and
 licence.
+
+Files in `shim/` adapted from Encore-Lite (af53e2a): `ClaudeLocalAuth.m` (from `shims/mobile/LocalAuthPolicy.m`),
+`URLParts16.swift` (from `shims/mobile/URL.swift`), `ClassNames16.c` (from `shims/missing/runtime/ClassNames.cpp`) and
+the URL cases in `T_ClaudeGap.swift` (from `tests/mobile/URLParts.swift`).

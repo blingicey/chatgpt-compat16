@@ -1719,3 +1719,9 @@ S	ActivityKit		_$s11ActivityKit0A0C16PushTokenUpdatesVMa
 S	ActivityKit		_$s11ActivityKit0A0C16PushTokenUpdatesVyx_GSciAAMc
 S	ActivityKit		_$s11ActivityKit0A0C16pushTokenUpdatesAC04PushdE0Vyx_GvgTj
 S	libswiftCore.dylib		_swift_getWitnessTable
+S	Foundation		_$s10Foundation3URLV4host14percentEncodedSSSgSb_tF
+S	Foundation		_$s10Foundation3URLV4path14percentEncodedSSSb_tF
+S	Foundation		_$s10Foundation3URLV4user14percentEncodedSSSgSb_tF
+S	Foundation		_$s10Foundation3URLV8password14percentEncodedSSSgSb_tF
+S	Foundation		_$s10Foundation3URLV5query14percentEncodedSSSgSb_tF
+S	Foundation		_$s10Foundation3URLV8fragment14percentEncodedSSSgSb_tF

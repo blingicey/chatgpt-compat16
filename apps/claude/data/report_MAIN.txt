@@ -21,12 +21,12 @@
 #LC #124 /usr/lib/swift/libswift_signal.dylib (0 binds) -> LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib (64 bytes)
 #MH_EXECUTE: 143 commands / 16256 bytes -> 143 commands / 16256 bytes
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 297, 'func': 811, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
+#imports retargeted: {'reloc': 297, 'func': 817, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #Claude: 2+4 empty packs, 1+25 chart tuples, 8 query names
 #ClaudeAskCard: hide the intent button or emit Optional.none at two sites
 #executor witnesses patched: 5
-#compat targets: F=811 A=31 D=578
+#compat targets: F=817 A=31 D=578
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -110,7 +110,13 @@ F	_$s10Foundation19DiscreteFormatStylePA2A4DateV0C5InputRtzrlE5input5afterAESgAE
 F	_$s10Foundation19DiscreteFormatStylePA2A4DateV0C5InputRtzrlE5input6beforeAESgAE_tF
 D	_$s10Foundation19DiscreteFormatStylePAA0cD0Tb
 F	_$s10Foundation24FloatingPointFormatStyleV8CurrencyV8notationyAEyx_GAA06NumberdE13ConfigurationO8NotationVF
+F	_$s10Foundation3URLV4host14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV4path14percentEncodedSSSb_tF
+F	_$s10Foundation3URLV4user14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV5query14percentEncodedSSSgSb_tF
 F	_$s10Foundation3URLV6string25encodingInvalidCharactersACSgSSh_SbtcfC
+F	_$s10Foundation3URLV8fragment14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV8password14percentEncodedSSSgSb_tF
 F	_$s10Foundation4DateV11FormatStyleV010attributedD0AE10AttributedVvg
 D	_$s10Foundation4DateV11FormatStyleV10AttributedVAadAMc
 F	_$s10Foundation4DateV11FormatStyleV10AttributedVMa

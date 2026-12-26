@@ -1,0 +1,99 @@
+#if targetEnvironment(simulator)
+// CC_SELFTEST=claudeocr: the app's RecognizeTextRequest (shim/ClaudeMedia.swift) on local synthetic images.
+// Upright and rotated text are recognised through VNRecognizeTextRequest, a blank image gives no observation,
+// a cancelled task ends with CancellationError, and the corner/box conversion matches the drawn text.
+import Foundation
+import ImageIO
+import UIKit
+
+private func ccTextImage(_ text: String, rotated: Bool) -> CGImage? {
+    let size = CGSize(width: 640, height: 200)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let upright = UIGraphicsImageRenderer(size: size, format: format).image { context in
+        UIColor.white.setFill()
+        context.fill(CGRect(origin: .zero, size: size))
+        (text as NSString).draw(at: CGPoint(x: 30, y: 40), withAttributes: [
+            .font: UIFont.boldSystemFont(ofSize: 72), .foregroundColor: UIColor.black,
+        ])
+    }
+    guard let image = upright.cgImage else { return nil }
+    guard rotated else { return image }
+    // Pixels turned by a quarter.
+    let turned = CGSize(width: size.height, height: size.width)
+    let context = CGContext(data: nil, width: Int(turned.width), height: Int(turned.height), bitsPerComponent: 8,
+                            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    context?.translateBy(x: turned.width / 2, y: turned.height / 2)
+    context?.rotate(by: -.pi / 2)
+    context?.draw(image, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+    return context?.makeImage()
+}
+
+private func ccBlankImage() -> CGImage? {
+    let context = CGContext(data: nil, width: 320, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    context?.setFillColor(gray: 1, alpha: 1)
+    context?.fill(CGRect(x: 0, y: 0, width: 320, height: 120))
+    return context?.makeImage()
+}
+
+@MainActor @_cdecl("cc_selftest_claudeocr")
+public func ccSelftestClaudeOCR() {
+    let log = CCRoundLog("claudeocr", afterHost: true)
+    let started = Date()
+    // Recognition runs on a background queue; allow it more than the usual 8 s on a busy simulator.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+        log.check(false, "deadline", "finished within 25 s", "timeout")
+        log.done()
+    }
+    Task { @MainActor in
+        var request = CCVisionRecognizeTextRequest(nil)
+        request.usesLanguageCorrection = false
+        request.automaticallyDetectsLanguage = false
+        guard let upright = ccTextImage("HELLO 16", rotated: false), let turned = ccTextImage("HELLO 16", rotated: true),
+              let blank = ccBlankImage() else {
+            log.check(false, "ocr.images", "three images", "render failed"); log.done(); return
+        }
+        do {
+            let found = try await request.perform(on: upright, orientation: nil)
+            let text = found.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            let size = CGSize(width: upright.width, height: upright.height)
+            let box = found.first.map { $0.boundingBox.toImageCoordinates(size, origin: .upperLeft) } ?? .zero
+            let corner = found.first.map { $0.topLeft.toImageCoordinates(size, origin: .upperLeft) } ?? .zero
+            // The text was drawn from (30, 40) in top-left coordinates, 72 pt high.
+            log.check(text.uppercased().contains("HELLO") && box.minX < 120 && box.minY < 100 && box.maxY > 60 &&
+                      abs(corner.x - box.minX) < 40 && abs(corner.y - box.minY) < 40,
+                      "ocr.upright", "HELLO near the drawn origin",
+                      "observations=\(found.count) chars=\(text.count) box=\(Int(box.minX)),\(Int(box.minY)),\(Int(box.maxY))")
+        } catch { log.check(false, "ocr.upright", "result", "\(type(of: error))") }
+        do {
+            // Which of the two quarter turns restores the drawing depends on the context transform; only one should.
+            var hits: [String] = []
+            for (name, orientation) in [("left", CGImagePropertyOrientation.left), ("right", .right)] {
+                let found = try await request.perform(on: turned, orientation: orientation)
+                let text = found.compactMap { $0.topCandidates(3).first?.string }.joined(separator: " ")
+                if text.uppercased().contains("HELLO") { hits.append(name) }
+            }
+            log.check(hits.count == 1, "ocr.rotated", "HELLO with exactly one quarter-turn orientation", "\(hits)")
+        } catch { log.check(false, "ocr.rotated", "result", "\(type(of: error))") }
+        do {
+            let found = try await request.perform(on: blank, orientation: .up)
+            log.check(found.isEmpty, "ocr.blank", "no observation", "\(found.count)")
+        } catch { log.check(false, "ocr.blank", "empty result", "\(type(of: error))") }
+        let fixed = request
+        let cancelled = Task { try await fixed.perform(on: upright, orientation: nil) }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            log.check(false, "ocr.cancel", "CancellationError", "returned")
+        } catch {
+            log.check(error is CancellationError, "ocr.cancel", "CancellationError", "\(type(of: error))")
+        }
+        let item = CCVisionRecognizedTextObservation()
+        log.check(item.topCandidates(5).isEmpty && item.topCandidates(-1).isEmpty, "ocr.default", "empty value",
+                  "elapsed=\(Int(Date().timeIntervalSince(started) * 1000))ms")
+        log.done()
+    }
+}
+#endif
