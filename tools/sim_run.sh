@@ -138,17 +138,23 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; 
     SIMCTL_CHILD_CC_BARE=1 SIMCTL_CHILD_CC_TAPS="" SIMCTL_CHILD_CC_DUMP_AT=100000 \
     SIMCTL_CHILD_CC_CLAUDE_PROBE="$kind" xcrun simctl launch --terminate-running-process \
       --stdout="$PWD/$raw/stdout.txt" --stderr="$PWD/$raw/stderr.txt" "$UDID" "$BUNDLE_ID" > "$dest/launch.txt" || exit 1
+    pid=$(awk '/: [0-9]+$/ {print $NF}' "$dest/launch.txt" | tail -1)
+    [[ "$pid" =~ ^[0-9]+$ ]] || exit 1
     for ((t=0; t<45; ++t)); do
       sleep 1
       grep -qF "[pack] DONE $kind " "$raw/stderr.txt" 2>/dev/null && break
-      if (( t>5 )) && ! pgrep -f "$process_pattern" >/dev/null; then break; fi
+      if (( t>5 )) && ! kill -0 "$pid" 2>/dev/null; then break; fi
     done
+    if ! grep -qF "[pack] DONE $kind " "$raw/stderr.txt" 2>/dev/null; then
+      sample "$pid" 1 -file "$raw/sample.txt" >/dev/null 2>&1 || true
+      xcrun simctl spawn "$UDID" launchctl list | grep -Fi "$BUNDLE_ID" > "$dest/running.txt"
+    fi
     python3 tools/sim_evidence.py "$raw" "$dest" || exit 1
     grep -F "[pack]" "$dest/stderr.txt" || true
     grep -qF "[pack] DONE $kind fail=0" "$dest/stderr.txt" || failed=1
-    if ! pgrep -f "$process_pattern" >/dev/null; then
+    if ! kill -0 "$pid" 2>/dev/null; then
       failed=1
-      sleep 3
+      sleep 8
       for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do
         [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> "$dest/crash_summary.txt"
       done

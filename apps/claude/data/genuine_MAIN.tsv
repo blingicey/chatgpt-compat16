@@ -1718,4 +1718,5 @@ S	libswiftCore.dylib		_swift_retain_x9
 S	ActivityKit		_$s11ActivityKit0A0C16PushTokenUpdatesVMa
 S	ActivityKit		_$s11ActivityKit0A0C16PushTokenUpdatesVyx_GSciAAMc
 S	ActivityKit		_$s11ActivityKit0A0C16pushTokenUpdatesAC04PushdE0Vyx_GvgTj
+S	libswiftCore.dylib		_swift_getTupleTypeMetadata
 S	libswiftCore.dylib		_swift_getWitnessTable

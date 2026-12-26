@@ -78,7 +78,25 @@ static void configure(void) {
 
 extern Response swift_getAssociatedTypeWitness(uintptr_t, Ptr, Ptr, Ptr, Ptr);
 extern Ptr swift_getAssociatedConformanceWitness(Ptr, Ptr, Ptr, Ptr, Ptr);
-extern Response swift_getTupleTypeMetadata(uintptr_t, size_t, Ptr const *, Ptr, Ptr);
+// All three empty-pack completion functions (+31d124, +6df09c, +6def20)
+// request a zero-element tuple. Its canonical metadata is Swift.Void.
+// Leave all nonempty tuples and all other clients to libswiftCore.
+typedef Response (*TupleFn)(uintptr_t, size_t, Ptr const *, Ptr, Ptr);
+static TupleFn system_tuple;
+static pthread_once_t resolve_tuple_once=PTHREAD_ONCE_INIT;
+extern const char void_type __asm__("_$sytN");
+static void resolve_tuple(void) {
+    void *lib=dlopen("/usr/lib/swift/libswiftCore.dylib",RTLD_LAZY|RTLD_FIRST);
+    system_tuple=(TupleFn)dlsym(lib,"swift_getTupleTypeMetadata");
+}
+Response swift_getTupleTypeMetadata(uintptr_t req, size_t flags, Ptr const *items, Ptr labels, Ptr vw) {
+    if (!flags && !labels && !vw && base) {
+        TRACE("canonical Void tuple request=%zu\n",(size_t)req);
+        return (Response){&void_type,0};
+    }
+    pthread_once(&resolve_tuple_once,resolve_tuple);
+    return system_tuple(req,flags,items,labels,vw);
+}
 extern Response optional_type(uintptr_t, Ptr) __asm__("_$sSqMa");
 extern Response tuple_view(uintptr_t, Ptr) __asm__("_$s7SwiftUI9TupleViewVMa");
 extern const char tuple_view_mc __asm__("_$s7SwiftUI9TupleViewVyxGAA0D0AAMc");
@@ -144,6 +162,7 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     TRACE("pack=%zu: resolve item and tuple views\n", count);
     Ptr *a=set->associated;
     a[Item]=instantiate(args,0x425ef50);
+    TRACE("pack=%zu: item=%d, building TupleView\n",count,a[Item]!=NULL);
     a[ItemView]=make_view(count,itemViews,&set->view[0]);
     a[DestinationView]=make_view(count,destinationViews,&set->view[1]);
     TRACE("pack=%zu: resolve action and destination\n", count);

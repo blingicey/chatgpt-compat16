@@ -19,11 +19,11 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 297, 'func': 811, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
+#imports retargeted: {'reloc': 297, 'func': 812, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #Claude: 2+4 empty packs, 1+25 chart tuples, 8 query names
 #executor witnesses patched: 5
-#compat targets: F=811 A=31 D=578
+#compat targets: F=812 A=31 D=578
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -1393,6 +1393,7 @@ F	_swift_getExtendedFunctionTypeMetadata
 F	_swift_getGenericMetadata
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getOpaqueTypeMetadata2
+F	_swift_getTupleTypeMetadata
 F	_swift_getTypeByMangledNameInContext
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState
