@@ -268,19 +268,39 @@ private struct CCLibraryDirectory: View {
 @MainActor @_cdecl("cc_selftest_library16")
 public func cc_selftest_library16() {
     let log = CCRoundLog("library16", afterHost: true)
-    let model = CCLibraryModel(), probe = CCLibraryProbe()
+    let model = CCLibraryModel()
+    log.trace("model")
+    let probe = CCLibraryProbe()
+    log.trace("pixels")
     log.check(ccLibraryAttachment(probe.pixels), "attachment", "image and attributes retained", "local image")
+    log.trace("attachment")
     var env = EnvironmentValues()
     env[CCLibraryTrait.self] = 7
     log.check(env[CCLibraryTrait.self] == 7, "traits", "round trip", "value=\(env[CCLibraryTrait.self])")
+    log.trace("traits")
     _ = log.host(CCLibraryOwner(model: model, probe: probe), staged: true) { window in
         @MainActor func visible(_ kind: String) -> Bool { CCLibraryMark.find(kind, in: window) != nil }
         var initial = Set<Int>()
-        // Initial lazy grid layout may precede the local image tasks.
-        // Wait for actual presentation frames before checking the cards.
-        @MainActor func runChecks() {
-            ccReadSteps([
-                (0.2, {
+        // Wait for the observed presentation state instead of accumulating
+        // fixed sleeps. Keep both the per-step limits and the round deadline.
+        // Let navigation and sheet animations settle before the next action.
+        typealias Step = (delay: Double, ready: @MainActor () -> Bool, check: @MainActor () -> Void)
+        @MainActor func advance(_ steps: ArraySlice<Step>) {
+            guard let step = steps.first, !window.isHidden else { return }
+            @MainActor func poll(_ left: Int) {
+                guard !window.isHidden else { return }
+                if left == 0 || step.ready() {
+                    step.check()
+                    advance(steps.dropFirst())
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll(left - 1) }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + step.delay) { poll(24) }
+        }
+        log.afterInitialLayout(in: window) {
+            advance([
+                (0.05, { visible("loaded") && visible("toolbar") && visible("shelf") }, {
                     window.layoutIfNeeded()
                     initial = probe.appeared
                     log.check(visible("shelf") && !initial.isEmpty && visible("loaded"), "grid",
@@ -293,52 +313,47 @@ public func cc_selftest_library16() {
                     }
                     probe.selection?.wrappedValue = true
                 }),
-                (0.45, {
+                (0.1, { visible("selected") }, {
                     log.check(visible("selected"), "selection", "LazyState propagated", "visible=\(visible("selected"))")
                     if let scroll = CCRoundLog.find(CCScrollProbeView.self, in: window)?.hook.scrollView {
                         let maxY = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
                         scroll.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
                     }
                 }),
-                (0.65, {
+                (0.1, { !probe.appeared.isSubset(of: initial) && probe.geometry > 0 }, {
                     let new = probe.appeared.subtracting(initial).count
                     log.check(new > 0 && probe.geometry > 0, "reuse", "scrolled and decoded new cells",
                               "new=\(new) geometry=\(probe.geometry) phases=\(probe.phases)")
                     model.list = true
                 }),
-                (0.65, {
+                (0.1, { visible("row") }, {
                     log.check(visible("row"), "list", "Bindable changed directory", "visible=\(visible("row"))")
                     probe.query = "fixture"
                 }),
-                (0.6, {
+                (0.1, { visible("empty") }, {
                     log.check(visible("empty"), "search", "empty result mounted", "visible=\(visible("empty"))")
                     probe.query = ""
                     model.list = false
                 }),
-                (0.65, {
+                (0.1, { visible("selected") }, {
                     log.check(visible("selected"), "gridAgain", "selection survived", "visible=\(visible("selected"))")
                     probe.detail = 1
                 }),
-                (1.0, {
+                (0.7, { visible("detail") }, {
                     log.check(visible("detail"), "zoom", "navigation destination mounted", "visible=\(visible("detail"))")
                     probe.sheet = true
                 }),
-                (1.0, {
+                (0.7, { visible("sheet") }, {
                     log.check(visible("sheet"), "sheet", "presented information", "visible=\(visible("sheet"))")
                     probe.sheet = false
                 }),
-                (0.5, {
+                (0.4, { !visible("sheet") }, {
                     probe.selection = nil
                     log.check(!visible("sheet"), "dismiss", "information dismissed", "visible=\(visible("sheet"))")
                     log.done()
                 })
             ])
         }
-        @MainActor func ready(_ remaining: Int) {
-            guard remaining > 0, !visible("loaded") else { runChecks(); return }
-            log.afterInitialLayout(in: window) { ready(remaining - 1) }
-        }
-        ready(8)
     }
 }
 #endif
