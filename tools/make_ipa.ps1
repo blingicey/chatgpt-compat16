@@ -43,7 +43,7 @@ if (Test-Path -LiteralPath $work) { $work = Join-Path $OutDir "build_${Tag}_$App
 if (Test-Path -LiteralPath $work) { throw "Staging directory already exists: $work. Choose another -OutDir or -Tag" }
 $staged = Join-Path $work 'Payload' $config.BUNDLE
 New-Item -ItemType Directory -Path $staged | Out-Null
-Get-ChildItem -LiteralPath $bundle -Force | Where-Object { $_.Name -notin 'PlugIns', 'Extensions' } |
+Get-ChildItem -LiteralPath $bundle -Force | Where-Object { $_.Name -notin 'PlugIns', 'Extensions', 'Watch' } |
   Copy-Item -Destination $staged -Recurse -Force
 Get-ChildItem -LiteralPath $staged -Recurse -Filter '*.imports.txt' | Remove-Item -Force
 foreach ($k in $map.Keys) { Copy-Item -LiteralPath (Join-Path $Patched "$k.patched") -Destination (Join-Path $staged $map[$k]) -Force }
