@@ -4,7 +4,9 @@
 APP_DIR="$W/x/Payload/$BUNDLE"
 GH_TOKEN="${ASSETS_TOKEN:-${GH_TOKEN:-}}" gh release download "$ASSET_TAG" -R "${ASSETS_REPO:-blingicey/chatgpt-compat16-assets}" \
   -p orig.ipa -D "$W" || { echo "cannot fetch orig.ipa (ASSETS_TOKEN secret missing?)"; exit 1; }
-unzip -q "$W/orig.ipa" -d "$W/x" || exit 1
+omit=("Payload/$BUNDLE/Watch/*")
+for fw in $OMIT_FRAMEWORKS; do omit+=("Payload/$BUNDLE/Frameworks/$fw/*"); done
+unzip -q "$W/orig.ipa" -d "$W/x" -x "${omit[@]}" || exit 1
 python3 tools/compat_plist.py --app "$APP" --check "$APP_DIR/Info.plist" || exit 1
 read -r -a targets <<< "$BINARIES"
 # These optional diagnostics inspect the ChatGPT frameworks only.

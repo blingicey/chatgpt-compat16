@@ -9,6 +9,7 @@ import shlex
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = "chatgpt328"
 REQUIRED = {"APP_ID", "BUNDLE", "EXE", "BUNDLE_ID", "ASSET_TAG", "BINARIES"}
+FLAGS = {"COPY_LEGACY_USAGE", "KEEP_DOCUMENT_POLICY"}
 
 
 def binaries(values):
@@ -37,18 +38,24 @@ def profile(app=None):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         key, _, raw = line.strip().partition("=")
-        if key not in REQUIRED | {"VERSION"} or key in values:
+        if key not in REQUIRED | FLAGS | {"VERSION", "OMIT_FRAMEWORKS"} or key in values:
             raise ValueError(f"Invalid or repeated profile key {key!r}")
         if len(raw) >= 2 and raw[0] in "\"'" and raw[-1] == raw[0]:
             raw = raw[1:-1]
         elif " " in raw:
             raise ValueError(f"Quote the value of {key}")
-        if key != "BINARIES" and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", raw):
+        if key in FLAGS and raw not in ("0", "1"):
+            raise ValueError(f"Invalid {key}")
+        if key not in ("BINARIES", "OMIT_FRAMEWORKS") and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", raw):
             raise ValueError(f"Invalid {key}")
         values[key] = raw
     if REQUIRED - values.keys() or values["APP_ID"] != app or not values["BUNDLE"].endswith(".app"):
         raise ValueError(f"Incomplete or mismatched profile for {app}")
-    binaries(values)
+    paths = binaries(values).values()
+    for name in values.setdefault("OMIT_FRAMEWORKS", "").split():
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*\.framework", name) or any(
+                p.lower().startswith(f"frameworks/{name.lower()}/") for p in paths):
+            raise ValueError(f"Invalid or required framework {name!r}")
     return dict(values, APP=app, APP_DATA=(folder / "data").as_posix())
 
 

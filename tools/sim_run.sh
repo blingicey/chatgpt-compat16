@@ -62,8 +62,9 @@ for kv in "${targets[@]}"; do
 done
 cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \
    build/iphonesimulator/libswiftSynchronization.dylib "$APP_DIR/Frameworks/"
-for p in "$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist; do
-  plutil -replace MinimumOSVersion -string 16.0 "$p" 2>/dev/null
+plists=("$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist)
+python3 tools/compat_plist.py --app "$APP" --simulator "${plists[@]}" || exit 1
+for p in "${plists[@]}"; do
   plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$p" 2>/dev/null
   plutil -replace DTPlatformName -string iphonesimulator "$p" 2>/dev/null
 done
