@@ -87,6 +87,11 @@ def check_pack(path):
     conformances = [0x39ede5c, 0x39e9860, 0x39f0f68, 0x39f454c, 0x39e9268, 0x39f1370]
     for ty, mc in zip(types[2:], conformances):
         check(relative(mc+4) == ty and local_pointer(relative(mc)-1) == 0x42ffdd8, hex(mc))
+    template = 0x4d21398
+    check(local_pointer(template) == 0x39f0bd8 and relative(0x39f0be0) == template,
+          "Unexpected AppWiring witness table template")
+    check(local_pointer(template+24) == 0x3ed1f53 and local_pointer(template+32) == 0x3ed24f9,
+          "Unexpected Root or feature associated type")
     positions = [0, 6, 12, 18, 23, 28, 33, 38]
     hits = []
     for at in range(0x3ed1f52, 0x3ed40d2+1):
