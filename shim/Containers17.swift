@@ -252,7 +252,7 @@ extension ModifiedContent: CCStaticSection where Content: CCStaticSection, Modif
     }
 }
 
-private func ccStaticSections<V: View>(_ view: V) -> [CCSectionConfiguration] {
+func ccStaticSections<V: View>(_ view: V) -> [CCSectionConfiguration] {
     let members: [(Int, any View)] = (view as? any CCStaticTuple)?.ccStaticMembers ?? [(0, view)]
     var result: [CCSectionConfiguration] = []
     for (index, child) in members {

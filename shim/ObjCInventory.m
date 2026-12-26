@@ -28,8 +28,11 @@ typedef int gptc_inv_unused;
 
 typedef struct { const char *cls; char kind; const char *sel; const char *ver; const char *src; char need; } InvCand;
 typedef struct { const char *cls; const char *ver; char import; } InvClass;
-#if __has_include("ObjCInventoryData.inc")
-#include "ObjCInventoryData.inc"
+#ifndef CC_INV_HEADER
+#define CC_INV_HEADER "ObjCInventoryData.inc"
+#endif
+#if __has_include(CC_INV_HEADER)
+#include CC_INV_HEADER
 #else
 static const InvCand kInvCand[] = {{NULL, 0, NULL, NULL, NULL}};
 static const InvClass kInvClasses[] = {{NULL, NULL, 0}};

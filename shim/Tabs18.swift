@@ -240,7 +240,7 @@ public struct CCTextLayout: RandomAccessCollection, Equatable {
         public var leading: CGFloat = 0
         public var rect: CGRect { CGRect(x: origin.x, y: origin.y - ascent, width: width, height: ascent + descent) }
     }
-    public struct DrawingOptions: OptionSet {
+    @frozen public struct DrawingOptions: OptionSet {
         public let rawValue: UInt32
         public init(rawValue: UInt32) { self.rawValue = rawValue }
         public init() { rawValue = 0 }
@@ -249,7 +249,12 @@ public struct CCTextLayout: RandomAccessCollection, Equatable {
     public struct Run: RandomAccessCollection, Equatable {
         public var startIndex: Int { 0 }
         public var endIndex: Int { 0 }
-        public subscript(index: Int) -> Int { index }
+        public typealias Element = RunSlice
+        public typealias SubSequence = RunSlice
+        public subscript(index: Int) -> RunSlice { self[index ..< index + 1] }
+        public subscript(bounds: Range<Int>) -> RunSlice { RunSlice(run: self, indices: bounds) }
+        // Keep the pre-342 direct entry point for callers of the old stand-in.
+        @_disfavoredOverload public subscript(index: Int) -> Int { index }
         public var typographicBounds: TypographicBounds { TypographicBounds() }
     }
     public struct Line: RandomAccessCollection, Equatable {

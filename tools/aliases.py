@@ -32,6 +32,9 @@ def demangle(names):
 SUBS = [
     ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
     ('SwiftUI.Bindable', 'GPTCompat16.CCBindable'),
+    ('Swift.DiscontiguousSlice', 'GPTCompat16.CCDiscontiguousSlice'),
+    ('Swift.DiscardingTaskGroup', 'GPTCompat16.CCDiscardingTaskGroup'),
+    ('WidgetKit.ControlInfo', 'GPTCompat16.CCControlInfo'),
     ('WidgetKit.ControlCenter', 'GPTCompat16.CCControlCenter'),
     ('FinanceKit.FinanceStore', 'GPTCompat16.CCFinanceStore'),
     ('FinanceKit.AuthorizationStatus', 'GPTCompat16.CCFinanceAuthorizationStatus'),
@@ -71,7 +74,12 @@ SUBS = [
     ('DeveloperToolsSupport.ColorResource', 'GPTCompat16.CCColorResource'),
     ('DeveloperToolsSupport.ImageResource', 'GPTCompat16.CCImageResource'),
 ]
-MODS = r'(WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|Accessibility|GPTCompat16Conf|GPTCompat16)'
+SUBS.extend(('Vision.' + name, 'GPTCompat16.CC' + name) for name in (
+    'NormalizedRect', 'NormalizedPoint', 'CoordinateOrigin', 'VisionError', 'ImageRequestHandler',
+    'PixelBufferObservation', 'InstanceMaskObservation', 'GenerateForegroundInstanceMaskRequest',
+    'VisionRequest',
+))
+MODS = r'(Vision|WidgetKit|FinanceKit|MarketplaceKit|SwiftUI|UIKit|DeveloperToolsSupport|Dispatch|Foundation|_Concurrency|Swift|Observation|AppIntents|WidgetKit|Charts|StoreKit|MapKit|_MapKit_SwiftUI|CoreTransferable|Symbols|Accessibility|GPTCompat16Conf|GPTCompat16)'
 
 AUTO = {}   # filled below: SwiftUI type missing on iOS 16 -> our GPTCompat16.CC<name>, found by name
 

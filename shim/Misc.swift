@@ -7,6 +7,7 @@ public class CCControlCenter {
     public static let shared = CCControlCenter()
     init() {}
     public func reloadAllControls() {}
+    public func currentControls() async throws -> [CCControlInfo] { [] }
     public func reloadControls(ofKind kind: String) {}
 }
 

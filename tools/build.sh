@@ -42,8 +42,15 @@ if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_LEGACY_LAZY=
 fi
 # every shim/*.m, *.mm, *.c, *.cpp, *.s is compiled: a new source file needs no change here
 shopt -s nullglob
+# Select simulator diagnostics independently of the shared device library.
+# Profiles without inventory data must not silently use the 328 table.
+INV_HEADER="../$APP_DATA/ObjCInventoryData.inc"
+if [[ "$PLATFORM" == iphonesimulator && -f "$APP_DATA/objc_candidates.tsv" ]]; then
+  python3 tools/objc_gap.py inc "$APP_DATA/objc_candidates.tsv" "$APP_DATA/objc_app_objc.tsv" "$B/ObjCInventoryData.inc"
+  INV_HEADER="../$B/ObjCInventoryData.inc"
+fi
 COBJS=()
-for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" "-DCC_INV_HEADER=\"$INV_HEADER\"" -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.mm;  do o=$B/mm_$(basename "$f" .mm).o;   xcrun clang++ -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.c;   do o=$B/c_$(basename "$f" .c).o;     xcrun clang -target $T -isysroot "$SDK" -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.cpp; do o=$B/cpp_$(basename "$f" .cpp).o; xcrun clang++ -target $T -isysroot "$SDK" -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done

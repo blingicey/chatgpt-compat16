@@ -50,6 +50,13 @@ extension ContiguousArray where Element == AnyObject {
         reserveCapacity(n)
     }
 
+    @_silgen_name("$ss15ContiguousArrayV20_reserveCapacityImpl07minimumD013growForAppendySi_SbtFyXl_Ts5")
+    public mutating func __cc_reserveCapacityImpl(minimumCapacity: Int, growForAppend: Bool) {
+        // reserveCapacity must also make shared storage unique when no growth is needed.
+        let grow = growForAppend && minimumCapacity > capacity && capacity <= Int.max / 2
+        reserveCapacity(grow ? Swift.max(minimumCapacity, capacity * 2) : minimumCapacity)
+    }
+
     @_silgen_name("$ss15ContiguousArrayV36_reserveCapacityAssumingUniqueBuffer8oldCountySi_tFyXl_Ts5")
     public mutating func __cc_reserveCapacityAssumingUniqueBuffer(oldCount: Int) {
         if capacity < oldCount &+ 1 { reserveCapacity(Swift.max(oldCount &+ 1, capacity &* 2)) }
