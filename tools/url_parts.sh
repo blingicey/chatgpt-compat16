@@ -11,6 +11,7 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 probe="$(dirname "$fixture")/url_probe"
 lib="$fixture/Frameworks/libGPTCompat16.dylib"
 xcrun swiftc -target arm64-apple-ios16.0-simulator -sdk "$sdk" -O \
+  -Xlinker -rpath -Xlinker @executable_path/CompatFixture.app/Frameworks \
   -Xlinker -rpath -Xlinker /usr/lib/swift tools/url_parts.swift -o "$probe" || exit 1
 codesign --force --sign - "$probe" >/dev/null 2>&1 || true
 count=$(xcrun simctl spawn "$udid" "$probe" count) || { echo "url probe did not start" >&2; exit 1; }
