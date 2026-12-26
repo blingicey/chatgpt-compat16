@@ -97,7 +97,17 @@ done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP_DIR" 2>&1 | tail -2
 codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
 
+# Run the already signed bundle. Keep exported SIMCTL_CHILD flags local to
+# each installation, even when one job tests several fresh devices.
+run_prepared_app() (
 UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
+if [[ -n "${CLAUDE_CASE:-}" ]]; then
+  trap 'xcrun simctl shutdown "$UDID" || true' EXIT
+  W="work/$CLAUDE_CASE"; R="work/result/$CLAUDE_CASE"
+  mkdir -p "$R" || exit 1
+  cp work/result/runtime.txt "$R/" || exit 1
+  echo "case=$CLAUDE_CASE wait=$WAIT dump_at=$CC_DUMP_AT taps=$CC_TAPS $EXTRA_ENV" > "$R/case.txt"
+fi
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null || exit 1
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
@@ -221,3 +231,14 @@ cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
 python3 tools/sim_report.py "$R" || exit 1
 # Preserve diagnostics even when the cycle itself failed or never ran.
 exit "$cycle_status"
+)
+
+if [[ "$APP" == claude && "${EXTRA_ENV:-}" == CC_CLAUDE_RUNS=1 ]]; then
+  # Stop on the first failure so a prior crash cannot pollute another case.
+  CC_TAPS=none
+  CLAUDE_CASE=welcome WAIT=63 CC_DUMP_AT=51 EXTRA_ENV="CC_BARE=1 CC_QUICK=1 CC_LAUNCH_ONLY=1" run_prepared_app || exit 1
+  CLAUDE_CASE=cycle WAIT=79 CC_DUMP_AT=62 EXTRA_ENV="CC_QUICK=1 CC_SCENE_CYCLE=1 CC_SELFTEST=scene" run_prepared_app || exit 1
+  CLAUDE_CASE=bare WAIT=60 CC_DUMP_AT=54 EXTRA_ENV="CC_BARE=1 CC_QUICK=1" run_prepared_app
+else
+  run_prepared_app
+fi
