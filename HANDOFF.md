@@ -392,3 +392,30 @@ Everything below is verified in the iOS 16.4 simulator only. No device build was
 - 51917672577 的 objc 与 objc342 合计 54/54。核查 988/988 方法、35/35 类，17 个强导入类均解析，18 个弱类仍缺。292 项必查方法中 262 个替代、9 个系统、1 个动态、20 个已审查 GAP。严格 verify 仍以 1 退出。未审查 GAP 和 ABI 错误为 0，210 个替代方法有编码并匹配，另 52 个无参考。候选接收者和范围见 [ObjC 说明](docs/objc_gap.md)。
 - 51918392946 设备构建通过。修订前的独立宿主 c 51918700196 为 60/60，d 51918847426 为 85/85。随后给非抛出式 withDiscardingTaskGroup 加同步取消处理，覆盖提交和等待子任务的区间。51919446917 在原断言上记录 `rejected=true count=9`，新增普通 TaskGroup.cancelAll 对照也拒绝提交。std342 10/10、objc342 19/19、ui342 14/14、vision342 9/9，合计 52/52。此项证明所测路径的行为变化，无法确定系统运行库内部原因。
 - 设备库取 `928cda5` 的 **51919067458**。328 与 342 并集 818 个 F/A，0 桩、0 缺失导出。共 4,830 个导出，51898727447 的旧导出全部保留。342 有 811 个 F/A、782 个 D，相对 328 多出 60 个 F/A 和 102 个 D。304 个空数据槽包含原 238 个和新增 66 个弱项，保留的 37 个强描述符仍为空。用 gpt/check_exports.py 与 gpt/check_342.py --baseline 核验，并在本地对三套设备库的强系统导入检查 16.5 tbd，未发现缺失。此后测试提交中代码与该设备构建相同，仅文档有变化。
+
+### 最终宿主与首屏
+
+四组均选 `app=chatgpt342`，在 iOS 16.4 独立宿主运行。c、d、g 使用 s12 的原始用例、顺序、开关及秒数，h 按 s13。复验未改断言和时间上限。
+
+| 组 | wait / dump_at 秒 | run 与实际结果 |
+|---|---|---|
+| c | 133 / 127 | 51920297489，60/60 |
+| d | 109 / 103 | 51920330827 的 async 在 sdkControl 后触发 8 秒 deadline，日志为 checks=7955ms，共 76 项通过、1 项失败。51921822803 复验 85/85，含 async 13/13 和 safety 24/24 |
+| g | 130 / 120 | 51920470171 的 sectionmenu 在首项前触发 24 秒 deadline，94 项通过、1 项失败。51922396928 的 sectionmenu 4/4，但 tabdescriptor 在 8.054 秒触发 8 秒 deadline，95 项通过、1 项失败。51923853988 同参数整组 98/98 |
+| h | 96 / 90 | 51921538350，138/138，含 obsonce 65/65、onchange17 27/27、codexfocus 46/46 |
+
+超时后的未执行断言不计。现有证据不能定位三次超时的原因。h 验证的是独立宿主中的输入焦点场景。
+
+**首屏 51923075716**。iOS 16.4 模拟器运行 342 原包按配置生成的补丁，wait 60、dump_at 54、taps=none、CC_QUICK=1。最终截图为未登录欢迎页，与第 20、30、40、50 秒截图逐字节一致。运行记录仍有应用进程，检查为 0 失败，未见崩溃、trap 或缺失符号。GPTCompat16.log 确认四个图表目标均替换为占位，六个 Metal 3.2 库均被标记超出系统支持范围。图表及特效仍有降级。
+
+### 设备包输入
+
+以下命令供 lead 在本机 PowerShell 7 执行，要求 Python 3 可用。按 s13 之后暂拟标签 s14，未制作 IPA。已用 compat_plist.py --check 只读确认两个 Payload 的版本和应用标识，make_ipa.ps1 通过 PowerShell 7 语法解析。
+
+```powershell
+pwsh.exe -NoProfile -File D:\AI\chatgpt\wt_gpt\tools\make_ipa.ps1 -App chatgpt342 -Tag s14 -Src D:\AI\chatgpt\v342\x\Payload -Patched D:\AI\chatgpt\wt_gpt\.ci\local\chatgpt342 -Dl D:\AI\chatgpt\wt_gpt\.ci\results\213_cancel_build\gptcompat16\iphoneos -OutDir D:\AI\chatgpt
+```
+
+- 从上述 Patched 目录取 MAIN.patched、CGF.patched、XPLAT.patched、EXP.patched、FIN.patched，按 apps/chatgpt342/app.env 的五个映像路径替换。补丁仅存于本工作树的忽略目录。不能沿用 328 补丁。
+- 从构建 51919067458 的 gptcompat16/iphoneos 取 libGPTCompat16.dylib、libswiftObservation.dylib、libswiftSynchronization.dylib，排除 pass0.dylib 和模拟器库。八个输入的本地校验表为 `.ci/local/chatgpt342/inputs-51919067458.sha256`。若合并 JOB B 后改用新构建，需另核对合并后的共享导出和回归，本节结果只覆盖 JOB A。
+- 预计输出 `D:\AI\chatgpt\ChatGPT_1.2026.342_ios16compat_s14.ipa`。真机 iOS 16.6.1、arm64e、签名、硬件渲染与交互均未验证。范围仅含兼容性，应用进程测试保持未登录且无脚本点击。
