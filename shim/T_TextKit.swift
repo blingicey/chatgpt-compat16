@@ -60,16 +60,24 @@ final class CCFragmentPage {
 @_cdecl("cc_selftest_fragment")
 @MainActor public func ccSelftestFragment() {
     let t = CCRoundLog("fragment")
-    for mode in 0...3 {
+    for mode in 0...7 {
         let page = CCFragmentPage(width: 250)
         page.append("逐字出现的标题应该显示全部内容。 A long second line should wrap.", .systemFont(ofSize: 18))
         let lm = page.manager
         let (lines, height) = page.fragments()
         let full = page.ink()
-        lm.addRenderingAttribute(.foregroundColor, value: UIColor.clear, for: page.range)
+        func foreground(_ color: UIColor) {
+            if mode & 4 == 0 {
+                lm.addRenderingAttribute(.foregroundColor, value: color, for: page.range)
+            } else {
+                lm.setRenderingAttributes([.foregroundColor: color, .underlineColor: UIColor.clear,
+                                           .underlineStyle: 0], for: page.range)
+            }
+        }
+        foreground(.clear)
         if mode & 1 != 0 { lm.invalidateLayout(for: page.range) }
         let initial = page.ink()
-        lm.addRenderingAttribute(.foregroundColor, value: UIColor.white.withAlphaComponent(0.5), for: page.range)
+        foreground(UIColor.white.withAlphaComponent(0.5))
         if mode & 2 != 0 { lm.invalidateLayout(for: page.range) }
         let mid = page.ink()
         lm.removeRenderingAttribute(.foregroundColor, for: page.range)
