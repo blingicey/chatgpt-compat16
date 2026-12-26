@@ -17,3 +17,22 @@ extension Never: IntentResult {
     public typealias Value = Never
     public var value: Never? { switch self {} }
 }
+
+#if targetEnvironment(simulator)
+@inline(never)
+private func ccFloorLess<T: Comparable>(_ a: T, _ b: T) -> Bool { a < b }
+
+@inline(never)
+private func ccFloorIntent<T: IntentResult>(_ type: T.Type) -> Bool {
+    T.Value.self == Never.self && T.Dialog.self == Never.self &&
+    T.Snippet.self == Never.self && T.OpensAppIntent.self == Never.self
+}
+
+@_silgen_name("cc_floor_witness_test")
+public func ccFloorWitnessTest(_ a: UUID, _ b: UUID) -> Int {
+    var bits = 0
+    if ccFloorLess(a, b) && !ccFloorLess(b, a) && !ccFloorLess(a, a) { bits |= 1 }
+    if ccFloorIntent(Never.self) { bits |= 2 }
+    return bits
+}
+#endif

@@ -87,6 +87,15 @@ def check_pack(path):
     conformances = [0x39ede5c, 0x39e9860, 0x39f0f68, 0x39f454c, 0x39e9268, 0x39f1370]
     for ty, mc in zip(types[2:], conformances):
         check(relative(mc+4) == ty and local_pointer(relative(mc)-1) == 0x42ffdd8, hex(mc))
+    check([relative(t + 12) for t in types] ==
+          [0x31a784, 0x31a7c0, 0x31cb24, 0x3132e34, 0x31a39c, 0x31a46c, 0x31cb44, 0x31cb64],
+          "Unexpected metadata accessor")
+    check(local_pointer(0x487b4f0) == 0x4157ad8 and relative(0x39b4768) == 0x4c98620,
+          "Unexpected modifier witness or ChatFeatures conformance template")
+    check(struct.unpack_from("<I", data, 0x425df80)[0] == 2 and
+          relative(0x425df8c) == 0x362ea8 and relative(0x425df98) == 0x2a78118 and
+          relative(0x425df9c) == 0x4cc0f50 and struct.unpack_from("<I", data, 0x16bbb68)[0] == 0xaa0103e0,
+          "Unexpected JSONDecoder overrides or super call")
     template = 0x4d21398
     check(local_pointer(template) == 0x39f0bd8 and relative(0x39f0be0) == template,
           "Unexpected AppWiring witness table template")
@@ -102,7 +111,7 @@ def check_pack(path):
                   for i, slot in zip(positions, slots)), hex(at))
         hits.append(at)
     check(len(hits) == 28 and hits[0] == 0x3ed1f52+35, "Unexpected concrete pack references")
-    print("Verified 28 concrete pack references, six type/conformance pairs and the patched header")
+    print("Verified 28 concrete pack references, six type/conformance pairs, patched header and JSONDecoder overrides")
 
 
 def symbols(path):

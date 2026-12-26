@@ -1,14 +1,16 @@
 import AppIntents
 import PencilKit
-import StoreKit
 import SwiftUI
 import WidgetKit
+
+@_silgen_name("cc16_subscription_sheet")
+private func cc16SubscriptionSheet<V: View>(_ view: V, _ presented: Binding<Bool>) -> AnyView
 
 // The iOS 16 modifier opens Apple's subscription manager without preselecting
 // a group. Keep the original presentation binding and native dismissal.
 extension View {
     public func g16_manageSubscriptionsSheet(isPresented: Binding<Bool>, subscriptionGroupID: String) -> some View {
-        manageSubscriptionsSheet(isPresented: isPresented)
+        cc16SubscriptionSheet(self, isPresented)
     }
 }
 
@@ -68,11 +70,4 @@ public final class CCPickerInkingItem: CCPickerItem {
     }
     @MainActor @objc(ccSelectOnPicker:)
     func apply(to picker: PKToolPicker) { picker.selectedTool = pen }
-}
-
-// Retain the pre-merge extension's public getter and property descriptor.
-// The 16.2 alias continues to target CCPurchaseIntent.offer.
-@available(iOS 16.4, *)
-extension PurchaseIntent {
-    public var g16_offer: Product.SubscriptionOffer? { nil }
 }

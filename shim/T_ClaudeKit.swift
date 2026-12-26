@@ -87,6 +87,7 @@ public func cc_selftest_claudekit() {
     check(CCAnchoredRelativeFormatStyle(anchor: t.addingTimeInterval(2), allowedFields: [.second],
         presentation: .numeric, unitsStyle: .wide, locale: Locale(identifier: "en_US"),
         calendar: Calendar(identifier: .gregorian), capitalizationContext: .unknown), "anchored")
+    ccFloorChecks(log)
     log.done()
 }
 #endif

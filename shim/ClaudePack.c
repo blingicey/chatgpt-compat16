@@ -32,6 +32,8 @@ static int32_t rel(const char *s) {
     memcpy(&d, s, 4);
     return d;
 }
+static const uint32_t desc[6] = {0x4245340,0x43261fc,0x41f3cd0,0x41f3fc4,0x423e950,0x423ea7c};
+static const uint32_t conf[6] = {0x39ede5c,0x39e9860,0x39f0f68,0x39f454c,0x39e9268,0x39f1370};
 static void configure(void) {
     void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_NOLOAD | RTLD_LAZY);
     original = (Generic)dlsym(core, "swift_getGenericMetadata");
@@ -49,12 +51,26 @@ static void configure(void) {
     if (rel(b+0x425eed8) != 0xd1 || rel(b+0x425eefc) != 0x30001 ||
         rel(b+0x425ef00) != 5 || b[0x425ef04] != 0 ||
         b+0x425eee4+rel(b+0x425eee4) != b+0x31a7c0) return;
+    // Validate all resolved references used by the old generic cache before
+    // calling a metadata accessor or installing the two associated types.
+    if ((const char *)getsectiondata(h, "__TEXT", "__text", &n) != b+0x8000 ||
+        n != 0x3912c6c) return;
+    if ((const char *)getsectiondata(h, "__TEXT", "__const", &n) != b+0x3981680 ||
+        n != 0x2fda00) return;
+    if ((const char *)getsectiondata(h, "__DATA_CONST", "__const", &n) != b+0x4714000 ||
+        n != 0x2eeb38 || *(Ptr const *)(b+0x487b4f0) != b+0x4157ad8) return;
+    if (0x39b4764 + rel(b+0x39b4764) != 0x425eed8 ||
+        0x39b4768 + rel(b+0x39b4768) != 0x4c98620 ||
+        0x425a20c + rel(b+0x425a20c) != 0x31a784) return;
+    static const uint32_t access[6] = {0x31cb24,0x3132e34,0x31a39c,0x31a46c,0x31cb44,0x31cb64};
+    for (int i=0; i<6; ++i) {
+        if (desc[i]+12+rel(b+desc[i]+12) != access[i] ||
+            conf[i]+4+rel(b+conf[i]+4) != desc[i]) return;
+    }
     base = b;
 }
 
 static void materialize(void) {
-    static const uint32_t desc[6] = {0x4245340,0x43261fc,0x41f3cd0,0x41f3fc4,0x423e950,0x423ea7c};
-    static const uint32_t conf[6] = {0x39ede5c,0x39e9860,0x39f0f68,0x39f454c,0x39e9268,0x39f1370};
     TRACE("materialize six feature arguments\n");
     for (int i=0; i<6; ++i) {
         const char *p = base + desc[i] + 12;
@@ -88,7 +104,7 @@ Response swift_getGenericMetadata(uintptr_t request, Ptr const *args, Ptr descri
     pthread_once(&setup, configure);
     if (base && descriptor == base+0x425eed8 && args && args[0] == (Ptr)6) {
         pthread_once(&specialize, materialize);
-        if (cards && !memcmp((Ptr)((uintptr_t)args[1] & ~(uintptr_t)1), types, sizeof types))
+        if (cards && args[1] && !memcmp((Ptr)((uintptr_t)args[1] & ~(uintptr_t)1), types, sizeof types))
             args = vector;
     }
     return original(request, args, descriptor);

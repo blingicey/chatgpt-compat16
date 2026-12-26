@@ -80,3 +80,11 @@ public func cc16Bounce<V: View>(_ view: V, _ mode: UInt8, _ axes: Axis.Set) -> A
     }
     return AnyView(view)
 }
+
+// Importing the StoreKit overlay in GPTCompat16 would also change the
+// associated types Swift infers for Never in that module's TabContent.
+import StoreKit
+@_silgen_name("cc16_subscription_sheet")
+public func cc16SubscriptionSheet<V: View>(_ view: V, _ presented: Binding<Bool>) -> AnyView {
+    AnyView(view.manageSubscriptionsSheet(isPresented: presented))
+}

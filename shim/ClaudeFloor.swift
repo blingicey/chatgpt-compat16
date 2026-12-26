@@ -61,3 +61,23 @@ extension EnvironmentValues {
     public var g16_authorizationController: CCAuthorizationController { .init() }
     public var g16_webAuthenticationSession: CCWebAuthenticationSession { .init() }
 }
+
+#if targetEnvironment(simulator)
+@_silgen_name("cc_floor_witness_test")
+private func ccFloorWitnessTest(_ a: UUID, _ b: UUID) -> Int
+
+@MainActor func ccFloorChecks(_ log: CCRoundLog) {
+    let lower = UUID(uuid: (0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,255))
+    let upper = UUID(uuid: (0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,1,0))
+    let bits = ccFloorWitnessTest(lower, upper)
+    log.check(bits & 1 == 1, "floor.uuid", "ordered across byte boundary", "bits=\(bits)")
+    log.check(bits & 2 == 2, "floor.intent", "four Never associated types", "bits=\(bits)")
+    let id = URLResourceValues().g16_fileIdentifier
+    log.check(id == nil, "floor.file", "nil for missing file identifier", "present=\(id != nil)")
+    let text = Text("42")
+    let unchanged = text.g16_monospaced(false) == text
+    let changed = text.g16_monospaced(true) != text
+    log.check(unchanged && changed, "floor.text", "font applied only when requested",
+              "unchanged=\(unchanged) changed=\(changed)")
+}
+#endif
