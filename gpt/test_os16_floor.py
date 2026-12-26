@@ -1,9 +1,13 @@
 """Offline checks for the two-level runtime comparison."""
 import csv
+import gzip
 import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from tools.os16_floor import APP, LIBS, Answer, Namespace, Need, report, requirements
+from tools.os16_floor import APP, LIBS, Answer, Namespace, Need, check, compat_images, report, requirements
 
 
 MAIN = APP + "Demo"
@@ -15,6 +19,30 @@ def image(name, exports=(), imports=(), loads=(), reexports=(), aliases=(), **mo
 
 
 class FloorTests(unittest.TestCase):
+    def test_compressed_inputs(self):
+        main = image("", imports=[("S", "/System", "_required")], loads=["/System"])
+        libs = [image("@rpath/" + lib) for lib in LIBS]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "inventory.jsonl.gz")
+
+            def write(header, rows):
+                with gzip.open(path, "wt", encoding="utf8") as f:
+                    for row in [dict(format=1, **header), *rows]:
+                        print(json.dumps(row), file=f)
+
+            write(dict(platform="iphonesimulator"), libs)
+            with self.assertRaises(ValueError):
+                compat_images(path)
+            write(dict(platform="iphoneos"), libs[:-1])
+            with self.assertRaises(ValueError):
+                compat_images(path)
+            write(dict(platform="iphoneos"), libs)
+            app = {MAIN: main, **compat_images(path)}
+            self.assertEqual(len(app), 4)
+            write(dict(runtime="16.2", build="fixture"), [image("/System", ["_required"])])
+            _, result = check(path, MAIN, app, requirements(app))
+            self.assertEqual(result[Need(MAIN, "S", "/System", "_required")], Answer("/System"))
+
     def test_two_level(self):
         app = {MAIN: image("", loads=["/Facade"], imports=[
             ("S", "/Facade", "_one"), ("S", "/Facade", "_two"),
@@ -91,6 +119,18 @@ class FloorTests(unittest.TestCase):
         self.assertEqual(rows["_ok"]["change"], "provider_changed")
         self.assertEqual(rows["_weak"]["change"], "lost")
         self.assertEqual(rows["_null"]["change"], "missing_both")
+
+    def test_original_strong_import_cannot_silently_become_null(self):
+        lib = "@rpath/" + LIBS[0]
+        needs = [Need(MAIN, "W", lib, sym) for sym in (
+            "_$s7FailureSciTl", "_$sScfsE13checkIsolatedyyF", "_added", "_already_weak")]
+        missing = {need: Answer("") for need in needs}
+        counts = report(io.StringIO(), missing, missing, set(needs[:3]))
+        self.assertEqual(counts["unanswered"], 1)
+        self.assertEqual(counts["unexpected_null"], 1)
+        self.assertEqual(counts["reserved_descriptor"], 1)
+        self.assertEqual(counts["reserved_default"], 1)
+        self.assertEqual(counts["compat_weak_null"], 1)
 
 
 if __name__ == "__main__":

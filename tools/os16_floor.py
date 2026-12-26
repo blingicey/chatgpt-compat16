@@ -4,8 +4,9 @@ python tools/os16_floor.py --app chatgpt328 --bundle path/to/ChatGPT.app \
   --compat path/to/iphoneos --baseline 16.4/exports.jsonl.gz --floor 16.2/exports.jsonl.gz
 
 --compat accepts either a directory containing the three device dylibs or
-compat.jsonl.gz from build.yml. Only temporary files below .ci/local/ are
-patched. Report differences and unresolved binds go to a TSV there.
+compat.jsonl.gz from build.yml. --floor can take multiple inventories. Only
+temporary files below .ci/local/ are patched. Differences and unresolved
+binds go to a TSV per runtime there.
 """
 import argparse
 import csv
@@ -23,12 +24,19 @@ from typing import NamedTuple
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gpt import check_exports
 from tools import app_profile, compat_plist, os16_macho
 
 
 ROOT = app_profile.ROOT
-LIBS = ("libGPTCompat16.dylib", "libswiftObservation.dylib", "libswiftSynchronization.dylib")
+LIBS = tuple(name + ".dylib" for name in os16_macho.COMPAT)
 APP = "/App/"  # virtual paths, independent of the host file system
+# Independently bound the original strong imports allowed to become NULL.
+# patch_bin.NULL_EXACT covers defaults of unavailable executor requirements.
+NULL_DEFAULTS = {
+    "_$sScFsE7enqueueyys3JobVnF", "_$sScFsE7enqueueyyScJF",
+    "_$sScfsE31isSameExclusiveExecutionContext5otherSbx_tF", "_$sScfsE13checkIsolatedyyF",
+}
 
 
 def inventory(path):
@@ -76,7 +84,14 @@ def inputs(config, bundle, compat, work):
                             "--report", report], check=True, stdout=subprocess.DEVNULL)
             if report.read_text(encoding="utf8") != (data / report.name).read_text(encoding="utf8"):
                 raise ValueError(f"Regenerate stale {data / report.name} with patch_bin.py")
-            images[APP + rel] = scan(patched)
+            image = scan(patched)
+            original = scan(bundle / rel)["imports"]
+            if len(original) != len(image["imports"]):
+                raise ValueError(f"Cannot align chained imports for {rel}")
+            image["downgraded"] = {(lib, sym) for before, (strength, lib, sym)
+                                   in zip(original, image["imports"])
+                                   if before[0] == "S" and strength == "W"}
+            images[APP + rel] = image
 
     frameworks = bundle / "Frameworks"
     embedded = list(frameworks.rglob("*.dylib"))
@@ -213,6 +228,8 @@ class Namespace:
 
     def bind(self, need):
         if need.library in ("-2", "-3"):  # flat / weak lookup, not necessarily a weak import
+            # Existence only. Duplicate weak definitions do not establish
+            # which implementation is ultimately selected by dyld.
             for name in self.closure(need.owner):
                 if need.symbol in self.symbols[name] or need.symbol in self.aliases[name]:
                     hit = self.provider(name, need.symbol)
@@ -249,8 +266,10 @@ def check(path, main, images, needs):
     return meta, space.answers(needs)
 
 
-def report(output, baseline, floor):
+def report(output, baseline, floor, downgraded=()):
     counts = Counter()
+    reserved = {row["symbol"] for row in check_exports.inventory()
+                if check_exports.scope(row).startswith("null-")}
     writer = csv.writer(output, delimiter="\t", lineterminator="\n")
     writer.writerow(("change", "resolution", "binary", "strength", "library", "symbol",
                      "baseline_provider", "floor_provider", "other_floor_exports"))
@@ -270,8 +289,19 @@ def report(output, baseline, floor):
                 counts["unanswered" if n.symbol else "missing_loads"] += 1
                 if before.provider:
                     counts["lost_strong"] += 1
+            elif n in downgraded:
+                if n.symbol in reserved:
+                    result = "reserved_descriptor"
+                elif n.symbol in NULL_DEFAULTS:
+                    result = "reserved_default"
+                else:
+                    result = "unexpected_null"
+                    counts["unanswered"] += 1
+                counts[result] += 1
             elif before.provider:
                 counts["lost_weak"] += 1
+            elif not n.symbol:
+                counts["weak_missing_loads"] += 1
             elif n.library == "@rpath/" + LIBS[0]:
                 counts["compat_weak_null"] += 1
             else:
@@ -281,11 +311,29 @@ def report(output, baseline, floor):
     return counts
 
 
+def compare(path, executable, images, needs, base_meta, base, work):
+    meta, floor = check(path, executable, images, needs)
+    path = work / f"floor-{meta['runtime']}.tsv"
+    downgraded = {Need(owner, "W", lib, sym) for owner, image in images.items()
+                  for lib, sym in image.get("downgraded", ())}
+    with path.open("w", encoding="utf8", newline="") as output:
+        counts = report(output, base, floor, downgraded)
+    print(f"{base_meta['runtime']} ({base_meta['build']}) -> {meta['runtime']} ({meta['build']})")
+    print(" ".join(f"{key}={counts[key]}" for key in (
+        "unanswered", "missing_loads", "lost_strong", "lost_weak", "unexpected_null",
+        "reserved_descriptor", "reserved_default", "compat_weak_null", "other_weak_null",
+        "weak_missing_loads", "baseline_unanswered", "baseline_missing_loads")))
+    print(path)
+    return bool(counts["unanswered"] or counts["missing_loads"] or
+                counts["baseline_unanswered"] or counts["baseline_missing_loads"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app")
-    for arg in ("bundle", "compat", "baseline", "floor"):
+    for arg in ("bundle", "compat", "baseline"):
         parser.add_argument("--" + arg, type=Path, required=True)
+    parser.add_argument("--floor", type=Path, required=True, nargs="+")
     args = parser.parse_args()
     config = app_profile.profile(args.app)
     work = ROOT / ".ci/local" / config["APP_ID"]
@@ -294,20 +342,13 @@ def main():
     for name, image in images.items():
         print(f"{name[len(APP):]} imports={len(image['imports'])} minos={image.get('minos')}")
     needs = requirements(images)
+    print(f"{config['APP_ID']} unique_imports={sum(bool(n.symbol) for n in needs)}")
     executable = APP + config["EXE"]
     base_meta, base = check(args.baseline, executable, images, needs)
-    meta, floor = check(args.floor, executable, images, needs)
-    path = work / f"floor-{meta['runtime']}.tsv"
-    with path.open("w", encoding="utf8", newline="") as output:
-        counts = report(output, base, floor)
-    print(f"{config['APP_ID']} {base_meta['runtime']} ({base_meta['build']}) -> "
-          f"{meta['runtime']} ({meta['build']}) unique_imports={sum(bool(n.symbol) for n in needs)}")
-    print(" ".join(f"{key}={counts[key]}" for key in (
-        "unanswered", "missing_loads", "lost_strong", "lost_weak", "compat_weak_null",
-        "other_weak_null", "baseline_unanswered", "baseline_missing_loads")))
-    print(path)
-    return int(bool(counts["unanswered"] or counts["missing_loads"] or
-                    counts["baseline_unanswered"] or counts["baseline_missing_loads"]))
+    failed = False
+    for path in args.floor:
+        failed |= compare(path, executable, images, needs, base_meta, base, work)
+    return int(failed)
 
 
 if __name__ == "__main__":

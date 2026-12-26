@@ -58,7 +58,7 @@ class ProfileTests(unittest.TestCase):
         targets = set()
         for path in (profiles.ROOT / "apps/chatgpt328/data").glob("report_*.txt"):
             targets.update(re.findall(r"^[FA]\t(\S+)$", path.read_text(encoding="utf8"), re.M))
-        self.assertEqual(len(targets), 758)
+        self.assertEqual(len(targets), 797)
         self.assertFalse(targets - set((d / "exported.txt").read_text(encoding="utf8").split()))
         traps = re.findall(r'^\s*\.globl\s+"([^"]+)"', (d / "stubs.s").read_text(encoding="utf8"), re.M)
         self.assertFalse(targets.intersection(traps))

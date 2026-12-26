@@ -26,13 +26,11 @@ private func ccField(_ type: Any.Type, index: Int) -> (String, Int, Any.Type) {
     return (name, ccFieldOffset(type, index: index), fieldType)
 }
 
-#if targetEnvironment(simulator)
 func ccObservedFields(_ type: Any.Type) -> [(String, Int, Any.Type)] {
     let n = ccFieldCount(type)
     guard n > 0 && n < 4096 else { return [] }
     return (0..<n).map { ccField(type, index: $0) }
 }
-#endif
 
 private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil

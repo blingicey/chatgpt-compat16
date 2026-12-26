@@ -30,6 +30,8 @@ def demangle(names):
 
 # original type (as demangled)  ->  our stand-in in module GPTCompat16
 SUBS = [
+    ('StoreKit.PurchaseIntent', 'GPTCompat16.CCPurchaseIntent'),
+    ('AppIntents.ForegroundContinuableIntent', 'GPTCompat16.CCForegroundContinuableIntent'),
     ('__C.OS_dispatch_queue_serial.Attributes', 'GPTCompat16.CCSerialQueueAttributes'),
     ('SwiftUI.Bindable', 'GPTCompat16.CCBindable'),
     ('WidgetKit.ControlCenter', 'GPTCompat16.CCControlCenter'),

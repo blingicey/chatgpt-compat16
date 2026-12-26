@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/app_profile.sh
 B="$PWD/build/iphonesimulator"
-R="$PWD/work/result"
+R="$PWD/work/result${HOST_GROUP:+/$HOST_GROUP}"
 mkdir -p "$R"
 TMP=$(mktemp -d "$PWD/work/test-host.XXXXXXXX")
 FIXTURE="$TMP/CompatFixture.app"
@@ -61,6 +61,7 @@ WAIT=${WAIT:-60}
 source tools/sim_runtime.sh
 require_sim_runtime > "$R/runtime.txt"
 UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
+trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
 xcrun simctl install "$UDID" "$FIXTURE"

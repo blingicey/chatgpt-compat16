@@ -126,3 +126,8 @@ S	libswiftCore.dylib		_swift_getAssociatedTypeWitness
 S	libswiftCore.dylib		_swift_getAssociatedConformanceWitness
 S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor
 S	SwiftUI		_$s7SwiftUI7SectionVMn
+S	SwiftUI		_$s7SwiftUI17ButtonBorderShapeV6circleACvgZ
+S	SwiftUI		_$s7SwiftUI25MenuActionDismissBehaviorV7enabledACvgZ
+S	SwiftUI		_$s7SwiftUI25MenuActionDismissBehaviorVMa
+S	SwiftUI		_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VF
+S	SwiftUI		_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VFQOMQ

@@ -5,9 +5,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 40, 'func': 56, 'asyncfp': 0, 'data': 39, 'null': 1, 'weakfunc': 23}
+#imports retargeted: {'reloc': 40, 'func': 60, 'asyncfp': 0, 'data': 40, 'null': 1, 'weakfunc': 23}
 #executor witnesses patched: 2
-#compat targets: F=56 A=0 D=39
+#compat targets: F=60 A=0 D=40
 F	_$s5UIKit15UIMutableTraitsPAAE16legibilityWeightSo012UILegibilityE0Vvs
 F	_$s5UIKit15UIMutableTraitsPAAE28preferredContentSizeCategorySo09UIContentfG0avs
 D	_$s5UIKit16UITraitOverridesVAA15UIMutableTraitsAAWP
@@ -17,6 +17,7 @@ D	_$s5UIKit35UITraitPreferredContentSizeCategoryVAA0B10DefinitionAAWP
 F	_$s5UIKit35UITraitPreferredContentSizeCategoryVMa
 F	_$s7SwiftUI13AnyTransitionVyACxcAA0D0RzlufC
 D	_$s7SwiftUI14ToolbarContentPAAE26sharedBackgroundVisibilityyQrAA0G0OFQOMQ
+F	_$s7SwiftUI17ButtonBorderShapeV6circleACvgZ
 D	_$s7SwiftUI17OpacityTransitionVAA0D0AAMc
 F	_$s7SwiftUI17OpacityTransitionVACycfC
 F	_$s7SwiftUI17OpacityTransitionVMa
@@ -28,6 +29,8 @@ F	_$s7SwiftUI20ToolbarItemPlacementV14topBarTrailingACvgZ
 D	_$s7SwiftUI21StrokeBorderShapeViewVMn
 F	_$s7SwiftUI22ContentMarginPlacementV06scrollC0ACvgZ
 F	_$s7SwiftUI22ContentMarginPlacementVMa
+F	_$s7SwiftUI25MenuActionDismissBehaviorV7enabledACvgZ
+F	_$s7SwiftUI25MenuActionDismissBehaviorVMa
 F	_$s7SwiftUI33LimitedAvailabilityToolbarContentV7erasingACx_tcAA0eF0RzlufC
 D	_$s7SwiftUI33LimitedAvailabilityToolbarContentVAA012CustomizableeF0AAWP
 D	_$s7SwiftUI33LimitedAvailabilityToolbarContentVAA0eF0AAWP
@@ -38,6 +41,8 @@ D	_$s7SwiftUI4ViewPAAE14contentMargins__3forQrAA4EdgeO3SetV_12CoreGraphics7CGFlo
 F	_$s7SwiftUI4ViewPAAE17toolbarVisibility_3forQrAA0E0O_AA16ToolbarPlacementVdtF
 D	_$s7SwiftUI4ViewPAAE17toolbarVisibility_3forQrAA0E0O_AA16ToolbarPlacementVdtFQOMQ
 F	_$s7SwiftUI4ViewPAAE23accessibilityIdentifier_9isEnabledAA15ModifiedContentVyxAA31AccessibilityAttachmentModifierVGSS_SbtF
+F	_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VF
+D	_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VFQOMQ
 F	_$s7SwiftUI4ViewPAAE27toolbarBackgroundVisibility_3forQrAA0F0O_AA16ToolbarPlacementVdtF
 D	_$s7SwiftUI4ViewPAAE27toolbarBackgroundVisibility_3forQrAA0F0O_AA16ToolbarPlacementVdtFQOMQ
 F	_$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___Sbyqd___qd__tctSQRd__lF
