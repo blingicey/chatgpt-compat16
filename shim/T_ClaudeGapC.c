@@ -46,7 +46,8 @@ static int ccForkProbe(void (*body)(void *), void *context, int timeoutMS) {
 }
 
 // The system's URL component getters, from the system Foundation overlay (not this library's exports).
-// A method of a resilient struct receives self indirectly in the self register.
+// iOS 16's URL is one NSURL reference and its methods receive it directly in the self register
+// (passing the address instead stopped the controls with SIGSEGV/SIGBUS in cj006).
 typedef struct { uint64_t a, b; } CCTwoWords;
 typedef CCTwoWords (*CCURLPartSelf)(bool, const void *__attribute__((swift_self))) __attribute__((swiftcall));
 
@@ -75,7 +76,7 @@ int cc_gap_system_url_part(const char *part, const void *urlAddress, bool encode
     if (!function) return -10;
     Dl_info info;
     if (!dladdr(function, &info) || !info.dli_fname || !strstr(info.dli_fname, "Foundation")) return -11;
-    struct CCURLCall call = { (CCURLPartSelf)function, urlAddress, encoded };
+    struct CCURLCall call = { (CCURLPartSelf)function, *(const void *const *)urlAddress, encoded };
     return ccForkProbe(ccCallURLPart, &call, 1500);
 }
 

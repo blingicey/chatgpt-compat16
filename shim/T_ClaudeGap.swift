@@ -104,7 +104,8 @@ private func ccSystemPart(_ part: String, _ url: URL, _ encoded: Bool) -> Int32 
     // The system's own getters, each in a child. A present part is the control for the call itself.
     let full = URL(string: "https://user:pw@example.com/a?q=1#f")!
     let controls = ["host", "path", "user", "password", "query", "fragment"].map { ccSystemPart($0, full, true) }
-    log.check(controls.allSatisfy { $0 == 0 }, "url.system.control", "all six return for present parts", "\(controls)")
+    log.check(controls.allSatisfy { $0 == 0 }, "url.system.control", "all six return for present parts",
+              "\(controls) size=\(MemoryLayout<URL>.size)")
     let mail = URL(string: "mailto:someone@example.com")!
     let bare = URL(string: "https://example.com")!
     let missing = [("host", mail), ("path", mail), ("user", bare), ("query", bare), ("fragment", bare), ("password", bare)]
