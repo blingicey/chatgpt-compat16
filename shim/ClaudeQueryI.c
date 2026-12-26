@@ -39,7 +39,9 @@ typedef struct {
 
 enum { Number=1, Text, Flag, MaybeNumber, MaybeText, TaggedText, Absent, ProjectRow, MessageRow, Marks };
 typedef struct { uint32_t key; int n; int kinds[5]; const char *columns; } Query;
-#define DATE "'2001-02-03T04:05:06.000Z'"
+// +140588..+1405dc uses .dateTimeSeparator(.space).time(includingFractionalSeconds:)
+// for SQLite text. Neither of the two strategies at +15539c/+1553f8 adds a zone.
+#define DATE "'2001-02-03 04:05:06.000'"
 // Project has 15 columns and an optional group of 17 detail columns.
 // Message has 22 projections, with two columns inside TurnStart.
 // Add the two ChatMessage fields and six MessageCallMarks columns.
