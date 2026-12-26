@@ -56,7 +56,7 @@ extension EnvironmentValues {
 
     public subscript<T: AnyObject>(ccObs key: CCObsKey<T>) -> T {
         guard let o = ccObsStore[ObjectIdentifier(T.self)] as? T else {
-            fatalError("No Observable object of type \(T.self) found. A View.environment(_:) for \(T.self) may be missing as an ancestor of this view.")
+            ccFatalAPI("SwiftUI.EnvironmentValues.subscript(ccObs:).getter")
         }
         return o
     }

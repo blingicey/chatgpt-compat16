@@ -30,10 +30,19 @@ xcrun clang -target $T -isysroot "$SDK" -O2 "$BID" -c vendor/Observation/obs_sup
   -Xlinker -install_name -Xlinker @rpath/libswiftObservation.dylib
 
 echo '== Synchronization'
+# See patch_bin.py. Keep the ActivityKit ordinal, including weak references
+# guarded by 16.2 availability checks, and let dyld choose the installed image.
+activity_paths() {
+  install_name_tool -change /System/Library/Frameworks/ActivityKit.framework/ActivityKit \
+    @rpath/ActivityKit.framework/ActivityKit -add_rpath /System/Library/Frameworks \
+    -add_rpath /System/Library/PrivateFrameworks "$1"
+}
 "${SW[@]}" -module-name Synchronization -enable-library-evolution \
   -emit-library -o $B/libswiftSynchronization.dylib vendor/Synchronization/Synchronization.swift \
   vendor/Synchronization/SystemSection.swift vendor/Synchronization/SystemPresentation.swift \
+  vendor/Synchronization/SystemActivity.swift -Xlinker -headerpad -Xlinker 1000 \
   -Xlinker -install_name -Xlinker @rpath/libswiftSynchronization.dylib
+activity_paths $B/libswiftSynchronization.dylib
 
 echo '== GPTCompat16 objects'
 # Simulator A/B only. Keep device builds independent of the workflow input.
@@ -93,7 +102,8 @@ xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
 xcrun clang -target $T -isysroot "$SDK" -c $B/wp.s -o $B/wp.o
 echo '== link'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/libGPTCompat16.dylib "${OBJS[@]}" $B/stubs.o $B/wp.o "${LINK[@]}" \
-  -Xlinker -alias_list -Xlinker $B/aliases.txt
+  -Xlinker -alias_list -Xlinker $B/aliases.txt -Xlinker -headerpad -Xlinker 1000
+activity_paths $B/libGPTCompat16.dylib
 install_name_tool -change /usr/lib/swift/libswiftObservation.dylib @rpath/libswiftObservation.dylib $B/libGPTCompat16.dylib
 echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt

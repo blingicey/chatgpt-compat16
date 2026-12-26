@@ -113,7 +113,8 @@ static const gptc_image *gptc_image_find(uintptr_t a) {
 static void sb_addr(gptc_sb *b, uintptr_t a) {
     a = gptc_strip_pac(a);
     const gptc_image *im = gptc_image_find(a);
-    if (!im) { sb_hex(b, a); return; }
+    // Non-image words can contain inline Swift strings. Do not serialize them.
+    if (!im) { sb_c(b, '?'); return; }
     sb_s(b, im->name); if (im->is_main) sb_s(b, "(main)");
     sb_c(b, '+'); sb_hex(b, a - im->start);
 }
@@ -650,10 +651,9 @@ static void fatal_more(int sig, const arm_thread_state64_t *ts) {
         if (base[k] < 0x100000010ul || !gptc_peek(base[k] - 16, mem[k], sizeof mem[k])) continue;
         have[k] = YES;
         b = sb_make(line, sizeof line);
-        sb_s(&b,"fatal mem x"); sb_u(&b,(unsigned)k,10,1); sb_s(&b," @"); sb_hex(&b,base[k] - 16); sb_c(&b,':');
+        sb_s(&b,"fatal mem x"); sb_u(&b,(unsigned)k,10,1); sb_c(&b,':');
         for (int i = 0; i < 8; ++i) {
-            sb_c(&b,' '); sb_hex(&b,mem[k][i]);
-            if (gptc_image_find(gptc_strip_pac(mem[k][i]))) { sb_c(&b,'('); sb_addr(&b,mem[k][i]); sb_c(&b,')'); }
+            sb_c(&b,' '); sb_addr(&b,mem[k][i]);
         }
         fatal_put(line, &b);
     }
@@ -710,6 +710,23 @@ static void fatal_more(int sig, const arm_thread_state64_t *ts) {
 }
 #endif
 
+extern void cc_prepare_symbols(void);
+extern const char *cc_nearest_symbol(uintptr_t, uintptr_t *);
+
+// Symbolize compatibility frames separately so long Swift names cannot
+// truncate the list of image offsets used to correlate the crash report.
+static void fatal_symbol(uintptr_t pc, unsigned frame) {
+    uintptr_t delta = 0;
+    const char *name = cc_nearest_symbol(gptc_strip_pac(pc), &delta);
+    if (!name || g_log_fd < 0) return;
+    char line[768]; gptc_sb b = sb_make(line, sizeof line);
+    sb_s(&b, "fatal compat frame="); sb_u(&b,frame,10,1);
+    sb_s(&b, " nearest="); sb_sn(&b,name,640);
+    sb_c(&b,'+'); sb_hex(&b,delta);
+    *b.p++ = '\n';
+    (void)write(g_log_fd,line,(size_t)(b.p-line));
+}
+
 static void record_signal(int sig, siginfo_t *si, void *ctx) {
     char line[512]; gptc_sb b = sb_make(line, sizeof line);
     sb_s(&b,"fatal signal="); sb_u(&b,(unsigned)sig,10,1);
@@ -718,7 +735,7 @@ static void record_signal(int sig, siginfo_t *si, void *ctx) {
         sb_s(&b," pc="); sb_addr(&b, (uintptr_t)ts->__pc);
         sb_s(&b," lr="); sb_addr(&b, (uintptr_t)ts->__lr);
     }
-    if (si) { sb_s(&b," address="); sb_hex(&b,(uintptr_t)si->si_addr); }
+    if (si) { sb_s(&b," address="); sb_addr(&b,(uintptr_t)si->si_addr); }
     *b.p++ = '\n';
     if (g_log_fd >= 0) (void)write(g_log_fd, line, (size_t)(b.p-line));
     // Return addresses up the frame-pointer chain, plus the registers that usually hold the type or
@@ -728,6 +745,8 @@ static void record_signal(int sig, siginfo_t *si, void *ctx) {
     if (ctx && ((ucontext_t *)ctx)->uc_mcontext && g_log_fd >= 0) {
         const arm_thread_state64_t *ts = &((ucontext_t *)ctx)->uc_mcontext->__ss;
         b = sb_make(line, sizeof line);
+        fatal_symbol(ts->__pc, 0);
+        fatal_symbol(ts->__lr, 1);
         sb_s(&b,"fatal frames");
         uintptr_t fp = (uintptr_t)ts->__fp;
         for (int i = 0; i < 28 && fp && !(fp & 7); ++i) {
@@ -735,6 +754,7 @@ static void record_signal(int sig, siginfo_t *si, void *ctx) {
             if (vm_read_overwrite(mach_task_self(), (vm_address_t)fp, sizeof pair, (vm_address_t)pair, &got) != KERN_SUCCESS
                 || got != sizeof pair || !pair[1]) break;
             if ((size_t)(b.e - b.p) < 80) break;
+            fatal_symbol(pair[1], i + 2);
             sb_c(&b,' '); sb_addr(&b, pair[1]);
             if (pair[0] <= fp) break;
             fp = pair[0];
@@ -791,6 +811,7 @@ __attribute__((constructor)) static void gptc_start(void) {
                  (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion,
                  CC_BUILD_ID " " __DATE__ " " __TIME__, obsBuild ? obsBuild() : "?");
         gptc_images_init();
+        cc_prepare_symbols();
         install_crash_reporting();
         if (![info[@"GPTCompat16DisableNet"] boolValue]) install_net();
 #if TARGET_OS_SIMULATOR

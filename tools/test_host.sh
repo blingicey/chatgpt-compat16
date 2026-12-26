@@ -120,4 +120,9 @@ fi
 cat "$R/running.txt" "$R/test_host.txt" "$R/crash_summary.txt" 2>/dev/null || true
 grep -E 'DONE |FAIL |\[test-host\]|not found|Library not loaded|Symbol not found' "$R/stderr.txt" | tail -60 || true
 # Use the same assertion and diagnostic checks for both simulator processes.
-python3 tools/sim_report.py "$R" --fixture
+fixture_status=0
+python3 tools/sim_report.py "$R" --fixture || fixture_status=$?
+if [[ " ${EXTRA_ENV:-} " == *sweep16* ]]; then
+  bash tools/library_abort.sh "$UDID" "$FIXTURE" "$R"
+fi
+exit "$fixture_status"

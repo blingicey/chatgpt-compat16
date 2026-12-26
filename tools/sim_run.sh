@@ -17,6 +17,9 @@ require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
 source tools/sim_bundle.sh || exit 1
 rm -rf "$APP_DIR/PlugIns" "$APP_DIR/Extensions" "$APP_DIR/Watch"
+if [[ -n "$cgf" && ( " ${EXTRA_ENV:-} " == *" CC_BARE=1 "* || " ${EXTRA_ENV:-} " == *" CC_APP_GROUPS="* ) ]]; then
+  python3 tools/library_title.py "${cgf%/*}/Assets_Assets.bundle/CompressedStrings" > "$R/library_title.txt" || echo "Library label check unavailable"
+fi
 if [[ -n "$cgf" && " ${EXTRA_ENV:-} " == *" CC_ROUTE=1 "* ]]; then
   python3 tools/abi_context.py "$cgf" > "$R/abi_context.txt"
   python3 tools/route_preview.py "$APP_DIR/$EXE" "$cgf" > "$R/ui_entrypoints.txt"
@@ -90,7 +93,9 @@ done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP_DIR" 2>&1 | tail -2
 codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
 
+run_app() (
 UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
+trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null || exit 1
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
@@ -101,6 +106,7 @@ if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
   exec bash tools/survey_run.sh "$UDID" "$R"
 fi
 mkdir -p "$W/raw"
+touch "$W/raw/launch-start"
 START=$(date +%s)
 # extra "CC_BARE=1": start the app the way a device does. No SwiftUI view-debug mode, no accessibility
 # automation, no scripted tap, no UI dump.
@@ -171,7 +177,7 @@ xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:
 python3 tools/sim_evidence.py "$W/raw" "$R" || exit 1
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
 
-for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do [[ -f "$f" && "$f" -nt "$W/raw/launch-start" ]] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
 if [ -f "$R/crash_summary.txt" ]; then
   nm -an build/iphonesimulator/libGPTCompat16.dylib > "$W/raw/shim_nm.txt"
   python3 - "$R/crash_summary.txt" "$W/raw/shim_nm.txt" > "$R/shim_frames.txt" <<'PY'
@@ -191,3 +197,9 @@ if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
 python3 tools/sim_report.py "$R"
+)
+if [[ " ${EXTRA_ENV:-} " =~ " CC_APP_GROUPS="([a-z,]+)" " ]]; then
+  source tools/os16_apps.sh "${BASH_REMATCH[1]}"
+else
+  run_app
+fi

@@ -1,6 +1,9 @@
 #__DATA_CONST: cleared SG_READ_ONLY
 #minos -> 16.0
+#LC /System/Library/Frameworks/ActivityKit.framework/ActivityKit -> @rpath/ActivityKit.framework/ActivityKit
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
+#+LC_RPATH /System/Library/Frameworks
+#+LC_RPATH /System/Library/PrivateFrameworks
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 0, 'func': 63, 'asyncfp': 3, 'data': 56, 'null': 0, 'weakfunc': 35}

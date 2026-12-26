@@ -112,7 +112,7 @@ extension StoreKit.Transaction {
             // is no public constructor. Never return uninitialized metadata
             // or block this caller indefinitely waiting for StoreKit.
             ccCompatLog("Storefront layout mismatch and no valid fallback")
-            preconditionFailure("No compatible Storefront value")
+            ccFatalAPI("StoreKit.Transaction.storefront.getter")
         }
         return value
     }

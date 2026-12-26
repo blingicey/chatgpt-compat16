@@ -47,3 +47,15 @@ void gpt_missing(const char *sym) {
     }
     abort_with_reason(13 /* OS_REASON_LIBSYSTEM */, 0x6770, msg, 0);
 }
+
+// Failures of an implemented, nonoptional entry point have a different
+// reason from an unimplemented symbol. The caller supplies a static name.
+__attribute__((noreturn, visibility("hidden")))
+void cc_named_failure(const char *name) {
+    static char reason[512];
+    snprintf(reason, sizeof reason, "GPTCompat16 fatal API: %s", name);
+    gCRAnnotations.message = (uint64_t)(uintptr_t)reason;
+    gptc_log("%s", reason);
+    os_log_fault(OS_LOG_DEFAULT, "%{public}s", reason);
+    abort_with_reason(13, 0x6771, reason, 0);
+}

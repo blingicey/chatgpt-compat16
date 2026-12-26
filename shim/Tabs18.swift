@@ -26,7 +26,7 @@ extension CCTabContent where Self._IdentifiedView == CC_TabContentBodyAdaptor<Se
 
 extension Never: CCTabContent {
     public typealias TabValue = Never
-    @MainActor @preconcurrency public var _identifiedView: Never { fatalError() }
+    @MainActor @preconcurrency public var _identifiedView: Never { ccFatalAPI("Never._identifiedView.getter") }
 }
 
 @resultBuilder public struct CCTabContentBuilder<TabValue: Hashable> {
@@ -62,7 +62,7 @@ private enum CCTabIdentity<Key: Hashable>: Hashable {
 
 extension ForEach: CCTabContent where Content: CCTabContent {
     public typealias TabValue = Content.TabValue
-    @MainActor @preconcurrency public var body: Never { return fatalError() }
+    @MainActor @preconcurrency public var body: Never { return ccFatalAPI("ForEach<CCTabContent>.body.getter") }
     @MainActor @preconcurrency public var _identifiedView: some View {
         // A tab's selection tag doesn't preserve its local state on reorder.
         // Read only the original ForEach's typed key path, never infer it.

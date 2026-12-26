@@ -80,3 +80,11 @@ public func cc16Bounce<V: View>(_ view: V, _ mode: UInt8, _ axes: Axis.Set) -> A
     }
     return AnyView(view)
 }
+
+// Do not call the original in GPTCompat16: its public symbol aliases
+// g16_fontDesign in that image. Preserve the inherited font on 16.0.
+@_silgen_name("cc16_font_design")
+public func cc16FontDesign<V: View>(_ view: V, _ design: Font.Design?) -> AnyView {
+    if #available(iOS 16.1, *) { return AnyView(view.fontDesign(design)) }
+    return AnyView(view)
+}

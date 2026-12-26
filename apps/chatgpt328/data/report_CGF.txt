@@ -1,5 +1,6 @@
 #__DATA_CONST: cleared SG_READ_ONLY
 #minos -> 16.0
+#LC /System/Library/Frameworks/ActivityKit.framework/ActivityKit -> @rpath/ActivityKit.framework/ActivityKit
 #LC weak /System/Library/Frameworks/FinanceKit.framework/FinanceKit
 #LC weak /System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit
 #LC weak /System/Library/Frameworks/Symbols.framework/Symbols
@@ -7,6 +8,8 @@
 #LC /usr/lib/swift/libswiftSynchronization.dylib -> @rpath/libswiftSynchronization.dylib
 #LC weak /usr/lib/swift/libswift_errno.dylib
 #LC weak /usr/lib/swift/libswift_stdio.dylib
+#+LC_RPATH /System/Library/Frameworks
+#+LC_RPATH /System/Library/PrivateFrameworks
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftNetwork.dylib
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotos.dylib
@@ -14,9 +17,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 788, 'asyncfp': 19, 'data': 646, 'null': 1, 'weakfunc': 383}
+#imports retargeted: {'reloc': 491, 'func': 797, 'asyncfp': 22, 'data': 655, 'null': 1, 'weakfunc': 383}
 #executor witnesses patched: 8
-#compat targets: F=788 A=19 D=646
+#compat targets: F=797 A=22 D=655
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -61,7 +64,23 @@ D	_$s10Foundation4DateV27AnchoredRelativeFormatStyleVAA0eF0AAMc
 F	_$s10Foundation4DateV27AnchoredRelativeFormatStyleVMa
 D	_$s10Foundation8CalendarV9ComponentO11isLeapMonthyA2EmFWC
 D	_$s10ManagedApp0aB21ConfigurationProviderC14configurationsyQrxmYaSeRzlFQOMQ
+F	_$s11ActivityKit0A0C14ContentUpdatesV17makeAsyncIteratorAE0G0Vyx__GyF
+D	_$s11ActivityKit0A0C14ContentUpdatesV8IteratorVMn
+D	_$s11ActivityKit0A0C14ContentUpdatesV8IteratorVyx__GScIAAMc
+D	_$s11ActivityKit0A0C14ContentUpdatesVMn
+F	_$s11ActivityKit0A0C14contentUpdatesAC07ContentD0Vyx_GvgTj
+A	_$s11ActivityKit0A0C3end_15dismissalPolicyyAA0A7ContentVy0F5StateQzGSg_AA0a11UIDismissalE0VtYaFTjTu
+A	_$s11ActivityKit0A0C6update_18alertConfigurationyAA0A7ContentVy0F5StateQzG_AA05AlertE0VSgtYaFTjTu
+A	_$s11ActivityKit0A0C6updateyyAA0A7ContentVy0D5StateQzGYaFTjTu
+F	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvgTj
+F	_$s11ActivityKit0A0C7request10attributes7content8pushTypeACyxGx_AA0A7ContentVy0H5StateQzGAA04PushG0VSgtKFZ
+D	_$s11ActivityKit0A5StateO5staleyA2CmFWC
 D	_$s11ActivityKit0A5StateO7pendingyA2CmFWC
+F	_$s11ActivityKit0A7ContentV14relevanceScoreSdvg
+F	_$s11ActivityKit0A7ContentV5state9staleDate14relevanceScoreACyxGx_10Foundation0F0VSgSdtcfC
+F	_$s11ActivityKit0A7ContentV5statexvg
+F	_$s11ActivityKit0A7ContentV9staleDate10Foundation0E0VSgvg
+D	_$s11ActivityKit0A7ContentVMn
 D	_$s11Coordinator7SwiftUI32UIGestureRecognizerRepresentablePTl
 D	_$s12CoreGraphics7CGFloatV7SwiftUI10AnimatableADMc
 F	_$s13Accessibility01_A13NotificationsPAAE4postyyF
@@ -803,6 +822,8 @@ D	_$s7SwiftUI4ViewP08_MapKit_aB0E02onD12CameraChange9frequency_QrAD0dG15UpdateFr
 F	_$s7SwiftUI4ViewP08_MapKit_aB0E8mapStyleyQrAD0dG0VF
 D	_$s7SwiftUI4ViewP08_MapKit_aB0E8mapStyleyQrAD0dG0VFQOMQ
 D	_$s7SwiftUI4ViewPAAE011arrangementC5StyleyQrqd__AA011ArrangementcE0Rd__lFQOMQ
+F	_$s7SwiftUI4ViewPAAE10fontDesignyQrAA4FontV0E0OSgF
+D	_$s7SwiftUI4ViewPAAE10fontDesignyQrAA4FontV0E0OSgFQOMQ
 D	_$s7SwiftUI4ViewPAAE10lineHeightyQr10Foundation16AttributedStringV8CoreTextE04LineE0VSgFQOMQ
 F	_$s7SwiftUI4ViewPAAE10onKeyPress4keys6phases6actionQrShyAA0E10EquivalentVG_AA0eF0V6PhasesVAL6ResultOALctF
 D	_$s7SwiftUI4ViewPAAE10onKeyPress4keys6phases6actionQrShyAA0E10EquivalentVG_AA0eF0V6PhasesVAL6ResultOALctFQOMQ
@@ -1407,6 +1428,9 @@ D	_OBJC_CLASS_$_UIUpdateActionPhase
 D	_OBJC_CLASS_$_UIUpdateLink
 D	_OBJC_CLASS_$_UIViewControllerTransition
 D	_OBJC_CLASS_$_UIZoomTransitionOptions
+D	_SKAdNetworkCoarseConversionValueHigh
+D	_SKAdNetworkCoarseConversionValueLow
+D	_SKAdNetworkCoarseConversionValueMedium
 D	_UIMenuAutoFill
 D	_UITextContentTypeCreditCardExpiration
 D	_UITextContentTypeCreditCardName

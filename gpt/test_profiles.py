@@ -51,7 +51,7 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 profiles.binaries(dict(EXE="Demo", BINARIES=target))
 
-    def test_16_2_profiles(self):
+    def test_16_0_profiles(self):
         from gpt.check_342 import targets
         from tools.symkind import kind
 
@@ -61,8 +61,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(kind('_$ss8IterableTL'), 'data')
         self.assertEqual(kind('__swiftImmortalRefCount'), 'data')
         for app, expected, arc in (
-            ('chatgpt328', 844, [28, 45, 31, 0, 20]),
-            ('chatgpt342', 897, [28, 45, 30, 0, 20]),
+            ('chatgpt328', 856, [28, 45, 31, 0, 20]),
+            ('chatgpt342', 909, [28, 45, 30, 0, 20]),
         ):
             cfg = profiles.profile(app)
             folder = profiles.ROOT / cfg["APP_DATA"]
@@ -71,6 +71,19 @@ class ProfileTests(unittest.TestCase):
                 with self.subTest(app=app, key=key):
                     source = (folder / f"genuine_{key}.tsv").read_text(encoding="utf-8-sig")
                     report = (folder / f"report_{key}.txt").read_text(encoding="utf8").splitlines()
+                    if key in ("MAIN", "CGF"):
+                        self.assertIn("#+LC_RPATH /System/Library/Frameworks", report)
+                        self.assertIn("#+LC_RPATH /System/Library/PrivateFrameworks", report)
+                        self.assertFalse(any("#LC weak " in r and "ActivityKit" in r for r in report))
+                    if key == "CGF":
+                        early = [row.split("\t")[-1] for row in source.splitlines() if row.startswith("S\t")
+                                 and any(x in row for x in ("ActivityKit", "fontDesign", "SKAdNetworkCoarse"))]
+                        self.assertEqual(len(set(early)), 21)
+                        for sym in early:
+                            tag = {"data": "D", "func": "F", "asyncfp": "A"}[kind(sym)]
+                            self.assertIn(f"{tag}\t{sym}", report)
+                            if sym.startswith("_SKAdNetwork"):
+                                self.assertEqual(tag, "D")
                     names = re.findall(r"^S\tlibswiftCore\.dylib\t\t(__swiftImmortalRefCount|_swift_(?:retain|release)_x\d+)$",
                                        source, re.M)
                     self.assertEqual(len(set(names)), count)
@@ -99,7 +112,7 @@ class ProfileTests(unittest.TestCase):
         targets = set()
         for path in (profiles.ROOT / "apps/chatgpt328/data").glob("report_*.txt"):
             targets.update(re.findall(r"^[FA]\t(\S+)$", path.read_text(encoding="utf8"), re.M))
-        self.assertEqual(len(targets), 844)
+        self.assertEqual(len(targets), 856)
         self.assertFalse(targets - set((d / "exported.txt").read_text(encoding="utf8").split()))
         traps = re.findall(r'^\s*\.globl\s+"([^"]+)"', (d / "stubs.s").read_text(encoding="utf8"), re.M)
         self.assertFalse(targets.intersection(traps))

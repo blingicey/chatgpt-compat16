@@ -26,6 +26,8 @@ ap.add_argument('--report')
 A = ap.parse_args()
 
 COMPAT = '@rpath/libGPTCompat16.dylib'
+ACTIVITY = '/System/Library/Frameworks/ActivityKit.framework/ActivityKit'
+ACTIVITY_ROOTS = ('/System/Library/Frameworks', '/System/Library/PrivateFrameworks')
 OVERLAYS = {'libswiftUIKit': '/usr/lib/swift/libswiftUIKit.dylib',
             'libswiftNetwork': '/usr/lib/swift/libswiftNetwork.dylib',
             'libswiftPhotosUI': '/usr/lib/swift/libswiftPhotosUI.dylib',
@@ -54,7 +56,7 @@ assert u32(0) == 0xfeedfacf, 'thin arm64 expected'
 ncmds, sizeofcmds = struct.unpack_from('<II', b, 16)
 log = []
 
-segs = []; dylibs = []; fix = None; off = 32; first_text = None
+segs = []; dylibs = []; rpaths = []; fix = None; off = 32; first_text = None
 for _ in range(ncmds):
     cmd, size = struct.unpack_from('<II', b, off)
     if cmd == 0x19:
@@ -74,12 +76,20 @@ for _ in range(ncmds):
     elif cmd in (0xc, 0x80000018, 0x8000001f, 0x80000023):
         no = off + u32(off+8)
         path = b[no:off+size].split(b'\0')[0].decode()
-        if path in SHIPPED:
+        if path == ACTIVITY:
+            # One strong dependency and the same ordinal on every OS. dyld
+            # finds the public framework first, then the 16.0 private image.
+            path = '@rpath/ActivityKit.framework/ActivityKit'
+            b[no:off+size] = (path.encode() + b'\0').ljust(off + size - no, b'\0')
+            log.append(f'LC {ACTIVITY} -> {path}')
+        elif path in SHIPPED:
             b[no:off+size] = (SHIPPED[path].encode() + b'\0').ljust(off + size - no, b'\0')
             log.append(f'LC {path} -> {SHIPPED[path]}'); path = SHIPPED[path]
         elif cmd == 0xc and (path in ABSENT_LIBS or any(path == f'/System/Library/Frameworks/{f}.framework/{f}' for f in ABSENT_FW)):
             struct.pack_into('<I', b, off, 0x80000018); log.append(f'LC weak {path}')
         dylibs.append(path)
+    elif cmd == 0x8000001c:
+        rpaths.append(b[off + u32(off+8):off+size].split(b'\0')[0].decode())
     elif cmd == 0x32:
         if u32(off+12) > (16 << 16):
             struct.pack_into('<I', b, off+12, 16 << 16); log.append('minos -> 16.0')
@@ -87,6 +97,15 @@ for _ in range(ncmds):
         fix = struct.unpack_from('<II', b, off+8)
     off += size
 lc_end = 32 + sizeofcmds
+if '@rpath/ActivityKit.framework/ActivityKit' in dylibs:
+    for root in ACTIVITY_ROOTS:
+        if root in rpaths: continue
+        raw = root.encode() + b'\0'
+        size = (12 + len(raw) + 7) & ~7
+        assert lc_end + size <= first_text, 'no header room for ActivityKit rpath'
+        b[lc_end:lc_end+size] = (struct.pack('<III', 0x8000001c, size, 12) + raw).ljust(size, b'\0')
+        lc_end += size; ncmds += 1; sizeofcmds += size
+        log.append(f'+LC_RPATH {root}')
 
 def va2off(va):
     for name, vmaddr, vmsize, fileoff, filesize, _ in segs:
@@ -158,7 +177,9 @@ for f in GEN:
         elif k == 'data':
             # Static Swift arrays bind their refcount word to an absolute value.
             # A missing value here cannot be replaced by a NULL or code address.
-            set_imp(i, ORD_COMPAT, int(sym != '__swiftImmortalRefCount'))
+            required = (sym == '__swiftImmortalRefCount' or sym.startswith(('_SKAdNetworkCoarseConversionValue',
+                        '_$s11ActivityKit', '_$s7SwiftUI4ViewPAAE10fontDesign')))
+            set_imp(i, ORD_COMPAT, imports[i][1] if required else 1)
             cnt['data'] += 1; targets[sym] = 'D'
         elif imports[i][1]:
             set_imp(i, ORD_COMPAT, 1); cnt['weakfunc'] += 1      # availability-guarded newer API: leave NULL

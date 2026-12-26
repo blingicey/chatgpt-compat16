@@ -38,6 +38,13 @@ extension CCForegroundContinuableIntent {
     }
 }
 
+@_silgen_name("cc_named_failure")
+private func ccNamedFailure(_ name: UnsafePointer<UInt8>) -> Never
+
+func ccFatalAPI(_ name: StaticString) -> Never {
+    ccNamedFailure(name.utf8Start)
+}
+
 // The SDK's serialized getters call init(unit:value:), absent before
 // iOS 16.4. Earlier StoreKit exposes no public initializer, decoding
 // conformance, or parser returning this type. Check the actual field
@@ -59,10 +66,11 @@ extension Product.SubscriptionPeriod {
         return make(unit, value) ?? make(value, unit)
     }
 
-    static func ccOS16Period(_ unit: Unit, _ value: Int) -> Self {
+    static func ccOS16Period(_ unit: Unit, _ value: Int, caller: StaticString = #function) -> Self {
         guard let period = ccVerifiedPeriod(unit, value) else {
             // The getter ABI requires an initialized, nonoptional value.
-            preconditionFailure("Unsupported StoreKit.SubscriptionPeriod layout")
+            ccCompatLog("Unsupported StoreKit.SubscriptionPeriod layout")
+            ccFatalAPI(caller)
         }
         return period
     }

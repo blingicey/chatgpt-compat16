@@ -10,7 +10,8 @@ for group in "${groups[@]}"; do
     d) wait_s=109; dump=103; tests='async,abi,map,diagnostics,webstore,obsswitch CC_TEST_OBS_SWITCH=1 CC_SAFETY_TEST=1' ;;
     g) wait_s=130; dump=120; tests=sectionmenu,listspacing,push,obspressure,logtag,tabdescriptor ;;
     h) wait_s=96;  dump=90;  tests=obsonce,onchange17,codexfocus ;;
-    os) wait_s=55; dump=50; tests=arc16,os16ui,os16intents ;;
+    os) wait_s=125; dump=119; tests=arc16,os16ui,os16intents,early16,activity16,sweep16,library16,bounce16 ;;
+    layout) wait_s=25; dump=20; tests=layout16 ;;
     profile) wait_s=100; dump=94; tests=objc342,std342,ui342,vision342 ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac
