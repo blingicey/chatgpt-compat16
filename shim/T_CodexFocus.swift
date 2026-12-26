@@ -152,8 +152,12 @@ private extension EnvironmentValues {
     }
 }
 
-// The closure parameter type selects this library's implementation.
+// The closure parameter type selects this library's implementation. cfOnChange is not marked iOS 17, so the
+// SDK's onChange(of:initial:) is not a candidate in it and the call is this library's.
 private extension View {
+    func cfOnChange<V: Equatable>(of value: V, initial: Bool, _ action: @escaping (V, V) -> Void) -> some View {
+        onChange(of: value, initial: initial, action)
+    }
     func cfAnimation<V: View>(_ animation: Animation?,
                               @ViewBuilder body: (CCPlaceholderContentView<Self>) -> V) -> some View {
         self.animation(animation, body: body)
@@ -359,14 +363,14 @@ private struct CFMessageInput: View {
                                                              showsFullscreenButton: $showsFullscreenButton))
             if !focused { CFCompactField(probe: probe, requestFocus: requestFocus) }
         }
-        .onChange(of: focusRequestID, initial: false) { (_: UUID?, new: UUID?) in
+        .cfOnChange(of: focusRequestID, initial: false) { (_: UUID?, new: UUID?) in
             probe.note("onChange(focusRequestID) new=\(new != nil)")
             if new != nil { focus.wrappedValue = true }
         }
-        .onChange(of: allows, initial: false) { (_: Bool, new: Bool) in
+        .cfOnChange(of: allows, initial: false) { (_: Bool, new: Bool) in
             probe.note("onChange(allowsFocus) new=\(new)")
         }
-        .onChange(of: phase, initial: false) { (_: ScenePhase, new: ScenePhase) in
+        .cfOnChange(of: phase, initial: false) { (_: ScenePhase, new: ScenePhase) in
             probe.note("onChange(scenePhase) new=\(new)")
         }
     }
@@ -469,19 +473,19 @@ private struct CFThreadScreen: View {
             if self.isKeyboardDismissalScrollActive { self.isAwaitingInteractiveKeyboardDismissal = false }
             self.isKeyboardPresented = false
         }
-        .onChange(of: focusValue, initial: true) { (old: Bool, new: Bool) in
+        .cfOnChange(of: focusValue, initial: true) { (old: Bool, new: Bool) in
             probe.focusFires += 1
             probe.note("onChange(focus, initial) \(old)->\(new): isComposing = \(new)")
             self.isComposing = new
         }
-        .onChange(of: visible, initial: false) { (_: Bool, new: Bool) in
+        .cfOnChange(of: visible, initial: false) { (_: Bool, new: Bool) in
             probe.note("onChange(isThreadVisible) new=\(new)")
             if !new {
                 probe.clears.append("isThreadVisible=false")
                 self.externalChatFieldIsFocused = false
             }
         }
-        .onChange(of: dismissing, initial: false) { (_: Bool, new: Bool) in
+        .cfOnChange(of: dismissing, initial: false) { (_: Bool, new: Bool) in
             probe.note("onChange(isKeyboardDismissalScrollActive) new=\(new)")
             if new {
                 probe.clears.append("isKeyboardDismissalScrollActive=true")
