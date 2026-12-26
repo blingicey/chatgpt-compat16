@@ -12,6 +12,7 @@ for group in "${groups[@]}"; do
     h) wait_s=96;  dump=90;  tests=obsonce,onchange17,codexfocus ;;
     os) wait_s=165; dump=159; tests=arc16,os16ui,os16intents,early16,activity16,sweep16,bounce16,library16 ;;
     layout) wait_s=25; dump=20; tests=layout16 ;;
+    url) wait_s=25; dump=20; tests=arc16 ;;
     profile) wait_s=100; dump=94; tests=objc342,std342,ui342,vision342 ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac

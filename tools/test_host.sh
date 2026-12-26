@@ -125,4 +125,8 @@ python3 tools/sim_report.py "$R" --fixture || fixture_status=$?
 if [[ " ${EXTRA_ENV:-} " == *sweep16* ]]; then
   bash tools/library_abort.sh "$UDID" "$FIXTURE" "$R"
 fi
+# Separate processes: a Foundation getter that traps must not end the fixture.
+if [[ "${HOST_GROUP:-}" == os || "${HOST_GROUP:-}" == url ]]; then
+  bash tools/url_parts.sh "$UDID" "$FIXTURE" "$R" || fixture_status=1
+fi
 exit "$fixture_status"

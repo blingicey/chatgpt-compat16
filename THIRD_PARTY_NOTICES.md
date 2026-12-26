@@ -1,0 +1,23 @@
+# Licence and third-party notices
+
+This project is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License, version 3, as published by the Free Software Foundation. See [LICENSE](LICENSE).
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Copyright (C) 2026 the chatgpt-compat16 authors.
+
+Not affiliated with Apple or any app developer. App names belong to their owners. This repository holds no
+app binaries and no Apple binaries.
+
+Some files come from other projects under their own terms:
+
+| Part | From | Licence |
+| --- | --- | --- |
+| `vendor/Observation/` | [Swift](https://github.com/swiftlang/swift), modified | Apache 2.0 with Runtime Library Exception, <https://swift.org/LICENSE.txt> |
+| `vendor/Synchronization/` | [Swift](https://github.com/swiftlang/swift) (Synchronization, from Swift Atomics), modified | same |
+| Files whose header says "Adapted from px86-dev/Encore-Lite" | [Encore-Lite](https://github.com/px86-dev/Encore-Lite), modified | GPL-3.0 |
+
+Each file adapted from another project names its source, the commit it was taken from and what was changed
+in a comment at its top. Files that Encore-Lite itself took from Swift keep their original Swift headers and
+licence.
