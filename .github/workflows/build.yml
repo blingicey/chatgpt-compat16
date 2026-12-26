@@ -45,6 +45,7 @@ jobs:
           python3 tools/async_sdk_probe.py 2>&1 | tee -a build/compile.txt || echo "SDK probe inconclusive or failed"
           python3 -m unittest gpt.test_backfill gpt.test_plist gpt.test_sim_report gpt.test_evidence gpt.test_profiles gpt.test_objc_profiles
           python3 gpt/check_exports.py build/"$PLATFORM"
+          python3 gpt/check_342.py build/"$PLATFORM"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

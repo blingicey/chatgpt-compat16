@@ -360,3 +360,28 @@ Everything below is verified in the iOS 16.4 simulator only. No device build was
 4. `become ... ret=0` 看 `shouldBegin ... answer=`、win/key、edit、app、window 和 scene。返回 1 且 first=1 却没有有效的 `keyboard didShow` 时，核对结束帧、是否立即 hide、resign 或 editing end，并比较重新激活前后。只有 willShow 不表示键盘已显示。
 5. 若同一段中出现第二次 `write=chatFieldIsFocused source=onChange`，结合首次请求、后续 resign / editing end 判断是否由兼容回调同步清焦。source=initial 为初始回调，other 只表示在同步回调之外。记录不读取焦点值，异步写入不沿用来源，`composerBoolUnknown` 表示运行时不能识别属性名，不能单凭它认定清焦。
 6. `shim/FocusDiag.m` 观察原调用及通知。单进程上限 400 条事件，另有安装行和各类一次上限提示。单击后 1.5 秒仍未收到 didShow 才查找输入框，查找间隔至少 3 秒，最多查 6,000 个视图，每个连续相同输入框最多 3 张快照。快照是按时间关联，计数覆盖整个进程，不能证明手势命中目标。没有读取输入内容、文本长度或记录触点坐标。诊断没有主动切换窗口、调用响应者或改写应用状态。
+
+## profiles
+
+多应用入口由中继 196_profiles 推送到 `7e34eab`，操作方法见 [gpt/PROFILES_READY.md](gpt/PROFILES_READY.md)。`apps/<app>/app.env` 定义包目录、可执行文件、bundle ID、原包标签、目标相对路径，可选 VERSION 检查版本。原 data 的 17 个文件平移到 apps/chatgpt328/data，内容与 9a9b704 按 LF 比较相同。新增应用各自维护 genuine、relocated 和 report，ObjC 清单也按应用选择。
+
+默认 `APP=chatgpt328`。工作流输入 `app`、PowerShell 的 `-App` 和本地环境变量 APP 对应同一个配置。每次 build 都用全部 `apps/*/data/report_*.txt` 并集生成别名及桩。sim 和 ref 按选定配置取得 orig.ipa 和目标，独立宿主不取原包。328 的旧调用 `./tools/make_ipa.ps1 -Tag s13 -Dl <dir> -Patched <dir>` 仍适用，已有同名输出不会覆盖。Claude 的配置和验证由 JOB B 负责，以下结果仅涵盖本分支列出的应用。
+
+### 只迁移配置时的 328 回归
+
+`971e2bb` 的设备构建 51914869544 与 51898727447 的 iphoneos/exported.txt 集合完全相同，共 4,532 个。758 个函数与异步指针全部有实现，两次均无桩、无缺失导出，238 个 NULL 名称也完全相同。328 以更新后的 patch_bin 重做后，MAIN、CGF、XPLAT、EXP、FIN 的 SHA-256 逐件与 out_s12 相同。保留已提交的原始报告，重做报告的三处历史分类差异见 [导入说明](docs/imports342.md)。
+
+| 328 独立宿主 | run | 通过断言 |
+|---|---:|---:|
+| c | 51914886321 | 60/60 |
+| d（含 safety） | 51914902981 | 85/85 |
+| g | 51915067594 | 98/98 |
+| h | 51915977232 | 138/138 |
+
+## 342
+
+原包标签 `chatgpt-1.2026.342`，配置 `APP=chatgpt342`。从本版原始缺项和实际导入重新决定 23 处强制改绑和 2 处迁移到 libswiftDarwin。五个补丁共回读 21,199 条导入，有 530 条迁移、10 处 Executor 见证改指、4 处数组存储改名。补齐 PaperKit 缺库规则。五件均清除 SG_READ_ONLY，最低系统 16.0。15,567 条系统绑定通过 16.5 tbd 核对。三个未按符号引用的库在本地缺 tbd，详见 [生成与回读](docs/imports342.md)。
+
+- [逐符号清单](docs/symbols342.tsv) 的 251 项中，22 项复用已有实现，73 项补充实现，2 项迁移，154 项保留弱空。另列 XPLAT 按钮位和两个 Swift 弱 TL。未补齐前的 51916294759 编译日志显示 818 个 F/A 中有 48 个桩，22 项复用均可在原别名中找到。该次宿主未能启动，没有运行时断言。51917258789 和 51917286511 因 Shape 协议要求编译失败，改为复用 CCSizedShape 后设备构建 51917444537 通过。
+- [Swift 同名类型与 s8 至 s13 逐项证据](docs/split342.md) 覆盖 8,899 个去重的系统 Swift 名称。未在系统签名中找到被替换的 383 种类型。Section init、Tab._identifiedView 描述符、listSectionSpacing 六处调用、关联见证、图表目标和 onChange 等按 342 的位置复核。静态匹配无法证明所有间接传递、布局、焦点和运行时改写都正确。
+- [媒体分支证据](docs/media342.md) 和 [ObjC 对照](docs/objc_gap.md) 记录了版本判断、接收者和局限。51916443566 扫描 179 个框架。16.4 与 18.6 各查询 15,205 项。保留弱空的判断只覆盖已追踪入口。16 无 Vision 前景分割引擎，按调用方处理的空结果降级。文本使用系统绘制，旧调色板和无障碍快照功能有限。未证明新版媒体常量能驱动 16 上的相同编解码行为。

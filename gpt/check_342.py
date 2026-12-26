@@ -3,8 +3,9 @@ import argparse
 from pathlib import Path
 import re
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from app_profile import ROOT, binaries, profile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.app_profile import ROOT, binaries, profile
+from gpt.check_exports import inventory, scope
 
 
 def output(directory):
@@ -35,7 +36,7 @@ def main():
     failures = {
         "missing export": missing | ((old_f | new_f) - exports),
         "trap": traps & (old_f | new_f),
-        "328 trap": traps & old_f,
+        "unaccounted data": (old_d | new_d) - exports - null,
     }
     if args.baseline:
         old_exports, old_traps, _, old_null = output(args.baseline)
@@ -46,8 +47,9 @@ def main():
     folder = ROOT / profile("chatgpt342")["APP_DATA"]
     strong = {line.split("\t")[-1] for path in folder.glob("genuine_*.tsv")
               for line in path.read_text(encoding="utf-8-sig").splitlines() if line.startswith("S\t")}
-    # The old, intentionally NULL runtime descriptors are checked by check_exports.py.
-    failures["new unresolved strong data"] = ((new_d - old_d) & strong) - exports
+    # check_exports.py also requires positive NULL evidence for each descriptor.
+    reserved = {r["symbol"] for r in inventory() if scope(r).startswith("null-")}
+    failures["unresolved strong data"] = (new_d & strong) - exports - reserved
     for name, symbols in failures.items():
         print(name, len(symbols))
         for symbol in sorted(symbols):

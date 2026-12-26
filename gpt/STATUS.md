@@ -2,9 +2,9 @@ STATE: WORKING
 
 ## JOB A · profiles / 342
 
-- 196_profiles 为多应用配置的 push_only 请求。默认 chatgpt328，17 个原始数据文件按 LF 核对与 9a9b704 相同。本地 21 项通过，2 项需要构建产物。复用 51898727447 导出表重算 758 个 F/A 目标，未生成桩。
-- 196_profiles → 7e34eab，说明见 gpt/PROFILES_READY.md。197_profiles_build → 51914869544（971e2bb），设备构建 4532 个导出与 51898727447 完全一致，758 个 F/A、0 桩、0 缺失导出、238 个 NULL，NULL 集合相同。328 组别请求 198、199、200、201。
-- 342 已从原始导入复核并应用 23 条强制改绑及 2 条 Darwin 迁移。新增 TL 描述符和 XPLAT 位掩码数据分类。先测缺口再补齐。尚不建议打包。
+- 196_profiles 已由中继推送 7e34eab，说明见 [PROFILES_READY.md](PROFILES_READY.md)。328 的 17 个原始数据文件按 LF 与 9a9b704 一致。197_profiles_build → 51914869544（971e2bb）设备构建 4,532 个导出与 51898727447 完全一致，758 个 F/A，桩和缺失导出均为 0，238 个 NULL 集合不变。328 独立宿主 198_profiles_c 51914886321 60/60、199_profiles_d 51914902981 85/85、200_profiles_g 51915067594 98/98、201_profiles_h 51915977232 138/138。
+- 342 五件均已从原始导入复核。23 条强制改绑，2 条 POSIXErrorCode 转向 Darwin。报告及逐符号处理见 docs/imports342.md、symbols342.tsv、media342.md、split342.md、objc_gap.md。设备库 206_device_shape 51917444537（33c42dc）通过，双应用 818 个 F/A、0 桩、0 缺失，旧导出全部保留。203_api 51916443566 返回 ObjC 对照表。202 宿主启动失败，无断言。204/205 编译错误已改。
+- 新增宿主、最终构建、回归与首屏仍待核验。请暂缓打包。仅测试兼容性，未做真机验证。
 
 ## s13 Codex 输入焦点，2026-12-26
 
