@@ -84,13 +84,18 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 
 | 独立宿主 | 请求和 run | 结果 |
 |---|---|---|
-| c | cb014_c 51919550300 | 60/60。 |
+| c | cb014_c 51919550300，cb022_c 51923194748 | 分别 60/60。 |
 | d | cb015_d 51919817891，cb023_d 51923212897 | 分别 85/85，含 safety 24 项。 |
 | g | cb013_g 51918457845 | 6 项失败。obspressure 仅完成两次慢渲染，快写显示 8/12，burst 末值 170，两套检查超过 8 秒。tabdescriptor 的别名、解析和挂载均通过。 |
 | g | cb018_g 51921142487 | 原顺序和阈值 98/98。慢渲染 18 次，快写 12/12，burst 末值 180、held=0。第一次失败的原因未证实。 |
 | h | cb019_h 51921262507 | 138/138，obsonce 65、onchange17 27、codexfocus 46。 |
 
 每组均以 `CC_TEST_HOST=1` 运行，按各自 fixture_checks 和 DONE 核对，未跨运行累计。应用版本限定的描述符处理不在独立宿主中触发。
+
+### 主程序到达未登录界面
+
+- cb024_root 51924047146，提交 351f1cd，iOS 16.4。使用原始声明精简的模拟器签名、CC_BARE=1、CC_QUICK=1、CC_LAUNCH_ONLY=1、无点击。等待参数为 41 秒。stderr 记录 AppWiring root=1 feature=1。running.txt 确认进程存活，checks.txt 为 0 项失败，未发现崩溃摘要或缺少 API 的 trap。最终截图为 Couldn’t load、Try again 和重新登录入口。仅证明可渲染错误页，未据此判定正常欢迎页到达。系统记录首次 Keychain 状态 -34018，单凭这一项不能确定页面原因。
+- cb025_build 51924478745，提交 90acc1c。对应 AppWiring 修复的设备构建已用 verify_claude.py 和 check_exports.py 复核。934 个别名、84 个直出、3 个 WP 来源及剩余桩和未导出数据计数同 cb021。MAIN 761、GMAPS 4、BRIDGE 3、LINK 2 个 F/A 均无缺失。
 
 ## 设备交付
 
