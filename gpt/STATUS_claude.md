@@ -1,6 +1,6 @@
 STATE: WORKING
 
-Phase 1 · wip/gpt-claude · 基线 9a9b704
-已生成 MAIN、GMAPS、BRIDGE、LINK 四套表与 report。原始 missing3 离线复核完成。改绑后 system Swift 签名中的分裂类型交叉引用为 0。MAIN 仍强加载 XPC、_math、_signal，合并后须补工具并重跑。
-cb001_build / 51914906746 首次编译失败，已改 AutomaticControlGroupStyle 的取值方式。cb002_host 请求只用 CC_TEST_HOST=1。
-尚未启动 Claude，未验证新别名及设备。不可打包。
+Phase 1 · wip/gpt-claude · 9a9b704
+四套 profile 表与 report 已生成。cb001_build 51914906746 首次编译失败，已改用 AutomaticControlGroupStyle.automatic。
+cb003_build 51915131363 完成，ChatGPT 原目标 758 F/A、0 桩、0 缺失导出。cb002_host 51915112798 的四套 Claude 自测 DONE 合计 44/44。扩充版 cb004_host 和设备 cb005_build 等待回执。
+MAIN 仍强加载 XPC、_math、_signal，必须在合并后补 patch_bin.py 并重跑。未启动 Claude，未验证新别名和设备。不可打包。
