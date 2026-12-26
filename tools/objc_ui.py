@@ -1,6 +1,6 @@
 """Read-only UIKit availability evidence for the simulator inventory.
 
-Run on the two original arm64 UI frameworks before replatforming. Only emit
+Run on the profile's original arm64 binaries before replatforming. Only emit
 counts for a fixed list of SDK API names. A branch that skips a reference is
 evidence for review and does not prove full control-flow dominance. Inlined
 checks, cached results, helper/caller checks and indirect loads may be missed.
@@ -10,6 +10,9 @@ import collections
 import struct
 import sys
 
+from pathlib import Path
+
+from app_profile import ROOT, binaries, profile
 from objc_gap import MachO
 
 
@@ -230,7 +233,10 @@ if __name__ == '__main__':
     assert not repeated_checks(calls, [0, 7], {'sample': {6, 13}})
     inferred = repeated_checks(calls, [0, 7, 14], {'sample': {6, 13, 20}})
     assert check(calls, 0, 6, {}, inferred) == 'skip-shape-26.0.0'
-    with open('data/objc_candidates.tsv', encoding='utf8') as f:
+    app = profile()
+    with (ROOT / app["APP_DATA"] / "objc_candidates.tsv").open(encoding="utf8") as f:
         classes = {r.split('\t')[1] for r in f if r.startswith('K\tUI')}
-    for key, path in zip(('CGF', 'XPLAT'), sys.argv[1:]):
+    labels = sorted(binaries(app).items(), key=lambda item: -len(item[1]))
+    for path in sys.argv[1:]:
+        key = next((name for name, suffix in labels if Path(path).match(suffix)), Path(path).name)
         report(key, path, classes)

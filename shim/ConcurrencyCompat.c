@@ -11,7 +11,7 @@
 #include <stdatomic.h>
 #include "SafetyNet.h"
 
-// The app binaries bind this symbol to the compat library (data/genuine_*.tsv)
+// The app binaries bind this symbol to the compat library (apps/<app>/data/genuine_*.tsv)
 // instead of relying on dyld interposing: on a device dyld applies an
 // interpose table only when the code-signing policy allows it, and nothing
 // tells us when it does not.

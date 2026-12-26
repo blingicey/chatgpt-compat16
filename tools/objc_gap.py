@@ -1,7 +1,7 @@
 """Objective-C API gap between what the app uses (minimum OS 18) and what iOS 16 has.
 
 Subcommands
-  app <ChatGPT.app> --data data/objc_app_objc.tsv [--json x.json]
+  app <bundle.app> --data apps/<app>/data/objc_app_objc.tsv [--json x.json]
         (offline, needs the unpacked app) static ObjC metadata of every Mach-O: selector references, methods the
         app's own classes / categories define, imported classes, linked system libraries. The data file holds
         no app-internal names: selectors only as FNV-1a hashes (flag d = an app class defines it), plus the
@@ -9,12 +9,12 @@ Subcommands
   ciquery <api_all.tsv> <data.tsv>                         (CI) query file for the objc_inv tool
   cidiff <api_all.tsv> <data.tsv> <dump new> <dump old> <outdir>
         (CI) what the iOS 18 runtime has and iOS 16.4 lacks, for the selectors the app references
-  cand <api_app.tsv.gz> <rt dir> <data.tsv> [--inc shim/ObjCInventoryData.inc] [--tsv data/objc_candidates.tsv]
+  cand <api_app.tsv.gz> <rt dir> <data.tsv> [--inc shim/ObjCInventoryData.inc] [--tsv apps/<app>/data/objc_candidates.tsv]
         candidate table: every (class, selector) the app can send that iOS 16.4 does not answer, with the
         decision M (must be answered) / W (newer than the deployment target) / I (informational)
-  verify <data/objc_candidates.tsv> <sim-result dir>
+  verify <apps/<app>/data/objc_candidates.tsv> <sim-result dir>
         cross-check manifest coverage, missing mandatory pairs and replacement method encodings
-  unmatched <data/objc_app_objc.tsv> <sim-result dir> [api_app.tsv.gz]
+  unmatched <apps/<app>/data/objc_app_objc.tsv> <sim-result dir> [api_app.tsv.gz]
         group unexplained selector references by code use and protocol declarations. Reports counts and SDK names only.
 See docs/objc_gap.md for the workflow."""
 import struct, sys, os, json, re, collections
@@ -224,12 +224,19 @@ class MachO:
             if n.startswith('_OBJC_CLASS_$_'): out[n[14:]] = bool(w) and out.get(n[14:], True)
         return out
 
-BINS = collections.OrderedDict([
-    ('MAIN', 'ChatGPT'), ('CGF', 'Frameworks/ChatGPT.framework/ChatGPT'), ('XPLAT', 'Frameworks/OpenAIXPlat.framework/OpenAIXPlat'),
-    ('EXP', 'Frameworks/ExperianIDVerifySDK.framework/ExperianIDVerifySDK'),
-    ('FIN', 'Frameworks/ChatGPTFinanceExperianImplementation.framework/ChatGPTFinanceExperianImplementation'),
-    ('LinkKit', 'Frameworks/LinkKit.framework/LinkKit'), ('LiveKitWebRTC', 'Frameworks/LiveKitWebRTC.framework/LiveKitWebRTC'),
-    ('Lottie', 'Frameworks/Lottie.framework/Lottie')])
+def images(app, values):
+    """Include unpatched embedded frameworks in the static inventory."""
+    from pathlib import Path
+    from app_profile import binaries
+    paths = binaries(values)
+    for fw in sorted((Path(app) / "Frameworks").glob("*.framework")):
+        exe = fw / fw.stem
+        rel = exe.relative_to(app).as_posix()
+        if exe.is_file() and rel not in paths.values():
+            if fw.stem in paths:
+                raise ValueError(f"Ambiguous framework key {fw.stem}")
+            paths[fw.stem] = rel
+    return paths
 
 def fnv(s):
     h = 0xcbf29ce484222325
@@ -239,12 +246,14 @@ def fnv(s):
 def cmd_app(argv):
     app = argv[0]; data = argv[argv.index('--data') + 1]
     js = argv[argv.index('--json') + 1] if '--json' in argv else None
-    here = os.path.dirname(os.path.abspath(__file__))
+    from app_profile import profile, ROOT
+    values = profile()
+    folder = ROOT / values["APP_DATA"]
     out = {}; refs = collections.defaultdict(set); defined = set(); libs = collections.defaultdict(set); klass = {}
     code = set()         # selectors loaded / called by code (the rest only appear in the app's own method lists)
     from selcallers import Bin
     import numpy as np
-    for k, rel in BINS.items():
+    for k, rel in images(app, values).items():
         m = Bin(os.path.join(app, rel))
         slot = m.selrefs(); pc, tg = m.adrp_pairs()
         loaded = set(int(v) for v in np.unique(tg[np.isin(tg, np.array(sorted(slot.values()), dtype=np.int64))])) if slot else set()
@@ -263,11 +272,10 @@ def cmd_app(argv):
     local = {c['name'] for v in out.values() for c in v['classes']}
     # classes the build could not find on iOS 16 (data/genuine_*.tsv): ask the runtime for their details
     detail = set()
-    for f in sorted(os.listdir(os.path.join(here, '..', 'data'))):
-        if f.startswith('genuine_'):
-            for l in open(os.path.join(here, '..', 'data', f), encoding='utf-8-sig'):
-                mm = re.search(r'_OBJC_CLASS_\$_(\w+)', l)
-                if mm: detail.add(mm.group(1))
+    for f in sorted(folder.glob("genuine_*.tsv")):
+        for l in f.read_text(encoding='utf-8-sig').splitlines():
+            mm = re.search(r'_OBJC_CLASS_\$_(\w+)', l)
+            if mm: detail.add(mm.group(1))
     with open(data, 'w', encoding='utf8', newline='\n') as f:
         f.write('# generated by tools/objc_gap.py app (static ObjC metadata of the app; selectors as FNV-1a 64 hashes)\n')
         f.write('# L system library <TAB> binaries | K imported class <TAB> S strong / W weak per binary | X class: detail wanted\n')

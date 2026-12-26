@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 
+from app_profile import profile
+
 
 def launch(udid, folder):
     status = Path(folder) / "survey_status.txt"
@@ -15,7 +17,8 @@ def launch(udid, folder):
     offset = log.stat().st_size if log.exists() else 0
     prev = status.stat().st_mtime_ns if status.exists() else 0
     cmd = ["xcrun", "simctl"]
-    with subprocess.Popen(cmd + ["launch", "--terminate-running-process", udid, "com.openai.chat"],
+    bundle_id = profile()["BUNDLE_ID"]
+    with subprocess.Popen(cmd + ["launch", "--terminate-running-process", udid, bundle_id],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as client:
         start = time.monotonic()
         try:
@@ -36,7 +39,7 @@ def launch(udid, folder):
                     print("survey timeout")
                     break
             try:
-                subprocess.run(cmd + ["terminate", udid, "com.openai.chat"], timeout=6, capture_output=True)
+                subprocess.run(cmd + ["terminate", udid, bundle_id], timeout=6, capture_output=True)
             except subprocess.TimeoutExpired:
                 print("simctl terminate timeout")
         finally:

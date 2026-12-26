@@ -1,12 +1,18 @@
 name: dump-ifaces
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      app: { description: 'Profile in apps/', type: string, default: 'chatgpt328' }
+env:
+  APP: ${{ inputs.app || 'chatgpt328' }}
 jobs:
   dump:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: |
-          cat data/report_*.txt | grep -E '^[FAD]\s' | sort -u > /tmp/t.txt
+          source tools/app_profile.sh
+          grep -hE '^[FAD][[:space:]]' "$APP_DATA"/report_*.txt | sort -u > /tmp/t.txt
           cut -f2 /tmp/t.txt | sed 's/^_//' | xcrun swift-demangle --compact > /tmp/d.txt
           mkdir -p out; paste /tmp/t.txt /tmp/d.txt > out/targets_demangled.tsv
           wc -l out/targets_demangled.tsv

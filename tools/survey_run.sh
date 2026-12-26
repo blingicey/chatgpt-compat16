@@ -2,9 +2,11 @@
 # Called after installation by sim_run.sh with CC_SURVEY=1. All state is private
 # to this simulator. The binary checkpoint must never enter the artifact.
 set -euo pipefail
+cd "$(dirname "$0")/.."
+source tools/app_profile.sh
 UDID=$1
 R=$2
-DATA=$(xcrun simctl get_app_container "$UDID" com.openai.chat data)
+DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
 D="$DATA/tmp/cc_out"
 mkdir -p "$D"
 export SIMCTL_CHILD_CC_SURVEY=1

@@ -4,6 +4,11 @@ import os
 import re
 import sys
 
+if __package__:
+    from .app_profile import profile
+else:
+    from app_profile import profile
+
 
 def verify(folder, env, *, fixture=False):
     errors, summary = [], []
@@ -11,7 +16,7 @@ def verify(folder, env, *, fixture=False):
         f = folder / name
         return f.read_text(encoding="utf-8", errors="replace") if f.is_file() else ""
 
-    bundle = "org.compat16.fixture" if fixture else "com.openai.chat"
+    bundle = "org.compat16.fixture" if fixture else profile()["BUNDLE_ID"]
     if fixture and "observation=1" not in read("test_host.txt"):
         errors.append("fixture did not reach the scene")
     if not re.search(rf'(?m)^\s*[1-9]\d*\s+.*{re.escape(bundle)}(?:\[|\s|$)', read("running.txt")):

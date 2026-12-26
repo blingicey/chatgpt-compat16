@@ -3,7 +3,7 @@ import SwiftUI
 // Stand-in for SwiftUI.Section as the app sees it. Code built with the iOS 26 SDK bit-casts the tuple
 // (header, content, footer, Binding<Bool>?) to Section; the iOS 16 type is smaller, so the cast traps.
 // The app's Section descriptor, metadata accessor, View conformance and init(header:content:) are
-// rebound to this type (data/genuine_*.tsv). Field order and types must stay exactly as below.
+// rebound to this type (apps/<app>/data/genuine_*.tsv). Field order and types must stay exactly as below.
 //
 // This library must never name SwiftUI.Section: its exported aliases carry the system type's symbol
 // names, so such a reference would bind to this stand-in (tools/build.sh checks). The real Section is

@@ -2,13 +2,16 @@ name: objc-api-scan
 # 1. SDK headers -> every ObjC method / property with the iOS version that introduced it (tools/objc_new_api.py)
 # 2. ground truth: the same query run inside an iOS 18 and an iOS 16.4 simulator runtime (shim/ObjCInventory.m built
 #    as a standalone tool), diffed by tools/objc_gap.py: what iOS 18 answers and iOS 16.4 does not, for the selectors
-#    the app references (data/objc_app_objc.tsv)
+#    the app references (apps/<app>/data/objc_app_objc.tsv)
 on:
   workflow_dispatch:
     inputs:
+      app: { description: 'Profile in apps/', type: string, default: 'chatgpt328' }
       runtime: { description: 'diff the iOS 18 and iOS 16.4 simulator runtimes too (1/0)', default: '1' }
   push: { paths: ['tools/objc_new_api.py', '.github/workflows/apiscan.yml'] }
-concurrency: { group: "apiscan-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "apiscan-${{ github.ref }}-${{ inputs.app || 'chatgpt328' }}", cancel-in-progress: true }
+env:
+  APP: ${{ inputs.app || 'chatgpt328' }}
 jobs:
   scan:
     runs-on: macos-15
@@ -17,6 +20,7 @@ jobs:
       - run: sudo xcode-select -s /Applications/Xcode_16.4.app
       - name: SDK headers
         run: |
+          source tools/app_profile.sh
           SDK=$(xcrun --sdk iphoneos --show-sdk-path); echo "$SDK"; mkdir -p out res
           one() {
             fw=$1
@@ -44,10 +48,11 @@ jobs:
       - name: Runtime diff (iOS 18 vs iOS 16.4)
         if: ${{ (github.event.inputs.runtime || '1') == '1' }}
         run: |
+          source tools/app_profile.sh
           SIMSDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SIMSDK" -fno-objc-arc -fmodules -O1 -DGPTC_INV_MAIN \
             shim/ObjCInventory.m -o objc_inv -framework Foundation
-          python3 tools/objc_gap.py ciquery res/api_all.tsv.gz data/objc_app_objc.tsv > query.txt
+          python3 tools/objc_gap.py ciquery res/api_all.tsv.gz "$APP_DATA/objc_app_objc.tsv" > query.txt
           xcrun simctl list runtimes
           NEW=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x.get("isAvailable") and x["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-18")]; print(sorted(r, key=lambda x: [int(p) for p in x["version"].split(".")])[-1]["identifier"])')
           echo "new runtime: $NEW"
@@ -60,7 +65,7 @@ jobs:
           }
           run_rt "$NEW" new
           run_rt com.apple.CoreSimulator.SimRuntime.iOS-16-4 old
-          python3 tools/objc_gap.py cidiff res/api_all.tsv.gz data/objc_app_objc.tsv dump_new.txt dump_old.txt res/rt
+          python3 tools/objc_gap.py cidiff res/api_all.tsv.gz "$APP_DATA/objc_app_objc.tsv" dump_new.txt dump_old.txt res/rt
           wc -l res/rt/*.tsv res/rt/*.txt
           cp ~/Library/Logs/DiagnosticReports/objc_inv*.ips res/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4

@@ -2,13 +2,23 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from tools.sim_report import verify
+from tools.app_profile import profile
+
+BUNDLE_ID = profile()['BUNDLE_ID']
 
 
 class TestSimReport(TestCase):
+    def test_another_app_does_not_count_as_running(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"screen.png").touch()
+            (p/"running.txt").write_text(f"1 0 UIKitApplication:{BUNDLE_ID}.extension[aa][bb]\n")
+            self.assertIn("app process missing", verify(p, {})[1])
+
     def test_glyph_grid_and_catalog_are_independent(self):
         with TemporaryDirectory() as path:
             p = Path(path)
-            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"running.txt").write_text(f"1 0 UIKitApplication:{BUNDLE_ID}[aa][bb]\n")
             for name in ("screen", "glyphs", "color_0", "color_1", "color_2"):
                 (p/(name + ".png")).touch()
             env = {"CC_GLYPH": "1", "CC_GLYPH_FULL": "1"}
@@ -28,7 +38,7 @@ class TestSimReport(TestCase):
     def test_crawler_must_capture_each_screen_and_transition(self):
         with TemporaryDirectory() as path:
             p = Path(path)
-            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"running.txt").write_text(f"1 0 UIKitApplication:{BUNDLE_ID}[aa][bb]\n")
             (p/"screen.png").touch()
             env = {"CC_CRAWL": "1"}
             log = ("0\tab\tscreen\t1\tlabels=1\n1\tab\taction\tback\n"
@@ -49,7 +59,7 @@ class TestSimReport(TestCase):
     def test_inventory_must_be_reviewed(self):
         with TemporaryDirectory() as path:
             p = Path(path)
-            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"running.txt").write_text(f"1 0 UIKitApplication:{BUNDLE_ID}[aa][bb]\n")
             (p/"screen.png").touch()
             (p/"objc_gap.txt").write_text("STRONG-MISSING=0\nunresolved pairs: 0 of 2 mandatory\n")
             (p/"objc_smoke.txt").write_text("PASS image.range\n")
@@ -63,7 +73,7 @@ class TestSimReport(TestCase):
     def test_unexpected_forwarding_across_rotation(self):
         with TemporaryDirectory() as path:
             p = Path(path)
-            (p/"running.txt").write_text("1 0 UIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"running.txt").write_text(f"1 0 UIKitApplication:{BUNDLE_ID}[aa][bb]\n")
             (p/"screen.png").touch()
             (p/"safety_test.txt").write_text("PASS object\nDONE safety pass=1 fail=0\n")
             (p/"GPTCompat16.log").write_text("missing selector -[NSObject cc_missingSafetyScalar]\n")
@@ -80,7 +90,7 @@ class TestSimReport(TestCase):
             p = Path(path)
             env = {"CC_SELFTEST": "scroll", "CC_SAFETY_TEST": "1", "CC_OBSTEST": "1s"}
             self.assertTrue(verify(p, env)[1])
-            (p/"running.txt").write_text("111\t0\tUIKitApplication:com.openai.chat[aa][bb]\n")
+            (p/"running.txt").write_text(f"111\t0\tUIKitApplication:{BUNDLE_ID}[aa][bb]\n")
             (p/"screen.png").touch()
             (p/"selftest_scroll.txt").write_text("[test] PASS x true\n[test] DONE scroll pass=1 fail=0\n")
             (p/"safety_test.txt").write_text("PASS kvc\nDONE safety pass=1 fail=0\n")
