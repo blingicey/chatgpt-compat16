@@ -28,6 +28,14 @@
 
 静态 UIKit 专项检查使用 `tools/objc_ui.py`。CGF 命中 38 个类引用位置和 93 个 selector 引用位置，没有找到脚本识别的版本检查。XPLAT 命中 14 处和 17 处，其中 12 处有形似 iOS 26 判断且失败跳过引用的分支，6 处只在附近命中，13 处未判定。此项只覆盖固定 API 清单，不证明全部调用路径。
 
+### 342 的 SDK 与运行时对照
+
+`apiscan.yml` 51916443566（75b9c24）中 `tools/objc_new_api.py` 扫描 179 个框架，日志的编译错误和未解析项均为 0。iOS 18.6 和 16.4 均完成 15,205 个查询，分别枚举 77,717 和 59,936 个独立类名。iOS 16.4 无法加载 AlarmKit、DeclaredAgeRange、FinanceKit、FoundationModels、ManagedApp、MarketplaceKit、PaperKit 和 Symbols。这个任务只运行系统 API 查询工具，不加载应用或本次兼容库。
+
+`tools/objc_gap.py cand` 生成 `apps/chatgpt342/data/objc_candidates.tsv`，含 292 个必查项、11 个较新接口、685 个提示项和 35 个缺失类（17 强、18 弱）。与 328 相比，原 277 个必查项保留 276 个，新增 16 个。其中 12 个是工具选择器及其条目方法，两个是无障碍 block setter，一个是 UIUpdateInfo 的时间属性，还有一个是上文的 AVSampleBufferDisplayLayer 同名候选。原 19 个已审查例外在这两版的类导入和 selector 标志完全一致。
+
+仅对 342 固定清单中的 `-[AVSampleBufferDisplayLayer isReadyForDisplay]`，当来源、版本、标志与参考编码均吻合且运行时结果为 GAP 时，验证器才将此项计入已审查。该项仍在原始缺口清单中，`verify` 仍以非零退出。缺类、记录不全和编码不符不会被豁免。`tools/objc_gap.py inc` 从已提交的两个 TSV 再生成清单，与扫描产物直接生成的 include 逐字节相同。
+
 ## 328 integrated checks
 
 The iOS 16.4 application workflow `049_integrated` passed. The standard Objective-C test passed 35/35, the ownership test 8/8, the composer 22/22 and the combined conversation fixture 16/16. The latter two run in independent windows in the application process. They do not exercise the signed-in conversation controller.

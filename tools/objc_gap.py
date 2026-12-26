@@ -702,11 +702,22 @@ REVIEWED_MISSING_METHODS = {
 }
 
 
+def reviewed_player_selector(manifest, row):
+    # Only this 342 query has been reviewed. Both key paths identify
+    # AVPlayerLayer, not AVSampleBufferDisplayLayer (docs/objc_gap.md).
+    from pathlib import Path
+    return (row == ['M', 'AVSampleBufferDisplayLayer', '-', 'isReadyForDisplay', '17.4',
+                    'rt', 'class member', 'B16@0:8', 'c']
+            and Path(manifest).resolve() == Path(__file__).resolve().parents[1]
+            / 'apps' / 'chatgpt342' / 'data' / 'objc_candidates.tsv')
+
+
 def cmd_verify(argv):
     """Cross-check compiled simulator coverage, including the ABI of replacement methods."""
     manifest, folder = argv
     expected = {}
     classes = {}
+    reviewed_methods = REVIEWED_MISSING_METHODS.copy()
     for line in open(manifest, encoding='utf8'):
         if line.startswith('#'): continue
         f = line.rstrip('\n').split('\t')
@@ -718,6 +729,8 @@ def cmd_verify(argv):
             if len(f) != 9 or f[0] not in ('M', 'W', 'I') or tuple(f[1:4]) in expected:
                 raise ValueError('invalid inventory method entry')
             expected[tuple(f[1:4])] = (f[0], f[7])
+            if reviewed_player_selector(manifest, f):
+                reviewed_methods.add(tuple(f[1:4]))
     if not expected or not classes: raise ValueError('empty inventory manifest')
     seen, seen_classes, issues, gaps = set(), set(), [], []
     hits = collections.Counter()
@@ -761,7 +774,7 @@ def cmd_verify(argv):
         label = '%s[%s %s]' % (f[2], name, f[3])
         if status not in ('SYS', 'FILL', 'DYN'):
             gaps.append(status + ' ' + label)
-            if status == 'GAP' and key in REVIEWED_MISSING_METHODS: reviewed += 1
+            if status == 'GAP' and key in reviewed_methods: reviewed += 1
         elif status == 'FILL' and abi:
             compared += 1
             if compact(f[7]) != compact(abi):
