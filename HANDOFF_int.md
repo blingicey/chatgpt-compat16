@@ -1,35 +1,141 @@
 # JOB F · iOS 16.0、16.1 启动与资料库兼容性
 
-**验证中，暂不据此出包。** 本段基于 `5132864` 开始，两版共用三库。此前 JOB D 的构建号与旧补丁只用于对照。
+**验证中，暂不据此出包。** 起点 `5132864`，两版共用三库。设备库内容所对应的代码为 `b58d4c1`（构建 52014660446，`jf042_build`）。之后的提交只改模拟器探针 `tools/url_parts.{sh,swift}` 与文档，不进入设备库。JOB D 的构建号与旧补丁只作对照，不可再用。最终矩阵见下文“最终证据”。
 
-### 已复现的启动故障
+### 16.0、16.1 特有的问题
 
-改动前 `f4f585a` 相对起点只变动状态文档。342 在 iOS 16.1（20B72）的 `jf003_before161`，run 51961522381，未点击即退出。`crash_summary.txt` 记录 DYLD code 4，CGF 引用 ActivityKit 的 `Activity.ContentUpdates.makeAsyncIterator()`，系统没有对应导出。两版都有该强绑定。机主未给应用版本，设备 16.1.1（20B101）的系统共享缓存、真机运行与崩溃位置均未验证。
+- **ActivityKit 位置。** 342 在 16.1（20B72）的 `jf003_before161`（51961522381）未点击即退出，`crash_summary.txt` 为 DYLD code 4：CGF 强绑定 `Activity.ContentUpdates.makeAsyncIterator()`，系统没有该导出。两版都有。16.0 的 ActivityKit 只在私有目录，16.1 起在公开目录，16.2 之前只有旧的活动状态接口。改为 MAIN、CGF 的强加载保留原序号、改用 `@rpath/ActivityKit.framework/ActivityKit`，追加公开和私有两个系统搜索路径。每版 MAIN 3 处、CGF 51 处继续由系统提供，CGF 其余 16 处转到自带库。state、日期和分数交给不导出同名别名的 libswiftSynchronization（`vendor/Synchronization/SystemActivity.swift`），避免本库递归。16.0/16.1 的旧接口只有 state，日期为 nil、分数为零，stale 退化为 active。未请求真实活动或推送。
+- **16.0 独缺 5 项。** 每版 CGF 转入 `fontDesign`、不透明返回类型和三个 StoreKit 分级常量。字体在 16.0 保留继承值，16.1 起走系统。分级常量是 NSString 指针，存在时取原生值，未发起归因或交易。
+- **16.0 缺 SKAdNetwork 新选择子。** `+[SKAdNetwork updatePostbackConversionValue:coarseValue:lockWindow:completionHandler:]` 在 16.0 不存在，中间版本 51969989904 的 bare、a、b、f 四组都记录了缺失。CGF 发送点 328 `+2d651e4`、342 `+357632c`，block 参数是 NSError，非空时恢复 throwing continuation。现仅在方法不存在时安装，回调一次 `NSFeatureUnsupportedError`，不发归因请求，不报成功。16.1 起不改系统方法。宿主 `early16` 覆盖。
+- **16.0 布局选项。** SwiftUI `_PlatformViewRepresentableLayoutOptions.init(rawValue:)` 在 16.0 缺失，CGF 调用来源只见协议见证。改前 16.0 另起进程直调 `UIViewRepresentable._layoutOptions` 在第一个断言前 SIGSEGV。现按相同间接返回约定写入单个 Int，16.1 起核对系统大小、步幅与对齐。
+- 弱引用缺口按 16.0、16.1、16.2、16.4 分别为 61、59、42、0，不计为强缺口。
 
-### 兼容范围
+### URL 取值器（审计第 5 项，不限 16.0）
 
-- 从机主提供的 Encore-Lite 提示得知 16.0 的 ActivityKit 位于私有目录、16.1 起位于公开目录，以及 16.2 之前可用旧的活动状态接口。仅作技术参考，未运行该项目或复制其实现。逐项复核清单 51923721241 中四个可用系统的导出，16.3 未取得清单。
-- MAIN 与 CGF 的强加载保留原序号，改用 `@rpath/ActivityKit.framework/ActivityKit`，追加公开和私有两个系统框架搜索路径。每版 MAIN 3 处和 CGF 51 处继续由系统提供，CGF 其余 16 处转到自带库。兼容层把 state、日期和分数分开交给另一个不导出同名别名的库，避免本库递归。16.0/16.1 的旧接口仅有 state，读取时日期为 nil、分数为零，stale 退化为 active。未请求真实活动或推送。
-- 每版 CGF 再转入 5 个 16.0 独缺项。`fontDesign` 和不透明返回类型在 16.0 保留继承字体，16.1 起走系统。三个 StoreKit 分级常量为 NSString 指针，存在时取原生值，未发起任何归因或交易。两版重新生成五件报告，仅 MAIN、CGF 报告与 CGF 的 genuine 表内容变化。
-- 另查出 16.0 缺少 SwiftUI 的 `_PlatformViewRepresentableLayoutOptions.init(rawValue:)`。两个默认实现的调用来源在 CGF 中是协议见证，328 各 211、75 项，342 各 223、76 项。未看到普通应用代码直接调用。16 上缺少相应的新协议要求，不能把这条潜在路径归为真机崩溃。
+`tools/url_parts.{swift,sh}` 在模拟器内逐进程调用 Foundation 的六个 `percentEncoded:` 取值器（user、password、host、path、query、fragment），18 个本地合成 URL 各取编码与解码两种。jf040 三个系统逐行相同：16.0（52012135992）、16.1（52012154130）、16.2（52012172458）均为 192 次调用中 122 次 SIGTRAP（rc=133）。缺 user/password/query/fragment 必陷阱；`file:///`、自定义 scheme、相对 URL、mailto、data、about 的 host 陷阱；mailto、data、about 的 path 陷阱。16.4（jf041_url164，52014244582）216 次调用只有这三类 path 的 6 次陷阱，其余缺项返回 nil。
 
-### 资料库定位
+两版 MAIN 导入 host、user、password，CGF 导入全部六个（CGF 调用点 328 为 host 69、path 26、user 6、query 9、fragment 2、password 5，342 为 80、33、6、10、3、5）。现在两版 MAIN 3 项、CGF 6 项写入 genuine 表，改由 `shim/URLParts.swift` 提供：用 CoreFoundation 的 `CFURLCopyHostName`、`CFURLCopyPath` 和私有 `_CFURLCopyUserName/Password/QueryString/Fragment` 取值，缺项返回 nil，缺 path 返回空串，与 16.4 起的行为一致。这四个私有函数和两个公开函数在 16.0、16.1、16.2 的系统清单中都存在。兼容实现的比较结果见“最终证据”的 url 列：系统有值时须逐字相同，系统陷阱时须为 nil（path 为空串）。这一改动在 16.4 及以上同样生效。
 
-[静态分析](docs/library_static.md) 和 [按报告行号列出的目标](docs/library_targets.tsv) 记录了两版的原始映像偏移、类型、系统差分、弱导入调用与可复跑命令。文件库和图片库是不同入口。两版的侧栏与 `SpaceNavigation` 均可抵达 `FileLibraryBranding` 的标题选择，`FileLibraryRoute` 有目录、收藏、图片和存储管理等分支。另有 XPLAT 的 `ChatGPTLibraryRootScreen`，不能确认该组件实际参与这次路由。
+### 资料库分析
 
-- CGF 的视图见证及补充范围分别命中 313 和 306 个报告目标。16.4 到 16.2 少的 67 / 63 项为 SwiftUI 29 / 25、ARC 37 和静态数组头 1。16.0、16.1 在这一范围内没有查出更多差异。命中 `DirectoryListContent` 的回弹、`CardContextMenu` 一带的安全区，以及弹层、菜单、滚动探针、缩略图等。未在这条图中找到 StoreKit 周期构造、PurchaseIntent、AppIntents 或 PencilKit。XPLAT 候选图的 29 项中有 23 项系统差分。
-- CGF 328 / 342 分别有 74 / 73 个类、422 / 421 个选择子候选。都涉及主操作、带附件的富文本、隐藏标签栏，另见 342 的无障碍矩形块。矩形块弱捕获失效时返回零，赋值时取得的快照可能在滚动后过时。原生 42 个差分弱导入中 LinkKit 两项有系统版本分支。兼容库两项和 Synchronization 的 38 项见源代码的 16.4 路径。没有证明所有间接调用安全。
-- 静态分析保留了可能命中的邻近代码。反射、动态分发、泛型特化和运行期开关均可能改变实际执行范围。没有机主日志，无法将任何一个兼容性问题确定为该次闪退原因。
+[静态分析](docs/library_static.md) 和 [按报告行号列出的目标](docs/library_targets.tsv) 记录两版的原始映像偏移、类型、系统差分、弱导入调用与复跑命令。文件库和图片库是不同入口。两版的侧栏与 `SpaceNavigation` 都可抵达 `FileLibraryBranding` 的标题选择，`FileLibraryRoute` 有目录、收藏、图片和存储管理等分支。
+
+已证实（模拟器上有改前失败、改后通过）：
+- `DirectoryListContent` 用到滚动回弹。改前 16.0、16.2 切换回弹模式时网格重建（3 个状态标识，移除再插入后为 4），16.4 原生为 1 和 2。旧实现更换 AnyView 内的类型，延迟分离或复用时会把一个滚动视图的设置写到另一个上。现保持包裹类型固定，按所属滚动视图保存、恢复改过的轴。`bounce16` 覆盖。
+- 16.0 直调布局选项 SIGSEGV（见上）。`layout16` 覆盖。
+- Foundation 的 percentEncoded 取值器在 16.0–16.2 对缺项陷阱（见上），属于系统行为，已由探针在三个系统证实。
+
+推测（静态可达，未在应用进程中触发）：
+- 资料库调用图（`tools/library_calls.py`）可达 `host(percentEncoded:)` 和 `path(percentEncoded:)`，不可达其余四个。342 的 `+3344998`（由 `+335a408` 调用）先 `URL(string:)`，旧属性 user/password/query/fragment 任一非空即返回，再查 path，scheme 等于 `+3344ac0` 处的常量 "http" 时在 `+3344afc` 调 `host(percentEncoded: true)`。328 对应 `+2ba3548`（`+2bb5ef8` 调用）、`+2ba36a8`，调用顺序相同，未逐条核对分支。342 `+3315e14` 与 328 `+2b76cb0` 先调 `path(percentEncoded:)` 再取 scheme。按此结构，只有资料库处理无 host 的 http URL 或无 path 的 URL 时才会在 16.0–16.2 陷阱，没有证据表明机主遇到的是这种数据。
+- CGF 视图见证及补充范围分别命中 313、306 个报告目标，16.4 到 16.2 少的 67 / 63 项为 SwiftUI 29 / 25、ARC 37 和静态数组头 1，16.0、16.1 在这一范围内没有更多差异。CGF 328 / 342 另有 74 / 73 个类、422 / 421 个选择子候选，涉及主操作、带附件的富文本、隐藏标签栏，342 另有无障碍矩形块（弱捕获失效时返回零，赋值时的快照可能滚动后过时）。
+- 搜索与弹层（审计第 11 项）未改，见下。
+- 反射、动态分发、泛型特化和运行期开关都可能改变实际执行范围。没有机主日志，不能把任何一项确定为该次闪退原因。
+
+### 审计项处理
+
+- **第 1 项，已做。** 16.0 的提前改写逐项对照实际提供者：`tools/os16_floor.py` 按每版 12 个映像的两级绑定、加载路径与重导出，在 16.0、16.1、16.2、16.4 解析到具体库，结果为 0 未解强导入、0 强加载缺口。表和库必须同批：`tools/verify_package.py` 重打并逐字节比对五件，再要求每条必需绑定在给定的三库中解析，原为强绑定、补丁里降为弱的数据项按强处理（原始强度闸门）。实测新表配 51979790428 旧库报 `unresolved ... URLV4host14percentEncoded...`，旧补丁配新库报 `MAIN.patched does not match`，均被拒绝。
+- **第 5 项，已做。** 见“URL 取值器”。
+- **第 6 项，部分。** 设备库 `__swiftImmortalRefCount` 绝对值为 `0x80000004ffffffff`，预检逐次核对，未改动。新增 app 组 `relaunch`（`tools/relaunch.sh`）：同一模拟器只安装一次，以 CC_BARE=1 冷启动三次，每次 30 秒，记录存活、PID、截图、容器内 `Library/Caches/com.apple.dyld` 的条目以及加载器或致命日志。结果见“最终证据”。模拟器不能代表真机的 dyld 闭包缓存，真机重复冷启动仍未测。
+- **第 11 项，未做。** 16.2 的搜索与弹层行为不一致只能通过改全局 SwiftUI 行为处理，风险大；审计本身也指出它解释不了首行出现前的崩溃，并要求先取得资料库故障记录再改。
+- **第 2 项，部分。** 新增 `tools/incident.py`：读入 `GPTCompat16.log`、`GPTCompat16.prev.log` 和若干 `.ips`，按 `launch build=` 分次，按启动时刻（10 秒内）与应用版本把崩溃报告对到某次启动，给出原因（异常、终止、DYLD 细节、0x8badf00d 挂起）、第一条失败记录、出错线程与最后异常的帧（标 MAIN/CGF/XPLAT/EXP/FIN/compat），并比对 UUID。没有对上的情况会明说。单测 `gpt/test_incident.py` 5/5，已加入 build.yml。设备端启动阶段环形记录未做：需要在启动早期新增持久写入，现有日志已有 launch 行和轮转文件，本轮无设备可验证其收益。
 
 ### 过程证据
 
-- 改前的 `jf001_before160`（51961381729，中继状态写入失败，`jf007_recover` 按同一 run ID 取回）及 `jf002_before161`（51961399648）均为 456/456。DynamicBody、CanvasDisplayList、PlatformViewChild、TimelineView 对应输入偏移依次为 0、4、0、0，与较高系统相同。
-- 初步设备库 51963286267（`8194b5f`）为 916/916，0 陷阱桩、0 缺失，s14 所有导出都在。用上述两个探针和 JOB D 的 16.2、16.4 探针，对每版 12 个映像四个系统均测得 0 个未解强导入和 0 个强加载缺口。候选库的 ObjC/SPI 对照为 67 类、8 协议、717 个选择子候选，没有新增缺失或编码变化。仍有 6 个类和 2 个动态名称在两侧都未查到。
-- 51964150788 在模拟器测试编译阶段因主线程隔离与 StoreKit 叠加模块导致的 Never 关联类型冲突失败。分文件并标明主线程后复跑。该次没有运行记录。
+- 改前 16.0 `jf001_before160`（51961381729，`jf007_recover` 取回）、16.1 `jf002_before161`（51961399648）宿主均 456/456。
+- 中间设备库 51963286267（`8194b5f`）、51967605556（`d820922`）、51979790428（`428c0e8`）都已被替代。428c0e8 的四系统矩阵（48 项、4383 条检查）全部通过：宿主 16.0 51994932187、16.1 51999437593 + 52008792772、16.2 51981240375、16.4 52002294524；应用 342 16.0 51980025618、328 16.0 51987850854、328 16.1 51987830891、342 16.1 51990251624、328 16.2 51999170202、342 16.2 52005165153、328 16.4 52004196692、342 16.4 51999781760。该代码之后只加了 URL 取值器、两个测试时限与探针，最终矩阵在新代码上重跑。
+- 16.1、16.4 宿主 os 组曾只因 7.7 秒时限失败（bounce16 9.3–9.6 秒、activity16 一次 53 秒主线程停顿，jf029、jf030、jf036、jf038），功能断言全过。现在 bounce16 限 40 秒、activity16 限 60 秒，仅模拟器测试代码。
+- 资料库综合夹具改为按可见状态推进，9 步放在最后，单独限 35 秒。16.0 曾有挂载前 76.216 秒的模拟器墙钟停顿，未归因为真机故障。
+
+### 最终证据
+
+（待中继结果）
 
 ### 设备日志
 
-请一次导出故障时间对应的 `Documents/GPTCompat16.log`、若发生轮转时的 `GPTCompat16.prev.log` 及系统同一进程的 `.ips`。核对 launch 行中的应用、系统、lib 和 obs 版本。按时间匹配 `fatal API`、`missing API`、`uncaught`、`fatal signal`、`fatal frames`、`fatal compat`。兼容库帧附最近的代码符号和偏移，内联、裁剪或符号别名会影响名称。主程序与 CGF 同名，前者的记录带 (main)。加载器在初始化前拒绝启动时可能没有库日志，以系统 DYLD 原因和缺失符号为准。仅记录固定 API 名、选择器及元数据，不输出输入内容、令牌、原始寄存器和内存字。不要把原始日志或崩溃报告提交到仓库。
+请一次导出故障时间对应的 `Documents/GPTCompat16.log`、若发生轮转时的 `GPTCompat16.prev.log` 及系统同一进程的 `.ips`，放在仓库之外的目录，然后运行：
+
+```text
+python -I tools/incident.py <GPTCompat16.log> [GPTCompat16.prev.log] <*.ips> --compat .ci/results/jf042_build/gptcompat16/iphoneos --patched .ci/local/jobF-52014660446/chatgpt342
+```
+
+它按启动分组并配对崩溃报告，列出第一处失败记录与帧，UUID 不符时提示用了别的构建。加载器在初始化前拒绝启动时可能没有库日志，以系统 DYLD 原因和缺失符号为准。仅记录固定 API 名、选择器及元数据，不输出输入内容、令牌、原始寄存器和内存字。不要把原始日志或崩溃报告提交到仓库。
+
+### 设备包制作（由 lead 执行）
+
+本次应用数据有变化（两版 MAIN、CGF 的 genuine 表与报告）。必须分别从原始 Payload 重打 328、342 各五件 MAIN、CGF、XPLAT、EXP、FIN，并使用同一份 **52014660446** 的 iphoneos 三库。不要混用 s14 补丁、51979790428 或更早的库、pass0 或模拟器库。标签只为保证目录唯一，可改为未占用的新标签。
+
+```powershell
+#requires -Version 7.0
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath 'D:\AI\chatgpt\wt_int'
+$env:PATH = "$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python;$env:PATH"
+$tag = 'jobF-52014660446'
+$dl = (Resolve-Path '.ci/results/jf042_build/gptcompat16/iphoneos').Path
+$payloads = [ordered]@{
+    chatgpt328 = 'D:\AI\chatgpt\new\x\Payload'
+    chatgpt342 = 'D:\AI\chatgpt\v342\x\Payload'
+}
+$stage = Join-Path $PWD ".ci/local/$tag"
+if (Test-Path -LiteralPath $stage) { throw "Choose a new tag for $stage" }
+foreach ($app in $payloads.Keys) {
+    $bundle = Join-Path $payloads[$app] 'ChatGPT.app'
+    $data = "apps/$app/data"
+    $out = Join-Path $stage $app
+    New-Item -ItemType Directory -Path $out | Out-Null
+    $cfg = python -I tools/app_profile.py --app $app --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$cfg) { throw "Profile $app" }
+    python -I tools/compat_plist.py --app $app --check "$bundle/Info.plist"
+    if ($LASTEXITCODE) { throw "Source $app" }
+    foreach ($pair in $cfg.BINARIES -split '\s+') {
+        $key, $relative = $pair -split '=', 2
+        $params = @("$bundle/$relative", "$out/$key.patched", "$data/genuine_$key.tsv",
+                    "$data/relocated_$key.tsv", '--report', "$out/report_$key.txt")
+        python tools/patch_bin.py @params
+        if ($LASTEXITCODE) { throw "Patch $app $key" }
+        if (Compare-Object (Get-Content "$data/report_$key.txt") (Get-Content "$out/report_$key.txt") -SyncWindow 0) {
+            throw "Report $app $key"
+        }
+    }
+    python -I tools/verify_package.py --app $app --bundle $bundle --patched $out --compat $dl
+    if ($LASTEXITCODE) { throw "Preflight $app" }
+    Get-ChildItem $out -Filter *.patched | ForEach-Object {
+        '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+    }
+}
+foreach ($app in $payloads.Keys) {
+    ./tools/make_ipa.ps1 -App $app -Tag $tag -Src $payloads[$app] -Patched "$stage/$app" -Dl $dl -OutDir 'D:\AI\chatgpt'
+}
+```
+
+预期：每版五份报告与 `apps/<app>/data/report_<key>.txt` 逐行一致；verify_package 输出 `chatgpt328: patched binaries match this profile and source, 1572 required compatibility binds resolved` 与 `chatgpt342: ... 1654 required compatibility binds resolved`（428c0e8 时为 1563、1645，各多 MAIN 3 处与 CGF 6 处 URL 取值器）。报告中 MAIN 为 `F=66 A=3 D=56`，CGF 为 328 `F=803 A=22 D=655`、342 `F=851 A=26 D=749`，XPLAT、EXP、FIN 与 428c0e8 的补丁逐字节相同。已在 `.ci/local/dry-F-52014660446` 用 PowerShell 7.6 跑完预检部分（未执行最后的 IPA 循环），十件摘要如下，与 `.ci/local/jf042_build/<app>/inputs.sha256` 相同。
+
+| 文件 | 328 SHA-256 | 342 SHA-256 |
+|---|---|---|
+| MAIN.patched | `6261d6b7a52a66a45198f67fdbf5449fb706b96e910ba7251b6f7bb4a03502dc` | `8b502fbd577856cebcfd3b8e6fcd6da2b5a56558b3947f5c540a597ba80546da` |
+| CGF.patched | `6d7805c6582ce51f5ca8bd33eff7d5a32008eda91e6f673215b5aceba162322d` | `e4b7a2e40ddfd97a1de4fc3c6346602d7058c4da030bd8d972662a5c19d9fc38` |
+| XPLAT.patched | `6958085fa9f190d11ca93d7cc0d85a986a9bf4b7048eb80fc25c2fc33efe4c5f` | `319c8af83ecfd0b1944ef3d26a14cbcb59378bfe8a2b11e4669f6e0ae852aa03` |
+| EXP.patched | `8937b3885b04d0af4bf087bc4598a33764ecf845adb77cc91bb34edbf834958b` | `5e5475eadd2d5ce8f0534a4ce193564d9104f27bbedd69a0769a4dbb38d92e85` |
+| FIN.patched | `0d981d149c0020f84fd7e1c8541243fc4e869f30fe04a7374faf915f5f217832` | `354539b3838c2755bf886c291dddfffaf13986437cf38a548632a185f9b9aefa` |
+
+| iphoneos 文件（52014660446） | SHA-256 |
+|---|---|
+| libGPTCompat16.dylib | `701c6b4d06b7f510657fe7690163d837f7d80e6d62ce904d4e382ca47f37dd19` |
+| libswiftObservation.dylib | `05e99a0d606555c0a14a30388c7b17d06ee853113875a1144844aafd47c674c6` |
+| libswiftSynchronization.dylib | `408651362b38a02cb8eb40ddcbc692b3e292c3468d37e00a64471a4488ba0431` |
+
+`make_ipa.ps1` 在创建暂存目录前重做上述预检。预期输出 `D:\AI\chatgpt\ChatGPT_1.2026.328_ios16compat_jobF-52014660446.ipa` 与 `..._1.2026.342_...` 同名格式，本次未制作 IPA。
+
+### 改编自 Encore-Lite 的文件
+
+仓库为 GPL-3.0，`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 已从 main 带入（与 main 的 blob 相同）。`shim/URLParts.swift`（取自 `shims/mobile/URL.swift`）和 `tools/url_parts.swift`（取自 `tests/mobile/URLParts.swift`）文件头写明来源提交 af53e2a 与改动，归入 THIRD_PARTY_NOTICES 已有的 “Adapted from px86-dev/Encore-Lite” 行。`tools/incident.py` 只借鉴 `scripts/crash.py` 与 `launch_log.sh` 的思路，代码为新写。未运行 Encore-Lite 的脚本或二进制。
+
+### 合并注意
+
+相对 `5132864` 修改的已有文件如下，其余为新文件。与 JOB G、另一应用合并时请保留各自的配置和测试注册，不整文件替换。
+
+- 应用表为 `apps/chatgpt{328,342}/data/{genuine_MAIN.tsv,genuine_CGF.tsv,report_MAIN.txt,report_CGF.txt}`。构建、补丁和验证涉及 `.github/workflows/build.yml`、`tools/{aliases.py,build.sh,patch_bin.py,symkind.py,verify_package.py}` 及 `gpt/{test_backfill.py,test_package.py,test_profiles.py}`。`gpt/test_profiles.py` 的目标数现为 862 / 915。
+- 运行层为 `shim/{G_Layout.swift,OS16Presentation.swift,OS16Arc.s,OS16Intents.swift,AppIntentsCompat.swift,G_Storefront.swift,SwiftUIObs.swift,Tabs18.swift,SafetyNet.m,missing.c}` 和 `vendor/Synchronization/SystemPresentation.swift`，多处仅加固定 API 名的终止日志。
+- 模拟器为 `shim/{Survey.m,T_Round.swift}`、`tools/{os16_hosts.sh,sim_run.sh,test_host.sh}`。新增宿主组 `url`，os 组末尾也跑 URL 探针；新增 app 组 `relaunch`。文档为 `HANDOFF_int.md` 和 `gpt/STATUS_int.md`。
 
 ---
 
