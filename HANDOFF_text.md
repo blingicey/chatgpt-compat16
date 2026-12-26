@@ -17,9 +17,9 @@ Observation 兼容桥原先仅对类名包含 `_UIHostingView` 的宿主发出�
 
 ### 独立宿主证据
 
-`sim.yml`，`CC_TEST_HOST=1`，无原应用。用 UIHostingConfiguration 的自适应 UICollectionView 单元格、Bindable / Observation、Group(subviews:)、VStack / ForEach、LazyState、单参几何回调、trait 注册、原生 sizeThatFits、TextKit 2 自绘、带双制表位的段落和 CADisplayLink。按 24 Hz 每次追加最多五个字符。两种 onChange 取值路径对照，测试回调消费参数。测试包含长 CJK 段落、英文编号标题和中英文两项列表。按 358 pt 可用宽度测 frame、祖先可见性、换行、独立完整排版的高度、内容交付和末行。暗色背景下读取合成测试视图的图层，与无覆盖色的新布局比较红通道逐行总和，另测透明到全显的 alpha。只有模拟器的合成内容有图像证据。
+`sim.yml`，`CC_TEST_HOST=1`，无原应用。用 UIHostingConfiguration 的自适应 UICollectionView 单元格、Bindable / Observation、Group(subviews:)、VStack / ForEach、LazyState、单参几何回调、trait 注册、原生 sizeThatFits、TextKit 2 自绘、带双制表位的段落和 CADisplayLink。按 24 Hz 每次追加最多五个字符。两种 onChange 取值路径对照，测试回调消费参数。测试包含长 CJK 段落、英文编号标题和中英文两项列表。按 358 pt 可用宽度测 frame、祖先可见性、换行、独立完整排版的高度、内容交付和末行。暗色背景下读取合成测试视图的图层，与无覆盖色的新布局比较红通道逐行总和，另测透明到全显的 alpha。这组前后对照的截图只来自模拟器合成内容。
 
-这是组件复现。单元格采用估计高度的 compositional layout，未还原应用解析器、流式切块决策、自定义滚动锚点、所有尺寸缓存或运行时开关。没有测试真实登录界面或账号。
+这是组件复现。单元格采用估计高度的 compositional layout，未还原应用解析器、流式切块决策、自定义滚动锚点、所有尺寸缓存或运行时开关。没有登录，也没有测试真实会话。
 
 | 请求及 run | 观察 |
 |---|---|
@@ -65,6 +65,28 @@ Observation 兼容桥原先仅对类名包含 `_UIHostingView` 的宿主发出�
 ### s12 与 s13
 
 `git diff 61bc6c1 3e94771` 的设备差异仅在 `SwiftUIView.swift`、`FocusDiag.m`、`ObservationRegistrar.swift`、`obs_support.c`。s12 回调拿变化前的捕获，s13 转交变化后的闭包。焦点记录限于事件、响应者、键盘和指定输入模型的 Bool，队列命中占用返回值另一位，设备 use_once 仍为 1。未发现直接改动 TextKit 绘制或刷新背压。测试仅替换两种回调实现，没有声称运行两份历史设备包。
+
+## 最终回归
+
+以下为同一套代码的结果。设备库、独立宿主与新增测试在 `555041a` 验证。应用进程的 `6717ef5` 和 `aec1845` 相对该提交只改本任务的交接或状态文件。最终 3,348 次断言通过，按运行次数统计，包含跨组和跨系统重复用例，不计上面的对照实验。
+
+| 独立宿主 iOS | 流式与直接绘制 62/62 | 既有六组 456/456 |
+|---|---|---|
+| 16.2 | 51966459327 | 51968217325 |
+| 16.4 | 51968908114 | 51968534612 |
+
+每套系统 c 60、d 85、g 98、h 138、os 21、profile 54，核对各组的 fixture_checks.txt。复验用 `sim.yml`，每次独立 tag，`app=chatgpt342`、`runtime=16.2` 或 `16.4`、`taps=none`。新增组用 `wait=98`、`dump_at=95`、`extra="CC_TEST_HOST=1 CC_SELFTEST=reply12,reply13,fragment"`。既有六组用 `extra="CC_TEST_HOST=1 CC_OS_GROUPS=profile,os,c,d,g,h"`。
+
+| 未登录应用 | iOS | a 183/183 | b 256/256 | f 139/139 |
+|---|---|---|---|---|
+| 1.2026.328 | 16.2 | 51973007400 | 51981085554 | 51984071134 |
+| 1.2026.328 | 16.4 | 51978934762 | 51981712779 | 51985942799 |
+| 1.2026.342 | 16.2 | 51972985778 | 51978952495 | 51983611610 |
+| 1.2026.342 | 16.4 | 51973950933 | 51981537146 | 51985873117 |
+
+- txt015–026 沿用 JOB D 的应用分组，全部 `taps=none`。a 含 scene cycle，b 含 safety。各组 wait / dump_at 分别为 236 / 230、260 / 251、200 / 194 秒。txt017 首次等待超时，用 txt017_recheck1 取回同一 run 51973950933。未另跑或重复计数。
+- 12 次均核对系统、版本、launch 和 running 的 PID、主库及 Observation 版本、解析标志、checks.txt 和原始自测 DONE。每个应用与系统组合 578/578，未见 crash_summary 或 missing 报告。
+- 两版均记录 `text: hooks=1`。328 的未登录界面触发了实际 Markdown 采样，例如 51978934762 中 box=342.0x40.0、width=342.0、lines=2、paint=1、cellHost=0、inCell=0。342 的这些运行未见 `text: v=`。不能据此判断登录后的消息行是否绘制。交接时未收到补充的真机日志或版本确认。
 
 ## 真机一次导出的判读
 

@@ -1,7 +1,7 @@
-STATE: WORKING
+STATE: DONE
 
-JOB G · 555041a 基于 5132864。已在 UIHostingConfiguration 独立宿主定位并修复末块漏刷新。真机原图只有编号的具体原因未证实，目前没有补充设备记录。未打包，正在做应用进程回归。
-- txt001_frag164、txt002_frag162 的直接绘制均恢复完整像素。txt003_reply164、txt004_reply162 收到行更新但末项仍为 21 或 41 pt，应为 61 pt。两种 onChange 投递均失败。另已修正 UnitCurve 的 0/1 端点。
-- txt006_cell164 与 txt007_controls 分离 Group 和原生状态，确认 UIHostingContentView 是单元格宿主。txt008_before 51965651565 → txt009_after164 51966191101 仅修改 obs_support.c 的宿主识别，16.4 末行 0 → 371625/371625，修后 62/62。
-- 555041a 在 txt010_after162 51966459327 为 62/62。text: 记录绘制与几何，保留 240 行上限。txt011_build 51967826046 设备库 904 实现、0 桩、0 缺导出。没有修改 apps/ 数据。
-- txt012_final164 51968908114 为 62/62。txt013_hosts162 51968217325、txt014_hosts164 51968534612 的 profile,os,c,d,g,h 均为 456/456。txt015–026 按 JOB D 的 a/b/f 参数分别验证 328 与 342，均 taps=none。
+JOB G · wip/int-text 基于 5132864，验证代码 555041a。已在 UIHostingConfiguration 独立宿主复现并修复流式消息末块漏刷新，同时修正 UnitCurve 的 0/1 端点。真机只见编号的具体原因仍未证实，未收到补充设备记录。没有证据将此缺陷归为 s13 独有。
+- 两种 onChange 对照修前均失败。txt008_before 51965651565 → txt009_after164 51966191101 仅修改 obs_support.c 的宿主识别。16.4 新回调组末项从 21 pt 恢复到 61 pt，末行红通道总量从 0 恢复到 371625/371625。
+- iOS 16.2 / 16.4 新增测试 51966459327 / 51968908114 各 62/62，既有 profile、os、c、d、g、h 组 51968217325 / 51968534612 各 456/456。两版应用在两个系统的 a、b、f 组均 578/578，全部 taps=none。最终合计 3348/3348 次断言。
+- 设备库 51967826046 为 904 实现、0 桩、0 缺导出。请 lead 合并 JOB F 后重新构建同源三库并制作设备包。JOB G 未改 apps/ 数据，相对 JOB D 无需额外重打应用补丁。
+- 详见 HANDOFF_text.md 中的路径、run ID、共享文件和一次导出判读。新增 text: 采样上限 240 条，仅记录几何和状态，不含消息或输入内容。
