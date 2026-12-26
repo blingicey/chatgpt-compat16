@@ -158,6 +158,7 @@ private struct ReplyStack: View {
     let record: (Bool, Bool) -> Void
     @CCLazyState var width: CGFloat = 0
     var body: some View {
+        let _ = print("reply stack", counts)
         let done = counts.last == ReplyPart.parts.last?.text.count
         let stack = VStack(alignment: .leading, spacing: 0) {
             ForEach(counts.indices, id: \.self) { i in
@@ -199,7 +200,7 @@ private struct ReplyRow: View {
     var body: some View {
         let m = model.wrappedValue
         let values = m.counts
-        m.renders += 1
+        m.renders += 1; print("reply row", values)
         let blocks = ReplyStack(counts: values, legacy: legacy, record: { _, done in m.seen.append(done) })
         return Group(subviews: blocks) { (rows: CCSubviewsCollection) in
             VStack(spacing: 0) {
@@ -245,7 +246,8 @@ private struct ReplyList: UIViewRepresentable {
 }
 
 @MainActor private func replyInk(in size: CGSize, draw: (CGContext) -> Void) -> [Int] {
-    let w = Int(ceil(size.width)), h = Int(ceil(size.height))
+    let scale = UIScreen.main.scale
+    let w = Int(ceil(size.width * scale)), h = Int(ceil(size.height * scale))
     var values = [Int](repeating: 0, count: h)
     var pixels = [UInt8](repeating: 0, count: w * h * 4)
     pixels.withUnsafeMutableBytes { p in
@@ -253,7 +255,7 @@ private struct ReplyList: UIViewRepresentable {
                 bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         ctx.translateBy(x: 0, y: CGFloat(h))
-        ctx.scaleBy(x: 1, y: -1)
+        ctx.scaleBy(x: scale, y: -scale)
         UIGraphicsPushContext(ctx)
         draw(ctx)
         UIGraphicsPopContext()
@@ -313,6 +315,7 @@ private struct ReplyList: UIViewRepresentable {
                 let viewport = block.convert(block.bounds, to: list)
                 var visible = true, ancestor: UIView? = block
                 while let v = ancestor {
+                    if i == 0 { log.trace("ancestor " + String(describing: type(of: v))) }
                     let frame = block.convert(block.bounds, to: v)
                     if v.isHidden || v.alpha < 0.999 || (v.clipsToBounds &&
                         !v.bounds.insetBy(dx: -1, dy: -1).contains(frame)) { visible = false }
