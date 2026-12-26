@@ -122,7 +122,11 @@ static P query_witness(const char *b, P type) {
         if (md[1] == b+0x41eac8c) return swift_getWitnessTable(b+0x4011d90, type, NULL);
         if (md[1] == &optional_descriptor || md[1] == b+0x42316a0) {
             int optional = md[1] == &optional_descriptor;
-            P argument = query_witness(b, md[optional ? 2 : 3]);
+            // Optional requires Wrapped: QueryRepresentable. The tagged
+            // conditional record at +4012a20 requires Raw: QueryBindable,
+            // which refines QueryRepresentable and has a different WT.
+            P argument = optional ? query_witness(b, md[2]) :
+                                    swift_conformsToProtocol(md[3], b+0x42f5044);
             if (!argument) return NULL;
             return swift_getWitnessTable(b + (optional ? 0x40129d8 : 0x4012a20), type, &argument);
         }

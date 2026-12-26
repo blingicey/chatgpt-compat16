@@ -69,16 +69,32 @@ public func cc_selftest_scene() {
                     report.done()
                     if getenv("CC_SCENE_CYCLE") == nil { cleanup(); return }
                     let center = NotificationCenter.default
+                    // simctl can take longer than 38 s to bring the app
+                    // back. Keep the observer alive through the actual pair.
                     var tokens: [NSObjectProtocol] = []
+                    var backgrounded = false
+                    @MainActor func finishCycle() {
+                        guard !tokens.isEmpty else { return }
+                        tokens.forEach { center.removeObserver($0) }
+                        tokens.removeAll()
+                        cleanup()
+                    }
                     tokens.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                        backgrounded = true
                         probe.event("background")
                     })
                     tokens.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { probe.event("active") }
+                        guard backgrounded else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            guard !tokens.isEmpty else { return }
+                            probe.event("active")
+                            finishCycle()
+                        }
                     })
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 38) {
-                        tokens.forEach { center.removeObserver($0) }
-                        cleanup()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 180) {
+                        guard !tokens.isEmpty else { return }
+                        probe.event("timeout")
+                        finishCycle()
                     }
                 }
             }

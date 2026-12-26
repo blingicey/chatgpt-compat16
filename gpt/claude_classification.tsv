@@ -691,7 +691,7 @@ MAIN	S	SwiftUI	_$s7SwiftUI12VisualEffectPAAE08rotationD0_6anchorQrAA5AngleV_AA9U
 MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE19containerBackground_3forQrqd___AA09ContainerE9PlacementVtAA10ShapeStyleRd__lFQOMQ	SwiftUI.View.containerBackground	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	SwiftUI	_$s7SwiftUI16KeyframesBuilderV17buildPartialBlock11accumulated4nextQrqd___qd_0_t5ValueQyd__RszAA0C0Rd__AaIRd_0_AGQyd_0_AHRSr0_lFZQOMQ	SwiftUI.KeyframesBuilder.buildPartialBlock	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	Charts	_$s6Charts12ChartContentPAAE10annotation8position9alignment7spacing18overflowResolution7contentQrAA18AnnotationPositionV_7SwiftUI9AlignmentV12CoreGraphics7CGFloatVSgAA0k8OverflowI0Vqd__yXEtAL4ViewRd__lFQOMQ	Charts.ChartContent.annotation	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
-MAIN	S	Charts	_$s6Charts12BuilderTupleVMn	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
+MAIN	S	Charts	_$s6Charts12BuilderTupleVMn	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出仍保留，Claude MAIN 改绑 CCPlot 普通单参数描述符，25 条索引及 1 条捕获名改用元组	MAIN +0x49a4770、+0x4a4b2b8 同为 #2644，ce013_device +0xedd9c 头 (1,0,1,0,0x80)
 MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE16keyframeAnimator12initialValue7trigger7content9keyframesQrqd___qd_0_qd_1_AA018PlaceholderContentC0VyxG_qd__tYbcqd_2_qd__ct0G0Qyd_2_Rsd__SQRd_0_AaBRd_1_AA9KeyframesRd_2_r2_lFQOMQ	SwiftUI.View.keyframeAnimator	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE18accessibilityLabel7contentQrqd__AA018PlaceholderContentC0VyxGXE_tAaBRd__lFQOMQ	SwiftUI.View.accessibilityLabel	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE16labelsVisibilityyQrAA0E0OFQOMQ	SwiftUI.View.labelsVisibility	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
@@ -1380,9 +1380,9 @@ MAIN	S	AuthenticationServices	_$sSo61ASAuthorizationPlatformPublicKeyCredentialR
 MAIN	S	AuthenticationServices	_OBJC_CLASS_$_ASSettingsHelper	AuthenticationServices.ASSettingsHelper	missing	NEW	P2	D	direct	系统设置入口返回不可用，PRF 输出来源为 nil	ce005_device
 MAIN	S	AuthenticationServices	_OBJC_CLASS_$_ASWebAuthenticationSessionCallback	AuthenticationServices.ASWebAuthenticationSessionCallback	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	Charts	_$s6Charts10ChartProxyV9plotFrame7SwiftUI6AnchorVySo6CGRectVGSgvg	Charts.ChartProxy.plotFrame.getter	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
-MAIN	S	Charts	_$s6Charts12BuilderTupleVyxxQp_QPGAA11AxisContentAARvzAaERzlMc	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
-MAIN	S	Charts	_$s6Charts12BuilderTupleVyxxQp_QPGAA12ChartContentAARvzAaERzlMc	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
-MAIN	S	Charts	_$s6Charts12BuilderTupleVyxxQp_QPGAA8AxisMarkAARvzAaERzlMc	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
+MAIN	S	Charts	_$s6Charts12BuilderTupleVyxxQp_QPGAA11AxisContentAARvzAaERzlMc	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出仍保留，Claude MAIN 改绑 CCPlot 的 AxisContent 无条件一致性，坐标轴内容可为空	MAIN +0x15843bc 引用 #8901，ce013_device +0xd1a58 标志 0x30000
+MAIN	S	Charts	_$s6Charts12BuilderTupleVyxxQp_QPGAA12ChartContentAARvzAaERzlMc	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出仍保留，Claude MAIN 改绑 CCPlot 的 ChartContent 无条件一致性，图表内容可为空	MAIN +0x1583f2c 引用 #8902，ce013_device +0xd1a00 标志 0x30000
+MAIN	S	Charts	_$s6Charts12BuilderTupleVyxxQp_QPGAA8AxisMarkAARvzAaERzlMc	Charts.BuilderTuple	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出仍保留，Claude MAIN 改绑 CCPlot 的 AxisMark 无条件一致性，坐标轴标记可为空	MAIN +0x1580c1c 引用 #8903，ce013_device +0xd1a80 标志 0x30000
 MAIN	S	Charts	_$s6Charts12ChartContentPAAE10annotation8position9alignment7spacing18overflowResolution7contentQrAA18AnnotationPositionV_7SwiftUI9AlignmentV12CoreGraphics7CGFloatVSgAA0k8OverflowI0Vqd__yXEtAL4ViewRd__lF	Charts.ChartContent.annotation	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	Charts	_$s6Charts12ChartContentPAAE6zIndexyQrSdF	Charts.ChartContent.zIndex	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	Charts	_$s6Charts28AnnotationOverflowResolutionV1x1yA2C8StrategyV_AGtcfC	Charts.AnnotationOverflowResolution.init	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
