@@ -65,6 +65,12 @@ for kv in "${targets[@]}"; do
   python3 tools/patch_bin.py "$f" "$f.p" "$APP_DATA/genuine_$k.tsv" "$APP_DATA/relocated_$k.tsv" | tail -2 || exit 1
   mv "$f.p" "$f" || exit 1
 done
+# H2 only, ephemeral hosted macOS runners. Verify the exact device patch
+# before replatforming and keep the app offline from first launch to shutdown.
+if [[ "${GITHUB_ACTIONS:-}" == true && "$APP" == claude && "${EXTRA_ENV:-}" == CC_CLAUDE_* ]]; then
+  shasum -a 256 "$APP_DIR/$EXE" > "$R/device-patch.sha256" || exit 1
+  grep -q '^98b573341c82569dbf52276c66fe7f3bf977ffa1c4c0ec0db0da64d1e483abf1 ' "$R/device-patch.sha256" || exit 1
+fi
 cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \
    build/iphonesimulator/libswiftSynchronization.dylib "$APP_DIR/Frameworks/"
 plists=("$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist)
@@ -127,6 +133,26 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
+if [[ "$APP" == claude && ( -n "${CLAUDE_CASE:-}" || "${EXTRA_ENV:-}" == CC_CLAUDE_PROBES=* ) ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && -s work/result/device-patch.sha256 ]] || exit 1
+  python3 tools/program_header.py "$APP_DIR/$EXE" > "$R/signed-header.txt" || exit 1
+  # Use only our own temporary anchor, leave the runner's existing TCP
+  # connections alone, and fail closed if the default anchor is unavailable.
+  anchor="com.apple/000.h2.$$"
+  sudo pfctl -sr | grep -F 'anchor "com.apple/*"' || exit 1
+  token=$(sudo pfctl -E 2>&1 | awk '/Token/ {print $NF}')
+  [[ "$token" =~ ^[0-9]+$ ]] || exit 1
+  cleanup_case() {
+    xcrun simctl shutdown "$UDID" || true
+    sudo pfctl -a "$anchor" -F rules
+    sudo pfctl -X "$token"
+  }
+  trap cleanup_case EXIT
+  printf '%s\n' 'block return out quick on ! lo0 proto tcp from any to any flags S/SA' \
+      'block return out quick on ! lo0 proto udp from any to any' | sudo pfctl -a "$anchor" -f - || exit 1
+  sudo pfctl -a "$anchor" -sr > "$R/offline.txt" || exit 1
+  grep -q 'proto tcp' "$R/offline.txt" && grep -q 'proto udp' "$R/offline.txt" || exit 1
+fi
 if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; then
   cases=(chat load)
   if [[ "${BASH_REMATCH[1]}" == all ]]; then cases+=(empty query plot); fi

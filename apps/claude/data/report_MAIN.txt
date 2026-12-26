@@ -14,11 +14,12 @@
 #separate pack caches for empty and Action, original patterns and lengths
 #QueryPackCursor: scalar superclass argument, 4 keys, 2 overrides, shape at word 27
 #ExactlyOne: remove conditional pack rows, rebase 1+4 resilient witnesses
-#+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib
-#+LC_LOAD_DYLIB /usr/lib/swift/libswiftNetwork.dylib
-#+LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotosUI.dylib
-#+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
-#+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
+#LC #114 /usr/lib/swift/libswift_Builtin_float.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib (72 bytes)
+#LC #121 /usr/lib/swift/libswift_math.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftNetwork.dylib (64 bytes)
+#LC #122 /usr/lib/swift/libswift_errno.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotosUI.dylib (64 bytes)
+#LC #123 /usr/lib/swift/libswift_stdio.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib (64 bytes)
+#LC #124 /usr/lib/swift/libswift_signal.dylib (0 binds) -> LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib (64 bytes)
+#MH_EXECUTE: 143 commands / 16256 bytes -> 143 commands / 16256 bytes
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 297, 'func': 811, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj

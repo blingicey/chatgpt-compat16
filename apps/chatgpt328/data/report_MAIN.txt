@@ -2,6 +2,7 @@
 #minos -> 16.0
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
+#MH_EXECUTE: 81 commands / 8144 bytes -> 82 commands / 8200 bytes
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 0, 'func': 63, 'asyncfp': 3, 'data': 56, 'null': 0, 'weakfunc': 35}
 #executor witnesses patched: 0
