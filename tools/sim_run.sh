@@ -104,16 +104,27 @@ else
 fi
 SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID "$BUNDLE_ID" 2>&1 | tee $R/launch.txt
+cycle_status=0
+if [ "${SIMCTL_CHILD_CC_SCENE_CYCLE:-0}" = 1 ]; then cycle_status=1; fi
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   sleep 10
   if [[ "${SIMCTL_CHILD_CC_SCENE_CYCLE:-0}" == 1 && "$t" == 20 ]]; then
     # Keep the old process and its log descriptors. A new process is a failure.
     pid_before=$(pgrep -f "$process_pattern" | head -1)
-    xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null || exit 1
+    if [[ -z "$pid_before" ]]; then echo "process absent before cycle" > "$R/cycle.txt"; break; fi
+    if ! xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; then
+      echo "failed to background app" > "$R/cycle.txt"; break
+    fi
     sleep 4
-    xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null || exit 1
+    if ! xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null; then
+      echo "failed to foreground app" > "$R/cycle.txt"; break
+    fi
     pid_after=$(pgrep -f "$process_pattern" | head -1)
-    [[ -n "$pid_before" && "$pid_before" == "$pid_after" ]] || exit 1
+    if [[ "$pid_before" != "$pid_after" ]]; then
+      echo "original process did not survive foreground transition" > "$R/cycle.txt"; break
+    fi
+    echo "same process before and after foreground transition" > "$R/cycle.txt"
+    cycle_status=0
   fi
   if ! pgrep -f "$process_pattern" >/dev/null; then break; fi
   xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
@@ -187,4 +198,6 @@ fi
 if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md"; fi
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
-python3 tools/sim_report.py "$R"
+python3 tools/sim_report.py "$R" || exit 1
+# Preserve diagnostics even when the cycle itself failed or never ran.
+exit "$cycle_status"
