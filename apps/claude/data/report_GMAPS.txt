@@ -1,0 +1,10 @@
+#__DATA_CONST: cleared SG_READ_ONLY
+#minos -> 16.0
+#+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
+#imports retargeted: {'reloc': 0, 'func': 4, 'asyncfp': 0, 'data': 0, 'null': 0, 'weakfunc': 0}
+#executor witnesses patched: 0
+#compat targets: F=4 A=0 D=0
+F	_swift_getTypeByMangledNameInContext
+F	_swift_getTypeByMangledNameInContext2
+F	_swift_getTypeByMangledNameInContextInMetadataState
+F	_swift_task_isCurrentExecutor

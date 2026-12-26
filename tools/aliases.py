@@ -249,3 +249,17 @@ g_extra_witnesses()
 
 SUBS.append(('HealthKit.HKElectrocardiogramQueryDescriptor', 'GPTCompat16.CCECGDescriptor'))
 g_pair_remaining()
+
+# Claude iOS 18 profile. Apply only to targets still unmatched above.
+SUBS.extend([
+    ('Foundation.DiscreteFormatStyle', 'GPTCompat16.CCDiscreteFormatStyle'),
+    ('Accessibility.AccessibilityNotification.LayoutChanged', 'GPTCompat16.CCLayoutChanged'),
+    ('Accessibility.AccessibilityNotification.ScreenChanged', 'GPTCompat16.CCScreenChanged'),
+    ('Swift.DiscardingTaskGroup', 'GPTCompat16.CCDiscardingTaskGroup'),
+    ('Swift.TaskExecutor', 'GPTCompat16.CCTaskExecutor'),
+    ('Swift.UnownedTaskExecutor', 'GPTCompat16.CCUnownedTaskExecutor'),
+    ('Synchronization.AtomicRepresentable', 'GPTCompat16.CCAtomicRepresentable'),
+    ('Synchronization.AtomicLazyReference', 'GPTCompat16.CCAtomicLazyReference'),
+    ('Synchronization.Atomic', 'GPTCompat16.CCAtomic'),
+])
+g_pair_remaining()

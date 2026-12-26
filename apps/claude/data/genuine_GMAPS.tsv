@@ -1,0 +1,4 @@
+S	libswiftCore.dylib		_swift_getTypeByMangledNameInContext2
+S	libswiftCore.dylib		_swift_getTypeByMangledNameInContext
+S	libswiftCore.dylib		_swift_getTypeByMangledNameInContextInMetadataState
+S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor
