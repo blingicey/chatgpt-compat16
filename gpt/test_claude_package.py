@@ -1,0 +1,56 @@
+"""Offline Claude staging checks. No bundle or Apple SDK required."""
+import plistlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tools import app_profile, compat_plist
+
+
+class ClaudePackageTests(unittest.TestCase):
+    def test_omit_validation(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app_profile, "ROOT", Path(tmp)):
+            path = Path(tmp) / "apps/demo/app.env"
+            path.parent.mkdir(parents=True)
+            base = ('APP_ID=demo\nBUNDLE=Demo.app\nEXE=Demo\nBUNDLE_ID=org.demo\n'
+                    'ASSET_TAG=demo\nBINARIES="MAIN=Demo LIB=Frameworks/Lib.framework/Lib"\n')
+            for bad in ('../X.framework', 'lib.framework', '*.framework', 'Lib.framework/Lib'):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    path.write_text(base + f'OMIT_FRAMEWORKS={bad}\n', encoding="utf8")
+                    app_profile.profile('demo')
+
+    def test_stage(self):
+        config = app_profile.profile('claude')
+        self.assertEqual(config['OMIT_FRAMEWORKS'], 'Sentry.framework')
+        for build in (None, 'test 2000-01-01'):
+            with self.subTest(build=build), tempfile.TemporaryDirectory() as tmp:
+                main = Path(tmp) / "Info.plist"
+                fw = Path(tmp) / "Frameworks/Lib.framework/Info.plist"
+                strings = Path(tmp) / "test.lproj/InfoPlist.strings"
+                nested = Path(tmp) / "Other.bundle/test.lproj/InfoPlist.strings"
+                fw.parent.mkdir(parents=True)
+                strings.parent.mkdir()
+                nested.parent.mkdir(parents=True)
+                main.write_bytes(plistlib.dumps(dict(MinimumOSVersion='18.0',
+                    NSCalendarsFullAccessUsageDescription='Calendar',
+                    NSRemindersFullAccessUsageDescription='Reminders')))
+                fw.write_bytes(plistlib.dumps(dict(MinimumOSVersion='15.0')))
+                strings.write_bytes(plistlib.dumps(dict(NSCalendarsFullAccessUsageDescription='Localized',
+                    NSRemindersFullAccessUsageDescription='New', NSRemindersUsageDescription='Existing'),
+                    fmt=plistlib.FMT_BINARY))
+                nested.write_bytes(b'unrelated')
+                compat_plist.stage([main, fw], config, build)
+                data = plistlib.loads(main.read_bytes())
+                self.assertEqual(data['MinimumOSVersion'], '16.0')
+                self.assertEqual(data.get('GPTCompat16Build'), build)
+                self.assertNotIn('UIFileSharingEnabled', data)
+                self.assertNotIn('LSSupportsOpeningDocumentsInPlace', data)
+                self.assertEqual(data['NSCalendarsUsageDescription'], 'Calendar')
+                self.assertEqual(data['NSRemindersUsageDescription'], 'Reminders')
+                self.assertEqual(plistlib.loads(fw.read_bytes()), dict(MinimumOSVersion='15.0'))
+                self.assertTrue(strings.read_bytes().startswith(b'bplist'))
+                locale = plistlib.loads(strings.read_bytes())
+                self.assertEqual(locale['NSCalendarsUsageDescription'], 'Localized')
+                self.assertEqual(locale['NSRemindersUsageDescription'], 'Existing')
+                self.assertEqual(nested.read_bytes(), b'unrelated')

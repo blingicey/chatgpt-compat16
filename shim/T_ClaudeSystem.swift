@@ -8,6 +8,11 @@ import SwiftUI
 @MainActor @_cdecl("cc_selftest_claudesystem")
 public func ccSelftestClaudeSystem() {
     let log = CCRoundLog("claudesystem")
+    // The device SDK cache is incomplete. Check the actual simulator runtime
+    // for the hard dependency of the maps bridge without loading the app.
+    let gl = dlopen("/System/Library/Frameworks/GLKit.framework/GLKit", RTLD_LAZY | RTLD_LOCAL)
+    log.check(gl != nil, "gmaps.glkit", "loadable", gl == nil ? "missing" : "loaded")
+    if let gl { dlclose(gl) }
     var delivered = false
     let label = Text("Capture").g16_onCameraCaptureEvent(isEnabled: true) { _ in delivered = true }
     log.check(!delivered && label is Text, "camera.identity", "Text with no event", "\(type(of: label))")

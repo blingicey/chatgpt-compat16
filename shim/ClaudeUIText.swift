@@ -51,16 +51,36 @@ extension CCTextLayout.Line {
 }
 
 extension CCTextLayout.Run {
+    // SwiftUICore.swiftinterface 11354. An empty run still has to publish
+    // the right associated types to callers using Collection generically.
+    public typealias Element = CCTextLayout.RunSlice
+    public typealias SubSequence = CCTextLayout.RunSlice
+    public subscript(index: Int) -> Element {
+        CCTextLayout.RunSlice(run: self, indices: index ..< index &+ 1)
+    }
+    public subscript(bounds: Range<Int>) -> SubSequence {
+        CCTextLayout.RunSlice(run: self, indices: bounds)
+    }
     public subscript<T: CCTextAttribute>(key: T.Type) -> T? { nil }
 }
 
 extension CCTextLayout {
-    public struct RunSlice {
+    public struct RunSlice: RandomAccessCollection, Equatable {
+        public typealias Element = CCTextLayout.RunSlice
+        public typealias SubSequence = CCTextLayout.RunSlice
         public var run: Run
         public var indices: Range<Int>
         public init(run: Run, indices: Range<Int>) {
             self.run = run
             self.indices = indices
+        }
+        public var startIndex: Int { indices.lowerBound }
+        public var endIndex: Int { indices.upperBound }
+        public subscript(index: Int) -> Self {
+            Self(run: run, indices: index ..< index &+ 1)
+        }
+        public subscript(bounds: Range<Int>) -> Self {
+            Self(run: run, indices: bounds)
         }
         public var typographicBounds: TypographicBounds { run.typographicBounds }
     }
