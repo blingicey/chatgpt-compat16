@@ -31,6 +31,8 @@ foreach ($pair in $cfg.BINARIES -split '\s+') {
         throw "Report differs for $k"
     }
 }
+python gpt/verify_claude.py --main "$dest/MAIN.patched"
+if ($LASTEXITCODE) { throw 'Check the pinned pack layout' }
 ./tools/make_ipa.ps1 -App claude -Src $src -Patched $dest -Dl $dl -Tag $tag -OutDir 'D:\AI\claudeios'
 ```
 

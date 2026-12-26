@@ -2,6 +2,7 @@
 
 python gpt/verify_claude.py
 python gpt/verify_claude.py --device build/iphoneos
+python gpt/verify_claude.py --main .ci/local/MAIN.patched
 No app, SDK, network or external packages required.
 """
 import argparse
@@ -65,6 +66,38 @@ def profile():
     check(expected == audit.keys(), "Unknown classification rows")
     print(f"{len(rows)} rows, {len({s for _, s in audit})} names, targets {dict(Counter(union.values()))}")
     return rows, union
+
+
+def check_pack(path):
+    """Verify the pinned descriptor, conformance and type-name offsets in the patched main image."""
+    data = path.read_bytes()
+
+    def relative(at):
+        return at + struct.unpack_from("<i", data, at)[0]
+
+    def local_pointer(at):
+        return struct.unpack_from("<Q", data, at)[0] & 0xffffffff
+
+    d = 0x425eed8
+    check(struct.unpack_from("<4HB", data, d+36) == (1, 3, 5, 0, 0), "Wrong pack header")
+    check(relative(d+12) == 0x31a7c0 and relative(0x39b4764) == d, "Wrong pack accessor or Mc")
+    slots = [0x4a3c1f0, 0x4a394d8, 0x4a3b628, 0x4a373c0, 0x4a3a410, 0x4a3c5a8, 0x4a38260, 0x4a39748]
+    types = [0x425a200, d, 0x4245340, 0x43261fc, 0x41f3cd0, 0x41f3fc4, 0x423e950, 0x423ea7c]
+    check(list(map(local_pointer, slots)) == types, "Feature types changed")
+    conformances = [0x39ede5c, 0x39e9860, 0x39f0f68, 0x39f454c, 0x39e9268, 0x39f1370]
+    for ty, mc in zip(types[2:], conformances):
+        check(relative(mc+4) == ty and local_pointer(relative(mc)-1) == 0x42ffdd8, hex(mc))
+    positions = [0, 6, 12, 18, 23, 28, 33, 38]
+    hits = []
+    for at in range(0x3ed1f52, 0x3ed40d2+1):
+        if data[at+43:at+47] != b"QPGG":
+            continue
+        check(data[at+5] == data[at+11] == ord("y") and data[at+17] == ord("_"), hex(at))
+        check(all(data[at+i] == 2 and relative(at+i+1) == slot
+                  for i, slot in zip(positions, slots)), hex(at))
+        hits.append(at)
+    check(len(hits) == 28 and hits[0] == 0x3ed1f52+35, "Unexpected concrete pack references")
+    print("Verified 28 concrete pack references, six type/conformance pairs and the patched header")
 
 
 def symbols(path):
@@ -161,7 +194,10 @@ def check_device(folder, rows, targets):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=Path, help="complete build artifact's iphoneos directory")
+    parser.add_argument("--main", type=Path, help="patched, thin MAIN image under .ci/local")
     args = parser.parse_args()
     records, union = profile()
+    if args.main:
+        check_pack(args.main)
     if args.device:
         check_device(args.device, records, union)
