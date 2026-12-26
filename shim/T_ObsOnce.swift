@@ -303,8 +303,14 @@ public func cc_selftest_obsonce() {
     let held = ccOnceCases(p, "hold.", all: false)     // not written before the back-pressure phase
     // Binding(get:set:) can call get eagerly. Construct it *outside* any body,
     // so rebuilding a parent that read the getter can't rescue the child.
+    // As in rootloop, a standalone UIKit host needs its first SwiftUI graph
+    // before any registrar access, including Binding's eager call to get.
+    let graph = UIHostingController(rootView: Color.clear)
+    graph.loadViewIfNeeded()
     let isolated = CCOnceModel()
-    let only = CCOnceFlagRep(p: p, name: "only", on: Binding(get: { isolated.on }, set: { isolated.on = $0 }))
+    let only = withExtendedLifetime(graph) {
+        CCOnceFlagRep(p: p, name: "only", on: Binding(get: { isolated.on }, set: { isolated.on = $0 }))
+    }
     guard let window = log.host(VStack(spacing: 0) {
         only.frame(width: 8, height: 2)
         ForEach(0..<cases.count, id: \.self) { cases[$0].view }

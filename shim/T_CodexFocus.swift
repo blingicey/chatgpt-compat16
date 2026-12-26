@@ -291,6 +291,13 @@ private struct CFExpandedField: View {
         probe.count("expanded")
         return CFComposerTextView(text: $text, isFocused: $isFocused, textSelection: $textSelection,
                                   showsFullscreenButton: $showsFullscreenButton, probe: probe)
+            // 3118fb8: IDView<ComposerTextView, ObjectIdentifier?>. Assume
+            // stable identity for the lifetime of this screen.
+            .id(Optional(ObjectIdentifier(probe)))
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty { Text("Ask Codex").allowsHitTesting(false) }
+            }
+            .lineLimit(1...6)
             .frame(minHeight: 36)
     }
 }
@@ -759,6 +766,7 @@ private struct CFRoot: View {
     private func teardown() {
         calm()
         let p = probe, left = name
+        p.tap = nil
         p.note("teardown")
         if let w = window {
             w.isHidden = true
@@ -783,6 +791,8 @@ private struct CFRoot: View {
         guard !finished else { return }
         finished = true
         calm()
+        probe.tap = nil
+        model.probe = nil
         for t in tokens { NotificationCenter.default.removeObserver(t) }
         tokens = []
         if let w = window {
