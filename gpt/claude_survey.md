@@ -10,7 +10,7 @@
 
 **推断。** iOS 16 将长度 6 当作第一个泛型类型指针。调整参数标记以避免将长度作为类型遍历。该实现仅适用此版 MAIN 的一组六项实参，不代表支持通用参数包、嵌套关联类型或应用内全部功能。
 
-**CI 核验。** 16.4 主程序 51931213359 在保留源应用组后显示未登录欢迎页。截图有完整标志、插画和 The AI for problem solvers。AppWiring 的 root 和 feature 均为 1，六项参数包 22 次解析覆盖 17 个不同偏移，均为 resolved=1。该结果不证明其他类型引用可解析。
+**CI 核验。** 16.4 主程序 51931213359 在保留源应用组后显示未登录欢迎页。截图有完整标志、插画和 The AI for problem solvers。AppWiring 的 root 和 feature 均为 1，六项参数包 22 次解析覆盖 17 个不同偏移，均为 resolved=1。最终源码 8e78c5e 的 51934448195 从启动标志进入相同欢迎页，22 次解析同样全部成功。该结果不证明其他类型引用可解析。
 
 ## 核验 · 保留的 Mach-O
 
@@ -35,8 +35,8 @@
 - Observation 17 项中 9 项由随包库同名导出，另 8 项 Observations 为弱。Synchronization 11 项中 4 项由随包库导出。7 个 Atomic 相关项在 genuine 的来源列用原始完整绝对路径，以区别于 patch_bin.py 的短名 SKIP_LIBS。补丁复读确认仅这 7 项重定向到 libGPTCompat16。不要批量转回短名。
 - 四个映像均为 chained imports format 1，清除了 __DATA_CONST 的 SG_READ_ONLY。追加命令后至首节还分别余 16,192、8,464、12,056、8,816 字节。三个 18.0 映像降为 16.0，LINK 保持 15.0。MAIN 和 BRIDGE 各一处 __StaticArrayStorage 改为 __EmptyArrayStorage。MAIN 新增 CoreGraphics、Network、PhotosUI、UIKit 四个 Swift overlay 加载命令。四个映像都新增 @rpath/libGPTCompat16.dylib。
 - MAIN 的 __swift5_proto 中，GRDB.DispatchQueueExecutor 两个一致性、DecodingExecutor 的 Executor 一致性、ScriptThread 两个一致性，共改 5 个 enqueue 见证。另有 DecodingExecutor 的 TaskExecutor 一致性 +0x4154448，不匹配原工具的两个协议名。MAIN 无 LC_FUNCTION_STARTS，不能套用按最近函数起点划分调用者的分析。__lc_records 也有一致性记录，例如 +0x4022748 的 RootApp。没有按 16 字节定步长把整节当作见证表。
-- 4 份报告的目标按名称去重后 F=734、A=27、D=607。未列入报告的项仍要检查，包括弱函数、两条仅供新协议使用的默认实现、随包库导入和原位更名项。symkind.py 把 ShapeViewTL、AtomicRepresentableTL 和 17 个 ObjC/C 常量计入 F。前两个须生成真实描述符别名。设备构建 51915910972 中 16 个 NSString 常量在 __DATA_CONST.__const，UIAccessibilityTraitToggleButton 在 __TEXT.__const。
-- 复读全部 14,562 条补丁后导入，逐条核对名称、库和强弱。再以 16.5 缓存扫描，四个映像的绝对路径导入未检出剩余 genuine 或 relocated。第一阶段的设备库三件套绝对路径强导入缺失 0，libGPTCompat16 当时有 37 条弱导入缺失。此检查不包含 @rpath 目标的最终链接，也不证明所有 LC 能装载。
+- 4 份报告的目标按名称去重后 F=734、A=27、D=607。未列入报告的项仍要检查，包括弱函数、两条仅供新协议使用的默认实现、随包库导入和原位更名项。symkind.py 把 ShapeViewTL、AtomicRepresentableTL 和 17 个 ObjC/C 常量计入 F。前两个须生成真实描述符别名。早期设备构建 51915910972 中 16 个 NSString 常量在 __DATA_CONST.__const，UIAccessibilityTraitToggleButton 在 __TEXT.__const。运行时盘点确认其中的游戏性能配置键应是整数，最终库 51934464569 已修正。
+- 复读全部 14,562 条补丁后导入，逐条核对名称、库和强弱。再以 16.5 缓存扫描，四个映像的绝对路径导入未检出剩余 genuine 或 relocated。第一阶段与最终设备库三件套绝对路径强导入缺失均为 0，libGPTCompat16 的弱缺失从 37 项变为 35 项。此检查不包含 @rpath 目标的最终链接，也不证明所有 LC 能装载。
 
 ## 核验 · 加载命令与可用性
 

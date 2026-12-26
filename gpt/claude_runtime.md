@@ -59,7 +59,7 @@
 - **CI 实证**　独立宿主 cb002_host，run 51915112798，claude_runtime 14/14。覆盖区间、键身份、拒绝构造 Never、主 actor 返回和抛错、执行器引用、异步迭代、提交、取消以及 C 原子引用函数。ABI 检查依次为 AtomicLazyReference 8、DiscardingTaskGroup 8、UnownedTaskExecutor 16、执行器存在类型 16 字节。
 - **CI 实证**　独立宿主 cb004_host，run 51915636237，claude_runtime 16/16。新增 job 的 dlsym 命中，sync 返回 0，覆盖值已变、超时、不相关地址、唤醒一个与唤醒全部。未实际执行应用的 GRDB 见证。
 - **CI 实证**　cb003_build 51915131363 和 cb005_build 51915910972 设备库构建成功。后者 exported.txt 已见 Job.init(ExecutorJob)、两个优先级入口、四个 os_sync 函数和 swift_job_run_on_task_executor。编译保留 Job 过时以及同类同时实现三个 enqueue 重载的告警。
-- **推断**　宿主绕过应用导入表。测试直接调用兼容函数，不证明实际应用的协议表分发、Never 静态见证调用约定、任意错误泛型、原子引用的汇编入口或最终别名解析正确。Phase 2 需检查真实别名清单及残留桩，特别是 TaskExecutor 的 Sch、异步函数及 Tu、AtomicRepresentableTL 和两个关联类型读取钩子。
+- **推断**　宿主绕过应用导入表。测试直接调用兼容函数，不证明实际应用的协议表分发、Never 静态见证调用约定、任意错误泛型、原子引用的汇编入口或最终别名解析正确。真实别名清单、异步入口和桩的产物检查见下节和交接文档。
 
 ## Phase 2 补充核验
 

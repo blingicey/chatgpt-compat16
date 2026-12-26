@@ -43,8 +43,25 @@
 - 并集为 20,401 个 selector，14,576 个有应用侧方法定义。静态工具识别 539 个外部类和 136 个系统库路径。原工具标记 10,895 个代码引用。
 - 原 `tools/selcallers.py` 按 32 字节步进。MAIN 的 `__objc_stubs` 长 103,416 字节，实际是 8,618 个连续 12 字节条目。逐个解码 `adrp x1`、`ldr x1` 和 `b`，再由 `__text` 的 B/BL 反查，8,618 个目标均有引用。并入原标记后新增 5,064 个 selector，合计 15,959。另三个映像按 32 字节布局检查，分别有 9,321、9、436 个条目。例子为 MAIN `+0x25d144c` 调用 `+0x3938d50`，指向 `__objc_selrefs +0x4bb8380` 的 `isDeviceCertifiedFor:`。
 - 使用 `tools/objc_new_api.py` 生成的本地 SDK 全表 `scratch_objc/r1/api_all.tsv`。取版本高于 16.6、未标 unavailable、selector 有代码引用、类名有导入的类或分类成员，得到 109 个不同的「类、正负号、selector」组合，42 个没有旧应用 M 级记录。另有 60 个协议和 selector 组合。此交集只表示有同名调用和类引用。
-- 以 `objc_gap.py cand` 交叉检查旧 18.6 / 16.4 运行时差集，只统计同时有新应用静态代码标记和直接类导入的行，得到 M 77、W 3、I 67。缓存按旧应用筛过，不能用它的总数推断 Claude 的完整缺口，也不能借此证明收到消息的实例类型。未重新运行 Apple 平台上的运行时盘点。
+- 以 `objc_gap.py cand` 交叉检查旧 18.6 / 16.4 运行时差集，只统计同时有新应用静态代码标记和直接类导入的行，得到 M 77、W 3、I 67。缓存按旧应用筛过，不能用它的总数推断 Claude 的完整缺口，也不能借此证明收到消息的实例类型。这是第一阶段的估计，第二阶段实测见下节。
 - 对比 genuine 表和 s13 导出，11 个强缺失类中 8 个已有同名导出，分别为 AVAudioApplication、AVCaptureDeviceRotationCoordinator、ASWebAuthenticationSessionCallback、UITab、UITextSelectionDisplayInteraction、UIUpdateActionPhase、UIUpdateInfo 和 UIUpdateLink。其余 3 个为 ASSettingsHelper、PKToolPickerItem、PKToolPickerInkingItem。另有 5 个弱缺失类，分别为 MKReverseGeocodingRequest、AVAudioSessionDeactivationContext、UIGlassEffect、UIScrollEdgeEffectStyle 和 UIScrollEdgeElementContainerInteraction。
+
+### CI 核验 · Claude 的运行时差集
+
+`cb036_objc` 51932867257，a4f77ba，apiscan.yml，app=claude。独立盘点进程在 iOS 18.6（22G86）与 16.4（20E247）分别载入系统库。两边各有 20,401 个 selector 散列和 14,208 项查询。SDK 头文件扫描日志的 179 项均为 0 errors、0 unparsed。SDK 与运行时版本不覆盖 27.3 的全部新增 API。
+
+- 16.4 未加载 AlarmKit、DeclaredAgeRange、FinanceKit、FoundationModels、Symbols，18.6 未加载其中的 AlarmKit、DeclaredAgeRange、FoundationModels。两个系统共有 43,725 个类。以这些类的最上层实现统计，18.6 新增 2,518 个命中选择器的成员，其中公开类 405 个。16.4 缺少 16 个直接导入类（11 强、5 弱），名称与上述静态表一致。那 5 个弱类在 18.6 也未出现。
+- [完整候选表](../apps/claude/data/objc_candidates.tsv) 按工具的 M、W、I 分级。M 是按部署目标需要复核的方法，W 晚于部署目标，I 为信息项。K 另列缺失类。复查命令为 `python tools/objc_gap.py cand .ci/results/cb036_objc/api/rt/api_app.tsv.gz .ci/results/cb036_objc/api/rt apps/claude/data/objc_app_objc.tsv --tsv .ci/local/objc_candidates.tsv`。
+
+| 统计口径 | M | W | I |
+|---|---:|---:|---:|
+| 全部候选 | 241 | 10 | 519 |
+| selector 被代码引用 | 178 | 6 | 332 |
+| 同时直接导入类名 | 114 | 5 | 80 |
+
+114 项 M 中 73 项与 ChatGPT 328 清单中的 M 完全同名，新增 41 项。按源码复查，21 项由 ClaudeKit.m 对指定接收类提供，6 个 NSObject 无障碍入口只在四个 UI 基类上安装，另 3 项在 ObjC17.m 有对应处理。其余 11 项为 7 个 PencilKit 候选，以及 HKUnit、NSURLSessionUploadTask、ASSettingsHelper、LAContext 各 1 个。
+
+**推断与限制。** 匹配到导入类和同名调用不证明接收者为该类。M 也不等于已复现的异常。PencilKit 自定义工具、HKUnit 努力度量、NSURLSessionUploadTask 续传、系统账户和本机认证相关接口没有由欢迎页测试覆盖。Apple 平台盘点测试系统自身，未将 241 项全部作为已验证的兼容实现。
 
 ### 已核验 · 调用点与分支
 
@@ -71,8 +88,15 @@
 
 **推断与保留项。** PencilKit 自定义工具项、HealthKit 努力度量和新版上传续传仍有风险。ASSettingsHelper、LAContext 的相关功能不在本次工作范围。检查当前兼容实现时优先观察首个窗口、文字输入、弹簧动画、无障碍和 JSONDecoder 子类。独立测试宿主不能证明应用调用 ABI、动态派发及实际屏幕表现。
 
+### 已核验 · Metal 性能查询 ABI 复查
+
+- 原 MAIN +0x25d1440、+0x25d1444 读取 +0x4a4c970 的 _NSDeviceCertificationiPhonePerformanceGaming 地址，+0x25d1448 为 `ldr x2,[x8]`，+0x25d144c 跳向对应的消息桩。仅凭 64 位载入不能区分对象地址和整数。51932867257 的 rt_gained.tsv 给出 NSProcessInfo 的 isDeviceCertifiedFor: 类型编码 `B24@0:8q16`。其参数为有符号 64 位整数。
+- 旧替身用了 NSString 指针和对象参数。8e78c5e 改为 NSInteger 与 `B@:q`，仅用本地占位值 -1 表示不支持，保留 NO 返回值，不假设系统实际常量取值。独立宿主新增对第 3 个参数类型的检查。无障碍 direct-touch 选项的回调参数也与原有的 Q 编码对齐为 NSUInteger。
+
 ## 已核验 · 构建产物与自测
 
-- 设备构建 `51915910972`。复读 libGPTCompat16.dylib 的 LC_SYMTAB 和各段节表，17 个被报告为 F 的常量中，16 个字符串对象指针落在 `__DATA_CONST.__const`，UIAccessibilityTraitToggleButton 在 `__TEXT.__const`。配置版 decode 的 Tj 和无障碍通知协议扩展 post 均在 `__TEXT.__text`。未检出 cc_selftest_claudekit 或 cc_claudekit_methods 设备导出。
+- 设备构建 `51915910972`。复读 libGPTCompat16.dylib 的 LC_SYMTAB 和各段节表，17 个被报告为 F 的常量中，16 个字符串对象指针落在 `__DATA_CONST.__const`，UIAccessibilityTraitToggleButton 在 `__TEXT.__const`。该历史结果包含一个类型错误，见下文的 ABI 复查。配置版 decode 的 Tj 和无障碍通知协议扩展 post 均在 `__TEXT.__text`。未检出 cc_selftest_claudekit 或 cc_claudekit_methods 设备导出。
+- 设备构建 `51934464569`。上述 17 个常量在最终库中为 15 个指针和 2 个整数，游戏性能查询的本地整数值为 -1，切换按钮 trait 为 1。加入标量检查后，`gpt/verify_claude.py` 拒绝旧设备库 51933589572 并接受修正产物。两版导出名称集合相同。
+- iOS 16.4 独立宿主 `51934430634` 与最终设备库同源。claudekit 20/20，新增签名断言后仍报 PASS gaming bits=2047。
 - iOS 16.4 独立宿主 `51915112798`。初版 claudekit 的 DONE 记录为 14 项通过、0 项失败。覆盖帧时间、地区、撤销入口、常量、配置解码成功和失败、Unicode 标量、两类 trait、通知元素、Reduce Motion 及两类日期。此版本没有后加的六项检查。
 - iOS 16.4 独立宿主 `51915636237`。扩展版 claudekit 的 DONE 为 20 项通过、0 项失败，ObjC 检查位掩码 2047。新增六项分别核验性能配置不支持、12 个不同测量标识、两个阶段对象、弹簧初速度、输入相关 selector 与撤销相关 selector。未请求健康数据、日历或硬件访问。

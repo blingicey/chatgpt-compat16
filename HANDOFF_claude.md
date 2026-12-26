@@ -1,8 +1,8 @@
 # Claude 1.261223.19 · iOS 16.6.1 交接
 
-**交付结论**　Claude 1.261223.19 在 iOS 16.4 模拟器全新安装后显示正常未登录欢迎页，另一次启动完成前后台切换。两个 run 均未见崩溃或 trap。设备构建为 `cb037_device`（51933589572，188b811）。[由 lead 执行设备打包](gpt/claude_package.md)。未制作 IPA，未验证 iPhone XS Max 上的 16.6.1、登录、登录后界面及可选功能。
+**交付结论**　Claude 1.261223.19 在 iOS 16.4 模拟器全新安装后显示正常未登录欢迎页，另一次启动完成前后台切换。三次正常欢迎页运行均未见崩溃或 trap。设备构建为 `cb040_device`（51934464569，8e78c5e）。[由 lead 执行设备打包](gpt/claude_package.md)。未制作 IPA，未验证 iPhone XS Max 上的 16.6.1、登录、登录后界面及可选功能。
 
-- 首屏证据为 `cb034_welcome` 51931213359 和 `cb035_welcome_cycle` 51931951190。截图及日志保留在本地 `.ci/results/<请求>/sim-result/`，不进入仓库。
+- 与设备构建同源的首屏证据为 `cb039_welcome` 51934448195。前两次为 `cb034_welcome` 51931213359 和 `cb035_welcome_cycle` 51931951190。截图及日志保留在本地 `.ci/results/<请求>/sim-result/`，不进入仓库。
 - 同一设备库覆盖本分支 Claude 与 ChatGPT 328 的 9 份报告。Claude 37 项 P0 和 168 项 P1 都有真实导出，仍有 90 个 P2 陷阱和 257 个不同的未导出数据目标。不要由首屏通过推断整个应用可用。合并其他 profile 后需用更新的报告并集重验。
 - 交接优先看文末的未登录对照、共享改动与设备交付。以下按阶段记录，旧构建中的缺口与阻塞已保留供复查。
 
@@ -96,7 +96,7 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 | g | cb018_g 51921142487 | 原顺序和阈值 98/98。慢渲染 18 次，快写 12/12，burst 末值 180、held=0。第一次失败的原因未证实。 |
 | h | cb019_h 51921262507 | 138/138，obsonce 65、onchange17 27、codexfocus 46。 |
 
-每组均以 `CC_TEST_HOST=1` 运行，按各自 fixture_checks 和 DONE 核对，未跨运行累计。c、d 末次运行在 528044d，g、h 在 85f2451。与 188b811 对照，后续 shim 变更限于 Claude 映像特定逻辑及未在这些宿主请求开启的模拟器诊断。没有将不同提交的回执视为同一次最终构建测试。
+每组均以 `CC_TEST_HOST=1` 运行，按各自 fixture_checks 和 DONE 核对，未跨运行累计。c、d 末次运行在 528044d，g、h 在 85f2451。与 8e78c5e 对照，后续 shim 变更包括 Claude 映像特定处理、模拟器诊断、Metal 性能查询及无障碍参数类型和对应 Claude 自测。没有将不同提交的回执视为同一次最终构建测试。
 
 ### 主程序到达未登录界面
 
@@ -116,12 +116,20 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 | cb033_scene | 51930460983 | 未带原应用组，通过 3/3。cycle.txt 记录前后同一进程，lifecycle.txt 在 ready、background、active 三次均为 value=37 resets=0。最终截图仍为错误页。 |
 | cb034_welcome | 51931213359 | 438dc9f，iOS 16.4，全新安装。按 profile 保留原应用组，关闭额外诊断，无点击。shot_10.png 和 screen.png 都是 Claude 标志、插画和 The AI for problem solvers，插画帧不同。启动和结束 PID 一致，checks.txt 失败 0，未见崩溃或 trap。 |
 | cb035_welcome_cycle | 51931951190 | 438dc9f，iOS 16.4，启用 UIKit 诊断，无点击。cycle.txt、launch.txt 与 running.txt 确认同一进程，日志有 didEnterBackground、willEnterForeground、didActivate。scene 3/3，最终截图为正常欢迎页，未见崩溃或 trap。 |
+| cb039_welcome | 51934448195 | 8e78c5e，iOS 16.4。以 cb034 相同参数复查最终源码。shot_10.png 是启动标志，shot_20.png 和 screen.png 已显示正常欢迎页，插画帧不同。启动与结束 PID 相同，checks.txt 失败 0，未见崩溃或 trap。 |
 
-两次正常欢迎页运行各记录 22 次参数包解析，17 个不同偏移，全部 resolved=1。AppWiring 两个槽均为 1。cb035 的 shot_10.png 是临时测试视图，其 lifecycle.txt 在 ready、background、active 三次均为 value=37 resets=0。这一值只验证测试视图的状态保留。应用本身的界面以移除测试视图后的 screen.png 为准。
+三次正常欢迎页运行各记录 22 次参数包解析，17 个不同偏移，全部 resolved=1。AppWiring 两个槽均为 1。cb035 的 shot_10.png 是临时测试视图，其 lifecycle.txt 在 ready、background、active 三次均为 value=37 resets=0。这一值只验证测试视图的状态保留。应用本身的界面以移除测试视图后的 screen.png 为准。
 
 复现时用 sim.yml，app=claude，taps=none，不传 ent_keys。cb034 的 wait=63、dump_at=51、extra 为 `CC_BARE=1 CC_QUICK=1 CC_LAUNCH_ONLY=1`。cb035 的 wait=79、dump_at=62、extra 为 `CC_QUICK=1 CC_SCENE_CYCLE=1 CC_SELFTEST=scene`。使用各自独立的 tag。未登录错误页的重试测试来自早期未保留原应用组的提交。
 
 模拟器在全新安装中复用原清单的共享容器声明后页面发生变化。签名组合、界面和进程状态均有直接证据，具体是哪一次容器读取影响界面仍属推断。没有修改应用状态、凭据或证明，没有进入登录流程。欢迎页可见的其余入口为登录、邮箱和外部条款链接，未触碰。该页的测试止于渲染和应用生命周期，未把错误页的重试结果计为正常欢迎页交互。
+
+### ObjC 运行时复查
+
+- cb036_objc 51932867257 用 Claude 的 20,401 个 selector 散列进行 iOS 18.6 和 16.4 盘点。16.4 上缺 11 个强导入类、5 个弱导入类。结果经 tools/objc_gap.py cand 生成 [候选表](apps/claude/data/objc_candidates.tsv)。静态命中类名和 selector 的 114 个 M 候选中，41 个未见于 328 的 M 表。详见[系统配置调查](gpt/claude_kit.md)，候选表不代表每个方法都会被调用或均已实现。
+- cb037_device 51933589572，188b811，联合链接和初版导出检查成功。运行时盘点随后证实 NSProcessInfo 的 Metal 性能查询使用有符号整数，旧实现错误地用了对象。8e78c5e 在 shim/ClaudeKit.m 改为 NSInteger，保持“不支持”返回值，同时把无障碍 direct-touch 选项回调改为与 Q 编码一致的 NSUInteger。shim/T_ClaudeKit.swift 对应的宿主检查增加参数类型验证。
+- gpt/verify_claude.py 现在检查这两个整数存储位置和数值，即 Metal 查询使用的本地占位常量和无障碍按钮 trait。新检查会拒绝 cb037 和此前的对象常量，文中旧构建记录是各自当时的结果。
+- cb038_host 51934430634，8e78c5e。四个 Claude 自测分别为 claude_runtime 16/16、claudekit 20/20、claudesystem 8/8、claudeui 12/12。fixture_checks.txt 为 0 项失败。修订后的类型断言通过，记录 gaming bits=2047，GLKit 加载成功，runSlice 为 48/4。
 
 ### 合并时的共享改动补充
 
@@ -131,16 +139,22 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 
 ## 设备交付
 
-选用 `cb037_device` 51933589572 的 `.ci/results/cb037_device/gptcompat16/iphoneos/`，源码 188b811。其与欢迎页运行 438dc9f 之间只改了文档、状态和离线 ObjC 盘点。不要混入 pass0 或模拟器库。参见[设备包操作](gpt/claude_package.md)中的 PowerShell 7 命令、加载位置和清单变更。
+选用 `cb040_device` 51934464569 的 `.ci/results/cb040_device/gptcompat16/iphoneos/`，源码 8e78c5e。与 438dc9f 相比，兼容库有下文列出的两处 ObjC 参数类型修正。不要混入 pass0 或模拟器库。参见[设备包操作](gpt/claude_package.md)中的 PowerShell 7 命令、加载位置和清单变更。
 
-- 联合构建成功。9 份报告的 1,054 个 F/A 中 964 个真实实现、90 个桩，缺失 0。5,345 个导出包含 s13 全部 4,532 项。ChatGPT 328 的 758 个 F/A 无缺失、无桩，check_exports.py 报 failures 0。原 37 个 NULL 描述符检查通过。
+1. 从原包按 apps/claude/app.env 的 BINARIES 处理 Claude、ClaudeGoogleMapsBridge、ClaudeLinkKitBridge 和 LinkKit，依次使用 MAIN、GMAPS、BRIDGE、LINK 各自的 genuine 和 relocated 两张 TSV。仅 MAIN 读取同目录的 pack_MAIN.tsv。只替换各自原路径的可执行文件。
+2. Frameworks 加入同一构建的 libGPTCompat16.dylib、libswiftObservation.dylib、libswiftSynchronization.dylib。去掉 Sentry.framework、Watch、PlugIns 和 Extensions。将失去手表、系统分享、通知扩展、小组件、控件、相关实时活动和 widgetHelper 扩展。
+3. 主程序及两个桥的 MinimumOSVersion 设为 16.0，LinkKit 保持 15.0。补旧日历与提醒事项用途键及 37 份本地化。保留原 URL、场景、后台和文件共享设置，写入设备构建标签与 Observation 默认开关。签名检查应保留原应用组。
+
+### 最终产物核验
+
+- 联合构建成功。9 份报告的 1,054 个 F/A 中 964 个真实实现、90 个桩，缺失 0。5,345 个导出包含 s13 全部 4,532 项。ChatGPT 328 的 758 个 F/A 无缺失、无桩，check_exports.py 报 failures 0。原 37 个 NULL 描述符检查通过。compile.txt 仍有 Never 的 ShapeStyle 可用性、Job 过时及 sysroot 等警告，未验证 Swift 6 语言模式。
 - Claude 的 MAIN、GMAPS、BRIDGE、LINK 分别为 761、4、3、2 个 F/A，全部覆盖。对 Claude 的 1,368 个不同目标核得同址别名 934、直出 84、有来源的 WP 3、桩 90、未导出 D 257。P0/P1、ALIAS 均无桩。P2 仅原强数据转弱且留空就有 49 条。不要将 0 缺失导出解释为所有数据可读。
-- 本地按打包文档复跑至压缩前的补丁校验，四份报告逐行一致，四个补丁的 SHA-256 与前次相同。复读 28 个类型引用、6 对描述符与一致性、AppWiring 模板。对照原始 14,562 项导入和三库，16.5 tbd 缓存未见剩余绝对路径强导入缺失，主兼容库仍有 35 个弱缺失。GMAPS 的 GLKit 加载另见上文。
-- 本地 unittest 的 25 项里 23 项通过，另两项需 build/ 下的链接产物而跳过。直接从 cb037 复查 328 基线和 ButtonBorderShape 一致性别名的节号与地址，均匹配。可复验以下两条命令。
+- 本地按打包文档复跑至 make_ipa.ps1 之前的补丁校验，四份报告逐行一致，四个补丁的 SHA-256 与前次相同。复读 28 个类型引用、6 对描述符与一致性、AppWiring 模板。对照原始 14,562 项导入和三库，16.5 tbd 缓存未见剩余绝对路径强导入缺失，主兼容库仍有 35 个弱缺失。GMAPS 的 GLKit 加载另见上文。
+- 本地 unittest 的 25 项里 23 项通过，另两项需 build/ 下的链接产物而跳过。直接从 cb040 复查 328 基线和 ButtonBorderShape 一致性别名的节号与地址，均匹配。可复验以下两条命令。
 
 ```text
-python gpt/verify_claude.py --main .ci/local/MAIN.patched --device .ci/results/cb037_device/gptcompat16/iphoneos
-python gpt/check_exports.py .ci/results/cb037_device/gptcompat16/iphoneos
+python gpt/verify_claude.py --main .ci/local/MAIN.patched --device .ci/results/cb040_device/gptcompat16/iphoneos
+python gpt/check_exports.py .ci/results/cb040_device/gptcompat16/iphoneos
 ```
 
 设备安装需核对原包共享容器声明。包中不带 Watch、PlugIns、Extensions 和空的 Sentry.framework。未制作或部署 IPA。

@@ -138,6 +138,16 @@ def check_link(folder, targets, exports, stubs):
     witnesses = dict(re.findall(r"^\s*wp (\S+) <- (\S+)", log, re.M))
     direct = symbols(folder / "pass0.dylib")[0]
     final, sections, data = symbols(folder / "libGPTCompat16.dylib")
+    # These F entries are data. A pointer-sized Objective-C object reference
+    # can link successfully while violating the scalar ABI at the call site.
+    words = {"_UIAccessibilityTraitToggleButton": 1,
+             "_NSDeviceCertificationiPhonePerformanceGaming": -1}
+    for name, value in words.items():
+        section, address = final[name]
+        kind, base, size, offset = sections[section]
+        check(kind == b"__const" and base <= address <= base + size - 8 and
+              struct.unpack_from("<q", data, offset + address - base)[0] == value,
+              f"Unexpected scalar constant {name}")
     counts = Counter()
     for name, kind in targets.items():
         check((name in exports) == (name in final), f"nm/dylib disagree for {name}")

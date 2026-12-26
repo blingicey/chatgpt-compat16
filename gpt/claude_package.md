@@ -4,11 +4,11 @@
 
 ## 输入与命令
 
-使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。`$request` 指向本工作树的 **iphoneos** 构建 51933589572（188b811）。若合并 JOB A 的更新后重新构建，应重新执行整套检查并将 `$request` 指向新产物。每次用不同的 `$tag`。不要混用不同 run 的库。
+使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。`$request` 指向本工作树的 **iphoneos** 构建 51934464569（8e78c5e）。若合并 JOB A 的更新后重新构建，应重新执行整套检查并将 `$request` 指向新产物。每次用不同的 `$tag`。不要混用不同 run 的库。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$request = 'cb037_device'
+$request = 'cb040_device'
 $tag = 'claude-s1'
 $src = 'D:\AI\claudeios\x\Payload'
 $dl = ".ci/results/$request/gptcompat16/iphoneos"
@@ -53,4 +53,4 @@ if ($LASTEXITCODE) { throw 'Check the pinned pack layout' }
 
 ## 核验范围
 
-原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。另用 cb037_device 复跑四个原文件的补丁及上方检查，报告逐行一致，四份补丁与前次 SHA-256 相同。未执行最后的 make_ipa.ps1 实包命令，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。
+原主清单只读检查通过，版本为 1.261223.19。四个原始清单和 37 份二进制本地化在内存中验证了上述转换。以合成数据执行设备打包到压缩前和模拟器的解压过滤及清单更新，核对四个文件替换、三库和剔除项。另用 cb040_device 复跑四个原文件的补丁及上方检查，报告逐行一致，四份补丁与前次 SHA-256 相同。未执行最后的 make_ipa.ps1 实包命令，未验证设备签名或安装。离线用 `python -m unittest gpt.test_claude_package gpt.test_profiles gpt.test_plist` 复查清单与配置，原有 328 导出测试另需 build/iphoneos。
