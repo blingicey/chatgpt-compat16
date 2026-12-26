@@ -1,5 +1,106 @@
 # Claude 1.261223.19 · iOS 16.2 兼容交接
 
+## JOB H · iOS 16 系统认证兼容
+
+设备库 **ch007_device · 51967760093**，验证代码 `627e1a12dc0122edcf4bf072e2f865d043f1a77c`，基于 JOB E 的 e2bf0c4。**设备包请以本节和[构建命令及三库摘要](gpt/claude_package.md)为准。** JOB E 复核第 3 项中直接返回不支持或取消的入口已替换。后续章节保留旧数据和当时的结论。仅验证此版本的离线兼容行为和未登录应用启动。没有生成设备包、签名、实机安装或进行任何登录，无法据此确认提供方接受请求、收到真实授权凭据或进入登录后页面。
+
+### 所有者可试的路线
+
+**优先选择与原账号相同的 Google 登录或原生 Apple 登录。** Google SDK 在这份主程序里使用旧式系统会话，原包的回调 scheme 与客户端标识按点逆序一致。若 Apple 弹出系统原生授权面板，它也不依赖新增网页回调。两者都有 iOS 16 原生入口。Google 另有网页路由，Apple 也有浏览器分支。应用运行时才决定实际采用哪个实现，不能承诺按钮一定进入原生分支。邮箱链接可作为备选，取决于账户是否开放及关联域名是否能把链接交还应用。未证实所有邮件登录都需要打开本次适配的浏览器会话。
+
+- SSO 若采用应用内生产 HTTPS 回调，只有网页允许在内嵌 WebKit 中完成并导航至指定主机和路径时才有望成功。要求系统浏览器、企业指定浏览器、跨应用认证、弹窗或共享 Safari 登录状态的路径不保证可用。提供方拒绝内嵌页面时应按应用提供的其他方式登录。SSO 另有受应用条件控制的第二次会话，回调由响应决定，不能假设它必然发生。
+- Apple 的浏览器分支还可能需要同源首个请求的额外字段以及包含片段的回调。若入口为许可范围以外的第三方起始主机，将拒绝启动。尚未证实提供方允许该页面或系统一定保留全部片段。没有修改 User-Agent、放宽信任校验或模拟任何服务响应。
+- 系统平台通行密钥和安全密钥的普通断言有对应请求。iOS 16 没有 PRF，依赖 PRF 的保存登录秘密不可用。有排除列表且旧系统不能实施它时，注册也不可用。请使用账号原有的其他方式。重签时需另验原有 Apple 登录、关联域名、钥匙串和应用组配置。没有改动配置文件或增加权限。
+
+### 实现与边界
+
+各处调用地址、静态常量、偏好位、Header、错误标签和结果消费者见[入口审计](gpt/claude_auth_routes.md)。仅对该版本作推断。没有点击登录、读取账号或保存凭据，没有访问提供方进行验证。未针对原应用自身的后台通信抓包。所有真实成功结果都必须由用户和系统提供。
+
+1. 自定义 scheme 的新式 ObjC 初始化器经系统旧初始化器创建原生 ASWebAuthenticationSession。原件已有的旧初始化器调用不改写。SwiftUI 两个重载从当前前台场景选取有效的主窗口，保持临时浏览偏好，缺窗口则返回展示错误。ObjC 调用保留原调用者设置的提供者。系统错误原样传递，用户取消为 canceledLogin，任务取消主动取消底层请求并以 CancellationError 完成。先移出一次性回复，再清委托或处理迟到事件。没有后台模拟成功。具体错误映射见下表。
+2. 16.x 的旧式 scheme 参数无法表达 HTTPS 主机和路径。没有将通用 https 或缺省 scheme 当作成功条件，也没有接管应用的通用链接分发。仅为生产应用明确请求的 claude.ai 和 /sso-callback/ios 提供前台非持久 WKWebView。原件的路径不带开头斜杠，构造时补齐。会话展示当前主机并可取消。只认 HTTPS 顶层导航的精确主机、默认端口和逐字编码路径，拒绝用户信息和近似路径。匹配时将原 URL 直接交回应用。iframe 和无关跳转不能单独完成会话。此方式不要求完成通用链接交接，也没有 17.4 系统浏览器提供的域名归属验证。兼容范围由应用身份、审核过的回调、初始地址与同源字段检查限定。页面不共享 Safari 的浏览资料，即使请求共享偏好也使用非持久存储。没有脚本注入、网页内容读取或 Cookie 提取。
+3. 原生会话仅在对象实现 setAdditionalHeaderFields: 时转发。无该能力且请求含字段时返回不支持。WebKit 只接受 claude.ai、auth.claude.com、applinks.claude.ai 为起始主机。非空额外字段只接受应用同源初次请求的 X-Claude-Apple-State，不主动加到后续跳转。导航请求中若仍携带该字段且目标跨源则拒绝。未用真实重定向链验证网络栈。无法识别的回调、非法参数或窗口问题走失败分支，具体错误界面由应用决定。
+4. SwiftUI AuthorizationController 的单项、多项和可选的请求选项交给系统 ASAuthorizationController。委托按系统返回类区分 password、appleID、passkeyAssertion、passkeyRegistration、securityKeyAssertion、securityKeyRegistration，原对象直接交还。平台 PRF 输入不交给系统，不写入样本秘密。请求过检测且取得注册结果时 isSupported 为 false，普通未请求时 nil。断言输出为 nil。Claude 专用的旧系统排除条件检查仅保存是否阻止请求这一布尔量。原生有 setter 时保留原行为，缺失且列表非空时返回 notHandled。
+5. 只读参考了 Encore-Lite af53e2a 的 WebSignIn.swift 中环境值、展示窗口、保活和结果分类的思路。该示例不能让 16.x 的旧初始化器识别 HTTPS 回调。本次会话、委托、取消、验证与测试独立编写。未运行或复制 GPL 源代码。另见[参数包差距与可达性](gpt/claude_pack_review.md)，逐项对照 packs.cpp 和 swift-runtime.md 第 11 节。本版没有新增参数包补丁。
+
+| 条件 | 交给应用的错误或状态 |
+|---|---|
+| 用户取消 Web 会话 | ASWebAuthenticationSessionError.canceledLogin (1)，保留系统提供的错误详情。 |
+| 无合适的 SwiftUI 窗口 / 系统或 WebKit 拒绝启动 | Web 入口分别为 presentationContextNotProvided (2) 和 presentationContextInvalid (3)。直接 ObjC 入口的初始化失败返回 nil，启动失败返回 NO。 |
+| 不支持的回调或额外字段、返回地址不匹配 | SwiftUI 在构造或字段设置阶段返回 CocoaError.featureUnsupported。WebKit 若在启动时拒绝初始请求则按上行处理。没有构造应用自己的 refusedToStart 以强行触发重试。 |
+| 系统授权被用户取消 / 不支持的结果类型 | 原样传回系统 ASAuthorizationError.canceled (1001) / invalidResponse (1002)。 |
+| 空请求、窗口不明确、无法落实排除列表 | ASAuthorizationError.notHandled (1003)。 |
+| Swift 任务取消 | CancellationError。未启动的请求不再启动，进行中的请求取消一次。 |
+
+### 构建、导出与系统依赖
+
+- build.yml 的 build 作业成功，inventory 跳过。libGPTCompat16、libswiftObservation、libswiftSynchronization 的导出数为 6,050、65、32，JOB E 的 6,024、65、32 全保留。逐库比较 JOB B 51934464569、JOB C 51933292647、JOB E 51955787969，丢失导出和旧实现变桩均为 0。总计 1,161 个 F/A 目标无桩，缺失导出 0。仍有 350 个空数据目标。Claude 链接检查统计别名 1,106、直接实现 148、见证表 3、绝对符号 1、空数据 208，意外空值 0。MAIN、GMAPS、BRIDGE、LINK 的 F/A 各 842、20、28、2，均无缺失或陷阱。原 328 校验 failures 0。
+- 核对 6 个系统结果对应的本地枚举标签、3 个应用引用的标签别名及认证异步入口，验证测试符号与离线主机名未进入设备库。按打包文档运行到 make_ipa.ps1 之前，三库 SHA-256 通过，四份重新生成的补丁报告与仓库逐行一致。核对 28 处包引用、六组类型与一致性、补丁头和 JSONDecoder 覆盖。当前 Python 离线单测 55 项，52 项通过，因缺少本地构建目录和链接器别名清单跳过 3 项。下载的设备库另查 328 的 844 个目标全导出且无桩、__swiftImmortalRefCount 绝对值和 ButtonBorderShape 两个导出的同址关系，均符合预期。
+- 取 JOB C 51923721241 系统清单，配本次两个宿主的 os/libsystem.tsv。四个应用映像共 14,562 条，设备三库依次 2,282、174、94 条，跨映像去重共 17,111 条。三库的直接重扫均与本次 compat.jsonl.gz 相同。两版各补测强 265、弱 2 处。16.4 和 16.2 未解析强绑定、缺失强加载均为 0。16.2 仍有 12 个弱加载缺失，兼容层弱空值 504，保留描述符 26、默认实现 2。
+- 对照两侧 ObjC 清单与 c 组日志。ForEach、四种 Stack、两项 UIScrollView 私有签名及四种实测规则的布局一致。系统清单两侧未收录 17 个类和 2 个协议，含 ASAuthorizationController、ASWebAuthenticationSession、WKWebView 等。此类记录本身不能证明方法存在或缺失。两项 dlsym 在两侧均为 0，见 JOB E 对应记录。
+
+### 相同代码的运行证据
+
+| 项目 | iOS 16.2 · 20C52 | iOS 16.4 · 20E247 |
+|---|---|---|
+| 强绑定未解 / 强加载缺口 | 0 / 0 | 0 / 0 |
+| 宿主任务 | ch010_hosts162 · 51968564619，原任务失败，ch013_fetch162 取回 | ch011_hosts164 · 51970022987，成功，ch015_fetch164 取回 |
+| c / d / g / h | 60 / 85 / 98 / 138 | 60 / 85 / 98 / 138 |
+| os | 3 / 8 / 10（单独补测） | 3 / 8 / 10 |
+| Claude 原四组 | 16 / 24 / 23 / 12 | 16 / 24 / 23 / 12 |
+| claudeauth | 33/33 | 33/33 |
+| libSystem | 209/209 | 209/209 |
+| 应用进程探针 | ch008_probes162 · 51968109782，40/40 | ch009_probes164 · 51968373650，40/40 |
+| 三次独立安装与启动 | ch012_app162 · 51971568583 | ch014_app164 · 51975441362 |
+| 欢迎页 63 秒 | PID 9339 | PID 5397 |
+| 前后台切换 79 秒 | PID 25660，scene 3/3 | PID 27464，scene 3/3 |
+| 裸跑 60 秒 | PID 48432 | PID 51533 |
+
+两版宿主任务都曾超过 relay 的等待期限，取回的是各自原 run。16.4 宿主共 510 项通过。16.2 原任务通过 500 项。os16ui 的 8 项已完成，之后日志有 max_ms=77015，宿主进程仍在，采集中未见 os16intents 启动、结束或逐项结果。不能从该记录确定原因。仅另启缺少的 os16intents，ch016_intents162 · 51976812654（CC_TEST_HOST=1 CC_SELFTEST=os16intents）完成 10/10。16.2 的 510 项按这两次结果合计。
+
+- os 三项为 arc16、os16ui、os16intents。Claude 原四组为 claude_runtime、claudekit、claudesystem、claudeui。另设 claudeauth，逐行比较两版的 33 条认证结果，均一致。10 条是系统授权桥，23 条是 Web 会话。使用宿主中的本地替身，不提交任何账户请求。验证控制器单项、多项、有无 options、取消、重复回复、缺失排除能力、非授权对象和 PRF 缺省值。控制器的成功分支通过静态结果标签与绑定检查，没有生成成功凭据或验证真实成功委托。
+- ObjC 两种回调均按实际新初始化器创建对象，以离线回复测试重定向、用户取消、重复回调与释放。SwiftUI 两种回调各验证成功、用户取消、任务中途与预先取消、拒绝启动、错配与空结果。记录确认临时偏好与提供者、任务取消仅向底层传递一次、迟到结果无效、弱引用释放。另核验旧式重载、禁止通配、目标边界和首个请求字段。WebKit 另有独立的真实前台展示，在测试对象上调用 start，移除调用方强引用，由内存 HTML 顶层跳转完成并关闭，拒绝网络访问。两版均记录 web.navigation finished=true。系统浏览器、真实重定向链、真实授权面板与提供方策略不在验证范围内。
+- 五个独立应用进程 chat、load、empty、query、plot 分别 10、7、16、2、5 项通过。含新增 authorization-selector，验证精确 MAIN 识别和排除列表 setter 的存在。两个系统的八个查询索引逐一相同，Cards 和内层六项包第 6 至 10 槽的大小与步幅为 1361/1368、920/920、705/712、41/48、289/296，空包全为 0/1。一致性与视图元数据探针没有执行真实对话。
+- 16.4 的应用任务也超过 relay 等待期限，ch017_fetchapp164 取回同一 run 的成功结果。两版均保留 1 项原应用组。六次启动未点按，逐一复核 screen.png，均显示插图、标题、Google、Apple 及邮箱入口。启动与末次记录 PID 相同。两次切换按 ready、background、active 记录值 37，重置次数 0。未见崩溃报告或桩命中。两版均报告设置和语音界面各有一项 Metal 3.2 特效不适用于此系统。
+
+### 先前结果与复查
+
+早期 51964959142 编译未通过，之后明确使用 MainActor 隔离。51965584139 在导出检查后未通过 backfill 单测，将私有声明移出受检查的公开补齐文件。51965768383 的 16.2 离线替身完成了当时的 31 项。51966496503 在 16.4 完成 54 项后记录旧组 deadline 失败，缺少内存页结论。随后分离出独立认证组和有界的内存页等待，保留原四组期限。51966650590 是中途通过的设备构建。51967433421 在安装模拟器时报告连接中断 −1005，未执行认证组。最终以表中结果为准。
+
+复核时从工作树根目录用 PowerShell 7 执行。路径指向本工作站的构建及系统清单。应用进程和宿主任务均用 sim.yml、app=claude、taps=none，按表指定 runtime，extra 分别为 `CC_CLAUDE_PROBES=all`、`CC_CLAUDE_RUNS=1`、`CC_TEST_HOST=1 CC_OS_GROUPS=os,claude,c,d,g,h`。
+
+```powershell
+$src = 'D:\AI\claudeios\x\Payload\Claude.app'
+$o = 'D:\AI\chatgpt\wt_gpto\.ci\results'
+$inv = "$o/os004_scan"
+$dev = '.ci/results/ch007_device/gptcompat16/iphoneos'
+$a = '.ci/results/ch015_fetch164/sim-result'
+$b = '.ci/results/ch013_fetch162/sim-result'
+python gpt/verify_claude.py --device $dev
+python gpt/claude_floor.py --device $dev --parents .ci/results/ce030_device/gptcompat16/iphoneos .ci/results/cb040_device/gptcompat16/iphoneos "$o/os016_finalbuild/gptcompat16/iphoneos"
+python tools/os16_floor.py --app claude --bundle $src --compat "$dev/compat.jsonl.gz" --baseline "$inv/os16-16.4/exports.jsonl.gz" --floor "$inv/os16-16.2/exports.jsonl.gz" --libsystem "$a/os/libsystem.tsv" "$b/os/libsystem.tsv"
+python tools/os16_floor.py --app claude --bundle $src --compat "$dev/compat.jsonl.gz" --baseline "$inv/os16-16.4/exports.jsonl.gz" --floor "$inv/os16-16.1/exports.jsonl.gz" "$inv/os16-16.0/exports.jsonl.gz"
+python tools/os16_objc.py "$inv/os16-16.4/objc.tsv.gz" "$inv/os16-16.2/objc.tsv.gz" $dev --logs "$a/c/stderr.txt" "$b/c/stderr.txt"
+```
+
+### 下限与合并后的检查
+
+[逐项差分](gpt/claude_floor_delta.tsv)的 108 行仍与本次 16.0、16.1、16.2 的 lost 行一致。这里仅列相对 16.4 新增的损失。16.0 和 16.1 的清单没有配套使用 libSystem 实测。基线和目标版本都未回答的 265 个宿主转发不算新增损失。
+
+| 系统清单 | Claude 自身新增强符号 / 强加载缺口 | 位置与处理建议 |
+|---|---|---|
+| 16.1 20B72 | 12 / 0 | 均在 MAIN 的 ActivityKit。包括 Activity.content 的 3 项、end 与 update 的异步指针、request、stale、ActivityContent 初始化、state 的 2 项、Ma 和 Mn。 |
+| 16.0 20A360 | 61 / 1 | 均在 MAIN。公开 ActivityKit 路径缺失，57 项符号绑定中 45 项只在其他路径找到。另有 SwiftUI Text.fontDesign、View.fontDesign 和不透明描述符共 3 项，以及 AppIntents.ParameterSummaryWhenCondition 的初始化器。 |
+
+16.0 报表的 lost_strong=62 含 1 个加载项。GMAPS、BRIDGE、LINK 和新增三库均无新丢失的强绑定或加载。16.0 丢失的 46 个弱绑定来自 LINK 2、主兼容库 5 和 Synchronization 39，16.1 与 16.2 为 2、2 和 39。没有将这些弱引用计入强缺口。保持 wip/int 负责的更低版本适配范围不变。合并后需用实际三库及其清单重打补丁、做两侧系统探针与应用回归。这份 16.1 清单不能证明 16.1.1 的设备行为。即使库的 minos 为 16.0，也不要将这个候选包用作 16.1.1 验证版。
+
+### 合并提示
+
+新增 shim/ClaudeAuthorization.m、shim/ClaudeAuthorization.swift、shim/ClaudeWeb.m、shim/ClaudeWeb.swift、shim/ClaudeWebTests.swift。共享文件为 shim/G_Passkey.swift 的可选能力标志、shim/ObjC17.m 的回调构造与初始化安装、shim/T_ObjC.m 的无日志检查，以及 tools/os16_hosts.sh 的附加认证组。原四个 Claude 组及其断言保留。另改 shim/ClaudeFloor.swift、shim/ClaudeServices.swift、shim/ClaudePackTests.h、gpt/verify_claude.py 和 Claude 专项表格与文档。未改系统下限脚本、其他应用的配置、原件、补丁算法、应用资源或打包脚本。
+
+---
+
+以下为 JOB E 和 JOB B 的历史记录。
+
 ## 16.2 floor
 
 **JOB E 已完成模拟器和构建核验，可由 lead 制作设备包。** JOB E 基于 395c72d（JOB B 703441b 与 JOB C dbcf775），结果仅适用于 Claude 1.261223.19。末尾保留 JOB B 的构建、P2 和数据缺口数字作历史对照。设备交付以本节和 [打包操作](gpt/claude_package.md) 为准。
