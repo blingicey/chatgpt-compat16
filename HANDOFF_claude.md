@@ -34,7 +34,7 @@ cb004 的环境为 `CC_TEST_HOST=1` 和 `CC_SELFTEST=claudesystem,claude_runtime
 
 ### 合并前负结果与复查方法
 
-在工作树根用 Python 3 执行以下命令。第二条特意用合并前的旧目标构建检查 Claude，预期退出 1。合并后替换成新产物路径。
+以下两条命令记录第一阶段时的检查。旧构建缺少 Claude 别名，第二条当时退出 1。后来增加了主动改绑，当前复核请使用文末的最终构建和检查命令。
 
 ```text
 python gpt/verify_claude.py
@@ -96,6 +96,25 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 
 - cb024_root 51924047146，提交 351f1cd，iOS 16.4。使用原始声明精简的模拟器签名、CC_BARE=1、CC_QUICK=1、CC_LAUNCH_ONLY=1、无点击。等待参数为 41 秒。stderr 记录 AppWiring root=1 feature=1。running.txt 确认进程存活，checks.txt 为 0 项失败，未发现崩溃摘要或缺少 API 的 trap。最终截图为 Couldn’t load、Try again 和重新登录入口。仅证明可渲染错误页，未据此判定正常欢迎页到达。系统记录首次 Keychain 状态 -34018，单凭这一项不能确定页面原因。
 - cb025_build 51924478745，提交 90acc1c。对应 AppWiring 修复的设备构建已用 verify_claude.py 和 check_exports.py 复核。934 个别名、84 个直出、3 个 WP 来源及剩余桩和未导出数据计数同 cb021。MAIN 761、GMAPS 4、BRIDGE 3、LINK 2 个 F/A 均无缺失。
+
+### 未登录页面和诊断对照
+
+| 请求 | run | 观察 |
+|---|---|---|
+| cb026_groups、cb028_containers | 51925661799、51925721758 | 在模拟器上同时保留原包应用组、钥匙串组，前者还保留应用与团队标识。两次启动均为 Taskgated Invalid Signature，SIGKILL。不能以此归因给某一个键，也不代表设备签名结果。 |
+| cb027_retry | 51925679989 | 同轮安排前后台和重试，仅返回一张时间线截图，脚本提前退出。没有证据判定重试已发生或应用崩溃。 |
+| cb029_retry | 51928031354 | 未登录错误页的 Try again 记录 activated=1。约 21 秒后，私有 SwiftUI 层级调试开始，随后 AttributeGraph 中止。 |
+| cb030_cycle | 51928098273 | 同一进程完成切换，仍为错误页。请求漏设 CC_SELFTEST=scene，未生成 lifecycle.txt，工作流的场景断言失败。 |
+| cb031_group_only | 51928661009 | 新模拟器只沿用原包声明的应用组，shot_20.png 首次看到正常欢迎页。随后进入 viewdebug，栈含 AG::swift::metadata::append_description。此轮失败。 |
+| cb032_retry | 51929674958 | 与 cb029 同一点击和采样时序，仍未带应用组，关闭私有 SwiftUI 调试。Try again 的 SwiftUI.AccessibilityNode 报 activated=1，最终仍为 Couldn’t load。UIKit 和进程检查通过，无缺失 API 陷阱。 |
+
+模拟器在全新安装中复用原清单的共享容器声明后页面发生变化。签名组合、界面和进程状态均有直接证据，具体是哪一次容器读取影响界面仍属推断。没有修改应用状态、凭据或证明，没有进入登录流程。
+
+### 合并时的共享改动补充
+
+- tools/app_profile.py 增加可选 SIM_APP_GROUPS 和 SKIP_SWIFTUI_VIEWDEBUG。tools/sim_run.sh 只对选择前一项的 profile 从原件读取 com.apple.security.application-groups，缺少声明直接报错，不保存组值到代码或请求。未对其他 profile 默认开启。后一项关闭私有图遍历和 SWIFTUI_VIEW_DEBUG，仍可在普通模式收集 UIKit 层级及无障碍点击。shim/CompatObjC.m 仅调整模拟器诊断中的 cc_find_hosts。两条调试路径同时关闭，现有对照不能区分两者各自的影响。
+- tools/sim_run.sh 记录 cycle.txt，切后台或回前台失败、进程更换均保留诊断并返回非零。场景状态检查另需 CC_SELFTEST=scene。shim/SimRoute.m 的 CC_ERRORS_ONLY 仅在模拟器显式启用时记录抛错，跳过路由、账户与网络跟踪。正常欢迎页测试不用该开关。
+- tools/selcallers.py 在整个 __objc_stubs 均为 adrp x1、ldr x1、b 时识别 12 字节短桩，其余沿用 32 字节。tools/objc_gap.py 跳过配置中明确剔除的框架。用原件重跑，Claude 与此前手工校正的 20,401 条 H 行完全一致，328 与仓库原表的非注释行一致。新增的 apps/claude/data/objc_app_objc.tsv 仅含选择器散列和系统导入信息。
 
 ## 设备交付
 

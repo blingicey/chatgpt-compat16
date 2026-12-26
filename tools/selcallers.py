@@ -32,7 +32,13 @@ class Bin(MachO):
                 if t in self.binds: self.stub[a + k] = self.binds[t][0]
         self.ostub = {}      # objc stub vmaddr -> selector
         for a, sz, fo, _ in self.sects.get('__objc_stubs', []):
-            for k in range(0, sz, 32):
+            # ld's compact entries are adrp x1, ldr x1,[x1,...], b objc_msgSend.
+            # Section size alone is ambiguous (many 32-byte sections also divide by 12).
+            compact = sz % 12 == 0 and all(
+                adrp & 0x9f00001f == 0x90000001 and ldr & 0xffc003ff == 0xf9400021
+                and branch & 0xfc000000 == 0x14000000
+                for adrp, ldr, branch in struct.iter_unpack('<III', b[fo:fo+sz]))
+            for k in range(0, sz, 12 if compact else 32):
                 t = self._adrp_ldr(a + k, fo + k); s = self.tgt(t) if t else None
                 if s: self.ostub[a + k] = self.cstr(s)
         self.selslot = {va: s for s, va in self.selrefs().items()}

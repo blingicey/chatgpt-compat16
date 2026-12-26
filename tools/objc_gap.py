@@ -225,11 +225,14 @@ class MachO:
         return out
 
 def images(app, values):
-    """Include unpatched embedded frameworks in the static inventory."""
+    """Include unpatched embedded frameworks that ship with this profile."""
     from pathlib import Path
     from app_profile import binaries
     paths = binaries(values)
+    omitted = values.get("OMIT_FRAMEWORKS", "").split()
     for fw in sorted((Path(app) / "Frameworks").glob("*.framework")):
+        if fw.name in omitted:
+            continue
         exe = fw / fw.stem
         rel = exe.relative_to(app).as_posix()
         if exe.is_file() and rel not in paths.values():
