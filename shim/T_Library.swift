@@ -280,58 +280,58 @@ public func cc_selftest_library16() {
         // Wait for actual presentation frames before checking the cards.
         @MainActor func runChecks() {
             ccReadSteps([
-            (0.2, {
-                window.layoutIfNeeded()
-                initial = probe.appeared
-                log.check(visible("shelf") && !initial.isEmpty && visible("loaded"), "grid",
-                          "group and decoded thumbnail", "shelf=\(visible("shelf")) decoded=\(initial.count) visible=\(probe.visible.count)")
-                log.check(visible("toolbar"), "toolbar", "mounted leading item", "visible=\(visible("toolbar"))")
-                if let tile = CCLibraryMark.find("loaded", in: window) {
-                    ccLibraryMenu(tile, window, log)
-                } else {
-                    log.check(false, "contextMenu", "loaded tile", "missing")
-                }
-                probe.selection?.wrappedValue = true
-            }),
-            (0.45, {
-                log.check(visible("selected"), "selection", "LazyState propagated", "visible=\(visible("selected"))")
-                if let scroll = CCRoundLog.find(CCScrollProbeView.self, in: window)?.hook.scrollView {
-                    let maxY = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
-                    scroll.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
-                }
-            }),
-            (0.65, {
-                let new = probe.appeared.subtracting(initial).count
-                log.check(new > 0 && probe.geometry > 0, "reuse", "scrolled and decoded new cells",
-                          "new=\(new) geometry=\(probe.geometry) phases=\(probe.phases)")
-                model.list = true
-            }),
-            (0.65, {
-                log.check(visible("row"), "list", "Bindable changed directory", "visible=\(visible("row"))")
-                probe.query = "fixture"
-            }),
-            (0.6, {
-                log.check(visible("empty"), "search", "empty result mounted", "visible=\(visible("empty"))")
-                probe.query = ""
-                model.list = false
-            }),
-            (0.65, {
-                log.check(visible("selected"), "gridAgain", "selection survived", "visible=\(visible("selected"))")
-                probe.detail = 1
-            }),
-            (1.0, {
-                log.check(visible("detail"), "zoom", "navigation destination mounted", "visible=\(visible("detail"))")
-                probe.sheet = true
-            }),
-            (1.0, {
-                log.check(visible("sheet"), "sheet", "presented information", "visible=\(visible("sheet"))")
-                probe.sheet = false
-            }),
-            (0.5, {
-                probe.selection = nil
-                log.check(!visible("sheet"), "dismiss", "information dismissed", "visible=\(visible("sheet"))")
-                log.done()
-            })
+                (0.2, {
+                    window.layoutIfNeeded()
+                    initial = probe.appeared
+                    log.check(visible("shelf") && !initial.isEmpty && visible("loaded"), "grid",
+                              "group and decoded thumbnail", "shelf=\(visible("shelf")) decoded=\(initial.count) visible=\(probe.visible.count)")
+                    log.check(visible("toolbar"), "toolbar", "mounted leading item", "visible=\(visible("toolbar"))")
+                    if let tile = CCLibraryMark.find("loaded", in: window) {
+                        ccLibraryMenu(tile, window, log)
+                    } else {
+                        log.check(false, "contextMenu", "loaded tile", "missing")
+                    }
+                    probe.selection?.wrappedValue = true
+                }),
+                (0.45, {
+                    log.check(visible("selected"), "selection", "LazyState propagated", "visible=\(visible("selected"))")
+                    if let scroll = CCRoundLog.find(CCScrollProbeView.self, in: window)?.hook.scrollView {
+                        let maxY = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+                        scroll.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
+                    }
+                }),
+                (0.65, {
+                    let new = probe.appeared.subtracting(initial).count
+                    log.check(new > 0 && probe.geometry > 0, "reuse", "scrolled and decoded new cells",
+                              "new=\(new) geometry=\(probe.geometry) phases=\(probe.phases)")
+                    model.list = true
+                }),
+                (0.65, {
+                    log.check(visible("row"), "list", "Bindable changed directory", "visible=\(visible("row"))")
+                    probe.query = "fixture"
+                }),
+                (0.6, {
+                    log.check(visible("empty"), "search", "empty result mounted", "visible=\(visible("empty"))")
+                    probe.query = ""
+                    model.list = false
+                }),
+                (0.65, {
+                    log.check(visible("selected"), "gridAgain", "selection survived", "visible=\(visible("selected"))")
+                    probe.detail = 1
+                }),
+                (1.0, {
+                    log.check(visible("detail"), "zoom", "navigation destination mounted", "visible=\(visible("detail"))")
+                    probe.sheet = true
+                }),
+                (1.0, {
+                    log.check(visible("sheet"), "sheet", "presented information", "visible=\(visible("sheet"))")
+                    probe.sheet = false
+                }),
+                (0.5, {
+                    probe.selection = nil
+                    log.check(!visible("sheet"), "dismiss", "information dismissed", "visible=\(visible("sheet"))")
+                    log.done()
+                })
             ])
         }
         @MainActor func ready(_ remaining: Int) {
