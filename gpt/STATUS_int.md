@@ -1,4 +1,11 @@
-STATE: DONE
+STATE: WORKING
+
+## JOB F
+
+排查两版在 iOS 16.0、16.1 的启动兼容性和 16.2 资料库崩溃。起点 5132864。尚无设备崩溃日志。
+
+## JOB D（已完成）
+
 
 JOB D 可交给 lead 制作两版设备包。代码 eb0bf68，设备构建 int022_build / 51936974040。后续仅文档。请按 [HANDOFF_int.md](../HANDOFF_int.md) 分别重打两版的五件，配同一套三库。
 
