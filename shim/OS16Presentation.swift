@@ -101,8 +101,10 @@ extension View {
     }
     public nonisolated func g16_scrollBounceBehavior(_ behavior: CCScrollBounceBehavior, axes: Axis.Set) -> some View {
         if #available(iOS 16.4, *) { return cc16Bounce(self, behavior.mode, axes) }
-        if behavior.mode == 0 { return AnyView(self) }
-        return AnyView(modifier(CCLegacyBounce(always: behavior.mode == 1, axes: axes)))
+        // Keep the same wrapped type across policy changes. Replacing the
+        // AnyView subtree would discard the grid, its selection and position.
+        return AnyView(modifier(CCLegacyBounce(always: behavior.mode == 1,
+                                              axes: behavior.mode == 0 ? [] : axes)))
     }
 }
 
@@ -112,30 +114,43 @@ struct CCLegacyBounce: ViewModifier {
     let always: Bool
     let axes: Axis.Set
     final class Box {
-        var original: (Bool, Bool)?
-        var touched: Axis.Set = []
+        private weak var owner: UIScrollView?
+        private var original = (false, false)
+        private var touched: Axis.Set = []
+
         func restore(_ s: UIScrollView) {
-            guard let (x, y) = original else { return }
-            if touched.contains(.horizontal) { s.alwaysBounceHorizontal = x }
-            if touched.contains(.vertical) { s.alwaysBounceVertical = y }
+            guard owner === s else { return }
+            owner = nil
+            if touched.contains(.horizontal) { s.alwaysBounceHorizontal = original.0 }
+            if touched.contains(.vertical) { s.alwaysBounceVertical = original.1 }
             touched = []
-            original = nil
         }
+
         func apply(_ s: UIScrollView, always: Bool, axes: Axis.Set) {
-            if touched != axes { restore(s) }
-            if original == nil { original = (s.alwaysBounceHorizontal, s.alwaysBounceVertical) }
-            touched = axes
-            if axes.contains(.horizontal) { s.alwaysBounceHorizontal = always }
-            if axes.contains(.vertical) { s.alwaysBounceVertical = always }
+            // The coordinator holds a weak scroll view. Its previous owner
+            // may already have vanished by the time detach runs.
+            if owner !== s || touched != axes {
+                if let previous = owner { restore(previous) }
+                guard !axes.isEmpty else { return }
+                owner = s
+                original = (s.alwaysBounceHorizontal, s.alwaysBounceVertical)
+                touched = axes
+            }
+            if axes.contains(.horizontal), s.alwaysBounceHorizontal != always { s.alwaysBounceHorizontal = always }
+            if axes.contains(.vertical), s.alwaysBounceVertical != always { s.alwaysBounceVertical = always }
         }
     }
     @State private var box = Box()
     nonisolated init(always: Bool, axes: Axis.Set) { self.always = always; self.axes = axes }
     func body(content: Content) -> some View {
         let b = box, always = self.always, axes = self.axes
-        return content.background(CCScrollProbe { hook in
-            hook.onUpdate.append { b.apply($0, always: always, axes: axes) }
-            hook.onDetach.append { b.restore($0) }
-        })
+        return content.background {
+            if !axes.isEmpty {
+                CCScrollProbe { hook in
+                    hook.onUpdate.append { b.apply($0, always: always, axes: axes) }
+                    hook.onDetach.append { b.restore($0) }
+                }
+            }
+        }
     }
 }

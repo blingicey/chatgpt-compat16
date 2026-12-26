@@ -276,8 +276,11 @@ public func cc_selftest_library16() {
     _ = log.host(CCLibraryOwner(model: model, probe: probe), staged: true) { window in
         @MainActor func visible(_ kind: String) -> Bool { CCLibraryMark.find(kind, in: window) != nil }
         var initial = Set<Int>()
-        ccReadSteps([
-            (0.85, {
+        // Initial lazy grid layout may precede the local image tasks.
+        // Wait for actual presentation frames before checking the cards.
+        @MainActor func runChecks() {
+            ccReadSteps([
+            (0.2, {
                 window.layoutIfNeeded()
                 initial = probe.appeared
                 log.check(visible("shelf") && !initial.isEmpty && visible("loaded"), "grid",
@@ -329,7 +332,13 @@ public func cc_selftest_library16() {
                 log.check(!visible("sheet"), "dismiss", "information dismissed", "visible=\(visible("sheet"))")
                 log.done()
             })
-        ])
+            ])
+        }
+        @MainActor func ready(_ remaining: Int) {
+            guard remaining > 0, !visible("loaded") else { runChecks(); return }
+            log.afterInitialLayout(in: window) { ready(remaining - 1) }
+        }
+        ready(8)
     }
 }
 #endif

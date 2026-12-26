@@ -119,7 +119,7 @@ def run(udid, result):
     if folder.exists() or (data / "cc_survey.state").exists():
         raise ValueError("expected a fresh simulator")
     folder.mkdir(parents=True)
-    os.environ.update(SIMCTL_CHILD_CC_SURVEY="library", SIMCTL_CHILD_CC_SURVEY_LIBRARY=app[-3:],
+    os.environ.update(SIMCTL_CHILD_CC_SURVEY="1library", SIMCTL_CHILD_CC_SURVEY_LIBRARY=app[-3:],
                       SIMCTL_CHILD_CC_SURVEY_PHASES="3", SIMCTL_CHILD_CC_SURVEY_IMAGES="ChatGPT",
                       SIMCTL_CHILD_CC_SURVEY_ACONF="1", SIMCTL_CHILD_CC_SURVEY_VERBOSE="1",
                       SIMCTL_CHILD_CC_SURVEY_TIMEOUT="5", SIMCTL_CHILD_CC_SURVEY_BUDGET="35")

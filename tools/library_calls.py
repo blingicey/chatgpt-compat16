@@ -303,15 +303,49 @@ def diff_methods(base, other, classes):
                 yield cls, kind, sel
 
 
+def verify_meta(a, verbose):
+    """Recompute the simulator's S3 picks against the unmodified framework."""
+    from library_metadata import selection
+    expected, total = selection(a.app)
+    records = a.section("__swift5_proto", 4)
+    ids = []
+    for i, ptr in enumerate(records):
+        con = a.rel(ptr)
+        ty = a.rel(con + 4)
+        if ty not in a.types:
+            continue
+        proto = a.imp.binds.get(a.rel(con) - 1, ("",))[0]
+        if proto not in ("_$s7SwiftUI4ViewMp", "_$s7SwiftUI12ViewModifierMp"):
+            continue
+        if a.u(con + 12) & (0x38 | (1 << 18)) or a.u(ty) & 0x80:
+            continue
+        if a.u(ty) & 31 not in (16, 17, 18) or not a.u(ty + 12):
+            continue
+        ids.append(i)
+        if verbose:
+            print(i, hex(con), hex(ty), a.imp.cstr(a.rel(ty + 8)))
+    if len(records) != total or ids != expected:
+        raise ValueError("Library S3 selection disagrees with the framework")
+    print(a.app, "verified S3 ordinals", len(ids), "of", total)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--app", choices=WINDOWS, required=True)
     p.add_argument("--bundle", type=Path, required=True)
-    p.add_argument("--inventory", type=Path, required=True, help="parent of os16-16.x/")
+    p.add_argument("--inventory", type=Path, help="parent of os16-16.x/")
+    p.add_argument("--verify-meta", action="store_true", help="only verify the CGF Library S3 ordinals")
     p.add_argument("--floor", type=Path, help="optional patched 16.2 comparison TSV for weak calls")
     p.add_argument("--verbose", action="store_true", help="all matched report row numbers, names, sites")
     p.add_argument("--xplat", action="store_true", help="check the separate Valdi component candidate")
     args = p.parse_args()
+    if args.verify_meta:
+        if args.xplat:
+            p.error("--verify-meta is specific to CGF")
+        verify_meta(Audit(args.app, args.bundle / "Frameworks/ChatGPT.framework/ChatGPT"), args.verbose)
+        return
+    if not args.inventory:
+        p.error("--inventory is required for API checks")
     data = ROOT / "apps" / args.app / "data"
     report = {}
     image = "XPLAT" if args.xplat else "CGF"

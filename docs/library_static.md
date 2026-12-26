@@ -24,6 +24,8 @@
 | LibraryGridVideoThumbnail / CardContextMenu | 289b6b4 / 28aa854 | 30cc518 / 30d6508 |
 | ImageLibraryScreen / ImageLibraryGridPart | 1b37568 / 1b307dc | 20f9784 / 20f3b20 |
 
+从 `SpaceNavigation.body` 的见证可直接跟到标题函数。328 的函数入口链为 `27cebe4 → 27cd460 → 27c75ac → 751f780`，342 为 `2ffa284 → 2ff8884 → 2ff2d08 → 7b03798`。这条链将标题与导航视图关联起来，无法确定设备当时传入的分支参数。
+
 `FileLibraryRoute` 的两版字段表均有 `spacesSpace`、`directory`、`home`、`favorites`、`images`、`manageFileStorage`、`manageImageStorage`。两版都有 ChatGPTSpace 的 DataSource、ViewModel 和搜索状态，文件预览、分享、存储管理及图片库视图模型。328 还直接列出 `FileLibrarySearchViewModel` 和 `DefaultFileLibraryStore`。342 同模块类型表不再列出这两个名字，不能据此断定搜索或文件存储被移除。
 
 XPLAT 单独找到 `ChatGPTLibraryRootScreen`、其 Context 和 Props。两版首个类的描述符为 c4b1cc、c213d0，遵循 `ValdiTypedComponent`。CGF 的原始绑定表中没有以此命名的入口。无法确认其是否经动态路由进入，故另计结果，不将它并入文件库视图的直接证据。
@@ -71,6 +73,12 @@ CGF 328 / 342 各有 74 / 73 个显式类引用、422 / 421 个不同选择子�
 - 16.0 另缺 `_PlatformViewRepresentableLayoutOptions.init(rawValue:)`。两版 MoreMenuButton、ScrollViewInstaller、CardContextMenu 的 `_layoutOptions` 见证都转发到兼容层。328 对应 thunk 为 43af54、1faccc、b82fe4，342 为 4975ec、21ba64、c2e288。原始 CGF 的两个默认实现 stub 只发现经见证 thunk 和跳板抵达，匹配的 UIView 与 UIViewController 见证项 328 为 211 / 75，342 为 223 / 76。两个需求描述符按项目约定保持 NULL，不能据此推定 16.0 实际请求了见证。
 - 另查到 CGF 图中两版各 47 项在两端都为空，其中 13 项为报告里的 D。其余包括较新 SDK 的弱函数。328 的 275d574、1b30514 和 342 的 2f8e468、20f387c 均是新 ForEach.create 调用，前方分别有平台 26.0 版本分支。PreferenceKey 的 `_preferenceValuesEqual` 在 TabBarTop / InsertButtonAnchor 见证，DynamicProperty 的 `_propertyStorageSize` 在 MediaMetrics 见证，两者的需求描述符同为空。检查到的 `_swift_coroFrameAlloc` 入口先判空。这些是具体观察，不能推及所有间接调用或缺失的弱函数。
 
+## 资料库的元数据检查
+
+模拟器的 `meta` 组单独启动一个干净的进程。在 `+load` 中检查已载入 CGF 的 `__swift5_proto`，完成后直接退出。检查范围是以上模块内具有直接类型描述符和元数据访问器的非泛型、非条件 `SwiftUI.View` 和 `SwiftUI.ViewModifier`。328 选中 214 个 View 和 12 个 ViewModifier，342 为 216 和 15。排除的泛型记录分别为 40 和 39 条，其中包括 ImageLibraryGridView、CardContextMenu 和 ItemGrid。该过程调用元数据访问器，查询遵循关系并解析 Body 及其见证，不创建视图、不执行 body getter，不能据此断定实际渲染或交互成功。
+
+序号从 0 起算。两版 HistoryFileLibraryCell 为 12077 / 14330，SpaceNavigation 为 20377 / 25397，NodeGrid 为 20985 / 26604，ImageLibraryScreen 为 13328 / 16825。模拟器只使用编译进库的两份序号表，禁止使用通用 survey 的外部选取文件。每版要求一次完整执行，所有选中项均返回 OK，关联类型和关联遵循各解析 226 / 231 次，跳过数为零。`library_metadata.tsv` 只记录序号、固定结果码和阶段。复查命令中的 `--verify-meta --verbose` 可用原始 CGF 将编号对应回类型。
+
 ## 复查
 
 在仓库根使用带 NumPy 的 Python 3。将 `$scan` 指向系统清单父目录，`$floor` 传 s14 的原始对照 TSV 以复核当时的弱空结果。脚本只读；省略 `--floor` 也能对照未修补的系统引用。
@@ -85,7 +93,8 @@ foreach ($v in '328','342') {
                 '--inventory', $scan, '--floor', $floor, '--verbose')
     python tools/library_calls.py @params
     python tools/library_calls.py @params --xplat
+    python tools/library_calls.py @params --verify-meta
 }
 ```
 
-上述四次输出已分别对照复跑，逐项核实清单中的报告行和 ObjC 候选行。更改数据表后应以 API 名重新定位行号。动态夹具、首屏和最终构建的证据见 [JOB F 交接](../HANDOFF_int.md)。
+两版 CGF 和 XPLAT 的四次 API 检查已分别对照复跑，逐项核实清单中的报告行和 ObjC 候选行。两版的 S3 序号也已对照原始映像复核。更改数据表后应以 API 名重新定位行号。动态夹具、首屏和最终构建的证据见 [JOB F 交接](../HANDOFF_int.md)。

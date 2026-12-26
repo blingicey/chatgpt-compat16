@@ -1438,8 +1438,9 @@ static void survey_main(int library) {
 
 static void survey_boot(void) {
     const char *e = getenv("CC_SURVEY");
+    if (getenv("CC_SURVEY_LIBRARY") && (!e || strcmp(e, "1library"))) _exit(4);
     if (!e || !*e || *e == '0') return;
-    survey_main(!strcmp(e, "library"));
+    survey_main(!strcmp(e, "1library"));
 }
 
 @interface GPTCSurveyBoot : NSObject

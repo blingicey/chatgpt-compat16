@@ -13,6 +13,20 @@
 - 每版 CGF 再转入 5 个 16.0 独缺项。`fontDesign` 和不透明返回类型在 16.0 保留继承字体，16.1 起走系统。三个 StoreKit 分级常量为 NSString 指针，存在时取原生值，未发起任何归因或交易。两版重新生成五件报告，仅 MAIN、CGF 报告与 CGF 的 genuine 表内容变化。
 - 另查出 16.0 缺少 SwiftUI 的 `_PlatformViewRepresentableLayoutOptions.init(rawValue:)`。两个默认实现的调用来源在 CGF 中是协议见证，328 各 211、75 项，342 各 223、76 项。未看到普通应用代码直接调用。16 上缺少相应的新协议要求，不能把这条潜在路径归为真机崩溃。
 
+### 资料库定位
+
+[静态分析](docs/library_static.md) 和 [按报告行号列出的目标](docs/library_targets.tsv) 记录了两版的原始映像偏移、类型、系统差分、弱导入调用与可复跑命令。文件库和图片库是不同入口。两版的侧栏与 `SpaceNavigation` 均可抵达 `FileLibraryBranding` 的标题选择，`FileLibraryRoute` 有目录、收藏、图片和存储管理等分支。另有 XPLAT 的 `ChatGPTLibraryRootScreen`，不能确认该组件实际参与这次路由。
+
+- CGF 的视图见证及补充范围分别命中 313 和 306 个报告目标。16.4 到 16.2 少的 67 / 63 项为 SwiftUI 29 / 25、ARC 37 和静态数组头 1。16.0、16.1 在这一范围内没有查出更多差异。命中 `DirectoryListContent` 的回弹、`CardContextMenu` 一带的安全区，以及弹层、菜单、滚动探针、缩略图等。未在这条图中找到 StoreKit 周期构造、PurchaseIntent、AppIntents 或 PencilKit。XPLAT 候选图的 29 项中有 23 项系统差分。
+- CGF 328 / 342 分别有 74 / 73 个类、422 / 421 个选择子候选。都涉及主操作、带附件的富文本、隐藏标签栏，另见 342 的无障碍矩形块。矩形块弱捕获失效时返回零，赋值时取得的快照可能在滚动后过时。原生 42 个差分弱导入中 LinkKit 两项有系统版本分支。兼容库两项和 Synchronization 的 38 项见源代码的 16.4 路径。没有证明所有间接调用安全。
+- 静态分析保留了可能命中的邻近代码。反射、动态分发、泛型特化和运行期开关均可能改变实际执行范围。没有机主日志，无法将任何一个兼容性问题确定为该次闪退原因。
+
+### 过程证据
+
+- 改前的 `jf001_before160`（51961381729，中继状态写入失败，`jf007_recover` 按同一 run ID 取回）及 `jf002_before161`（51961399648）均为 456/456。DynamicBody、CanvasDisplayList、PlatformViewChild、TimelineView 对应输入偏移依次为 0、4、0、0，与较高系统相同。
+- 初步设备库 51963286267（`8194b5f`）为 916/916，0 陷阱桩、0 缺失，s14 所有导出都在。用上述两个探针和 JOB D 的 16.2、16.4 探针，对每版 12 个映像四个系统均测得 0 个未解强导入和 0 个强加载缺口。候选库的 ObjC/SPI 对照为 67 类、8 协议、717 个选择子候选，没有新增缺失或编码变化。仍有 6 个类和 2 个动态名称在两侧都未查到。
+- 51964150788 在模拟器测试编译阶段因主线程隔离与 StoreKit 叠加模块导致的 Never 关联类型冲突失败。分文件并标明主线程后复跑。该次没有运行记录。
+
 ### 设备日志
 
 请一次导出故障时间对应的 `Documents/GPTCompat16.log`、若发生轮转时的 `GPTCompat16.prev.log` 及系统同一进程的 `.ips`。核对 launch 行中的应用、系统、lib 和 obs 版本。按时间匹配 `fatal API`、`missing API`、`uncaught`、`fatal signal`、`fatal frames`、`fatal compat`。兼容库帧附最近的代码符号和偏移，内联、裁剪或符号别名会影响名称。主程序与 CGF 同名，前者的记录带 (main)。加载器在初始化前拒绝启动时可能没有库日志，以系统 DYLD 原因和缺失符号为准。仅记录固定 API 名、选择器及元数据，不输出输入内容、令牌、原始寄存器和内存字。不要把原始日志或崩溃报告提交到仓库。
