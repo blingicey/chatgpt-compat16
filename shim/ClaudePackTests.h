@@ -49,6 +49,8 @@ static void probe_index(unsigned key, const char *label) {
 }
 
 static void probe_orders(int reverse) {
+    check_case(reverse ? "empty-first" : "six-first",
+               __atomic_load_n(&first_specialization,__ATOMIC_ACQUIRE)==(reverse ? -1 : 6));
     static const unsigned starts[]={
         0x3ed1f52,0x3ed210a,0x3ed2196,0x3ed22ca,0x3ed23a4,0x3ed23fc,0x3ed244e,
         0x3ed24f8,0x3ed2568,0x3ed25b8,0x3ed2620,0x3ed26a0,0x3ed26e6,0x3ed2744,
@@ -104,6 +106,38 @@ extern int32_t cc_pack_equal(Ptr,Ptr,Ptr);
 typedef void __attribute__((swiftcall)) (*Destroy)(void *,Ptr);
 typedef void *__attribute__((swiftcall)) (*Copy)(void *,Ptr,Ptr);
 
+// ExactlyOne stores one optional per element. Construct a real .some in
+// slot 4: FolderChangeReview (two empty arrays), or its local model.
+// +274c690 passes review by address, nil transfers and nil witness.
+// +247d8b8 initializes the five fields and never contacts a client.
+extern int32_t cc_local_review(void *);
+typedef void * __attribute__((swiftcall)) (*ReviewInit)(void *,Ptr,Ptr,
+                                     void * __attribute__((swift_context)));
+static int populate_slot(Ptr const *type, int slot, void *value) {
+    if (rel(base+0x247d8b8)!=(int32_t)0xa9bf7bfd ||
+        rel(base+0x274c6a0)!=(int32_t)0x97f4c486 ||
+        rel(base+0x4203f28)!=0x51 || rel(base+0x4203f3c)!=4 ||
+        rel(base+0x4250e84)!=(int32_t)0x80010050 || rel(base+0x4250ea8)!=5) return 0;
+    Ptr const *review=((Accessor)(base+0x581858))(0).type;
+    if (!review || review[1]!=base+0x4203f28 || ((const uintptr_t *)review[-1])[8]!=48) return 0;
+    const uint32_t *field=(const uint32_t *)(review+2);
+    if (field[0] || field[1]!=16 || field[2]!=24 || field[3]!=32) return 0;
+    if (slot==Action) return type==review && cc_local_review(value);
+    if (type!=((Accessor)(base+0x57b8d4))(0).type ||
+        ((const uintptr_t *)type[-1])[8]!=8 || type[8]!=base+0x4250e84) return 0;
+    uint32_t size=((const uint32_t *)type)[12];
+    uint16_t mask=((const uint16_t *)type)[26];
+    if (size<96 || size>512 || mask!=7) return 0;
+    _Alignas(16) char input[48];
+    if (!cc_local_review(input)) return 0;
+    void *object=swift_allocObject(type,size,mask);
+    void *out=((ReviewInit)(base+0x247d8b8))(input,NULL,NULL,object);
+    ((Destroy)((Ptr const *)review[-1])[1])(input,review);
+    *(void **)value=out;
+    return out==object;
+}
+
+extern void cc_pack_some(Ptr,void *);
 static int probe_value(FeatureSet *set, int slot) {
     Ptr const *type=set->associated[slot];
     if (!type) return 0;
@@ -126,7 +160,10 @@ static int probe_value(FeatureSet *set, int slot) {
     _Alignas(16) unsigned char a[1024],b[1024];
     for (size_t j=0;j<n;j++) {
         uint32_t offset=(uint32_t)(uintptr_t)tuple[4+2*j];
-        cc_pack_none(elements[j],a+offset);
+        if (j==4) {
+            if (!populate_slot(elements[j],slot,a+offset)) return 0;
+            cc_pack_some(elements[j],a+offset);
+        } else cc_pack_none(elements[j],a+offset);
     }
     TRACE("copy slot=%d count=%zu\n",slot,n);
     ((Copy)vw[2])(b,a,type);

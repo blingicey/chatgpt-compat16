@@ -206,7 +206,15 @@ static void publish_destination(FeatureSet *set, size_t count) {
     swift_registerProtocolConformances(r->entries,r->entries+2);
 }
 
+#if TARGET_OS_SIMULATOR
+static int first_specialization;
+#endif
 static int populate(FeatureSet *set, size_t count, Ptr const *args) {
+#if TARGET_OS_SIMULATOR
+    int zero=0;
+    __atomic_compare_exchange_n(&first_specialization,&zero,count ? 6 : -1,0,
+                                __ATOMIC_RELEASE,__ATOMIC_RELAXED);
+#endif
     Ptr itemViews[6], actions[6], destinations[6], destinationViews[6], hashable[6];
     for (size_t i=0; i<count; ++i) {
         Ptr t=types[i], w=witnesses[i];
@@ -390,7 +398,7 @@ const char *cc_pack_prepare(const char *s, size_t n, Ptr *context, Ptr const **a
         if (j!=8) continue;
 #if TARGET_OS_SIMULATOR
         // Exercise empty-first before LC_MAIN can prime the six-element cache.
-        if (p==base+0x3ed1f75 && !cards && getenv("CC_CLAUDE_PROBE") &&
+        if (!cards && getenv("CC_CLAUDE_PROBE") &&
             !strcmp(getenv("CC_CLAUDE_PROBE"),"empty")) {
             pthread_once(&empty_once,make_empty);
         }
