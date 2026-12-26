@@ -11,7 +11,7 @@
 #pack ChatFeatures +0x425eed8: keep 5 keys, skip shape in type checks
 #pack Item +0x425ef50: keep 5 keys, skip shape in type checks
 #pack ExactlyOne +0x4233dfc: keep 2 keys, skip shape in type checks
-#separate pack caches for empty and Action, original patterns and lengths
+#separate pack caches for empty, Action and Destination, original patterns and lengths
 #QueryPackCursor: scalar superclass argument, 4 keys, 2 overrides, shape at word 27
 #ExactlyOne: remove conditional pack rows, rebase 1+4 resilient witnesses
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftCoreGraphics.dylib

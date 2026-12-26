@@ -4,6 +4,8 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <TargetConditionals.h>
+#import <mach-o/dyld.h>
+#import <execinfo.h>
 
 extern NSString *ccWebPart(id callback, int index);
 typedef void (^CCWebCompletion)(NSURL *, NSError *);
@@ -34,7 +36,39 @@ static BOOL customScheme(NSString *scheme) {
     return YES;
 }
 
-static BOOL httpsCallback(id cb) {
+// The same callback object represents two different consumers. MAIN calls
+// its synchronous factory from two distinct sites. Slot 32 can supply an
+// empty header dictionary, so the presence of a header alone is insufficient.
+// Keep only a per-object flag, never log addresses or authentication data.
+static char fragmentConsumer;
+void ccWebRecordConsumer(id cb) {
+    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"]) return;
+    extern int32_t cc_authorization_registration(void);
+    if (!cc_authorization_registration()) return;
+    uintptr_t image=(uintptr_t)_dyld_get_image_header(0);
+    void *pcs[8];
+    int count=backtrace(pcs,8);
+    for (int i=0; i<count; ++i) {
+        uintptr_t offset=(uintptr_t)pcs[i]-image;
+        if (offset==0x2d6bb70) {
+            objc_setAssociatedObject(cb,&fragmentConsumer,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            break;
+        }
+        if (offset==0x2d6bc40) {
+            objc_setAssociatedObject(cb,&fragmentConsumer,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            break;
+        }
+        if (offset==0x1e1c0fc) break;
+    }
+}
+BOOL cc_web_fragment_consumer(id cb) {
+    return [objc_getAssociatedObject(cb,&fragmentConsumer) boolValue];
+}
+BOOL cc_web_query_consumer(id cb) {
+    return [objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@NO];
+}
+
+BOOL cc_web_https_callback(id cb) {
     NSString *host=ccWebPart(cb,1), *path=ccWebPart(cb,2);
     if (ccWebPart(cb,0) || !host.length) return NO;
 #if TARGET_OS_SIMULATOR
@@ -42,7 +76,7 @@ static BOOL httpsCallback(id cb) {
 #endif
     return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"] &&
         [host caseInsensitiveCompare:@"claude.ai"]==NSOrderedSame &&
-        [path isEqualToString:@"/sso-callback/ios"];
+        ([path isEqualToString:@"/sso-callback/ios"] || [path isEqualToString:@"/sso-callback/ios/"]);
 }
 
 // Check both the native and legacy completion before delivering the original
@@ -82,7 +116,7 @@ static BOOL httpsCallback(id cb) {
 - (BOOL)presentIn:(UIWindow *)window ephemeral:(BOOL)ephemeral;
 - (void)stop;
 - (void)setAdditionalHeaderFields:(NSDictionary *)headers;
-- (void)setActiveSession:(CCSession *)owner;
+- (void)holdSession:(CCSession *)owner;
 #if TARGET_OS_SIMULATOR
 - (void)setLocalProbe:(BOOL)value;
 #endif
@@ -109,7 +143,7 @@ static BOOL httpsCallback(id cb) {
     _started=YES;
     UIWindow *window=[self.presentationContextProvider presentationAnchorForWebAuthenticationSession:self];
     if (!window || ![_sheet presentIn:window ephemeral:self.prefersEphemeralWebBrowserSession]) return NO;
-    [_sheet setActiveSession:self];
+    [_sheet holdSession:self];
     return YES;
 }
 - (void)cancel {
@@ -134,8 +168,20 @@ static BOOL testing;
 static id ccInitWeb(id object, SEL sel, NSURL *url, id cb, CCWebCompletion completion) {
     NSString *scheme=ccWebPart(cb,0);
     BOOL custom=customScheme(scheme) && !ccWebPart(cb,1) && !ccWebPart(cb,2);
-    BOOL secure=httpsCallback(cb);
-    if (!url || !cb || !completion || (!custom && !secure)) {
+#if TARGET_OS_SIMULATOR
+    // The app-process fixture may only enter the isolated test sheet.
+    const char *mode=getenv("CC_CLAUDE_PROBE");
+    if (mode && !strcmp(mode,"web") &&
+        (custom || ![ccWebPart(cb,1) isEqual:@"fixture.invalid"])) {
+        [object release];
+        return nil;
+    }
+#endif
+    // Unsupported HTTPS targets reach the failure completion, never a
+    // session for an unrestricted destination. A synchronous NO here would
+    // become presentationContextInvalid in WindowWebAuthenticator.
+    BOOL https=ccWebPart(cb,1)!=nil;
+    if (!url || !cb || !completion || (!custom && !https)) {
         [object release];
         return nil;
     }
@@ -177,6 +223,40 @@ BOOL cc_web_send_headers(CCSession *session, NSDictionary *fields) {
 }
 
 #if TARGET_OS_SIMULATOR
+// Verify exact table entries and asynchronous call records before projecting
+// the original witnesses. The app's global authenticator is never accessed.
+extern int32_t cc_authorization_registration(void);
+const void *cc_web_test_table(BOOL window) {
+    if (!cc_authorization_registration()) return NULL;
+    const char *image=(const void *)_dyld_get_image_header(0);
+    const void *const *table=(const void *)(image+(window ? 0x4763cd0 : 0x488b938));
+    if (table[0]!=image+(window ? 0x3fa1f88 : 0x409dda8)) return NULL;
+    for (int i=0; i<2; ++i) {
+        const char *record=table[3+i];
+        if (record!=image+(window ? 0x415c198 : 0x4183348)+8*i) return NULL;
+        const char *target=record+*(const int32_t *)record;
+        if (*(const uint32_t *)(record+4)!=32 ||
+            target!=image+(window ? (i ? 0x2b089fc : 0x2e830b0) : (i ? 0x2e8dcf4 : 0x2e8a008)))
+            return NULL;
+    }
+    return table;
+}
+extern void *swift_unknownObjectWeakAssign(void *, id);
+id cc_web_test_window(UIWindow *window) {
+    if (!cc_web_test_table(YES)) return nil;
+    const char *image=(const void *)_dyld_get_image_header(0);
+    Class cls=NSClassFromString(@"ClaudeCoreUIBase.WindowWebAuthenticator");
+    if ((const void *)cls!=image+0x4bcd660) return nil;
+    id owner=[[cls alloc] init];
+    size_t offset=*(const uintptr_t *)(image+0x4c18b68);
+    if (!owner || offset!=24 || class_getInstanceSize(cls)<offset+8) {
+        [owner release];
+        return nil;
+    }
+    if (window) swift_unknownObjectWeakAssign((char *)owner+offset,window);
+    return owner;
+}
+
 int32_t cc_web_test_objc(id callback, NSURL *start, NSURL *target, BOOL userCancelled) {
     if (!testing) return -1;
     __block int calls=0;

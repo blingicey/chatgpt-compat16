@@ -9,6 +9,7 @@
 #include <TargetConditionals.h>
 #if TARGET_OS_SIMULATOR
 #include <stdio.h>
+#include <stdlib.h>
 #define TRACE(...) fprintf(stderr, "[GPTCompat16][pack] " __VA_ARGS__)
 #else
 #define TRACE(...) ((void)0)
@@ -75,6 +76,7 @@ static void configure(void) {
         0x7320+rel(b+0x7320)!=0x39b48a8 || 0x73a0+rel(b+0x73a0)!=0x39b48b8 ||
         rel(b+0x7480)!=0xd1 || 0x74a0+rel(b+0x74a0)!=0x39b4938 ||
         0x7420+rel(b+0x7420)!=0x39b4938 || 0x7384+rel(b+0x7384)!=0x7300) return;
+    if (rel(b+0x7580)!=0xd1 || 0x75a0+rel(b+0x75a0)!=0x39b4938) return;
     if (0x7500+rel(b+0x7500)!=0x42ffdd8 || 0x7504+rel(b+0x7504)!=0x7300 ||
         0x7508+rel(b+0x7508)!=0x4c98620 || rel(b+0x750c)!=0x20000 ||
         rel(b+0x7510)!=0x10019 || rel(b+0x7520)!=-32) return;
@@ -127,10 +129,12 @@ static Ptr make_view(size_t count, Ptr *optional, Ptr *witness) {
 
 // The six Action and Destination vectors may share their first element.
 // Swift 5.7 can otherwise coalesce both as equivalent witness arguments.
-static Ptr action_vector;
+static Ptr action_vector, destination_vector;
 static Ptr descriptor_for(Ptr d, Ptr const *args) {
     if (d==base+0x4233dfc && args[0]==(Ptr)6 &&
         args[1]==__atomic_load_n(&action_vector,__ATOMIC_ACQUIRE)) return base+0x7480;
+    if (d==base+0x4233dfc && args[0]==(Ptr)6 &&
+        args[1]==__atomic_load_n(&destination_vector,__ATOMIC_ACQUIRE)) return base+0x7580;
     return d;
 }
 
@@ -162,6 +166,46 @@ static Ptr conformance(Ptr table, Ptr type, Ptr result, int slot) {
                                                  base+0x42ffe24+slot*8);
 }
 
+// Only two dedicated descriptors can reach this registration. The old
+// scalar requirement would read a pack length as metadata. Publish fixed
+// witnesses after specialization, preserving the WT[-1] argument. No
+// interception of other conformances or process-wide runtime calls.
+extern void swift_registerProtocolConformances(const int32_t *, const int32_t *);
+typedef struct {
+    int32_t protocol, nominal, pattern, flags;
+    Ptr protocolRef, nominalRef, arguments;
+    Ptr table[5];
+} ConcreteConformance;
+typedef struct {
+    int32_t entries[2];
+    ConcreteConformance pair[2];
+} ConcreteRecords;
+static ConcreteRecords concrete[2];
+
+static void publish_destination(FeatureSet *set, size_t count) {
+    Ptr const *type=set->associated[Destination];
+    if (type[1]!=base+(count ? 0x7580 : 0x7400)) return;
+    ConcreteRecords *r=&concrete[count!=0];
+    for (int i=0; i<2; ++i) {
+        ConcreteConformance *c=&r->pair[i];
+        Ptr const *w=i ? set->hash : set->equatable;
+        c->protocolRef=*(Ptr const *)(base+(i ? 0x49b6520 : 0x49b4d60));
+        c->nominalRef=type[1];
+        c->protocol=(int32_t)((char *)&c->protocolRef-(char *)&c->protocol)+1;
+        c->nominal=(int32_t)((char *)&c->nominalRef-(char *)&c->nominal);
+        c->flags=8; // indirect nominal descriptor
+        c->pattern=(int32_t)((char *)c->table-(char *)&c->pattern);
+        c->arguments=set->conditional;
+        c->table[0]=c;
+        if (i) {
+            c->table[1]=r->pair[0].table;
+            memcpy(c->table+2,w+2,3*sizeof(Ptr));
+        } else c->table[1]=w[1];
+        r->entries[i]=(int32_t)((char *)c-(char *)&r->entries[i]);
+    }
+    swift_registerProtocolConformances(r->entries,r->entries+2);
+}
+
 static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     Ptr itemViews[6], actions[6], destinations[6], destinationViews[6], hashable[6];
     for (size_t i=0; i<count; ++i) {
@@ -187,6 +231,9 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
         Ptr v=cc_pack_array(count,actions);
         if (!v) return 0;
         __atomic_store_n(&action_vector,v,__ATOMIC_RELEASE);
+        v=cc_pack_array(count,destinations);
+        if (!v) return 0;
+        __atomic_store_n(&destination_vector,v,__ATOMIC_RELEASE);
     }
     a[Action]=exactly_one(count,actions);
     a[Destination]=count ? exactly_one(count,destinations) : a[Action];
@@ -221,13 +268,13 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     wp[3]=set->view[1];
     wp[4]=set->view[0];
     for (int i=0; i<NTypes; ++i) wp[6+i]=a[i];
+    publish_destination(set,count);
     set->table=wp;
     set->features=features;
     TRACE("pack=%zu: specialized types=5 witnesses=3\n", count);
     return 1;
 }
 
-extern void swift_registerProtocolConformances(const int32_t *, const int32_t *);
 extern Ptr swift_conformsToProtocol(Ptr,Ptr);
 static void make_empty(void) {
     Ptr args[5]={0};
@@ -341,6 +388,13 @@ const char *cc_pack_prepare(const char *s, size_t n, Ptr *context, Ptr const **a
             if (*q != 2 || q+1+rel(q+1) != base+slot[j]) break;
         }
         if (j!=8) continue;
+#if TARGET_OS_SIMULATOR
+        // Exercise empty-first before LC_MAIN can prime the six-element cache.
+        if (p==base+0x3ed1f75 && !cards && getenv("CC_CLAUDE_PROBE") &&
+            !strcmp(getenv("CC_CLAUDE_PROBE"),"empty")) {
+            pthread_once(&empty_once,make_empty);
+        }
+#endif
         pthread_once(&specialize, materialize);
         if (!cards) return NULL;
         // A single unconstrained generic parameter x holds the concrete type.

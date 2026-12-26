@@ -36,6 +36,8 @@ static char kScheme, kHost, kCallbackPath;
     objc_setAssociatedObject(c, &kHost, host, OBJC_ASSOCIATION_COPY);
     if (path.length && ![path hasPrefix:@"/"]) path = [@"/" stringByAppendingString:path];
     objc_setAssociatedObject(c, &kCallbackPath, path, OBJC_ASSOCIATION_COPY);
+    extern void ccWebRecordConsumer(id);
+    ccWebRecordConsumer(c);
     return c;
 }
 - (BOOL)matchesURL:(NSURL *)url {
@@ -44,9 +46,13 @@ static char kScheme, kHost, kCallbackPath;
     if (s.length) return [url.scheme caseInsensitiveCompare:s] == NSOrderedSame;
     NSString *path = objc_getAssociatedObject(self, &kCallbackPath);
     NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *actual=parts.percentEncodedPath;
+    // Accept one literal terminal slash, never a prefix or an encoded slash.
+    BOOL same=path && ([actual isEqual:path] || (![path hasSuffix:@"/"] &&
+        [actual isEqual:[path stringByAppendingString:@"/"]]));
     return h.length && path.length && url.host.length && [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame
         && !parts.user && !parts.password && (!parts.port || [parts.port isEqual:@443])
-        && [parts.host caseInsensitiveCompare:h] == NSOrderedSame && [parts.percentEncodedPath isEqualToString:path];
+        && [parts.host caseInsensitiveCompare:h] == NSOrderedSame && same;
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)coder {

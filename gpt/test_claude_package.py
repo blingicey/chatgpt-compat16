@@ -66,7 +66,7 @@ class ClaudePackageTests(unittest.TestCase):
                 nested.write_bytes(b'unrelated')
                 compat_plist.stage([main, fw], config, build)
                 data = plistlib.loads(main.read_bytes())
-                self.assertEqual(data['MinimumOSVersion'], '16.0')
+                self.assertEqual(data['MinimumOSVersion'], '16.2')
                 self.assertEqual(data.get('GPTCompat16Build'), build)
                 self.assertNotIn('UIFileSharingEnabled', data)
                 self.assertNotIn('LSSupportsOpeningDocumentsInPlace', data)

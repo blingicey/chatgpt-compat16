@@ -112,7 +112,7 @@ def check_pack(path):
     check(relative(0x42e8548) == 0x3e4e2d8 and relative(0x42e85b8) == 0x3e51e7c and
           local_pointer(0x4c567d0) == 0x3e40241, "Opaque and forwarding requirements")
     for orig, clone, count in ((0x425eed8, 0x7300, 3), (0x425ef50, 0x7380, 3), (0x4233dfc, 0x7400, 0),
-                               (0x4233dfc, 0x7480, 0)):
+                               (0x4233dfc, 0x7480, 0), (0x4233dfc, 0x7580, 0)):
         refs = [8, 12, 16, 32] + [48+i*12+j for i in range(count) for j in (4, 8)]
         check(relative(clone+4) == (0x7300 if count and clone == 0x7380 else relative(orig+4))
               and all(relative(orig+j) == relative(clone+j) for j in refs)

@@ -73,7 +73,7 @@ public func ccClaudeAuthHost() {
     guard let callback = ccWebScheme("fixture-return")?.takeRetainedValue(),
           let https = testHTTPS()?.takeRetainedValue(),
           let origin = URL(string: "https://fixture.invalid/start"),
-          let web = URL(string: "https://fixture.invalid/return"),
+          let web = URL(string: "https://fixture.invalid/return?local=1"),
           let scheme = URL(string: "fixture-return:complete") else {
         log.check(false, "web.fixture", "available", "missing")
         return
@@ -132,7 +132,7 @@ public func ccClaudeAuthHost() {
     var called = 0
     let sheet = CCWebSheet16(location: origin as NSURL, callback: https) { _,_ in called += 1 }
     let badNames = ["http://fixture.invalid/return","https://other.invalid/return","https://fixture.invalid:444/return",
-        "https://fixture.invalid/return/","https://fixture.invalid/%72eturn","https://fixture.invalid/Return"]
+        "https://fixture.invalid/return//","https://fixture.invalid/%72eturn","https://fixture.invalid/Return"]
     let rejects = badNames.allSatisfy { name in
         guard let url = URL(string: name) else { return false }
         return !sheet.returning(url, main: true)
@@ -148,6 +148,7 @@ public func ccClaudeAuthHost() {
     log.check(set && refused && called == 1, "web.header", "initial request only, once",
               "initial=\(set) refused=\(refused) count=\(called)")
     CCWebDouble.current = nil
+    await ccTestWebTrials(log, origin, https, session)
     let nav = await localWebNavigation(origin, https, web)
     log.check(nav, "web.navigation", "in-memory redirect and dismissal", "finished=\(nav)")
 }

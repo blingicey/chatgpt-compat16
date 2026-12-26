@@ -39,23 +39,142 @@ static void probe_body(const char *name, Ptr type, uint32_t mc, uint32_t require
     if (w && tl && req) body=swift_getAssociatedTypeWitness(0,w,type,tl,req);
     check_case(name,body.type && !body.state);
 }
+static void probe_index(unsigned key, const char *label) {
+    Ptr (*lookup)(uintptr_t)=(void *)(base+0x122bc);
+    TRACE("indexed %x begin\n",key);
+    Ptr t=lookup(key);
+    Ptr next=key>=65536 ? ((Ptr(*)(uintptr_t))(base+0x12294))(key-65536) : lookup(key);
+    const uintptr_t *w=t ? ((const uintptr_t *const *)t)[-1] : NULL;
+    check_case(label,t && next==t && w && w[9] && w[9]>=w[8] && (key!=0xb41c || t==empty.features));
+}
+
+static void probe_orders(int reverse) {
+    static const unsigned starts[]={
+        0x3ed1f52,0x3ed210a,0x3ed2196,0x3ed22ca,0x3ed23a4,0x3ed23fc,0x3ed244e,
+        0x3ed24f8,0x3ed2568,0x3ed25b8,0x3ed2620,0x3ed26a0,0x3ed26e6,0x3ed2744,
+        0x3ed279a,0x3ed27e6,0x3ed282a,0x3ed2874,0x3ed28b2,0x3ed28ee,0x3ed2934,
+        0x3ed296c,0x3ed29fc,0x3ed2a42,0x3ed2a7a,0x3ed2ae2,0x3ed409a,0x3ed40d2
+    };
+    static const unsigned emptyKeys[]={0xb41c,0x117ec,0x117ed,0x117ee};
+    for (int pass=0;pass<2;pass++) {
+        if (pass!=reverse) {
+            for (int i=0;i<4;i++) probe_index(emptyKeys[reverse ? 3-i : i],"empty-key");
+            continue;
+        }
+        for (int i=0;i<28;i++) {
+            unsigned at=starts[reverse ? 27-i : i];
+            const char *name=base+at;
+            size_t len=0;
+            while (len<=227 && name[len]) {
+                uint8_t c=name[len];
+                len+= c<=23 ? 5 : c<=31 ? 9 : 1;
+            }
+            TRACE("name %x length=%zu\n",at,len);
+            Ptr t=len<=227 ? swift_getTypeByMangledNameInContext(name,len,NULL,NULL) : NULL;
+            Ptr again=t ? swift_getTypeByMangledNameInContext(name,len,NULL,NULL) : NULL;
+            const uintptr_t *vw=t ? ((const uintptr_t *const *)t)[-1] : NULL;
+            check_case("six-name",t && t==again && vw && vw[9] && vw[9]>=vw[8] &&
+                       ((at!=0x3ed24f8 && at!=0x3ed40d2) || t==cards));
+        }
+    }
+    Ptr zero[5]={0};
+    for (int j=0;j<2;j++) for (int k=0;k<2;k++) {
+        FeatureSet *s=j ? &six : &empty;
+        Ptr *v=j ? vector : zero;
+        Ptr d=base+(k ? 0x42e8550 : 0x42e84e0);
+        Response r=cc_claude_opaque_metadata(0,v,d,0);
+        check_case(j ? "six-opaque" : "empty-opaque",
+                   r.type && r.type==s->associated[k ? DestinationView : ItemView] && !r.state &&
+                   cc_claude_opaque_conformance(v,d,1)==s->view[k]);
+    }
+    static const uint16_t layout[][2]={{1361,1368},{920,920},{705,712},{41,48},{289,296}};
+    for (int k=0;k<NTypes;k++) {
+        Ptr a=six.associated[k], b=empty.associated[k];
+        const uintptr_t *v=a ? ((const uintptr_t *const *)a)[-1] : NULL;
+        const uintptr_t *w=b ? ((const uintptr_t *const *)b)[-1] : NULL;
+        check_case("pack-layout",v && w && v[8]==layout[k][0] && v[9]==layout[k][1] && w[8]==0 && w[9]==1);
+    }
+    check_case("separate-caches",six.associated[Destination]!=six.associated[Action] &&
+               ((Ptr const *)six.associated[Destination])[1]==base+0x7580 &&
+               ((Ptr const *)six.associated[Action])[1]==base+0x7480);
+}
+
+extern void cc_pack_none(Ptr,void *);
+extern int32_t cc_pack_equal(Ptr,Ptr,Ptr);
+typedef void __attribute__((swiftcall)) (*Destroy)(void *,Ptr);
+typedef void *__attribute__((swiftcall)) (*Copy)(void *,Ptr,Ptr);
+
+static int probe_value(FeatureSet *set, int slot) {
+    Ptr const *type=set->associated[slot];
+    if (!type) return 0;
+    size_t n=(uintptr_t)type[2];
+    Ptr const *elements=type[3];
+    if (n!=0 && n!=6) return 0;
+    Ptr wrapped[6];
+    for (size_t j=0;j<n;j++) wrapped[j]=optional_type(0,elements[j]).type;
+    Ptr const *tuple=n ? swift_getTupleTypeMetadata(0,n,wrapped,NULL,NULL).type : (Ptr)(void_type+1);
+    const uintptr_t *vw=type[-1], *tw=tuple ? tuple[-1] : NULL;
+    if (!tw || vw[8]!=tw[8] || vw[9]!=tw[9] || !vw[9] || vw[9]>1024 || (vw[10]&255)>15) return 0;
+    int compare=slot==Destination;
+    if (compare) {
+        TRACE("asking dynamic Hashable count=%zu\n",n);
+        Ptr h=swift_conformsToProtocol(type,*(Ptr const *)(base+0x49b6520));
+        Ptr e=swift_conformsToProtocol(type,*(Ptr const *)(base+0x49b4d60));
+        ConcreteConformance *pair=concrete[n!=0].pair;
+        if (h!=pair[1].table || e!=pair[0].table) return 0;
+    }
+    _Alignas(16) unsigned char a[1024],b[1024];
+    for (size_t j=0;j<n;j++) {
+        uint32_t offset=(uint32_t)(uintptr_t)tuple[4+2*j];
+        cc_pack_none(elements[j],a+offset);
+    }
+    TRACE("copy slot=%d count=%zu\n",slot,n);
+    ((Copy)vw[2])(b,a,type);
+    int ok=!compare || cc_pack_equal(type,a,b);
+    ((Destroy)vw[1])(b,type);
+    ((Destroy)vw[1])(a,type);
+    return ok;
+}
 static void probe_loaded(void *mode) {
     pthread_once(&setup,configure);
     check_case("main-layout",base && cards);
     if (!base || !cards) return;
+    if (!strcmp(mode,"web")) {
+        extern void cc_web_app_probe(void);
+        cc_web_app_probe();
+        return;
+    }
     if (!strcmp(mode,"query")) {
         check_case("query",cc_probe_query(base));
         TRACE("DONE query fail=%d\n",failures);
         return;
     }
     if (!strcmp(mode,"plot")) {
-        static const uint32_t keys[]={0x128fd,0x12adb,0x1427c,0x172e2};
-        for (int i=0; i<4; ++i) {
-            TRACE("chart indexed %x begin\n",keys[i]);
-            Ptr t=((Ptr(*)(uintptr_t))(base+0x12294))(keys[i]-0x10000);
-            check_case("chart-tuple",t && t==((Ptr(*)(uintptr_t))(base+0x122bc))(keys[i]));
-        }
+        static const uint32_t keys[]={
+            0xbcc6,0xbcc9,0xbd6f,0x128a8,0x128ed,0x128f2,0x128fd,0x12adb,0x12adc,
+            0x13daf,0x13f5e,0x140e4,0x1427c,0x1427d,0x15694,0x15889,0x158aa,
+            0x158b7,0x158bc,0x158c9,0x15a7d,0x16d51,0x171d5,0x172e2,0x17566};
+        for (int i=0;i<25;i++) probe_index(keys[i],"chart-tuple");
         TRACE("DONE plot fail=%d\n",failures);
+        return;
+    }
+    if (!strcmp(mode,"values")) {
+        pthread_once(&empty_once,make_empty);
+        check_case("Action-copy",probe_value(&six,Action));
+        check_case("Destination-Hashable",probe_value(&six,Destination));
+        check_case("empty-Hashable",probe_value(&empty,Destination));
+        TRACE("DONE values fail=%d\n",failures);
+        return;
+    }
+    if (!strcmp(mode,"views")) {
+        extern int cc_probe_chat_leaves(void);
+        check_case("chat-leaf-bodies",cc_probe_chat_leaves());
+        probe_body("RecentsSectionHeader",((Accessor)(base+0x581c5c))(0).type,0x3fa8470,0x49ba2c8,0);
+        probe_body("SidebarChatList",((Accessor)(base+0x57f660))(0).type,0x3fa5ce8,0x49b9c40,0);
+        probe_body("ChatListSearchAndNewButtons",((Accessor)(base+0xbebe18))(0).type,0x3fa8730,0x49b9a88,0);
+        probe_body("VoiceSettingsView",((Accessor)(base+0xbca43c))(0).type,0x40c9cd0,0x49d44a0,0);
+        probe_body("ProjectSettingsView",((Accessor)(base+0x9200b0))(0).type,0x40cb7f8,0x49d49d0,0);
+        TRACE("DONE views fail=%d\n",failures);
         return;
     }
     Ptr cw=swift_getWitnessTable(base+0x39f482c,cards,NULL);
@@ -129,6 +248,8 @@ static void probe_loaded(void *mode) {
         }
         probe_body("ChatViewContent",instantiate(args,0x42343d8),0x3faf8f8,0x49b9e50,0);
     }
+    if (!strcmp(mode,"chat") || !strcmp(mode,"empty"))
+        probe_orders(!strcmp(mode,"empty"));
     TRACE("DONE %s fail=%d\n",(const char *)mode,failures);
 }
 __attribute__((constructor))

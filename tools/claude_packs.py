@@ -114,7 +114,11 @@ def lower(b, sec, rows, log):
     # prefix. Keep Destination on its original (conditionally Hashable)
     # descriptor and give Action a separate cache with the same pattern.
     isolate_empty(b, 0x4233dfc, 0x7480, 0, 0x39b4938)
-    log.append("separate pack caches for empty and Action, original patterns and lengths")
+    # Dynamic Hashable discovery must never decode the count (6) as a
+    # scalar type. Give just this Destination vector a nominal identity
+    # to which the shim can register the complete concrete witnesses.
+    isolate_empty(b, 0x4233dfc, 0x7580, 0, 0x39b4938)
+    log.append("separate pack caches for empty, Action and Destination, original patterns and lengths")
     # The legacy demangler looks up ChatFeature dynamically for the empty
     # argument to SettingsFlow. Reuse the protocol, template and generic
     # witness instantiation flags, replacing just the nominal descriptor.

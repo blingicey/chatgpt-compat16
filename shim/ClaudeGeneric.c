@@ -97,6 +97,7 @@ P swift_getWitnessTable(P conformance, P metadata, P arguments) {
     if (mainBase && (conformance == mainBase+0x3f3ce28 || conformance == mainBase+0x3f83510) &&
         metadata && arguments && (((P const *)metadata)[1] == mainBase+0x4233dfc ||
                                   ((P const *)metadata)[1] == mainBase+0x7400 ||
+                                  ((P const *)metadata)[1] == mainBase+0x7580 ||
                                   ((P const *)metadata)[1] == mainBase+0x7480)) {
         size_t n = (uintptr_t)((P const *)metadata)[2];
         P pack = cc_pack_array(n, *(P const *)arguments);

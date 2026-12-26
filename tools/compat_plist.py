@@ -13,10 +13,12 @@ def copy_legacy_usage(data):
             data.setdefault(f"NS{kind}UsageDescription", text)
 
 
-def update(raw, build=None, *, legacy_usage=False, keep_document_policy=False):
+def update(raw, build=None, *, legacy_usage=False, keep_document_policy=False, minimum=None):
     fmt = plistlib.FMT_BINARY if raw.startswith(b'bplist') else plistlib.FMT_XML
     data = plistlib.loads(raw)
-    if int(str(data.get("MinimumOSVersion", "0")).split(".")[0]) > 16:
+    if minimum:
+        data["MinimumOSVersion"] = minimum
+    elif int(str(data.get("MinimumOSVersion", "0")).split(".")[0]) > 16:
         data["MinimumOSVersion"] = "16.0"
     if legacy_usage:
         copy_legacy_usage(data)
@@ -33,6 +35,7 @@ def stage(files, config, build=None):
     legacy = config.get("COPY_LEGACY_USAGE") == "1"
     for index, path in enumerate(files):
         path.write_bytes(update(path.read_bytes(), None if index else build,
+                                minimum="16.2" if config.get("APP_ID") == "claude" and not index else None,
                                 legacy_usage=legacy and index == 0,
                                 keep_document_policy=config.get("KEEP_DOCUMENT_POLICY") == "1"))
     if legacy:

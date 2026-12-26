@@ -129,7 +129,7 @@ fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
 if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; then
   cases=(chat load)
-  if [[ "${BASH_REMATCH[1]}" == all ]]; then cases+=(empty query plot); fi
+  if [[ "${BASH_REMATCH[1]}" == all ]]; then cases+=(empty query plot values views web); fi
   # A fresh process per metadata family. Keep these out of the three
   # uninstrumented lifecycle cases, and never tap or supply app data.
   failed=0

@@ -11,6 +11,14 @@ func ccWebScheme(_ scheme: NSString) -> Unmanaged<AnyObject>?
 @_silgen_name("cc_web_send_headers")
 private func sendHeaders(_ session: ASWebAuthenticationSession, _ headers: NSDictionary) -> Bool
 
+// +208b7e0 in this build distinguishes a refusal (an AS cancellation with
+// a reason) from an ordinary cancellation (no reason). No request details.
+func ccWebRefused() -> NSError {
+    NSError(domain: ASWebAuthenticationSessionError.errorDomain,
+            code: ASWebAuthenticationSessionError.Code.canceledLogin.rawValue,
+            userInfo: [NSDebugDescriptionErrorKey: "Unsupported browser route"])
+}
+
 extension CCWebAuthenticationSession {
     public func authenticate(using url: URL, callbackURLScheme: String,
                              preferredBrowserSession: BrowserSession? = nil) async throws -> URL {
@@ -27,6 +35,11 @@ extension CCWebAuthenticationSession {
     public func authenticate(using url: URL, callback: AnyObject, preferredBrowserSession: BrowserSession?,
                              additionalHeaderFields: [String: String]) async throws -> URL {
         try Task.checkCancellation()
+        #if targetEnvironment(simulator)
+        if CCWebTrial.current?.event == .inactive {
+            throw ASWebAuthenticationSessionError(.presentationContextNotProvided)
+        }
+        #endif
         guard let window = ccAuthAnchor() else {
             throw ASWebAuthenticationSessionError(.presentationContextNotProvided)
         }
@@ -56,7 +69,7 @@ extension CCWebAuthenticationSession {
                     }
                 }
                 guard let session = makeWeb(location as NSURL, callback, done)?.takeRetainedValue() else {
-                    continuation.resume(throwing: CocoaError(.featureUnsupported))
+                    continuation.resume(throwing: ccWebRefused())
                     return
                 }
                 current = session
@@ -64,7 +77,7 @@ extension CCWebAuthenticationSession {
                 session.presentationContextProvider = self
                 session.prefersEphemeralWebBrowserSession = ephemeral
                 guard sendHeaders(session, headers as NSDictionary) else {
-                    finish(.failure(CocoaError(.featureUnsupported)))
+                    finish(.failure(ccWebRefused()))
                     return
                 }
                 #if targetEnvironment(simulator)
@@ -110,9 +123,18 @@ extension CCWebAuthenticationSession {
     private var initialHeaders: [String:String] = [:]
     private var browser: WKWebView?
     private var sheet: UINavigationController?
-    // Match the system's self-retention after a successful start. Neither
-    // UIKit's delegate slots nor a bar button's target retain their owner.
-    @objc var activeSession: ASWebAuthenticationSession?
+    // A started session can outlive its caller. Root it outside the sheet
+    // until a terminal event, including teardown of the presenting scene.
+    private static var sessions: [ObjectIdentifier: ASWebAuthenticationSession] = [:]
+    private weak var originScene: UIWindowScene?
+    private var locationChange: NSKeyValueObservation?
+    private(set) var fragmentRequired = false
+    @objc(holdSession:) func hold(_ owner: ASWebAuthenticationSession) {
+        if completion != nil { Self.sessions[ObjectIdentifier(self)] = owner }
+        #if targetEnvironment(simulator)
+        CCWebTrial.current?.owner = owner
+        #endif
+    }
     private var started = false
     #if targetEnvironment(simulator)
     @objc var localProbe = false
@@ -135,7 +157,8 @@ extension CCWebAuthenticationSession {
     }
 
     func initialRequest() -> URLRequest? {
-        guard Self.transport(location), let host = location.host?.lowercased() else { return nil }
+        guard ccWebHTTPSCallback(callback), Self.transport(location),
+              let host = location.host?.lowercased() else { return nil }
         var allowed = ["claude.ai", "auth.claude.com", "applinks.claude.ai"]
         #if targetEnvironment(simulator)
         allowed.append("fixture.invalid")
@@ -157,11 +180,28 @@ extension CCWebAuthenticationSession {
 
     @objc(presentIn:ephemeral:)
     func present(in window: UIWindow, ephemeral: Bool) -> Bool {
-        guard !started, let request = initialRequest(), var parent = window.rootViewController else { return false }
+        guard !started, let scene = window.windowScene, scene.activationState == .foregroundActive,
+              !window.isHidden, var parent = window.rootViewController else { return false }
         while let other = parent.presentedViewController { parent = other }
         guard parent.viewIfLoaded?.window === window, !parent.isBeingDismissed else { return false }
         started = true
+        fragmentRequired = ccWebFragmentConsumer(callback) || !initialHeaders.isEmpty
+        let request = initialRequest()
         initialHeaders.removeAll()
+        originScene = scene
+        NotificationCenter.default.addObserver(self, selector: #selector(disconnected),
+                                               name: UIScene.didDisconnectNotification, object: scene)
+        guard let request else {
+            DispatchQueue.main.async { [weak self] in self?.refuse() }
+            return true
+        }
+        #if targetEnvironment(simulator)
+        if let trial = CCWebTrial.current {
+            trial.begin(self, request)
+            return true
+        }
+        if let mode = getenv("CC_CLAUDE_PROBE"), String(cString: mode) == "web" { return false }
+        #endif
         let config = WKWebViewConfiguration()
         // Never share the app's ordinary browsing profile. Shared Safari
         // cookies are not available through WebKit on the 16.x systems.
@@ -173,22 +213,34 @@ extension CCWebAuthenticationSession {
         content.title = location.host
         content.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel,
                                                                    target: self, action: #selector(stop))
-        let nav = UINavigationController(rootViewController: content)
+        let nav = CCWebPanel(rootViewController: content)
+        nav.lost = { [weak self] in self?.stop() }
         browser = web
         sheet = nav
+        // No DOM access. Only the observed main-frame URL is eligible for
+        // a same-document return. The delegate also checks action/response.
+        locationChange = web.observe(\.url, options: [.new]) { [weak self, weak web] _, _ in
+            Task { @MainActor in
+                guard let self, let web, web === self.browser, let url = web.url else { return }
+                _ = self.accept(url, main: true)
+            }
+        }
         parent.present(nav, animated: true) { [weak self, weak web] in
             guard let web, self?.browser === web else { return }
             #if targetEnvironment(simulator)
             if self?.localProbe == true {
                 // In-memory top-level redirect. Refuse all traffic before
                 // asking WebKit to retrieve any resource.
-                web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return'>", baseURL: nil)
+                web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return?local=1'>", baseURL: nil)
                 return
             }
             #endif
             if web.load(request) == nil { self?.end(nil, CocoaError(.featureUnsupported)) }
         }
         guard nav.presentingViewController != nil else {
+            locationChange?.invalidate()
+            locationChange = nil
+            NotificationCenter.default.removeObserver(self)
             web.navigationDelegate = nil
             browser = nil
             sheet = nil
@@ -199,39 +251,82 @@ extension CCWebAuthenticationSession {
     }
 
     @objc func stop() { end(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { stop() }
+    @objc func disconnected() {
+        originScene = nil
+        stop()
+    }
+    func refuse() { end(nil, ccWebRefused()) }
+    func dismissInteractive() { stop() }
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { dismissInteractive() }
     private func end(_ url: URL?, _ error: Error?) {
         guard let done = completion else { return }
         completion = nil
+        NotificationCenter.default.removeObserver(self)
+        locationChange?.invalidate()
+        locationChange = nil
         browser?.navigationDelegate = nil
         browser?.stopLoading()
         browser = nil
         sheet?.presentationController?.delegate = nil
         let nav = sheet
         sheet = nil
-        let owner = activeSession
-        activeSession = nil
-        let deliver = {
-            withExtendedLifetime(owner) { done(url as NSURL?, error as NSError?) }
-        }
+        let owner = Self.sessions.removeValue(forKey: ObjectIdentifier(self))
+        // UIKit need not run a transition completion after scene removal.
+        // Deliver independently and leave no retain path through the panel.
         if let nav, nav.presentingViewController != nil, !nav.isBeingDismissed {
-            nav.dismiss(animated: true, completion: deliver)
-        } else { deliver() }
+            nav.dismiss(animated: originScene != nil)
+        }
+        #if targetEnvironment(simulator)
+        CCWebTrial.current?.replies += 1
+        #endif
+        withExtendedLifetime(owner) { done(url as NSURL?, error as NSError?) }
     }
 
     func returning(_ url: URL, main: Bool) -> Bool {
         main && Self.transport(url) && ccWebMatches(callback, url as NSURL)
     }
 
+    // A landing page may supply the result only after its first response.
+    // Never manufacture a query or fragment. Return the original URL.
+    func ready(_ url: URL, main: Bool) -> Bool {
+        guard returning(url, main: main), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return false }
+        let fragment = parts.percentEncodedFragment.flatMap { URLComponents(string: "?" + $0) }
+        let apple = fragment?.queryItems?.contains {
+            ($0.name == "code" || $0.name == "error") && !($0.value ?? "").isEmpty
+        } == true
+        if fragmentRequired { return apple }
+        // The window adapter also handles headerless browser handoffs.
+        return (apple && !ccWebQueryConsumer(callback)) || (parts.queryItems?.contains { !$0.name.isEmpty && !($0.value ?? "").isEmpty } == true)
+    }
+
+    @discardableResult func accept(_ url: URL, main: Bool) -> Bool {
+        guard ready(url, main: main) else { return false }
+        end(url, nil)
+        return true
+    }
+
+    func permitted(_ request: URLRequest) -> Bool {
+        guard let url = request.url else { return false }
+        if request.value(forHTTPHeaderField: "X-Claude-Apple-State") == nil { return true }
+        return Self.transport(url) && url == location
+    }
+
+    func allowedTarget(_ request: URLRequest, present: Bool) -> Bool {
+        if present && permitted(request) { return true }
+        refuse()
+        return false
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard webView === browser else { decisionHandler(.cancel); return }
-        guard let frame = navigationAction.targetFrame, let url = navigationAction.request.url else {
+        guard allowedTarget(navigationAction.request, present: navigationAction.targetFrame != nil),
+              let frame = navigationAction.targetFrame, let url = navigationAction.request.url else {
             decisionHandler(.cancel)
-            end(nil, CocoaError(.featureUnsupported))
             return
         }
-        if returning(url, main: frame.isMainFrame) {
+        if ready(url, main: frame.isMainFrame) {
             decisionHandler(.cancel)
             end(url, nil)
             return
@@ -243,28 +338,27 @@ extension CCWebAuthenticationSession {
             return
         }
         #endif
-        if navigationAction.request.value(forHTTPHeaderField: "X-Claude-Apple-State") != nil &&
-           (url.host?.lowercased() != location.host?.lowercased() || !Self.transport(url)) {
-            decisionHandler(.cancel)
-            end(nil, CocoaError(.featureUnsupported))
-        } else if !frame.isMainFrame || Self.transport(url) {
+        if !frame.isMainFrame || Self.transport(url) {
             decisionHandler(.allow)
         } else {
             decisionHandler(.cancel)
-            end(nil, CocoaError(.featureUnsupported))
+            refuse()
         }
     }
     // Some redirects reach response policy without a second action.
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         guard webView === browser else { decisionHandler(.cancel); return }
-        if let url = navigationResponse.response.url, returning(url, main: navigationResponse.isForMainFrame) {
+        if let url = navigationResponse.response.url, ready(url, main: navigationResponse.isForMainFrame) {
             decisionHandler(.cancel)
             end(url, nil)
         } else { decisionHandler(.allow) }
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         sheet?.topViewController?.title = webView.url?.host
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === browser, let url = webView.url { accept(url, main: true) }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code != NSURLErrorCancelled { end(nil, error) }
@@ -274,6 +368,22 @@ extension CCWebAuthenticationSession {
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { end(nil, CocoaError(.featureUnsupported)) }
 }
+@MainActor private final class CCWebPanel: UINavigationController {
+    var lost: (() -> Void)?
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.presentingViewController == nil else { return }
+            self.lost?()
+        }
+    }
+}
+@_silgen_name("cc_web_query_consumer")
+private func ccWebQueryConsumer(_ cb: AnyObject) -> Bool
+@_silgen_name("cc_web_fragment_consumer")
+private func ccWebFragmentConsumer(_ cb: AnyObject) -> Bool
+@_silgen_name("cc_web_https_callback")
+private func ccWebHTTPSCallback(_ cb: AnyObject) -> Bool
 @_silgen_name("cc_web_same_origin")
 private func ccWebSameOrigin(_ callback: AnyObject, _ location: NSURL) -> Bool
 @_silgen_name("cc_web_matches")

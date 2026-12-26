@@ -1,4 +1,8 @@
-STATE: DONE
+STATE: WORKING
+
+## JOB I
+
+基线 86cbbc1。正在核对 c1 复核、会话路径、离线测试与 c2 设备包下限。
 
 ## JOB H · Claude 1.261223.19 · iOS 16 系统认证
 
