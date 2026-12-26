@@ -61,6 +61,11 @@ static void probe_loaded(void *mode) {
     Ptr cw=swift_getWitnessTable(base+0x39f482c,cards,NULL);
     Ptr args[]={cards,cw};
     if (!strcmp(mode,"empty")) {
+        Ptr known=swift_getTupleTypeMetadata(0,0,NULL,NULL,NULL).type;
+        check_case("Void-address",known==void_type+1 && void_type[1]==0x301 && !void_type[2]);
+        Ptr zero[5]={0};
+        Response direct=swift_getGenericMetadata(0,zero,base+0x425eed8);
+        check_case("empty-direct",direct.type && direct.type==empty.features && !direct.state);
         Ptr from_name=swift_getTypeByMangledNameInContext(base+0x3e591d7,10,NULL,NULL);
         Ptr second=swift_getTypeByMangledNameInContext(base+0x3eb56ec,10,NULL,NULL);
         Ptr indexed=((Ptr(*)(uintptr_t))(base+0x122bc))(0xb41c);

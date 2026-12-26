@@ -84,15 +84,17 @@ extern Ptr swift_getAssociatedConformanceWitness(Ptr, Ptr, Ptr, Ptr, Ptr);
 typedef Response (*TupleFn)(uintptr_t, size_t, Ptr const *, Ptr, Ptr);
 static TupleFn system_tuple;
 static pthread_once_t resolve_tuple_once=PTHREAD_ONCE_INIT;
-extern const char void_type __asm__("_$sytN");
+// _$sytN denotes the full metadata record. The app itself uses the
+// address point one word later (+0x27758..60, +0x27e08..10).
+extern const uintptr_t void_type[] __asm__("_$sytN");
 static void resolve_tuple(void) {
     void *lib=dlopen("/usr/lib/swift/libswiftCore.dylib",RTLD_LAZY|RTLD_FIRST);
     system_tuple=(TupleFn)dlsym(lib,"swift_getTupleTypeMetadata");
 }
 Response swift_getTupleTypeMetadata(uintptr_t req, size_t flags, Ptr const *items, Ptr labels, Ptr vw) {
-    if (!flags && !labels && !vw && base) {
+    if (req==319 && !flags && !labels && !vw && base && void_type[1]==0x301 && !void_type[2]) {
         TRACE("canonical Void tuple request=%zu\n",(size_t)req);
-        return (Response){&void_type,0};
+        return (Response){void_type+1,0};
     }
     pthread_once(&resolve_tuple_once,resolve_tuple);
     return system_tuple(req,flags,items,labels,vw);
@@ -113,7 +115,7 @@ static pthread_once_t empty_once = PTHREAD_ONCE_INIT;
 // Follow MAIN +0x6235cc: TupleView<(each Element.View?)>. The zero-length
 // tuple is (), not Optional<EmptyView> and not the six-element specialization.
 static Ptr make_view(size_t count, Ptr *optional, Ptr *witness) {
-    Ptr tuple = count == 1 ? optional[0] :
+    Ptr tuple = !count ? (Ptr)(void_type+1) : count == 1 ? optional[0] :
         swift_getTupleTypeMetadata(0, count, optional, NULL, NULL).type;
     if (!tuple) return NULL;
     Ptr view = tuple_view(0, tuple).type;
@@ -125,7 +127,9 @@ static Ptr instantiate(Ptr const *args, uint32_t offset) {
     Ptr descriptor = base + offset;
     args=cc_intern_pack(base, descriptor, args);
     if (!args) return NULL;
+    TRACE("instantiate +0x%x start\n",offset);
     Response r = original(0, args, descriptor);
+    TRACE("instantiate +0x%x state=%zu type=%d\n",offset,(size_t)r.state,r.type!=NULL);
     return r.state ? NULL : r.type;
 }
 

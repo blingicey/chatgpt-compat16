@@ -136,7 +136,7 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; 
   for kind in "${cases[@]}"; do
     dest="$R/$kind"; raw="$W/raw/$kind"; mkdir -p "$raw" "$dest"
     SIMCTL_CHILD_CC_BARE=1 SIMCTL_CHILD_CC_TAPS="" SIMCTL_CHILD_CC_DUMP_AT=100000 \
-    SIMCTL_CHILD_CC_CLAUDE_PROBE="$kind" xcrun simctl launch --terminate-running-process \
+    SIMCTL_CHILD_CC_CLAUDE_PROBE="$kind" xcrun simctl launch \
       --stdout="$PWD/$raw/stdout.txt" --stderr="$PWD/$raw/stderr.txt" "$UDID" "$BUNDLE_ID" > "$dest/launch.txt" || exit 1
     pid=$(awk '/: [0-9]+$/ {print $NF}' "$dest/launch.txt" | tail -1)
     [[ "$pid" =~ ^[0-9]+$ ]] || exit 1
@@ -154,12 +154,20 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; 
     grep -qF "[pack] DONE $kind fail=0" "$dest/stderr.txt" || failed=1
     if ! kill -0 "$pid" 2>/dev/null; then
       failed=1
-      sleep 8
+      sleep 10
       for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do
         [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> "$dest/crash_summary.txt"
       done
+    else
+      xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
     fi
+    sleep 2
   done
+  if (( failed )); then
+    for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do
+      [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> "$R/all_crashes.txt"
+    done
+  fi
   exit "$failed"
 fi
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
