@@ -34,35 +34,21 @@ extension View {
 
 // MARK: - onChange(of:initial:)  (iOS 17)
 
-// iOS 17 calls the closure of the view value that has the new observed value ("the new version of the closure
-// will be called"), with the value before and after. iOS 16's onChange(of:perform:) calls the closure of the
-// view value before the change. The closure given to iOS 16 here is therefore only a carrier: what it kept from
-// its own view value is the old observed value, and the action it runs is the one the latest body stored in
-// the box. The box belongs to the view's identity, so the initial call is made once per appearance of that
-// identity and not again when the view comes back on screen.
-final class CCOnChangeBox<V> {
-    var action: ((V, V) -> Void)?
-    var value: V?
-    var started = false
-}
-
 struct CCOnChange<V: Equatable>: ViewModifier {
     let value: V
     let initial: Bool
     let action: (V, V) -> Void
-    @State private var box = CCOnChangeBox<V>()
+    @State private var old: V?
     func body(content: Content) -> some View {
-        let box = box, value = value, initial = initial
-        box.action = action
-        box.value = value
-        return content
+        content
             .onAppear {
-                guard !box.started else { return }
-                box.started = true
-                let now = box.value ?? value
-                if initial { box.action?(now, now) }
+                if old == nil { old = value; if initial { action(value, value) } }
             }
-            .onChange(of: value, perform: { new in box.action?(value, new) })
+            .onChange(of: value, perform: { new in
+                let prev = old ?? new
+                old = new
+                action(prev, new)
+            })
     }
 }
 

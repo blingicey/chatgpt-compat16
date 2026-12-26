@@ -1,4 +1,4 @@
-STATE: BLOCKED
+STATE: WORKING
 
 ## s11 推送兼容性复核，2026-12-26
 
