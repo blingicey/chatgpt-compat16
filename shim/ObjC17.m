@@ -12,6 +12,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <ctype.h>
+#import <dlfcn.h>
 #import "SafetyNet.h"
 
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
@@ -638,12 +639,22 @@ static void ccPassivePass(CFRunLoopObserverRef observer, CFRunLoopActivity activ
     for (int i=0; i<4; i++) groups[i] = [[_groups[i] copy] autorelease];
     _current = info;
     CFTimeInterval began = CACurrentMediaTime();
+    // The Observation bridge counts the observable writes made by these handlers. Only for a passive link
+    // (sender == nil): those are the ones run from the run-loop observer instead of a display link.
+    static void (*inLink)(int);
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ inLink = (void (*)(int))dlsym(RTLD_DEFAULT, "_cc_obs_in_link"); });
+    BOOL mark = !sender && inLink;
+    if (mark) inLink(1);
     @try {
         for (int i=0; i<4; i++) for (CC16FrameAction handler in groups[i]) {
             if (!_enabled || sender != _displayLink) return;
             handler(self, info);
         }
-    } @finally { _current = nil; gCCLinkRuns++; gCCLinkSeconds += CACurrentMediaTime() - began; }
+    } @finally {
+        if (mark) inLink(0);
+        _current = nil; gCCLinkRuns++; gCCLinkSeconds += CACurrentMediaTime() - began;
+    }
 }
 - (void)dealloc {
     CADisplayLink *display = _displayLink;

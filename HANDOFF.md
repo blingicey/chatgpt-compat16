@@ -241,3 +241,64 @@ Device feedback on s10: chat works; opening Codex crashes; app sluggish overall.
 - Cloud: build 51783731345 ok; a/b/d/bare pass on 4b5481f; a-f pass on 0de153e (lag fixes); sectionmenu pass.
 - IPA: ChatGPT_1.2026.328_ios16compat_s11.ipa, 178,900,506 B, sha256 0846557ac9618dbc, dl_s11/gptcompat16/iphoneos + out_s10.
 - Note: iOS may keep a prewarmed process with the previous build's code; swipe the app away after installing.
+
+## s12 (2026-12-26 KST, branch wip/lag) — lag diagnostics and back-pressure, Tab descriptor rebind; no IPA yet
+
+Everything below is verified in the iOS 16.4 simulator only. No device build was packaged from this branch.
+
+- **listSectionSpacing rebind** (from wip/lead `074c1b2`): the app's call of `View.listSectionSpacing` was bound to iOS 16
+  SwiftUI, whose function of that name returns something else than the SDK's inlinable body the app expects (the key path
+  word stayed unset and was released when the Codex home list value was destroyed). `data/genuine_CGF.tsv` row, answered by
+  the compat library. Self-test `listspacing`. This is the candidate cause of the s10/s11 Codex crash; unconfirmed on device.
+- **Push diagnostics** (from wip/lead `2402f43`, `shim/Push16.m`, self-test `push` in `shim/T_Push.m`): passive only. Log
+  lines `push: app hooks …`, `push: center hooks …`, `push: adaptor hooks …`, `push: aps-environment=…`,
+  `push: authorization=…`, `push: token length=N` / `push: failure domain=… code=…`, `push: delivered total=… remote=…`,
+  `push: summary register=… unregister=… token=… failure=… remote=…`. No registration or authorization call is made by us.
+- **Back-pressure** (`vendor/Observation/obs_support.c`, switch `GPTCompat16ObsBackpressure` / `CC_OBS_BACKPRESSURE`, default
+  on, shown as `backpressure=1` in the `obs resolve` line): the render after a refresh is timed (from the hosting-view walk to
+  the end of that run-loop pass, or from the refresh to the end of its pass, whichever is longer). After a render of one
+  frame (16 ms) or more, the next refresh is not requested before render end + min(cost, 100 ms); a refresh is never held
+  longer than 350 ms in total; cheaper renders cause no wait. Nothing is dropped: writes join the held batch. Window and
+  root entries are never held.
+  - Fix in this round: with several hot properties every pass has a walk and a refresh, and the timed render never ended
+    (nothing measured, nothing held — the s11 device shape of 1.13 refreshes per pass). The render now ends with the pass of
+    its walk and the later refresh's render is timed next (`bp_walked`). Self-test `obspressure` case `multi.*` (three models,
+    three 20 ms bodies, one write at the end of every pass): fails before the fix (run 51819904265: timed=1 held=0, 66
+    evaluations back to back), passes after (run 51819946156: timed=14 held=12, median idle 1.07 x the render).
+- **Single evaluation**: the first forced update of a body evaluates it once (was twice). Self-test `obsqueue` (`self runs=1`).
+- **Counters** (`_cc_obs_perf2`, two extra lines every 10 s, at most 240 perf lines per launch):
+  `perf 10s mut=… hit=… main=… body=… lay=… link=… self=… new=… once=… held=… held_ms=… rend=… rend_ms=… rend_max=… direct=… bp=…`
+  and `perf 10s top <Type.property>:<hits> …`.
+  - `mut` all observed writes, `hit` writes that had a reader; `main` / `body` / `lay` / `link` count hits only: on the main
+    thread, during a body evaluation, between a walk and the end of its pass, inside a passive UIUpdateLink handler.
+  - `held` / `held_ms` refreshes postponed by back-pressure and for how long; `rend` / `rend_ms` / `rend_max` timed renders.
+  - Reading it: a still screen with `drain>0` in the first perf line means something keeps writing; `lay` or `link` close to
+    `hit` names the source; `top` names the properties (`kp<hash>` when no name was available; hashes differ per launch).
+    `held=0 rend=0` under load would mean back-pressure is not engaging.
+  - `link` was never non-zero in the simulator (no passive link runs there): compiled, not exercised.
+- **Log file**: the launch line ends with `lib=<commit> <build time> obs=<commit> <build time>` (both libraries; `obs=?` = an
+  old Observation library). When the build tag (`GPTCompat16Build`) differs from the last `launch build=` in the file, the
+  old file is renamed to `GPTCompat16.prev.log` (an older prev.log is overwritten) and a new one is started. Self-test `logtag`.
+- **Tab descriptor rebind**: ChatGPT.framework took the opaque type descriptor of `Tab._identifiedView`
+  (`_$s7SwiftUI3TabVAASHRzAA4ViewR_AaDR0_rlE011_identifiedD0QrvpQOMQ`) from iOS 16 SwiftUI (which exports that name for its
+  own SPI Tab) while the values come from the stand-in `CCTab`. Used by the two-tab Health sync diagnostics screen. One row in
+  `data/genuine_CGF.tsv`, `data/report_CGF.txt` regenerated; `tools/aliases.py` pairs it with the stand-in's descriptor without
+  changes (device build: exported, not in `missing_data.txt`, no trap stub). **ChatGPT.framework must be patched again** before
+  the next IPA (one more weak bind; the s10 patched binary still has the system bind). Self-test `tabdescriptor` (the name is
+  this library's descriptor, resolves to the getter's type, a two-tab TabView mounts, switches, is torn down).
+- `Color.mix(with:by:in:)`: the app passes a system `Gradient.ColorSpace` to an implementation typed with the stand-in; the
+  parameter is never read (comment in `shim/Batch5.swift`). Exported name unchanged.
+- Audit and review records (local): `scratch_p\s12\wf_lag_split.json`, `scratch_p\s12\split\`, `scratch_p\s12\splitverify\`.
+- Cloud, all on `e76ccfd` (code; later commits change this file only), taps=none, artifacts in `scratch_p\s12\final_ci\<run>`:
+  build 51821964762 (missing exports 0); a 51821967966 (22); b 51821971026 (20 + safety); c 51821974003 (8; attempt 2,
+  attempt 1: `trailing` timed out with the main thread blocked 3.8 s, drain=0); d 51821977176 (6); bare launch 51821980336;
+  f 51821983550 (15); g 51821986798 (6: sectionmenu, listspacing, push, obspressure, logtag, tabdescriptor; attempt 2,
+  attempt 1: the first menu presentation of `sectionmenu` took 64 s on that machine, everything after it was normal).
+  Logged-out app runs a / b / bare: launch line carries lib= and obs=, no fatal line, push hooks installed.
+- Open, test host only: `tabrows` as a later test of the standalone host sometimes blocks the main thread for seconds while
+  its window mounts (5.4 / 8.3 / 31.8 s in one pass, drain=0), then all its timed checks fire at once and three fail. Seen
+  after `tabdescriptor` (51820475524, 51827271041) and after `listspacing` without it (51828937672); passes alone
+  (51827264447, and 51826022583 on `a5209f8`), after `tabs` (51827267694), after `tabdescriptor` (51828934200) and in the
+  app-process group b. `tabrows` had not been run in the host before; cause not identified. Keep it in group b.
+- Not proven: any of this on iOS 16.6.1; whether back-pressure removes the lag (it only spaces refreshes; the cause is to
+  be read from the `perf 10s mut` / `top` lines of the next device log); the real two-install sequence of the log rename.

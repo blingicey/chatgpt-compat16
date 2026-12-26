@@ -212,7 +212,8 @@ public func cc_selftest_obsqueue() {
             let after = ccObsTestStats()
             log.check(p.latest == 8 && p.sibling == 8 && after[0] > before[0] && after[1] == before[1],
                       "delivery","SwiftUI action", "reader=\(p.latest) sibling=\(p.sibling) pump=\(after[0]-before[0]) direct=\(after[1]-before[1])")
-            log.check(p.writer > 0 && p.writer <= 2, "self","no feedback loop", "runs=\(p.writer)")
+            // One evaluation per delivery: the first forced update of a body must not be followed by a second one.
+            log.check(p.writer == 1, "self","one evaluation, no feedback loop", "runs=\(p.writer)")
             p.running = false
             p.model.x = 9
             DispatchQueue.main.asyncAfter(deadline: .now()+0.65) {
