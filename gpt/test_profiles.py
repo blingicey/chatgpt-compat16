@@ -79,6 +79,19 @@ class ProfileTests(unittest.TestCase):
                         tag = "D" if name == "__swiftImmortalRefCount" else "F"
                         self.assertIn(f"{tag}\t{name}", report)
 
+    def test_device_purchase_intent(self):
+        d = profiles.ROOT / "build/iphoneos"
+        if not (d / "exported.txt").is_file():
+            self.skipTest("needs device build output")
+        exports = set((d / "exported.txt").read_text(encoding="utf8").split())
+        aliases = dict(reversed(line.split()) for line in
+                       (d / "aliases.txt").read_text(encoding="utf8").splitlines())
+        old = "_$s8StoreKit14PurchaseIntentV11GPTCompat16E9g16_offerAA7ProductV17SubscriptionOfferVSgv"
+        for suffix in ("g", "pMV"):
+            self.assertIn(old + suffix, exports)
+        self.assertEqual(aliases["_$s8StoreKit14PurchaseIntentV5offerAA7ProductV17SubscriptionOfferVSgvg"],
+                         "_$s11GPTCompat1616CCPurchaseIntentV5offer8StoreKit7ProductV17SubscriptionOfferVSgvg")
+
     def test_shared_build_preserves_328(self):
         d = profiles.ROOT / "build/iphoneos"
         if not (d / "exported.txt").is_file():

@@ -208,6 +208,18 @@ public func withDiscardingTaskGroup<GroupResult>(
         g.addTask { await gate.wait() }
         let consumer = CCDiscardingDrain(handle: handle)
         let drain = Task.detached { await consumer.run() }
+        // Older runtimes can enter this callback while cancelling the owner.
+        // Do not re-enter TaskGroup.cancelAll from that callback on 16.2/16.3.
+        // Let structured cancellation reach the children, then join the drain
+        // before the underlying group goes out of scope. A client using
+        // addTaskUnlessCancelled may see an already cancelled child instead
+        // of synchronous rejection on these runtimes.
+        guard #available(iOS 16.4, *) else {
+            let result = await body(&handle)
+            await gate.finish()
+            await drain.value
+            return result
+        }
         return await _unsafeInheritExecutor_withTaskCancellationHandler(operation: {
             let result = await body(&handle)
             await gate.finish()

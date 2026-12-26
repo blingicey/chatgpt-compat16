@@ -24,6 +24,14 @@ extension Product.SubscriptionPeriod {
     }
 }
 
+// Keep the 16.4 extension getter and property descriptor exported by the
+// earlier profile build. Both apps bind PurchaseIntent.offer to the
+// CCPurchaseIntent implementation, which also works before iOS 16.4.
+@available(iOS 16.4, *)
+extension PurchaseIntent {
+    public var g16_offer: Product.SubscriptionOffer? { nil }
+}
+
 extension StoreKit.Message.Reason {
     public static var g16_winBackOffer: Self { Self(rawValue: Int.max) }
 }

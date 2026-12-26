@@ -3,10 +3,21 @@ import Foundation
 
 private actor CCStd342Counter {
     private(set) var count = 0
+    private(set) var cancelled = 0
+    func recordSubmission() {
+        if Task.isCancelled { cancelled += 1 } else { count += 1 }
+    }
     func add() { count += 1 }
 }
 
 private func ccStd342Cancel() { withUnsafeCurrentTask { $0?.cancel() } }
+
+// The 16.4 path must keep rejecting synchronously. On older runtimes
+// verify cancellation of any late child that the native group admits.
+private func ccStd342SubmissionOK(_ rejected: Bool, _ cancelled: Int) -> Bool {
+    if #available(iOS 16.4, *) { return rejected && cancelled == 0 }
+    return cancelled == (rejected ? 0 : 1)
+}
 
 // A continuation keeps the producer inside the group until cancel() returns.
 // Both the owner and the cancelling call run off the main queue, so the
@@ -31,7 +42,7 @@ private func ccStd342Cancel() { withUnsafeCurrentTask { $0?.cancel() } }
                 signal.yield(pause)
                 signal.finish()
             }
-            let rejected = !sdk.addTaskUnlessCancelled { await children.add() }
+            let rejected = !sdk.addTaskUnlessCancelled { await children.recordSubmission() }
             return (sourceOK, Task.isCancelled, rejected)
         }
     }
@@ -50,9 +61,10 @@ private func ccStd342Cancel() { withUnsafeCurrentTask { $0?.cancel() } }
     }
     let (sourceOK, cancelled, rejected) = await owner.value
     let count = await children.count
-    log.check(sourceOK && cancelled && rejected && count == 1, name,
-              "external cancellation, child cancelled and new submission rejected",
-              "sourceOK=\(sourceOK) cancelled=\(cancelled) rejected=\(rejected) children=\(count)")
+    let late = await children.cancelled
+    log.check(sourceOK && cancelled && ccStd342SubmissionOK(rejected, late) && count == 1, name,
+              "external cancellation reaches all children",
+              "sourceOK=\(sourceOK) cancelled=\(cancelled) rejected=\(rejected) children=\(count) lateCancelled=\(late)")
 }
 
 // Use the SDK's client-emitted addTask, including its discarding flag.
@@ -126,17 +138,18 @@ public func cc_selftest_std342() {
             return !native.addTaskUnlessCancelled {}
         }
         log.check(refused, "nativeCancel", "native group rejects after cancelAll", "rejected=\(refused)")
-        let cancelled = await Task {
+        let cancelled = await Task.detached {
             await withDiscardingTaskGroup(returning: Bool.self, isolation: nil) {
                 (handle: inout CCDiscardingTaskGroup) in
                 var sdk = unsafeBitCast(handle, to: DiscardingTaskGroup.self)
                 ccStd342Cancel()
-                return !sdk.addTaskUnlessCancelled { await counter.add() }
+                return !sdk.addTaskUnlessCancelled { await counter.recordSubmission() }
             }
         }.value
         let after = await counter.count
-        log.check(cancelled && after == 9, "cancel", "submission rejected",
-                  "rejected=\(cancelled) count=\(after)")
+        let late = await counter.cancelled
+        log.check(ccStd342SubmissionOK(cancelled, late) && after == 9, "cancel", "no uncancelled submission",
+                  "rejected=\(cancelled) count=\(after) lateCancelled=\(late)")
         await ccStd342ExternalCancel(log, fromTask: true)
         await ccStd342ExternalCancel(log, fromTask: false)
         log.done()
