@@ -15,9 +15,6 @@ public struct CCPRFRegistrationInput {
 public struct CCPRFRegistrationOutput {
     public var isSupported: Bool { false }
 }
-@_silgen_name("cc_authorization_registration")
-private func ccClaudeRegistrationEnabled() -> Int32
-
 // Keep a Boolean hint on the requesting object only. Never attach PRF
 // input material to the actual system request on 16. The Claude delegate
 // propagates the hint only for a matching, successful registration.

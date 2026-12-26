@@ -1,6 +1,9 @@
 import AuthenticationServices
 import UIKit
 
+@_silgen_name("cc_authorization_registration")
+func ccClaudeRegistrationEnabled() -> Int32
+
 // All cases carry the original framework object. No part of the credential
 // is read, copied into another representation, or retained by the bridge.
 public enum CCASAuthorizationResult {
@@ -32,6 +35,12 @@ private func ccCannotEnforceExclusions(_ request: ASAuthorizationRequest) -> Int
 
     public func performRequests(_ requests: [ASAuthorizationRequest]) async throws -> CCASAuthorizationResult {
         try await submit(requests, options: nil)
+    }
+
+    public func performRequests(
+        _ requests: [ASAuthorizationRequest], options: ASAuthorizationController.RequestOptions
+    ) async throws -> CCASAuthorizationResult {
+        try await submit(requests, options: options)
     }
 
     public func performRequest(_ request: ASAuthorizationRequest) async throws -> CCASAuthorizationResult {
@@ -200,12 +209,12 @@ private func ccCheckExclusionPolicy(_ request: ASAuthorizationRequest) -> Int32
     let bridge = CCAuthorizationController()
     let one = ASAuthorizationPasswordProvider().createRequest()
     let two = ASAuthorizationAppleIDProvider().createRequest()
-    let labels = ["single", "options", "multiple", "cancel", "precancel", "empty"]
+    let labels = ["single", "options", "multiple", "cancel", "precancel", "empty", "multiOptions"]
     for (index, name) in labels.enumerated() {
         let double = CCAuthorizationDouble()
         double.cancelTask = index == 3
-        if index == 1 { double.expectedOptions = .preferImmediatelyAvailableCredentials }
-        if index == 2 { double.expectedCount = 2 }
+        if index == 1 || index == 6 { double.expectedOptions = .preferImmediatelyAvailableCredentials }
+        if index == 2 || index == 6 { double.expectedCount = 2 }
         CCAuthorizationDouble.current = double
         defer { CCAuthorizationDouble.current = nil }
         // Cancel a child, never the enclosing fixture.
@@ -216,19 +225,20 @@ private func ccCheckExclusionPolicy(_ request: ASAuthorizationRequest) -> Int32
                 case 1: _ = try await bridge.performRequest(one, options: .preferImmediatelyAvailableCredentials)
                 case 2: _ = try await bridge.performRequests([one, two])
                 case 5: _ = try await bridge.performRequests([])
+                case 6: _ = try await bridge.performRequests([one, two], options: .preferImmediatelyAvailableCredentials)
                 default: _ = try await bridge.performRequest(one)
                 }
                 return false
             } catch is CancellationError {
                 return index == 3 || index == 4
             } catch let e as ASAuthorizationError {
-                return index == 5 ? e.code == .notHandled : index < 3 && e.code == .canceled
+                return index == 5 ? e.code == .notHandled : (index < 3 || index == 6) && e.code == .canceled
             } catch { return false }
         }.value
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             DispatchQueue.main.async { done.resume() }
         }
-        let lifecycle = index >= 4 ? double.started == 0 :
+        let lifecycle = (index == 4 || index == 5) ? double.started == 0 :
             double.started == 1 && double.valid && double.detached
         let released = double.liveController == nil && double.liveOperation == nil
         let valid = outcome && lifecycle && released && double.cancelled == (index == 3 ? 1 : 0)
