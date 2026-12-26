@@ -51,6 +51,34 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 profiles.binaries(dict(EXE="Demo", BINARIES=target))
 
+    def test_16_2_profiles(self):
+        from gpt.check_342 import targets
+        from tools.symkind import kind
+
+        # Match both reviewed floors even when the other profile would cover a
+        # missing entry in the shared build. The 342 XPLAT no longer uses retain_x10.
+        self.assertEqual(kind('_UIAccessibilityTraitToggleButton'), 'data')
+        self.assertEqual(kind('_$ss8IterableTL'), 'data')
+        self.assertEqual(kind('__swiftImmortalRefCount'), 'data')
+        for app, expected, arc in (
+            ('chatgpt328', 844, [28, 45, 31, 0, 20]),
+            ('chatgpt342', 897, [28, 45, 30, 0, 20]),
+        ):
+            cfg = profiles.profile(app)
+            folder = profiles.ROOT / cfg["APP_DATA"]
+            self.assertEqual(len(targets(app)[0]), expected)
+            for key, count in zip(('MAIN', 'CGF', 'XPLAT', 'EXP', 'FIN'), arc):
+                with self.subTest(app=app, key=key):
+                    source = (folder / f"genuine_{key}.tsv").read_text(encoding="utf-8-sig")
+                    report = (folder / f"report_{key}.txt").read_text(encoding="utf8").splitlines()
+                    names = re.findall(r"^S\tlibswiftCore\.dylib\t\t(__swiftImmortalRefCount|_swift_(?:retain|release)_x\d+)$",
+                                       source, re.M)
+                    self.assertEqual(len(set(names)), count)
+                    self.assertEqual("__swiftImmortalRefCount" in names, count > 0)
+                    for name in names:
+                        tag = "D" if name == "__swiftImmortalRefCount" else "F"
+                        self.assertIn(f"{tag}\t{name}", report)
+
     def test_shared_build_preserves_328(self):
         d = profiles.ROOT / "build/iphoneos"
         if not (d / "exported.txt").is_file():
