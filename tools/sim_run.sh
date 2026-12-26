@@ -72,7 +72,13 @@ find "$APP_DIR" -type f -exec python3 tools/replatform.py {} + > "$R/replatform.
 find "$APP_DIR/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3
 for fw in "$APP_DIR"/Frameworks/*.framework; do codesign -f -s - "$fw" 2>&1 | tail -1; done
 /usr/libexec/PlistBuddy -c 'Print' $W/ent.plist > /dev/null 2>&1
-# the simulator does not check provisioning: sign with the app's own entitlements (keychain groups etc.)
+# Preserve the source bundle's own shared containers on profiles that need
+# them. No group identifier is inferred or logged. Explicit test inputs win.
+if [[ "${SIM_APP_GROUPS:-0}" == 1 && -z "${SIM_ENT_KEYS:-}" ]]; then
+  SIM_ENT_KEYS=com.apple.security.application-groups
+  /usr/libexec/PlistBuddy -c "Print :$SIM_ENT_KEYS" "$W/ent.plist" > /dev/null 2>&1 ||
+    { echo "Missing required app group declaration" >&2; exit 1; }
+fi
 for k in ${SIM_ENT_KEYS:-}; do
   /usr/libexec/PlistBuddy -x -c "Print :$k" $W/ent.plist > $W/k.plist 2>/dev/null || continue
   /usr/libexec/PlistBuddy -c "Delete :$k" $W/sim_ent.plist > /dev/null 2>&1

@@ -23,6 +23,8 @@ class ClaudePackageTests(unittest.TestCase):
     def test_stage(self):
         config = app_profile.profile('claude')
         self.assertEqual(config['OMIT_FRAMEWORKS'], 'Sentry.framework')
+        self.assertEqual(config['SIM_APP_GROUPS'], '1')
+        self.assertEqual(config['SKIP_SWIFTUI_VIEWDEBUG'], '1')
         for build in (None, 'test 2000-01-01'):
             with self.subTest(build=build), tempfile.TemporaryDirectory() as tmp:
                 main = Path(tmp) / "Info.plist"

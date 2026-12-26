@@ -1,6 +1,6 @@
 // Simulator-only route diagnostics and UI automation: how does the app get from launch to the chat UI,
 // and what stops it. Nothing in this file is compiled into the device build (TARGET_OS_SIMULATOR), and in
-// the simulator everything stays off unless the environment has CC_ROUTE=1.
+// the simulator everything stays off unless CC_ROUTE=1 or CC_ERRORS_ONLY=1.
 //
 // The same two files (SimRoute.m + SimRoute.swift) also build the standalone automation dylib that
 // tools/ref_run.sh injects into the ORIGINAL app on an iOS 18 simulator (reference run, -DCC_REF).
