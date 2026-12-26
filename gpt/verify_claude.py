@@ -68,6 +68,25 @@ def profile():
     return rows, union
 
 
+def audited_stubs(rows):
+    """Original device build 51934464569, including the six async records."""
+    audit = set()
+    for key, count in [("media", 56), ("services", 34)]:
+        path = ROOT / "gpt" / f"claude_p2_{key}.tsv"
+        with path.open(encoding="utf8", newline="") as source:
+            items = list(csv.DictReader(source, delimiter="\t"))
+        check(len(items) == count, f"Incomplete P2 table {key}")
+        for r in items:
+            check(all(r[field].strip() for field in ("symbol", "feature", "guard", "evidence", "action"))
+                  and "0x" in r["evidence"], f"Incomplete audit: {r}")
+            check(r["symbol"] not in audit, f"Duplicate P2 target: {r}")
+            audit.add(r["symbol"])
+    kinds = Counter(r["report"] for r in rows if r["symbol"] in audit and r["binary"] == "MAIN"
+                    and r["priority"] == "P2" and r["bind"] == "S")
+    check(kinds == {"F": 84, "A": 6}, f"Changed P2 coverage: {kinds}")
+    return audit
+
+
 def check_pack(path):
     """Verify the pinned descriptor, conformance and type-name offsets in the patched main image."""
     data = path.read_bytes()
@@ -200,6 +219,9 @@ def check_device(folder, rows, targets):
     required = {s for s, k in targets.items() if k in ("F", "A")}
     real = {r["symbol"] for r in rows if r["priority"] in ("P0", "P1")
             or r["decision"] == "ALIAS" or r["preview"] in ("s13", "direct")}
+    real.update(audited_stubs(rows))
+    real.update(r["symbol"] for r in rows if r["bind"] == "S" and r["report"] == "D"
+                and r["decision"] != "NULL")
     missing = (required | real) - exports
     traps = real & stubs
     skipped = {r["symbol"] for r in rows if r["decision"] == "NULL"} & exports

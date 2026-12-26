@@ -1,0 +1,35 @@
+symbol	feature	guard	evidence	action
+_$s22AuthenticationServices51ASAuthorizationPublicKeyCredentialPRFAssertionInputV11inputValues_03perfhJ0A2C0hJ0V_SDy10Foundation4DataVAGGSgtFZ	系统通行密钥的可选 PRF 扩展输入	未见覆盖旧系统的版本保护	+0x2db7da8、+0x2debb60 引用 +0x25b264c，+0x25b278c 构造输入	沿用不支持扩展的无内容输入
+_$s22AuthenticationServices52ASAuthorizationPublicKeyCredentialPRFAssertionOutputV5first9CryptoKit09SymmetricE0Vvg	系统通行密钥的可选 PRF 扩展输出字段	未见版本保护，有可选值判断	+0x2b4e288 和 +0x2b4ed14 的空值分支跳过 +0x2b4e29c 和 +0x2b4ed28	保留原字段类型，输出来源一律为 nil，不创建值
+_$s22AuthenticationServices52ASAuthorizationPublicKeyCredentialPRFAssertionOutputVMa	系统通行密钥的可选 PRF 扩展输出类型	未见覆盖旧系统的版本保护	+0x2b4e27c 和 +0x2b4ed04 在判空前取元数据	提供与可选返回值一致的本地类型及其描述符
+_$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKF	请求系统网页授权的异步回调（含浏览器选项）	未见覆盖旧系统的版本保护	+0x2d6bb20 和 +0x2d6bbdc 两段均先取 BrowserSession，随后引用 +0x2d6bbd8、+0x2d6bcac	抛出 featureUnsupported，不打开页面
+_$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKFTu	请求系统网页授权的异步记录（含浏览器选项）	未见覆盖旧系统的版本保护	+0x2d6bb20 和 +0x2d6bbdc 两段均先取 BrowserSession，随后引用 +0x2d6bba4、+0x2d6bc74	由同一 Swift async throws 函数生成 Tu
+_$s3XPC10XPCSessionC14setTargetQueueyySo17OS_dispatch_queueCFTj	小组件脚本辅助扩展的队列	客户端建连有 iOS 26 检查，未证明所有回调入口均受保护	客户端 +0x2b05f24 旧系统返回错误，+0x2b55eb8 才创建会话。同一路径 +0x2b55f5c	忽略设置，不启动队列
+_$s3XPC10XPCSessionC22setCancellationHandleryyyAA12XPCRichErrorVcFTj	小组件脚本辅助扩展的关闭通知	客户端建连有 iOS 26 检查，未证明所有回调入口均受保护	客户端 +0x2b05f24 旧系统返回错误，+0x2b55eb8 才创建会话。同一路径 +0x2b55fec	不保留或触发回调
+_$s3XPC10XPCSessionC25setIncomingMessageHandleryyAA13XPCDictionaryVSgAFcFTj	小组件脚本辅助扩展的接收通知	客户端建连有 iOS 26 检查，未证明所有回调入口均受保护	客户端 +0x2b05f24 旧系统返回错误，+0x2b55eb8 才创建会话。同一路径 +0x2b55fb0	不保留或触发回调
+_$s3XPC10XPCSessionC4send7messageyAA13XPCDictionaryV_tKFTj	小组件脚本辅助扩展的消息发送	客户端建连有 iOS 26 检查，未证明所有回调入口均受保护	+0x2a6319c → +0x15cd5a4，+0x15cd5e4 发送。未见本地版本比较	抛出 featureUnsupported，不发送
+_$s3XPC10XPCSessionC6cancel6reasonySS_tFTj	小组件脚本辅助扩展的会话取消	客户端建连有 iOS 26 检查，未证明所有回调入口均受保护	+0x1335690 → +0x15cd3c4，+0x15cd3e8 取消。未见本地版本比较	不创建会话，忽略取消
+_$s3XPC10XPCSessionC8activateyyKFTj	小组件脚本辅助扩展的会话启动	客户端建连有 iOS 26 检查，未证明所有回调入口均受保护	客户端 +0x2b05f24 旧系统返回错误，+0x2b55eb8 才创建会话。同一路径 +0x2b56000	抛出 featureUnsupported，不建立连接
+_$s3XPC13XPCDictionaryV30withUnsafeUnderlyingDictionaryyxxSo13OS_xpc_object_pKXEKlF	小组件脚本辅助扩展的消息读取	客户端建连有 iOS 26 检查，服务端和反射路径未证实	+0x15cb790 → +0x2a19270 → +0x2a192a0，另有 +0x13acf5c → +0x2a64324 → +0x2a64350	将原有对象原样交还本地闭包，不跨进程
+_$s3XPC13XPCDictionaryVMa	小组件脚本辅助扩展的跨进程消息	客户端建连有 iOS 26 检查，服务端和反射路径未证实	+0x2b55fa4 注册回调 +0x15cb774，+0x15cb7cc 取类型。另有 +0x2a64378 和一致性 +0x4158e48	本地字典包装的元数据和协议描述符
+_$s3XPC13XPCDictionaryVyACSo13OS_xpc_object_pcfC	小组件脚本辅助扩展的消息封装	客户端建连有 iOS 26 检查，服务端和反射路径未证实	+0x15cb7b8 和 +0x15cd5d8 → +0x26518f0，+0x2651a64 构造字典	保留已有对象，不建立连接
+_$s7Network18ProxyConfigurationV07socksv5B0AcA10NWEndpointO_tcfC	附件及本地媒体的隔离网页预览配置	未见覆盖旧系统的版本保护	+0x2996128 和 +0x2996554 调用 +0x1652108，+0x1652160 构造 SOCKS 配置	保存本地配置的回退标志
+_$s7Network18ProxyConfigurationV13allowFailoverSbvs	附件及本地媒体的隔离网页预览的代理回退	未见覆盖旧系统的版本保护	+0x1652164 经跳表 +0xad414c 置为 false，+0x1652168 写入	保留禁止回退要求
+_$s7Network18ProxyConfigurationVMa	附件及本地媒体的隔离网页预览的配置类型	未见覆盖旧系统的版本保护	+0x18b41f0 进入 +0x29964d0，+0x18b4208 取 InertFileWebView。+0x2996108、+0x2996534 取配置元数据	提供本地代理配置类型和描述符
+_$s9CryptoKit4HPKEO11CiphersuiteV23P521_SHA512_AES_GCM_256AEvgZ	保存的账户数据等受保护内容（功能归属按类型推断）的预置选项	iOS 26 判断的旧系统分支也会引用	+0x208c054 失败转 +0x208c0a8，+0x208c108 取配置。另有 +0x16c39f4	保留配置值，后续构造器始终报错
+_$s9CryptoKit4HPKEO11CiphersuiteV3kem3kdf4aeadAeC3KEMO_AC3KDFOAC4AEADOtcfC	保存的账户数据等受保护内容（功能归属按类型推断）的配置构造	未见覆盖旧系统的版本保护	+0x16c2f24、+0x1828420、+0x1828494 经 +0x895250 进入构造器	提供枚举标签与不可用功能的配置类型
+_$s9CryptoKit4HPKEO11CiphersuiteVMa	保存的账户数据等受保护内容（功能归属按类型推断）的配置类型	iOS 26 判断的旧系统分支也会引用	+0x208c054 失败转 +0x208c0a8，+0x208c0f8 经 +0x89528c 取元数据。另有 +0x18283dc 等	提供本地配置元数据
+_$s9CryptoKit4HPKEO3KDFOMa	保存的账户数据等受保护内容（功能归属按类型推断）的 KDF 类型	间接绑定，未证实版本保护	__DATA_CONST.__const +0x49a9138，未见直接桩调用。同族 +0x18283dc…+0x1828420，另有 +0x16c2ef8…+0x16c2f24	本地类型元数据，不实现加密操作
+_$s9CryptoKit4HPKEO3KEMOMa	保存的账户数据等受保护内容（功能归属按类型推断）的 KEM 类型	间接绑定，未证实版本保护	__DATA_CONST.__const +0x49a9140，未见直接桩调用。同族 +0x18283dc…+0x1828420，另有 +0x16c2ef8…+0x16c2f24	本地类型元数据，不实现加密操作
+_$s9CryptoKit4HPKEO4AEADOMa	保存的账户数据等受保护内容（功能归属按类型推断）的 AEAD 类型	间接绑定，未证实版本保护	__DATA_CONST.__const +0x49a9130，未见直接桩调用。同族 +0x18283dc…+0x1828420，另有 +0x16c2ef8…+0x16c2f24	本地类型元数据，不实现加密操作
+_$s9CryptoKit4HPKEO6SenderV12recipientKey11ciphersuite4infoAEx_AC11CiphersuiteV10Foundation4DataVtKcAA023HPKEDiffieHellmanPublicF0RzlufC	保存的账户数据等受保护内容（功能归属按类型推断）的发送准备	iOS 26 判断的旧系统分支也会引用	+0x208c054 失败转 +0x208c0a8，+0x208c130 经 +0x882ad0 调用。另一调用 +0x2b6b614 → +0x208c528，同一路段 +0x2b6b6b8 有 SavedLoginSealingKey	抛出 featureUnsupported，不创建发送端
+_$s9CryptoKit4HPKEO6SenderV15encapsulatedKey10Foundation4DataVvg	保存的账户数据等受保护内容（功能归属按类型推断）的发送结果读取	未见覆盖旧系统的版本保护	+0x208c284、+0x208c76c、+0x208c818、+0x208ca60、+0x2093120、+0x2093298 经 +0x8a3ca8 调用	发送端构造失败，防御性返回空 Data
+_$s9CryptoKit4HPKEO6SenderV4sealy10Foundation4DataVxKAG0G8ProtocolRzlF	保存的账户数据等受保护内容（功能归属按类型推断）的受保护发送	未见覆盖旧系统的版本保护	+0x208c2ac、+0x208c748、+0x208c800、+0x208ca4c、+0x2093148、+0x20932c0 经 +0x8980a8 调用	抛出 featureUnsupported，不处理数据
+_$s9CryptoKit4HPKEO6SenderVMa	保存的账户数据等受保护内容（功能归属按类型推断）的发送类型	iOS 26 判断的旧系统分支也会引用	+0x208c588 失败转 +0x208c660，+0x208c664 经 +0x8932d0 取元数据。另有 +0x208bed4	提供不可用发送端的本地元数据
+_$s9CryptoKit4HPKEO9RecipientV10privateKey11ciphersuite4info012encapsulatedF0AEx_AC11CiphersuiteV10Foundation4DataVANtKcAA024HPKEDiffieHellmanPrivateF0RzlufC	保存的账户数据恢复（按 SavedLoginKeyPair 推断）的接收准备	未见覆盖旧系统的版本保护	+0x27f8ac8、+0x27f8b34 引用 +0x208e66c，+0x208e890 取 SavedLoginKeyPair，+0x208eb1c 调用	抛出 featureUnsupported，不创建接收端
+_$s9CryptoKit4HPKEO9RecipientV4openy10Foundation4DataVxKAG0G8ProtocolRzlF	保存的账户数据恢复（按 SavedLoginKeyPair 推断）的读取	未见覆盖旧系统的版本保护	+0x208e890 取 SavedLoginKeyPair，+0x208eb1c 构造，+0x208eb70 调用	抛出 featureUnsupported，不处理数据
+_$s9CryptoKit4HPKEO9RecipientVMa	保存的账户数据恢复（按 SavedLoginKeyPair 推断）的 Recipient 类型	间接绑定，未证实版本保护	__DATA_CONST.__const +0x49a9120，未见直接桩调用。同族 +0x208e890 和 +0x208eb1c	本地类型元数据，不实现加密操作
+_$sSo18WKWebsiteDataStoreC6WebKitE19proxyConfigurationsSay7Network18ProxyConfigurationVGvs	附件及本地媒体的隔离网页预览的非持久存储	未见覆盖旧系统的版本保护	+0x2996130 和 +0x299655c 均设置非持久 store，前者随后在 +0x2996138 取 LocallyServedSchemeHandler	仅对标记的非持久存储限制外部网络主机，不回退为直连
+_$sSo22LADomainStateCompanionC19LocalAuthenticationE09availableC5TypesShySo15LACompanionTypeVGvg	系统伴随设备可用性查询（未定位独立页面）	未见覆盖旧系统的版本保护	+0x25d225c 查询 domainState，+0x25d2274 查询 companion，+0x25d2288 读取集合，+0x25d229c 为空跳转	仅缺失时补充查询对象，返回空 Set
+_$sSo51ASAuthorizationPlatformPublicKeyCredentialAssertionC22AuthenticationServicesE3prfAC0acdE18PRFAssertionOutputVSgvg	系统通行密钥的可选 PRF 扩展可用性	未见覆盖旧系统的版本保护	+0x2b4e274 和 +0x2b4ecfc 取可选值，+0x2b4e288 和 +0x2b4ed14 随后判空	返回 nil，不产生输出
+_$sSo58ASAuthorizationPlatformPublicKeyCredentialAssertionRequestC22AuthenticationServicesE3prfAC0acdE17PRFAssertionInputVSgvs	系统通行密钥的可选 PRF 扩展配置	未见覆盖旧系统的版本保护	+0x25b278c 取得本地输入，+0x25b27b0 调用设置入口	不安装可选扩展

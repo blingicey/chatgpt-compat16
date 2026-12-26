@@ -88,3 +88,9 @@ import StoreKit
 public func cc16SubscriptionSheet<V: View>(_ view: V, _ presented: Binding<Bool>) -> AnyView {
     AnyView(view.manageSubscriptionsSheet(isPresented: presented))
 }
+
+@_silgen_name("cc_floor_monospace")
+public func ccFloorMonospace(_ text: Text, _ active: Bool) -> Text {
+    if #available(iOS 16.4, *) { return text.monospaced(active) }
+    return active ? text.font(.system(.body, design: .monospaced)) : text
+}

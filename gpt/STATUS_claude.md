@@ -2,10 +2,11 @@ STATE: WORKING
 
 ## JOB E · Claude 1.261223.19 · iOS 16.2 下限
 
-合并起点 395c72d。正在核对双亲、16.2 绑定与 P2 调用路径。合并树尚未验证，暂不用于设备打包。
+合并起点 395c72d。设备构建 ce005_device 51937729761 / be09b9b 通过。三库保留两个父构建的全部导出，1,160 个 F/A 均非桩。原 90 项 P2 审核见 claude_p2_media.tsv 与 claude_p2_services.tsv。功能降级和系统调用路径仍待运行时复核。
+
+四份报告复跑一致。16.2 比 16.4 少解析的强绑定从 137 处降至 0，强加载缺口与 unexpected_null 均为 0。两侧各 13 处 libSystem 仍待宿主探针。已加强六项参数包检查并适配 TapeJSONDecoder。尚未验证本轮未登录界面，暂不用于打包。
 
 ## JOB B · 历史状态
-
 
 JOB B · wip/gpt-claude · Claude 1.261223.19 · profiles 合并 398fd64 · 最终兼容库源码 8e78c5e。
 

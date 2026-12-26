@@ -20,9 +20,12 @@ extension URLResourceValues {
     }
 }
 
+@_silgen_name("cc_floor_monospace")
+private func ccFloorMonospace(_ text: Text, _ active: Bool) -> Text
+
 extension Text {
     public func g16_monospaced(_ active: Bool) -> Text {
-        active ? font(.system(.body, design: .monospaced)) : self
+        ccFloorMonospace(self, active)
     }
 }
 
@@ -75,9 +78,12 @@ private func ccFloorWitnessTest(_ a: UUID, _ b: UUID) -> Int
     let id = URLResourceValues().g16_fileIdentifier
     log.check(id == nil, "floor.file", "nil for missing file identifier", "present=\(id != nil)")
     let text = Text("42")
-    let unchanged = text.g16_monospaced(false) == text
-    let changed = text.g16_monospaced(true) != text
-    log.check(unchanged && changed, "floor.text", "font applied only when requested",
-              "unchanged=\(unchanged) changed=\(changed)")
+    let off = text.g16_monospaced(false)
+    let on = text.g16_monospaced(true)
+    let correct: Bool
+    if #available(iOS 16.4, *) { correct = on != off }
+    else { correct = off == text && on == text.font(.system(.body, design: .monospaced)) }
+    log.check(correct, "floor.text", "distinct enabled and disabled styles",
+              "changed=\(on != off) disabledMatchesBase=\(off == text)")
 }
 #endif
