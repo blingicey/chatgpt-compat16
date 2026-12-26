@@ -33,21 +33,9 @@ extension Group {
     }
 }
 
-private struct CCAnchoredSize<S: Shape>: Shape {
-    let shape: S
-    let width: CGFloat
-    let height: CGFloat
-    let anchor: UnitPoint
-    func path(in rect: CGRect) -> Path {
-        let x = rect.minX + (rect.width - width) * anchor.x
-        let y = rect.minY + (rect.height - height) * anchor.y
-        return shape.path(in: CGRect(x: x, y: y, width: width, height: height))
-    }
-}
-
 extension Shape {
-    public func size(width: CGFloat, height: CGFloat, anchor: UnitPoint) -> some Shape {
-        CCAnchoredSize(shape: self, width: width, height: height, anchor: anchor)
+    nonisolated public func size(width: CGFloat, height: CGFloat, anchor: UnitPoint) -> some Shape {
+        CCSizedShape(shape: self, size: CGSize(width: width, height: height), anchor: anchor)
     }
 }
 

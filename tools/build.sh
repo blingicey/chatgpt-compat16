@@ -50,14 +50,29 @@ if [[ "$PLATFORM" == iphonesimulator && -f "$INV_CANDIDATES" ]]; then
   python3 tools/objc_gap.py inc "$INV_CANDIDATES" "$APP_DATA/objc_app_objc.tsv" "$B/ObjCInventoryData.inc"
   INV_HEADER="../$B/ObjCInventoryData.inc"
 fi
+# Independent fixture only. Rebuild without the new AX and picker shims for
+# the objc342 negative control, retaining the identical test and profile.
+BEFORE=0
+if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* &&
+      " ${EXTRA_ENV:-} " == *" CC_OBJC342_BEFORE=1 "* ]]; then
+  BEFORE=1
+  echo '== objc342 control: no picker or accessibility block backfills'
+fi
 COBJS=()
-for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" "-DCC_INV_HEADER=\"$INV_HEADER\"" -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.m; do
+  if [[ $BEFORE == 1 && ( $f == shim/Picker16.m || $f == shim/AccessibilityBlocks.m ) ]]; then continue; fi
+  o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" "-DCC_INV_HEADER=\"$INV_HEADER\"" -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.mm;  do o=$B/mm_$(basename "$f" .mm).o;   xcrun clang++ -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.c;   do o=$B/c_$(basename "$f" .c).o;     xcrun clang -target $T -isysroot "$SDK" -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.cpp; do o=$B/cpp_$(basename "$f" .cpp).o; xcrun clang++ -target $T -isysroot "$SDK" -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.s;   do o=$B/s_$(basename "$f" .s).o;     xcrun clang -target $T -isysroot "$SDK" -c "$f" -o "$o"; COBJS+=("$o"); done
 shopt -u nullglob
-"${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
+SWIFT_FILES=()
+for f in shim/*.swift; do
+  if [[ $BEFORE == 1 && $f == shim/Picker16.swift ]]; then continue; fi
+  SWIFT_FILES+=("$f")
+done
+"${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c "${SWIFT_FILES[@]}" -o $B/compat.o
 # iOS 17 conformances of iOS 16 types: compiled against a minimal fake SwiftUI interface (see shim/fake)
 TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
 rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
