@@ -52,7 +52,7 @@ def library(loads, ordinal):
     return loads[ordinal - 1][0] if ordinal > 0 else str(ordinal)
 
 
-def trie_exports(trie, loads):
+def trie_exports(trie, loads, absolute=None):
     direct, forwarded = [], []
     stack = [(0, "")]
     while stack:
@@ -66,6 +66,8 @@ def trie_exports(trie, loads):
                 other, _ = string(trie, p, children)
                 forwarded.append([name, library(loads, index), other or name])
             else:
+                if flags & 3 == 2 and absolute is not None:
+                    absolute[name], _ = uleb(trie, p)
                 direct.append(name)
         n, p = trie[children], children + 1
         for _ in range(n):
@@ -170,7 +172,7 @@ def read_image(b, base, system):
         return b[base + pos:base + pos + size]
 
     if trie and trie[1]:
-        rec["exports"], rec["aliases"] = trie_exports(block(*trie), loads)
+        rec["exports"], rec["aliases"] = trie_exports(block(*trie), loads, rec.setdefault("absolute", {}))
     elif not trie and symtab:
         syms, count, strings, length = symtab
         for i in range(count):

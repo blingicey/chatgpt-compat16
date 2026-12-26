@@ -1,8 +1,9 @@
 """Small synthetic linkedit records. No Mach-O samples are checked in."""
+from pathlib import Path
 import struct
 import unittest
 
-from tools.os16_macho import arm_offset, chained_imports, classic_imports, trie_exports, ARM64
+from tools.os16_macho import arm_offset, chained_imports, classic_imports, trie_exports, ARM64, scan
 
 
 class MachOTests(unittest.TestCase):
@@ -15,6 +16,18 @@ class MachOTests(unittest.TestCase):
         direct, aliases = trie_exports(trie, [("/A", "S"), ("/B", "W")])
         self.assertEqual(direct, ["_a"])
         self.assertEqual(sorted(aliases), [["_b", "/A", "_b"], ["_c", "/B", "_z"]])
+
+    def test_absolute(self):
+        values = {}
+        direct, _ = trie_exports(bytes.fromhex('00 01 5f 78 00 06 03 02 85 01 00'), [], values)
+        self.assertEqual(direct, ["_x"])
+        self.assertEqual(values, {"_x": 133})
+
+    def test_device_static_arrays(self):
+        library = Path(__file__).resolve().parents[1] / "build/iphoneos/libGPTCompat16.dylib"
+        if not library.exists():
+            self.skipTest("requires a device build")
+        self.assertEqual(scan(library)["absolute"]["__swiftImmortalRefCount"], 0x80000004ffffffff)
 
     def test_chained(self):
         for fmt, size in [(1, 4), (2, 8), (3, 16)]:

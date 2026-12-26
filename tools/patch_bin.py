@@ -156,7 +156,10 @@ for f in GEN:
         if sym in NULL_EXACT:
             set_imp(i, ORD_COMPAT, 1); cnt['null'] += 1
         elif k == 'data':
-            set_imp(i, ORD_COMPAT, 1); cnt['data'] += 1; targets[sym] = 'D'
+            # Static Swift arrays bind their refcount word to an absolute value.
+            # A missing value here cannot be replaced by a NULL or code address.
+            set_imp(i, ORD_COMPAT, int(sym != '__swiftImmortalRefCount'))
+            cnt['data'] += 1; targets[sym] = 'D'
         elif imports[i][1]:
             set_imp(i, ORD_COMPAT, 1); cnt['weakfunc'] += 1      # availability-guarded newer API: leave NULL
         else:

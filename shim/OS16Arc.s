@@ -114,4 +114,4 @@ _cc_arc16_saved_call:
 // Critical: dyld writes the absolute symbol value directly into the
 // second word of each static Swift array header. Never use &constant.
     .globl __swiftImmortalRefCount
-    .set __swiftImmortalRefCount, 0x80000000ffffffff
+    .set __swiftImmortalRefCount, 0x80000004ffffffff
