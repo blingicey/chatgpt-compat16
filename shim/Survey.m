@@ -1342,7 +1342,9 @@ static void run_own_initializers(void) {
     }
 }
 
-static void survey_main(void) {
+#include "LibrarySurvey.h"
+
+static void survey_main(int library) {
     g_t0 = now_ms();
     const char *dir = getenv("CC_SURVEY_DIR"), *home = getenv("HOME");
     char statepath[900];
@@ -1400,11 +1402,14 @@ static void survey_main(void) {
     images_scan(1);
     note_threads();
     slog("images: %d loaded, %d in the app bundle", g_nimg, g_napp);
-    if (pick && *pick) pick_load(pick);
-
     g_nunits = 0;
-    add_units(0, g_nlaunch);
-    s0_candidates();
+    if (library) {
+        if (!library_selection()) { status_write("BROKEN_SELECTION"); _exit(4); }
+    } else {
+        if (pick && *pick) pick_load(pick);
+        add_units(0, g_nlaunch);
+        s0_candidates();
+    }
     g_s0_unit = -1;
     if (phase_on(0) && g_ns0 && g_nunits < MAX_UNITS) { g_s0_unit = g_nunits; g_units[g_nunits++] = (Unit){0, -1, (uint32_t)g_ns0}; }
     int stage1_end = g_nunits;
@@ -1434,7 +1439,7 @@ static void survey_main(void) {
 static void survey_boot(void) {
     const char *e = getenv("CC_SURVEY");
     if (!e || !*e || *e == '0') return;
-    survey_main();
+    survey_main(!strcmp(e, "library"));
 }
 
 @interface GPTCSurveyBoot : NSObject
