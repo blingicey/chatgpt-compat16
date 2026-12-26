@@ -14,9 +14,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 491, 'func': 788, 'asyncfp': 19, 'data': 644, 'null': 1, 'weakfunc': 385}
+#imports retargeted: {'reloc': 491, 'func': 788, 'asyncfp': 19, 'data': 646, 'null': 1, 'weakfunc': 383}
 #executor witnesses patched: 8
-#compat targets: F=788 A=19 D=644
+#compat targets: F=788 A=19 D=646
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -1327,6 +1327,7 @@ D	_$ss25BorrowingIteratorProtocolMp
 D	_$ss25BorrowingIteratorProtocolP4skip2byS2i_t7FailureQzYKFTq
 D	_$ss25BorrowingIteratorProtocolP7FailureAB_s5ErrorTn
 D	_$ss25BorrowingIteratorProtocolP8nextSpan8maxCounts0E0Vy7ElementQzGSi_t7FailureQzYKFTq
+D	_$ss25BorrowingIteratorProtocolTL
 F	_$ss27ThrowingDiscardingTaskGroupV9cancelAllyyF
 F	_$ss27withTaskCancellationHandler9operation8onCancel9isolationxxyYaKXE_yyYbXEScA_pSgYitYaKlF
 A	_$ss27withTaskCancellationHandler9operation8onCancel9isolationxxyYaKXE_yyYbXEScA_pSgYitYaKlFTu
@@ -1362,6 +1363,7 @@ D	_$ss8IterableP17BorrowingIteratorAB_s0bC8ProtocolTn
 D	_$ss8IterableP19underestimatedCountSivgTq
 D	_$ss8IterableP21makeBorrowingIterator0cD0QzyFTq
 D	_$ss8IterableP31_customContainsEquatableElementySbSg0E0QzFTq
+D	_$ss8IterableTL
 F	_$ss8RangeSetV12intersectionyAByxGADF
 F	_$ss8RangeSetV6RangesV7_insert10contentsOfSbSnyxG_tF
 D	_$ss8RangeSetV6RangesVMn

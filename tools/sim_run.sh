@@ -16,7 +16,7 @@ source tools/sim_runtime.sh || exit 1
 require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
 source tools/sim_bundle.sh || exit 1
-rm -rf "$APP_DIR/PlugIns" "$APP_DIR/Extensions"
+rm -rf "$APP_DIR/PlugIns" "$APP_DIR/Extensions" "$APP_DIR/Watch"
 if [[ -n "$cgf" && " ${EXTRA_ENV:-} " == *" CC_ROUTE=1 "* ]]; then
   python3 tools/abi_context.py "$cgf" > "$R/abi_context.txt"
   python3 tools/route_preview.py "$APP_DIR/$EXE" "$cgf" > "$R/ui_entrypoints.txt"

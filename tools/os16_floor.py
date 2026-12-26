@@ -11,6 +11,7 @@ from each corresponding simulator to include verified host re-exports.
 """
 import argparse
 import csv
+import filecmp
 import gzip
 import json
 from pathlib import Path
@@ -60,6 +61,9 @@ def scan(path):
 def compat_images(path):
     if path.is_dir():
         rows = [scan(path / lib) for lib in LIBS]
+        for lib, image in zip(LIBS, rows):
+            if image["id"] != "@rpath/" + lib:
+                raise ValueError(f"Unexpected install name for {lib}: {image['id']}")
     else:
         rows = inventory(path)
         if next(rows).get("platform") != "iphoneos":
@@ -71,8 +75,8 @@ def compat_images(path):
     return {APP + "Frameworks/" + img["id"].split("/")[-1]: img for img in rows}
 
 
-def inputs(config, bundle, compat, work):
-    """Model make_ipa.ps1. PlugIns and Extensions are omitted in the package."""
+def inputs(config, bundle, compat, work, *, patched_dir=None):
+    """Model make_ipa.ps1. PlugIns, Extensions and Watch are omitted."""
     compat_plist.app_version((bundle / "Info.plist").read_bytes(), config)
     data = ROOT / config["APP_DATA"]
     images = compat_images(compat)
@@ -85,6 +89,8 @@ def inputs(config, bundle, compat, work):
                             "--report", report], check=True, stdout=subprocess.DEVNULL)
             if report.read_text(encoding="utf8") != (data / report.name).read_text(encoding="utf8"):
                 raise ValueError(f"Regenerate stale {data / report.name} with patch_bin.py")
+            if patched_dir is not None and not filecmp.cmp(patched, patched_dir / patched.name, shallow=False):
+                raise ValueError(f"{patched.name} does not match {config['APP_ID']} source and current profile")
             image = scan(patched)
             original = scan(bundle / rel)["imports"]
             if len(original) != len(image["imports"]):

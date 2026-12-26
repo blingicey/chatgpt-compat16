@@ -5,9 +5,9 @@
 #+LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 40, 'func': 55, 'asyncfp': 0, 'data': 40, 'null': 1, 'weakfunc': 23}
+#imports retargeted: {'reloc': 40, 'func': 89, 'asyncfp': 0, 'data': 42, 'null': 1, 'weakfunc': 23}
 #executor witnesses patched: 2
-#compat targets: F=55 A=0 D=40
+#compat targets: F=89 A=0 D=42
 F	_$s5UIKit15UIMutableTraitsPAAE16legibilityWeightSo012UILegibilityE0Vvs
 F	_$s5UIKit15UIMutableTraitsPAAE28preferredContentSizeCategorySo09UIContentfG0avs
 D	_$s5UIKit16UITraitOverridesVAA15UIMutableTraitsAAWP
@@ -17,6 +17,7 @@ D	_$s5UIKit35UITraitPreferredContentSizeCategoryVAA0B10DefinitionAAWP
 F	_$s5UIKit35UITraitPreferredContentSizeCategoryVMa
 F	_$s7SwiftUI13AnyTransitionVyACxcAA0D0RzlufC
 D	_$s7SwiftUI14ToolbarContentPAAE26sharedBackgroundVisibilityyQrAA0G0OFQOMQ
+F	_$s7SwiftUI17ButtonBorderShapeV6circleACvgZ
 D	_$s7SwiftUI17OpacityTransitionVAA0D0AAMc
 F	_$s7SwiftUI17OpacityTransitionVACycfC
 F	_$s7SwiftUI17OpacityTransitionVMa
@@ -28,6 +29,8 @@ F	_$s7SwiftUI20ToolbarItemPlacementV14topBarTrailingACvgZ
 D	_$s7SwiftUI21StrokeBorderShapeViewVMn
 F	_$s7SwiftUI22ContentMarginPlacementV06scrollC0ACvgZ
 F	_$s7SwiftUI22ContentMarginPlacementVMa
+F	_$s7SwiftUI25MenuActionDismissBehaviorV7enabledACvgZ
+F	_$s7SwiftUI25MenuActionDismissBehaviorVMa
 F	_$s7SwiftUI33LimitedAvailabilityToolbarContentV7erasingACx_tcAA0eF0RzlufC
 D	_$s7SwiftUI33LimitedAvailabilityToolbarContentVAA012CustomizableeF0AAWP
 D	_$s7SwiftUI33LimitedAvailabilityToolbarContentVAA0eF0AAWP
@@ -38,6 +41,8 @@ D	_$s7SwiftUI4ViewPAAE14contentMargins__3forQrAA4EdgeO3SetV_12CoreGraphics7CGFlo
 F	_$s7SwiftUI4ViewPAAE17toolbarVisibility_3forQrAA0E0O_AA16ToolbarPlacementVdtF
 D	_$s7SwiftUI4ViewPAAE17toolbarVisibility_3forQrAA0E0O_AA16ToolbarPlacementVdtFQOMQ
 F	_$s7SwiftUI4ViewPAAE23accessibilityIdentifier_9isEnabledAA15ModifiedContentVyxAA31AccessibilityAttachmentModifierVGSS_SbtF
+F	_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VF
+D	_$s7SwiftUI4ViewPAAE25menuActionDismissBehavioryQrAA04MenuefG0VFQOMQ
 F	_$s7SwiftUI4ViewPAAE27toolbarBackgroundVisibility_3forQrAA0F0O_AA16ToolbarPlacementVdtF
 D	_$s7SwiftUI4ViewPAAE27toolbarBackgroundVisibility_3forQrAA0F0O_AA16ToolbarPlacementVdtFQOMQ
 F	_$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___Sbyqd___qd__tctSQRd__lF
@@ -94,7 +99,9 @@ D	_OBJC_CLASS_$_UIScrollEdgeElementContainerInteraction
 D	_OBJC_CLASS_$_UITextSelectionDisplayInteraction
 D	_UIAccessibilityTraitToggleButton
 F	__ZNSt13exception_ptr31__from_native_exception_pointerEPv
+F	__ZNSt3__122__libcpp_verbose_abortEPKcz
 F	___cxa_init_primary_exception
+D	__swiftImmortalRefCount
 F	_swift_conformsToProtocol2
 F	_swift_getAssociatedConformanceWitness
 F	_swift_getAssociatedTypeWitness
@@ -102,4 +109,33 @@ F	_swift_getOpaqueTypeConformance2
 F	_swift_getOpaqueTypeMetadata2
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
+F	_swift_release_x1
+F	_swift_release_x10
+F	_swift_release_x19
+F	_swift_release_x20
+F	_swift_release_x21
+F	_swift_release_x22
+F	_swift_release_x23
+F	_swift_release_x24
+F	_swift_release_x25
+F	_swift_release_x26
+F	_swift_release_x27
+F	_swift_release_x28
+F	_swift_release_x3
+F	_swift_release_x8
+F	_swift_release_x9
+F	_swift_retain_x1
+F	_swift_retain_x19
+F	_swift_retain_x2
+F	_swift_retain_x20
+F	_swift_retain_x21
+F	_swift_retain_x22
+F	_swift_retain_x23
+F	_swift_retain_x24
+F	_swift_retain_x25
+F	_swift_retain_x26
+F	_swift_retain_x27
+F	_swift_retain_x28
+F	_swift_retain_x8
+F	_swift_retain_x9
 F	_swift_task_isCurrentExecutor
