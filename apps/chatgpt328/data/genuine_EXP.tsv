@@ -18,3 +18,5 @@ S	libswiftObservation.dylib		_$s11Observation10ObservableMp
 S	SwiftUI		_$s7SwiftUI19UIViewRepresentableP14_layoutOptionsyAA013_PlatformViewd6LayoutF0V0C4TypeQzFZTq
 W	libswift_Concurrency.dylib		_$s7FailureSciTl
 S	libswift_Concurrency.dylib		_swift_task_isCurrentExecutor
+S	SwiftUI		_$s7SwiftUI4ViewPAAE22presentationBackgroundyQrqd__AA10ShapeStyleRd__lF
+S	SwiftUI		_$s7SwiftUI4ViewPAAE22presentationBackgroundyQrqd__AA10ShapeStyleRd__lFQOMQ

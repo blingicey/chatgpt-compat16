@@ -32,7 +32,7 @@ xcrun clang -target $T -isysroot "$SDK" -O2 "$BID" -c vendor/Observation/obs_sup
 echo '== Synchronization'
 "${SW[@]}" -module-name Synchronization -enable-library-evolution \
   -emit-library -o $B/libswiftSynchronization.dylib vendor/Synchronization/Synchronization.swift \
-  vendor/Synchronization/SystemSection.swift \
+  vendor/Synchronization/SystemSection.swift vendor/Synchronization/SystemPresentation.swift \
   -Xlinker -install_name -Xlinker @rpath/libswiftSynchronization.dylib
 
 echo '== GPTCompat16 objects'

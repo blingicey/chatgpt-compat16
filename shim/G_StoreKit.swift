@@ -1,20 +1,27 @@
 import StoreKit
 import UIKit
 
-// These getters are @backDeployed in the SDK, down to 16.4. Using distinct
-// names here lets swiftc serialize the fallback bodies (unit + value).
-@available(iOS 16.4, *)
 extension Product.SubscriptionPeriod {
-    public static var g16_monthly: Self { .monthly }
-    public static var g16_yearly: Self { .yearly }
-    public static var g16_everyTwoMonths: Self { .everyTwoMonths }
-    public static var g16_everyThreeMonths: Self { .everyThreeMonths }
-    public static var g16_everySixMonths: Self { .everySixMonths }
-}
-
-@available(iOS 16.4, *)
-extension PurchaseIntent {
-    public var g16_offer: Product.SubscriptionOffer? { nil }
+    public static var g16_monthly: Self {
+        if #available(iOS 16.4, *) { return .monthly }
+        return ccOS16Period(.month, 1)
+    }
+    public static var g16_yearly: Self {
+        if #available(iOS 16.4, *) { return .yearly }
+        return ccOS16Period(.year, 1)
+    }
+    public static var g16_everyTwoMonths: Self {
+        if #available(iOS 16.4, *) { return .everyTwoMonths }
+        return ccOS16Period(.month, 2)
+    }
+    public static var g16_everyThreeMonths: Self {
+        if #available(iOS 16.4, *) { return .everyThreeMonths }
+        return ccOS16Period(.month, 3)
+    }
+    public static var g16_everySixMonths: Self {
+        if #available(iOS 16.4, *) { return .everySixMonths }
+        return ccOS16Period(.month, 6)
+    }
 }
 
 extension StoreKit.Message.Reason {

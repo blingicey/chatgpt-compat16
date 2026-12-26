@@ -7,7 +7,7 @@ DATA_SUFFIX = ('Mn', 'Mp', 'Mc', 'Mf', 'MV', 'Tq', 'Tb', 'Tl', 'TL', 'Tn', 'WP',
                'QOMQ', 'Wvd', 'Mm', 'Mo', 'Mq')
 
 def kind(sym):
-    if sym.startswith('_OBJC_') or sym == '_UIAccessibilityTraitToggleButton':
+    if sym.startswith('_OBJC_') or sym in ('_UIAccessibilityTraitToggleButton', '__swiftImmortalRefCount'):
         return 'data'
     if not sym.startswith('_$s'):
         # C: constants exported as data (k*, NS string constants, ...) vs functions

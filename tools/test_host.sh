@@ -1,11 +1,11 @@
 #!/bin/bash
-# Standalone iOS 16.4 self-tests. This path uses only the freshly built simulator
+# Standalone iOS 16 self-tests. This path uses only the freshly built simulator
 # libraries. It does not fetch, patch or inspect the application.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/app_profile.sh
 B="$PWD/build/iphonesimulator"
-R="$PWD/work/result"
+R="$PWD/work/result${HOST_GROUP:+/$HOST_GROUP}"
 mkdir -p "$R"
 TMP=$(mktemp -d "$PWD/work/test-host.XXXXXXXX")
 FIXTURE="$TMP/CompatFixture.app"
@@ -58,16 +58,15 @@ otool -L "$FIXTURE/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.f
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
 WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
-# CoreSimulator can register a just-downloaded runtime after xcodebuild exits.
-for ((attempt=0; attempt<18; attempt++)); do
-  if xcrun simctl list runtimes | grep -E 'com.apple.CoreSimulator.SimRuntime.iOS-16-4($| )' | grep -vi unavailable; then
-    break
-  fi
-  sleep 5
-done
-UDID=$(xcrun simctl create compat-fixture "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4)
+source tools/sim_runtime.sh
+require_sim_runtime > "$R/runtime.txt"
+UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
+trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* || "${HOST_GROUP:-}" == os ]]; then
+  bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
+fi
 xcrun simctl install "$UDID" "$FIXTURE"
 # The compatibility constructor schedules CC_SELFTEST and CC_OBSTEST once. Disable
 # the app-specific dumps, automation, survey and route diagnostics in this fixture.
