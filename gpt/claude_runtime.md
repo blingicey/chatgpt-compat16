@@ -56,3 +56,9 @@
 - **CI 实证**　独立宿主 cb004_host，run 51915636237，claude_runtime 16/16。新增 job 的 dlsym 命中，sync 返回 0，覆盖值已变、超时、不相关地址、唤醒一个与唤醒全部。未实际执行应用的 GRDB 见证。
 - **CI 实证**　cb003_build 51915131363 和 cb005_build 51915910972 设备库构建成功。后者 exported.txt 已见 Job.init(ExecutorJob)、两个优先级入口、四个 os_sync 函数和 swift_job_run_on_task_executor。编译保留 Job 过时以及同类同时实现三个 enqueue 重载的告警。
 - **推断**　宿主绕过应用导入表。测试直接调用兼容函数，不证明实际应用的协议表分发、Never 静态见证调用约定、任意错误泛型、原子引用的汇编入口或最终别名解析正确。Phase 2 需检查真实别名清单及残留桩，特别是 TaskExecutor 的 Sch、异步函数及 Tu、AtomicRepresentableTL 和两个关联类型读取钩子。
+
+## Phase 2 补充核验
+
+- **设备产物实证。** 联合构建 51917579094 中，Swift 核心、并发、Observation、Synchronization 和 libSystem.B 的 113 个必要原名均导出。67 项与对应别名源地址相同，46 项由 pass0 直接提供。检查了 15 项异步记录的相对入口和帧大小。Sch 协议 5 个槽依次为基协议、三个 enqueue、asUnowned。对应 Claude +0x4154448 的 TaskExecutor 见证表。+0x2fdeb94 和 +0x2fdebf4 均最终跳至 +0xef5504，暂未对这张表增加补丁。
+- **应用二进制实证。** +0x374f80 构造 WidgetHelper 并存入异步回调，+0x2b05f24 通过 +0xc0b8d0 检查 iOS 26.0，旧系统在 +0x2b05f2c 至 +0x2b05f44 准备 WidgetHelper.Failure，tag 为 0，抛错返回。新路径 +0x2b05f58 取 ExtensionProcess 元数据，+0x2cfd864 取 AppExtensionPoint，+0x2cfd8b8 及 +0x2cfd8dc 配置 Monitor。监视器回调经 +0x2f2d57c、+0x2b19670、+0x2e4ae54、+0x2f393d8 至 +0x2b55e40，再建立 XPC 会话并设置回调。+0x4158e48 为服务侧一致性，+0x4158e60 和 +0x4158e68 使用 XPCDictionary 类型引用 +0x3e7e18e。
+- **推断。** 该客户端的建连路径受版本保护，服务侧的反射、其他回调与元数据求值不由这一条比较保证。分类仍保留 XPC 的 P2 风险。
