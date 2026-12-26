@@ -16,4 +16,27 @@ public func ccQueryFixtureValue(_ type: UnsafeRawPointer?, _ value: UnsafeRawPoi
     }
     return ok ? 1 : 0
 }
+
+// Transfer one owned Swift String to a consuming initializer.
+// The database name is fixed here. Only the query branch reads a C string.
+@_cdecl("cc_query_fixture_string")
+public func ccQueryFixtureString(_ slot: UnsafeMutableRawPointer, _ sql: UnsafePointer<CChar>?) {
+    let text = sql.map { String(cString: $0) } ?? ":memory:"
+    slot.bindMemory(to: String.self, capacity: 1).initialize(to: text)
+}
+
+private final class CCQueryWriterContext {
+    let storage: UnsafeMutableRawPointer
+    init(_ storage: UnsafeMutableRawPointer) { self.storage = storage }
+}
+
+@_cdecl("cc_query_fixture_context")
+public func ccQueryFixtureContext(_ storage: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer {
+    Unmanaged.passRetained(CCQueryWriterContext(storage)).toOpaque()
+}
+
+@_cdecl("cc_query_fixture_storage")
+public func ccQueryFixtureStorage(_ context: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer {
+    Unmanaged<CCQueryWriterContext>.fromOpaque(context).takeUnretainedValue().storage
+}
 #endif

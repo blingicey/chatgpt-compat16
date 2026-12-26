@@ -270,6 +270,7 @@ extension CCWebAuthenticationSession {
         }
     }
     @objc func stop() { end(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
+    @objc func invalidPresenter() { end(nil, ASWebAuthenticationSessionError(.presentationContextInvalid)) }
     @objc func disconnected() {
         originScene = nil
         stop()

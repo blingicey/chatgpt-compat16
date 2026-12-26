@@ -183,6 +183,12 @@ static void probe_loaded(void *mode) {
         cc_web_app_probe();
         return;
     }
+    if (!strcmp(mode,"cursor")) {
+        extern int cc_probe_query_cursor(const char *);
+        check_case("cursor-step",cc_probe_query_cursor(base));
+        TRACE("DONE cursor fail=%d\n",failures);
+        return;
+    }
     if (!strcmp(mode,"rows")) {
         extern int cc_probe_query_rows(const char *);
         check_case("row-iteration",cc_probe_query_rows(base));

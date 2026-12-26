@@ -1,6 +1,6 @@
 # JOB I · 八组查询的离线行测试
 
-原件为 Claude 1.261223.19 的薄 arm64 MAIN。下文偏移从该映像基址起算。测试只编译进模拟器库，由独立的 `CC_CLAUDE_PROBE=rows` 启动。实现见 [ClaudeQueryI.c](../shim/ClaudeQueryI.c) 和 [ClaudeQueryI.swift](../shim/ClaudeQueryI.swift)。各系统最终执行情况以[交接](../HANDOFF_claude.md)为准。
+原件为 Claude 1.261223.19 的薄 arm64 MAIN。下文偏移从该映像基址起算。测试只编译进模拟器库，`CC_CLAUDE_PROBE=rows` 与 `CC_CLAUDE_PROBE=cursor` 各启动一个独立进程。实现见 [ClaudeQueryI.c](../shim/ClaudeQueryI.c) 和 [ClaudeQueryI.swift](../shim/ClaudeQueryI.swift)。各系统最终执行情况以[交接](../HANDOFF_claude.md)为准。
 
 ## 取值和迭代
 
@@ -22,8 +22,18 @@ JOB H 通过索引解码得到 QueryPackCursor 类型，将第 25、26 字已有
 | 3a42 | 1 | 32 | Project 的 15 项与 17 项详情，检查项目标识 |
 | 3b1d | 2 | 31 | ChatMessage 与存在的 MessageCallMarks?，检查对话与标记的标识 |
 
-## 证据边界
+## 应用游标
+
+第二个进程的 `cursor` 组重复同一批 SELECT，走真实 GRDB.Statement 的步进和应用的整行解码方法。它不复用 `rows` 组构造的行、解码器或结果缓冲区。
+
+1. 用 +477c18 的 GRDB.Configuration 默认初始化方法。核实 setup 为空，关闭自动内存通知观察。Swift 给 +45e90c 的 DatabaseQueue 初始化方法传入固定的 `:memory:`。未调用选择应用数据库目录的代码，未接入应用设置或登录模型。
+2. +4c1594 同步调度到独立队列的 writer。闭包上下文是单独持有的 Swift 对象，退出同步调用后释放。通过元数据第 20 槽 +15a788 创建真实 QueryPackCursor 实例，走 +1554f4 的无缓存语句分支。核实 sqlite3_stmt 与解码器指针一致，语句只读，列数正确，SQLite 主数据库没有文件路径。
+3. 调用 +182690 的 GRDB.Statement 步进方法。+1826fc 调用 sqlite3_step，SQLITE_ROW 的回调在 +182784 调用真实第 21 槽 +d4af0。检查 Optional 的标签，单行需要一次存在、一次结束，零行需要立即结束。核对读列数、具体字段、可选值和输出布局，最后按值见证销毁结果，释放完整的游标及独立队列。
+
+## 样本及证据边界
 
 Project 的 QueryDecodable 入口 +1475464 调用 +1f00a20，详情解码见 +1efffe4。ChatMessage 在 +124d4c8 经 +fd16d4 调用 Message 的解码链（+124d2fc 和 +e9d46c）。其中 TurnStart 读取两列，见 +f424dc。MessageCallMarks 在 +12152e8 经 +d2dd10 读取六列。3b1d 的第二类型是对索引 3b19 的引用，不能只按第二项为空来测试该路径。
 
-这里执行的是 SQLite 行步进与应用解码方法。未创建关联 GRDB.Database 的 GRDB.Statement，也没有构造伪造的 QueryCursor 实例。未调用依赖该实例的 +d4af0 本身，未覆盖其异常转换、持久化数据库迁移、查询生成、账户或对话恢复。两条空可选路径未验证非空负载，合成数组不包含真实聊天内容。
+旧样本在 16.2 的 51988557856 和 16.4 的 51989185321 中各通过 14/16。3a42、3b1d 两个单行解码分别在第 3、2 列报错，均为首个日期列。+15539c、+1553f8 的策略经 +140588 指定空格分隔日期与时间，+1405dc 设置秒精度。新样本用空格并省去时区后缀。四个文本枚举的存储值对照 +4915400、+4916378、+49163e0、+4915478，其中 TurnStart.Kind.ordinary 的原始值是 `user`。
+
+测试不覆盖异常转换、上层集合封装、持久化数据库迁移、查询生成、账户或对话恢复。两条空可选路径未验证非空负载，合成数组不包含真实聊天内容。

@@ -44,6 +44,7 @@ typedef struct { uint32_t key; int n; int kinds[5]; const char *columns; } Query
 #define DATE "'2001-02-03 04:05:06.000'"
 // Project has 15 columns and an optional group of 17 detail columns.
 // Message has 22 projections, with two columns inside TurnStart.
+// Its .ordinary case is stored as "user" (raw-value table +4915478).
 // Add the two ChatMessage fields and six MessageCallMarks columns.
 static const Query query[] = {
     {0x3a75,1,{Number},"17"},
@@ -57,7 +58,7 @@ static const Query query[] = {
         "'private',0,0,0,'[]',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL"},
     {0x3b1d,2,{MessageRow,Marks},
         "'local'," DATE "," DATE ",'[]','human','[]','[]',NULL,17,NULL,NULL,'[]','[]',"
-        "'ordinary',NULL,NULL,0,0,0,'[]','[]',NULL,NULL,"
+        "'user',NULL,NULL,0,0,0,'[]','[]',NULL,NULL,"
         "'local',NULL,'local','[]',0,0,0,0"}
 };
 
@@ -205,5 +206,175 @@ int cc_probe_query_rows(const char *b) {
         }
     }
     return sql.close(db)==SQLITE_OK && total==16;
+}
+
+// Exercise the real GRDB and app cursor methods in a separate process.
+// All offsets below are for MAIN 1.261223.19. No app database locator,
+// setup closure, account configuration or database operation from a UI model.
+extern P swift_allocObject(P,size_t,size_t);
+extern P swift_retain(P);
+extern void swift_release(P);
+extern P swift_bridgeObjectRetain(P);
+extern void *cc_query_fixture_context(void *storage);
+extern void *cc_query_fixture_storage(void *context);
+extern void cc_query_fixture_string(void *out,const char *text);
+typedef void __attribute__((swiftcall)) (*DefaultConfig)(
+    void * __attribute__((swift_indirect_result)));
+typedef P __attribute__((swiftcall)) (*QueueInit)(
+    uintptr_t,uintptr_t,void *,P __attribute__((swift_context)),void ** __attribute__((swift_error_result)));
+typedef void __attribute__((swiftcall)) (*WriterBody)(
+    P,void * __attribute__((swift_context)),void ** __attribute__((swift_error_result)));
+typedef void __attribute__((swiftcall)) (*WriterSync)(
+    WriterBody,void *,P __attribute__((swift_context)),void ** __attribute__((swift_error_result)));
+typedef P __attribute__((swiftcall)) (*CursorInit)(
+    P,uintptr_t,uintptr_t,P,uintptr_t,P __attribute__((swift_context)),void ** __attribute__((swift_error_result)));
+typedef void __attribute__((swiftcall)) (*StatementStep)(
+    void * __attribute__((swift_indirect_result)),P,P,P,P __attribute__((swift_context)),
+    void ** __attribute__((swift_error_result)));
+
+typedef struct {
+    const char *b;
+    P empty;
+    __typeof__(&sqlite3_column_count) count;
+    __typeof__(&sqlite3_stmt_readonly) readonly;
+    __typeof__(&sqlite3_db_handle) handle;
+    __typeof__(&sqlite3_db_filename) file;
+    int passed;
+} MemoryRows;
+
+static int cursor_case(MemoryRows *r,P database,const Query *q,P const *cls,int rows) {
+    P const *result=cls[24];
+    const uintptr_t *vw=layout(result);
+    if (!vw || !cls[1] || ((P const *)cls[1])[10]!=result ||
+        cls[20]!=r->b+0x15a788 || cls[21]!=r->b+0xd4af0) return 0;
+    if (q->n>1) {
+        if ((uintptr_t)result[0]!=0x301 || (uintptr_t)result[1]!=q->n) return 0;
+        for (int i=0;i<q->n;++i) {
+            size_t at=(uint32_t)(uintptr_t)result[4+2*i];
+            const uintptr_t *fieldVW=layout(result[3+2*i]);
+            if (!fieldVW || at>vw[8] || fieldVW[8]>vw[8]-at) return 0;
+        }
+    }
+    char select[512];
+    int length=snprintf(select,sizeof(select),"SELECT %s WHERE %d",q->columns,rows);
+    if (length<0 || length>=sizeof(select)) return 0;
+    // The allocating initializer consumes database, SQL and argument array
+    // (+15a804..+15a810, +2a4734). Use the non-caching branch at +1554f4.
+    uintptr_t sql[2];
+    cc_query_fixture_string(sql,select);
+    void *error=NULL;
+    P const *cursor=((CursorInit)cls[20])(swift_retain(database),sql[0],sql[1],
+                                         swift_bridgeObjectRetain(r->empty),0,cls,&error);
+    if (error) {swift_errorRelease(error);return 0;}
+    if (!cursor) return 0;
+    P const *statement=cursor[3];
+    const Decoder *decoder=(const Decoder *)(cursor+4);
+    sqlite3_stmt *stmt=decoder->statement;
+    int ok=cursor[0]==cls && statement && stmt && statement[2]==stmt &&
+           !decoder->currentIndex && r->readonly(stmt) &&
+           r->count(stmt)==(q->key==0x3a42 ? 32 : q->key==0x3b1d ? 31 : q->n);
+    if (ok) {
+        sqlite3 *db=r->handle(stmt);
+        const char *path=db ? r->file(db,"main") : NULL;
+        ok=db && (!path || !*path);
+    }
+    // GRDB.Statement's step returns Optional<Result>. At +182784 it
+    // supplies the SQLite row to the app's pack override with x20=cursor.
+    // One optional layer needs at most one extra byte and alignment padding.
+    void *value=malloc(vw[9]+16);
+    if (!value) ok=0;
+    int seen=0;
+    for (int attempt=0;ok && attempt<=rows;++attempt) {
+        ((StatementStep)(r->b+0x182690))(value,cls[21],cursor,result,statement,&error);
+        if (error) {swift_errorRelease(error);ok=0;break;}
+        typedef unsigned __attribute__((swiftcall)) (*Tag)(P,unsigned,P);
+        unsigned tag=((Tag)vw[6])(value,1,result);
+        if (tag) {ok=tag==1 && seen==rows;break;}
+        ++seen;
+        ok=seen<=rows && decoder->currentIndex==r->count(stmt);
+        for (int i=0;i<q->n && ok;++i) {
+            P field=q->n==1 ? (P)result : result[3+2*i];
+            size_t offset=q->n==1 ? 0 : (uint32_t)(uintptr_t)result[4+2*i];
+            ok=value_ok(r->b,q->kinds[i],field,(const char *)value+offset);
+        }
+        ((Destroy)vw[1])(value,result);
+    }
+    free(value);
+    swift_release(cursor);
+    fprintf(stderr,"[GPTCompat16][query] cursor %x expected=%d seen=%d ok=%d\n",q->key,rows,seen,ok);
+    return ok;
+}
+
+static void __attribute__((swiftcall)) writer_body(P database,
+    void * __attribute__((swift_context)) context,void ** __attribute__((swift_error_result)) unused) {
+    (void)unused;
+    MemoryRows *r=cc_query_fixture_storage(context);
+    P (*lookup)(uintptr_t)=(void *)(r->b+0x122bc);
+    for (int i=0;i<sizeof(query)/sizeof(*query);++i) {
+        const Query *q=query+i;
+        P const *cls=lookup(q->key);
+        if (!cls || (uintptr_t)cls[27]!=q->n) return;
+        for (int rows=0;rows<=1;++rows) {
+            fprintf(stderr,"[GPTCompat16][query] cursor %x expected=%d begin\n",q->key,rows);
+            if (!cursor_case(r,database,q,cls,rows)) return;
+            ++r->passed;
+        }
+    }
+}
+
+int cc_probe_query_cursor(const char *b) {
+    if (!b || !getenv("CC_CLAUDE_PROBE") ||
+        *(const uint32_t *)(b+0xd4b20)!=0xf9406d97 ||
+        *(const uint32_t *)(b+0xd4c94)!=0xf9406d08 ||
+        *(const uint32_t *)(b+0xd4f84)!=0xd63f0120 ||
+        *(const uint32_t *)(b+0xd4fb4)!=0xd63f0120 ||
+        *(const uint32_t *)(b+0x477c5c)!=0xf9002668 ||
+        *(const uint32_t *)(b+0x45ea1c)!=0xf9000af4 ||
+        *(const uint32_t *)(b+0x4bca8c)!=0x94d1c207 ||
+        *(const uint32_t *)(b+0x4c205c)!=0xf9400ad3 ||
+        *(const uint32_t *)(b+0x15a83c)!=0xa901ea7b ||
+        *(const uint32_t *)(b+0x1826fc)!=0x94deab09 ||
+        *(const uint32_t *)(b+0x182784)!=0xd63f0300) return 0;
+    MemoryRows test={b,dlsym(RTLD_DEFAULT,"_swiftEmptyArrayStorage"),
+        dlsym(RTLD_DEFAULT,"sqlite3_column_count"),dlsym(RTLD_DEFAULT,"sqlite3_stmt_readonly"),
+        dlsym(RTLD_DEFAULT,"sqlite3_db_handle"),dlsym(RTLD_DEFAULT,"sqlite3_db_filename"),0};
+    if (!test.empty || !test.count || !test.readonly || !test.handle || !test.file) return 0;
+    Response config=((Response (*)(uintptr_t))(b+0x20288))(0);
+    P const *md=config.type;
+    const uintptr_t *vw=layout(md);
+    if (config.state || !vw || md[1]!=b+0x422e0ec || vw[8]<144) return 0;
+    const uint32_t *offsets=(const uint32_t *)(md+2);
+    if (offsets[7]!=72 || offsets[16]>=vw[8]) return 0;
+    unsigned char *cfg=malloc(vw[9]);
+    if (!cfg) return 0;
+    ((DefaultConfig)(b+0x477c18))(cfg);
+    // No setup hooks. Opt out of automatic memory notification observers.
+    if (*(P *)(cfg+72)!=test.empty || cfg[25] || cfg[offsets[16]]!=1) {
+        ((Destroy)vw[1])(cfg,md);
+        free(cfg);
+        return 0;
+    }
+    cfg[offsets[16]]=0;
+    P queueType=((Response (*)(uintptr_t))(b+0x2bf148))(0).type;
+    if (!queueType) {
+        ((Destroy)vw[1])(cfg,md);
+        free(cfg);
+        return 0;
+    }
+    uintptr_t path[2];
+    cc_query_fixture_string(path,NULL);
+    void *error=NULL;
+    fprintf(stderr,"[GPTCompat16][query] cursor memory queue begin\n");
+    P const *queue=((QueueInit)(b+0x45e90c))(path[0],path[1],cfg,swift_allocObject(queueType,32,7),&error);
+    free(cfg); // +45eaec / +45e9f0 already destroyed the consumed configuration
+    if (error) {swift_errorRelease(error);return 0;}
+    if (!queue) return 0;
+    // Use a real retained Swift closure context even for synchronous dispatch.
+    void *owner=cc_query_fixture_context(&test);
+    if (queue[2]) ((WriterSync)(b+0x4c1594))(writer_body,owner,queue[2],&error);
+    swift_release(owner);
+    swift_release(queue);
+    if (error) {swift_errorRelease(error);return 0;}
+    return test.passed==16;
 }
 #endif

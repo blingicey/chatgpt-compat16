@@ -58,11 +58,14 @@ void ccWebRecordConsumer(id cb) {
             objc_setAssociatedObject(cb,&fragmentConsumer,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             break;
         }
-        if (offset==0x1e1c0fc) break;
+        if (offset==0x1e1c0fc) {
+            objc_setAssociatedObject(cb,&fragmentConsumer,@2,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            break;
+        }
     }
 }
 BOOL cc_web_fragment_consumer(id cb) {
-    return [objc_getAssociatedObject(cb,&fragmentConsumer) boolValue];
+    return [objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@YES];
 }
 BOOL cc_web_query_consumer(id cb) {
     return [objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@NO];
@@ -115,6 +118,7 @@ BOOL cc_web_https_callback(id cb) {
 - (id)initWithLocation:(NSURL *)location callback:(id)callback completion:(CCWebCompletion)completion;
 - (BOOL)presentIn:(UIWindow *)window ephemeral:(BOOL)ephemeral;
 - (void)stop;
+- (void)invalidPresenter;
 - (void)setAdditionalHeaderFields:(NSDictionary *)headers;
 - (void)holdSession:(CCSession *)owner;
 #if TARGET_OS_SIMULATOR
@@ -124,7 +128,7 @@ BOOL cc_web_https_callback(id cb) {
 
 @interface CCWebHTTPS : ASWebAuthenticationSession {
     id<CCWebSheet> _sheet;
-    BOOL _started;
+    BOOL _started, _windowWitness;
 }
 - (id)initForLocation:(NSURL *)location callback:(id)cb completion:(CCWebCompletion)completion;
 @end
@@ -133,8 +137,11 @@ BOOL cc_web_https_callback(id cb) {
     // Never start the superclass with a nil scheme. It supplies only the
     // public provider/ephemeral properties and type identity on iOS 16.
     self=[super initWithURL:location callbackURLScheme:nil completionHandler:^(NSURL *u,NSError *e){}];
-    if (self) _sheet=[(id<CCWebSheet>)[NSClassFromString(@"CCWebSheet16") alloc]
-        initWithLocation:location callback:cb completion:completion];
+    if (self) {
+        _windowWitness=[objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@2];
+        _sheet=[(id<CCWebSheet>)[NSClassFromString(@"CCWebSheet16") alloc]
+            initWithLocation:location callback:cb completion:completion];
+    }
     return self;
 }
 - (void)setAdditionalHeaderFields:(NSDictionary *)fields { [_sheet setAdditionalHeaderFields:fields]; }
@@ -142,7 +149,13 @@ BOOL cc_web_https_callback(id cb) {
     if (_started || !_sheet || !NSThread.isMainThread) return NO;
     _started=YES;
     UIWindow *window=[self.presentationContextProvider presentationAnchorForWebAuthenticationSession:self];
-    if (!window || ![_sheet presentIn:window ephemeral:self.prefersEphemeralWebBrowserSession]) return NO;
+    if (!window) return NO;
+    if (![_sheet presentIn:window ephemeral:self.prefersEphemeralWebBrowserSession]) {
+        // MAIN's window bridge translates AS errors on completion. Its
+        // synchronous start failure does not preserve the same outer error.
+        if (!_windowWitness) return NO;
+        dispatch_async(dispatch_get_main_queue(), ^{ [_sheet invalidPresenter]; });
+    }
     [_sheet holdSession:self];
     return YES;
 }

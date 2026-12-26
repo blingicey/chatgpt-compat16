@@ -11,6 +11,10 @@ from tools.survey_report import report as survey_report, verify_totals
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_claude_drops_entire_addresses(self):
+        rows = ["[route] https://fixture.invalid/path#local\n", "[route] test-app://return?q=local\n"]
+        self.assertEqual(list(evidence(rows, "stderr.txt", suppress_urls=True)), ["[route] <url>\n"]*2)
+
     def test_reserved_descriptors_require_positive_null_inventory(self):
         from gpt.check_exports import check, inventory, scope
         rows = [r for r in inventory() if scope(r).startswith("null-")]

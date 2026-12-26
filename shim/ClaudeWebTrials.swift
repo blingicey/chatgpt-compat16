@@ -26,6 +26,7 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
     weak var adapter: AnyObject?
     var valid = true
     var earlyFieldRefusal = false
+    var windowWitness = false
 
     init(_ event: Event, apple: Bool) {
         self.event = event
@@ -117,7 +118,8 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
         }
         let denied = earlyFieldRefusal || event == .inactive || event == .invalid
         let startCount = denied || event == .refused ? 0 : 1
-        return valid && owner == nil && page == nil && adapter == nil && replies == (denied ? 0 : 1)
+        let noReply = denied && !(windowWitness && event == .invalid)
+        return valid && owner == nil && page == nil && adapter == nil && replies == (noReply ? 0 : 1)
             && starts == startCount
     }
 
@@ -243,6 +245,7 @@ public func ccWebAppProbe() {
                 let name = route + "." + event.rawValue
                 fputs("[GPTCompat16][pack] asking \(name)\n",stderr)
                 let trial = CCWebTrial(event, apple: second && !window)
+                trial.windowWitness = window
                 trial.earlyFieldRefusal = window && event == .field
                 CCWebTrial.current = trial
                 let outcome = await Task { @MainActor in

@@ -209,7 +209,11 @@ def check_link(folder, targets, exports, stubs):
             check(final.get(system) == final[local], f"Misbound authorization tag {case}")
     check("_OBJC_CLASS_$_CCWebHTTPS" in final and b"CCWebSheet16" in data and
           "_cc_web_session_create" in final and b"fixture.invalid" not in data and
-          not any(s.startswith(("_cc_web_test_", "_cc_check_authorization_", "_cc_authorization_ready"))
+          not any(s.startswith(("_cc_web_test_", "_cc_check_authorization_", "_cc_authorization_ready",
+                                "_cc_preview_force", "_cc_selftest_claudepreview", "_cc_probe_chat_",
+                                "_cc_probe_query_rows", "_cc_probe_query_cursor", "_cc_query_owned_string",
+                                "_cc_query_fixture", "_cc_pack_equal",
+                                "_cc_pack_some", "_cc_pack_none", "_cc_local_review", "_cc_web_app_probe"))
                   for s in final), "Incomplete web bridge or simulator code in device library")
     atomic = "_$s15Synchronization6AtomicVMn"
     storage = "_$s11GPTCompat1615CCAtomicStorageVMn"
