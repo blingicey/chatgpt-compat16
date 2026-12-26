@@ -68,7 +68,13 @@ P const *cc_intern_pack(P base, P descriptor, P const *args) {
         words[i] = cc_pack_array((uintptr_t)args[0], args[i]);
         if (!words[i]) return NULL;
     }
-    return cc_pack_array(keys, words);
+    // Use the address of an interned pointer, never the raw length, as
+    // the first cache key. A pointer comparison and a comparison of its
+    // first word both distinguish the complete, immutable vector.
+    P actual=cc_pack_array(keys, words);
+    if (!actual) return NULL;
+    words[0]=cc_pack_array(1, &actual);
+    return words[0] ? cc_pack_array(keys, words) : NULL;
 }
 
 static WitnessFn nativeWitness;

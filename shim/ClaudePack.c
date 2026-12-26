@@ -83,10 +83,10 @@ extern Response swift_getTupleTypeMetadata(uintptr_t, size_t, Ptr const *, Ptr, 
 // address point one word later (+0x27758..60, +0x27e08..10).
 extern const uintptr_t void_type[] __asm__("_$sytN");
 
-// Giving the legacy generic cache a NULL first key faults before the
-// metadata allocator runs. A zero-length specialization has one stable
-// non-NULL identity per descriptor. The application's layout and compiled
-// element loops, however, need a literal zero at metadata word 2.
+// Legacy Swift may dereference both keys while comparing different
+// specializations. Neither 0 nor 6 is an address. Pass a canonical
+// handle for the whole vector as key 0, and restore the original words
+// only in the value allocator, where the first word is a length.
 typedef Ptr (*ValueAllocator)(Ptr, Ptr const *, Ptr, size_t);
 static ValueAllocator allocate_value;
 static pthread_once_t resolve_allocator_once=PTHREAD_ONCE_INIT;
@@ -102,10 +102,9 @@ static int is_pack_value(Ptr d) {
 
 Ptr swift_allocateGenericValueMetadata(Ptr d, Ptr const *args, Ptr pattern, size_t extra) {
     pthread_once(&resolve_allocator_once,resolve_allocator);
-    if (base && is_pack_value(d) && args && args[0]==void_type+1) {
-        TRACE("allocating empty +0x%lx\n",(unsigned long)((const char *)d-base));
-        Ptr actual[5]={NULL,args[1]};
-        if (d!=base+0x4233dfc) memcpy(actual+2,args+2,3*sizeof(Ptr));
+    if (base && is_pack_value(d) && args && (uintptr_t)args[0]>4096) {
+        Ptr const *actual=*(Ptr const *)args[0];
+        TRACE("allocate +0x%lx shape=%zu\n",(unsigned long)((const char *)d-base),(size_t)actual[0]);
         return allocate_value(d,actual,pattern,extra);
     }
     return allocate_value(d,args,pattern,extra);
@@ -138,13 +137,6 @@ static Ptr instantiate(Ptr const *args, uint32_t offset) {
     Ptr descriptor = base + offset;
     args=cc_intern_pack(base, descriptor, args);
     if (!args) return NULL;
-    if (!args[0] && is_pack_value(descriptor)) {
-        size_t keys=offset==0x4233dfc ? 2 : 5;
-        Ptr key[5]={void_type+1};
-        memcpy(key+1,args+1,(keys-1)*sizeof(Ptr));
-        args=cc_pack_array(keys,key);
-        if (!args) return NULL;
-    }
     TRACE("instantiate +0x%x start\n",offset);
     Response r = original(0, args, descriptor);
     TRACE("instantiate +0x%x state=%zu type=%d\n",offset,(size_t)r.state,r.type!=NULL);
