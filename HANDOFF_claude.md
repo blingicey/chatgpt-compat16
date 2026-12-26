@@ -107,6 +107,7 @@ Profiles 于 `398fd64` 合并。以下结果取代第一阶段的阻塞和预配
 | cb030_cycle | 51928098273 | 同一进程完成切换，仍为错误页。请求漏设 CC_SELFTEST=scene，未生成 lifecycle.txt，工作流的场景断言失败。 |
 | cb031_group_only | 51928661009 | 新模拟器只沿用原包声明的应用组，shot_20.png 首次看到正常欢迎页。随后进入 viewdebug，栈含 AG::swift::metadata::append_description。此轮失败。 |
 | cb032_retry | 51929674958 | 与 cb029 同一点击和采样时序，仍未带应用组，关闭私有 SwiftUI 调试。Try again 的 SwiftUI.AccessibilityNode 报 activated=1，最终仍为 Couldn’t load。UIKit 和进程检查通过，无缺失 API 陷阱。 |
+| cb033_scene | 51930460983 | 未带原应用组，通过 3/3。cycle.txt 记录前后同一进程，lifecycle.txt 在 ready、background、active 三次均为 value=37 resets=0。最终截图仍为错误页。 |
 
 模拟器在全新安装中复用原清单的共享容器声明后页面发生变化。签名组合、界面和进程状态均有直接证据，具体是哪一次容器读取影响界面仍属推断。没有修改应用状态、凭据或证明，没有进入登录流程。
 

@@ -1,6 +1,6 @@
 # Claude 1.261223.19 在 iOS 16 上的静态兼容性调查
 
-目标为 iPhone XS Max 上的 iOS 16.6.1。以下「核验」表示直接读到的二进制、清单、SDK、源码或产物证据，注明具体来源。「推断」用于行为判断、优先级和仍需动态检查的路径。每个小节或表格的标记覆盖其中各行。偏移从对应映像的 __TEXT 起算，MAIN 的首地址为 0x100000000。以下各表为 Phase 1 的静态基线，Phase 2 的差异及应用进程结果见下段与[交接](../HANDOFF_claude.md)。
+目标为 iPhone XS Max 上的 iOS 16.6.1。以下「核验」表示直接读到的二进制、清单、SDK、源码或产物证据，注明具体来源。「推断」用于行为判断、优先级和仍需动态检查的路径。每个小节或表格的标记覆盖其中各行。偏移从对应映像的 __TEXT 起算，MAIN 的首地址为 0x100000000。以下导入、加载命令及分类按 Phase 2 最终配置统计。标明 s13 或 Phase 1 的检查保留原基线，应用进程结果见下段与[交接](../HANDOFF_claude.md)。
 
 ## Phase 2 复查
 
@@ -14,7 +14,7 @@
 
 | profile 键 | 原始 min / SDK | imports | 原始强缺 / 弱缺 | 原始 relocated | 最终 genuine / relocated | report F / A / D |
 |---|---|---:|---:|---:|---:|---:|
-| MAIN | 18.0 / 27.3 | 11,882 | 1,192 / 424 | 290 | 1,621 / 297 | 733 / 27 / 561 |
+| MAIN | 18.0 / 27.3 | 11,882 | 1,192 / 424 | 290 | 1,622 / 297 | 734 / 27 / 561 |
 | GMAPS | 18.0 / 27.3 | 1,202 | 1 / 0 | 0 | 4 / 0 | 4 / 0 / 0 |
 | BRIDGE | 18.0 / 27.3 | 303 | 3 / 0 | 0 | 4 / 0 | 3 / 0 / 0 |
 | LINK | 15.0 / 18.1 | 1,175 | 0 / 104 | 0 | 106 / 0 | 2 / 0 / 48 |
@@ -29,12 +29,12 @@
 ## 核验 · 导入决策与工具边界
 
 - MAIN 的自动 genuine 中有 7 项在 libswiftDarwin.tbd 命中。POSIXErrorCode 的 Mn、rawValue 初始化器和 getter、errno getter、stderr getter、log10、SIG_IGN 均改到 /usr/lib/swift/libswiftDarwin.dylib。missing3.py 遇到整个源库不存在时不选择替代库，故需手工处理。
-- MAIN 手工加 12 项。SwiftUI.Section 的 Mn、Ma、View Mc、init(header:content:)；Tab 的 Mn；ListSectionSpacing 的 Mn、Ma。另有两个旧版 swift_getTypeByMangledNameInContext 入口、swift_getAssociatedTypeWitness、swift_getAssociatedConformanceWitness、swift_task_isCurrentExecutor。GMAPS 加两个旧解析入口和 executor 检查，BRIDGE 只加 executor 检查，LINK 只加两个旧解析入口。带 2 的新版解析入口由原始缺失表覆盖。没有为未导入的 Tab.Ma 或 _identifiedView 添加虚行。
+- MAIN 手工加 13 项。SwiftUI.Section 的 Mn、Ma、View Mc、init(header:content:)；Tab 的 Mn；ListSectionSpacing 的 Mn、Ma。另有两个旧版 swift_getTypeByMangledNameInContext 入口、swift_getAssociatedTypeWitness、swift_getAssociatedConformanceWitness、swift_task_isCurrentExecutor、swift_getGenericMetadata。GMAPS 加两个旧解析入口和 executor 检查，BRIDGE 只加 executor 检查，LINK 只加两个旧解析入口。带 2 的新版解析入口由原始缺失表覆盖。没有为未导入的 Tab.Ma 或 _identifiedView 添加虚行。
 - Observation 17 项中 9 项由随包库同名导出，另 8 项 Observations 为弱。Synchronization 11 项中 4 项由随包库导出。7 个 Atomic 相关项在 genuine 的来源列用原始完整绝对路径，以区别于 patch_bin.py 的短名 SKIP_LIBS。补丁复读确认仅这 7 项重定向到 libGPTCompat16。不要批量转回短名。
 - 四个映像均为 chained imports format 1，清除了 __DATA_CONST 的 SG_READ_ONLY。追加命令后至首节还分别余 16,192、8,464、12,056、8,816 字节。三个 18.0 映像降为 16.0，LINK 保持 15.0。MAIN 和 BRIDGE 各一处 __StaticArrayStorage 改为 __EmptyArrayStorage。MAIN 新增 CoreGraphics、Network、PhotosUI、UIKit 四个 Swift overlay 加载命令。四个映像都新增 @rpath/libGPTCompat16.dylib。
 - MAIN 的 __swift5_proto 中，GRDB.DispatchQueueExecutor 两个一致性、DecodingExecutor 的 Executor 一致性、ScriptThread 两个一致性，共改 5 个 enqueue 见证。另有 DecodingExecutor 的 TaskExecutor 一致性 +0x4154448，不匹配原工具的两个协议名。MAIN 无 LC_FUNCTION_STARTS，不能套用按最近函数起点划分调用者的分析。__lc_records 也有一致性记录，例如 +0x4022748 的 RootApp。没有按 16 字节定步长把整节当作见证表。
-- 4 份报告的目标按名称去重后 F=733、A=27、D=607。未列入报告的项仍要检查，包括弱函数、两条仅供新协议使用的默认实现、随包库导入和原位更名项。symkind.py 把 ShapeViewTL、AtomicRepresentableTL 和 17 个 ObjC/C 常量计入 F。前两个须生成真实描述符别名。设备构建 51915910972 中 16 个 NSString 常量在 __DATA_CONST.__const，UIAccessibilityTraitToggleButton 在 __TEXT.__const。
-- 复读全部 14,562 条补丁后导入，逐条核对名称、库和强弱。再以 16.5 缓存扫描，四个映像的绝对路径导入未检出剩余 genuine 或 relocated。新设备库三件套的绝对路径强导入缺失 0，libGPTCompat16 尚有 37 条弱导入缺失。此检查不包含 @rpath 目标的最终链接，也不证明所有 LC 能装载。
+- 4 份报告的目标按名称去重后 F=734、A=27、D=607。未列入报告的项仍要检查，包括弱函数、两条仅供新协议使用的默认实现、随包库导入和原位更名项。symkind.py 把 ShapeViewTL、AtomicRepresentableTL 和 17 个 ObjC/C 常量计入 F。前两个须生成真实描述符别名。设备构建 51915910972 中 16 个 NSString 常量在 __DATA_CONST.__const，UIAccessibilityTraitToggleButton 在 __TEXT.__const。
+- 复读全部 14,562 条补丁后导入，逐条核对名称、库和强弱。再以 16.5 缓存扫描，四个映像的绝对路径导入未检出剩余 genuine 或 relocated。第一阶段的设备库三件套绝对路径强导入缺失 0，libGPTCompat16 当时有 37 条弱导入缺失。此检查不包含 @rpath 目标的最终链接，也不证明所有 LC 能装载。
 
 ## 核验 · 加载命令与可用性
 
@@ -48,13 +48,15 @@
 | Symbols | 强 → 弱 | 符号替换、过渡和效果，强导入转兼容实现。未发现需要依赖原库的最低版本判断。 |
 | libswiftObservation | 强 → @rpath 强 | Registrar 可直接执行。+0x3c8d34 查 26.0，旧系统退出该段，新系统经 +0x3c8da0 进入 Observations 迭代构造。 |
 | libswiftSynchronization | 强 → @rpath 强 | Mutex 走随包库。AtomicLazyReference 的 +0x858c4、+0x3abbcc 等调用需要真实替身。 |
-| libswiftXPC | **强 → 仍强** | 15 个强导入，XPCDictionary、XPCPeerHandler 和 XPCSession。+0x4158e48 为 WidgetHelperService.Handler 一致性，+0x2b55eb8 创建会话。其他三个映像原本即弱加载。 |
-| libswift_math、libswift_signal | **强 → 仍强** | 各一项强导入，log10、SIG_IGN 已搬至 Darwin，但加载命令仍在。 |
+| libswiftXPC | 强 → 弱 | 15 个强导入，XPCDictionary、XPCPeerHandler 和 XPCSession。+0x4158e48 为 WidgetHelperService.Handler 一致性，+0x2b55eb8 创建会话。其他三个映像原本即弱加载。 |
+| libswift_math、libswift_signal | 强 → 弱 | 各一项强导入，log10、SIG_IGN 已搬至 Darwin。 |
 | libswift_errno、libswift_stdio | 强 → 弱 | 共 5 项强导入，已搬至 Darwin，无需执行新库代码。 |
 | LINK 的 FinanceKit | 弱 → 弱 | 账户和交易，LINK +0x2c9ac 查 17.4，失败 +0x2cc58，成功 +0x2c9b8、+0x2c9c0 取 FinanceStore。另有 Predicate 泛型元数据，不能靠单个判断证明全部安全。 |
-| ExtensionFoundation | 弱 → 弱 | 缓存有库但缺 16 个弱导入。+0x2cfd864 取 AppExtensionPoint，+0x2e4af5c 进入异步进程构造。未证版本分支，按 P2 跟踪。 |
+| ExtensionFoundation | 弱 → 弱 | 缓存有库但缺 16 个弱导入。+0x2cfd864 取 AppExtensionPoint，+0x2e4af5c 进入异步进程构造。已在 WidgetHelper 客户端的 +0x2b05f24 核实 26.0 比较，其他入口按 P2 跟踪。 |
 
-**推断与阻塞。** XPC、_math、_signal 在 16.5 缓存中缺失，原工具没有匹配三个强加载路径。按 dyld 的强依赖规则，必须在 profiles 合并后先加入 ABSENT_LIBS 再重打 MAIN。GMAPS 强加载 GLKit，当前缓存没有对应 tbd，也没有指向该库的导入。缓存缺文件不能证明系统没有 GLKit，需用模拟器或实际系统映像清单核对。扩展被删不能证明主程序永不触发 XPC。当前分支不改这些工具。
+**核验。** XPC、_math、_signal 在 16.5 缓存中缺失，原工具没有匹配这三个强加载路径。profiles 合并后将路径加入 ABSENT_LIBS，重打 MAIN 后 report_MAIN.txt 显示三者均为弱加载。GMAPS 强加载 GLKit，缓存无对应 tbd，映像没有指向该库的导入。16.4 模拟器的独立宿主加载 GLKit 成功。
+
+**推断。** 上述加载结果不能保证设备端按需加载 GMAPS 成功。即使扩展已移除，主程序中 XPC 元数据或其他调用仍有风险。
 
 ## 核验 · 启动和 Swift 元数据
 
@@ -88,13 +90,15 @@
 |---|---:|---|
 | PROVIDED | 762 | s13 同名 747，随包库 13，原位更名 2。包含 18 条主动改绑。 |
 | ALIAS | 70 | 旧 pass0 有候选，证据列给出源名。 |
-| NEW P0 | 36 | 启动和基础运行时，含 Swift 任务、Atomic、os_sync、配置解码、trait 和 widget 枚举。 |
+| NEW P0 | 37 | 启动和基础运行时，含 1 条参数包主动改绑、Swift 任务、Atomic、os_sync、配置解码、trait 和 widget 枚举。 |
 | NEW P1 | 168 | 常用界面、异步处理、输入、图形、选择器和意图显示。 |
 | NEW P2 | 272 | 专用功能或未证明门槛的路径。有 90 个 F/A 在本机预配对未命中，集中在 Vision、HealthKit、CryptoKit、XPC 等。 |
 | NEW P3 | 373 | 有版本检查的分支或相同功能族的推断。其余调用点仍待验证。 |
 | NULL | 54 | 旧协议无对应槽，或代码明确检查弱地址并有旧路径。 |
 | RELOCATED | 7 | 原始缺失中实际在 Darwin 找到的 7 项。另 290 条原始 relocated 直接见 profile。 |
 
-**核验。** 共 1,742 行，1,726 个不同符号。原始 1,724 行为 MAIN 1,616、GMAPS 1、BRIDGE 3、LINK 104。附带局部分支证据的 MAIN 有 171 项，LINK 有 6 项，包含两个已有替身的 FinanceKit 符号。用相邻 ADRP 与加载或直接调用，分别从版本分支两端有限遍历，保留新路径可达而未在旧路径中检出的示例。不是全程序支配性证明。
+**核验。** 共 1,743 行，1,727 个不同符号，其中主动改绑 19 行。原始 1,724 行为 MAIN 1,616、GMAPS 1、BRIDGE 3、LINK 104。附带局部分支证据的 MAIN 有 171 项，LINK 有 6 项，包含两个已有替身的 FinanceKit 符号。用相邻 ADRP 与加载或直接调用，分别从版本分支两端有限遍历，保留新路径可达而未在旧路径中检出的示例。不是全程序支配性证明。
 
-**推断。** 以设备构建 51915910972 的 pass0、IDA Swift demangler 和未改算法的 aliases.py 做签名预配对。P0/P1 中 direct 27、pair? 165、wp? 1。Text.LayoutKey 的 PreferenceKey WP 需要由 Mc 在加载时填充。尚余 6 个 weak 数据、5 个 unpaired F/A，涉及 TaskExecutor、withTaskExecutorPreference、AsyncDropFirstSequence.Iterator.next。IDA 未解 Sch 或 YK，编译产物含候选实现。只有合并后用 Xcode 对全量报告生成别名、解析 WP、检查最终导出和 stubs.s 才能判断是否覆盖。weak 仅说明预计为空，不能表示一定可以调用。
+**Phase 1 的推断。** 以设备构建 51915910972 的 pass0、IDA Swift demangler 和未改算法的 aliases.py 做签名预配对。P0/P1 中 direct 27、pair? 165、wp? 1。Text.LayoutKey 的 PreferenceKey WP 需要由 Mc 在加载时填充。尚余 6 个 weak 数据、5 个 unpaired F/A，涉及 TaskExecutor、withTaskExecutorPreference、AsyncDropFirstSequence.Iterator.next。IDA 未解 Sch 或 YK，编译产物含候选实现。preview 列保留了该阶段判断，Phase 2 新增的 swift_getGenericMetadata 另计一项 direct。weak 是预估结果。
+
+**Phase 2 核验。** 全量报告联合构建后检查导出、stubs.s、别名地址和异步记录，P0/P1 均有对应符号且无桩。独立宿主核对了 Text.LayoutKey 的 WP。此结论不涵盖所有调用点或二进制布局。

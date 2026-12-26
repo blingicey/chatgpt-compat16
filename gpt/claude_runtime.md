@@ -2,7 +2,11 @@
 
 地址均为相对各自 Mach-O 的 __TEXT 偏移，默认指 MAIN。标为“二进制实证”的条目来自原始导入、chained fixups、arm64 指令、Swift 描述符或明确注明的补丁后产物。标为“推断”的条目给出兼容策略和仍需核实的风险。静态引用次数不代表真实执行次数。
 
-## 参数包是聊天界面的待验证风险
+## 未登录启动所需的六项参数包
+
+- **CI 实证**　启动时已经用到 ChatFeatures。51917795420 在 Optional 元数据构造失败，51920119231 在参数包完整性检查失败，51921853923 在 AppWiring 关联类型解析中止。51924047146 报告 AppWiring root=1 feature=1 并显示未登录错误页。修复仅覆盖本版本实际检查的六项参数包和两个关联类型，具体布局与后续欢迎页验证见[交接](../HANDOFF_claude.md)。
+
+### 其他泛型路径的静态风险
 
 - **二进制实证**　按 Swift symbolic reference 宽度跳过相对地址后，MAIN 的 __swift5_typeref 有 16 个名称含 Qp，GMAPS、BRIDGE、LINK 各 0 个。MAIN 的例子包括 +0x3e26cf0 的 xxQp_t、+0x3e26d68 的 xxQp_QP 和 +0x3e2d642 的 xSgxQp_t。__swift5_fieldmd +0x44aabfc 将第一个名称用于 ClaudeTranscriptUI.ChatFeatures.features。+0x4487608 对应 ClaudeTranscriptUI.ExactlyOne。+0x3e4f09c 还涉及 SQLiteData.QueryCursor。
 - **二进制实证**　ChatFeatures 对 ChatFeature 的一致性描述符在 +0x39b4760，见证模板位于 +0x4c98620。以下各槽原始地址的最低位为 1，扣除标记后均指向带 Qp 的名称。
