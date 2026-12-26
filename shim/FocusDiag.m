@@ -119,7 +119,8 @@ static void observeDelegate(id input) {
     });
 }
 
-// (1) becomeFirstResponder / resignFirstResponder of UITextView, UITextField and subclasses calling super.
+// (1) becomeFirstResponder of UITextView, UITextField and subclasses calling super, and resignFirstResponder
+// of one that is first responder. was: first responder before the call; the other flags are read after it.
 // The number is taken before the original runs, so nested calls made by UIKit carry later numbers.
 static BOOL observeResponder(Class cls, BOOL become) {
     SEL sel = become ? @selector(becomeFirstResponder) : @selector(resignFirstResponder);
@@ -127,6 +128,10 @@ static BOOL observeResponder(Class cls, BOOL become) {
     if (!answersBool(m, 0)) return NO;
     IMP old = method_getImplementation(m);
     IMP hook = imp_implementationWithBlock(^BOOL(UIView *input) {
+        // UIKit resigns text inputs that hold no focus all the time (twice while a text view is
+        // created): such a call goes straight to the original, uncounted.
+        BOOL was = input.isFirstResponder;
+        if (!become && !was) return ((Answer0)old)(input, sel);
         unsigned n = next();
         atomic_fetch_add(become ? &becomes : &resigns, 1);
         if (become) observeDelegate(input);
@@ -134,8 +139,8 @@ static BOOL observeResponder(Class cls, BOOL become) {
         if (take(kResponder)) {
             char flags[200];
             describe(input, flags, sizeof flags);
-            gptc_log("focus: #%u t=%llu %s cls=%.80s ret=%d %s kb=%d app=%ld dlg=%.80s",
-                     n, ms(), become ? "become" : "resign", className(input), result, flags,
+            gptc_log("focus: #%u t=%llu %s cls=%.80s ret=%d was=%d %s kb=%d app=%ld dlg=%.80s",
+                     n, ms(), become ? "become" : "resign", className(input), result, was, flags,
                      atomic_load(&keyboardVisible), appState(), className(delegateOf(input)));
         }
         return result;

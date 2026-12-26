@@ -268,18 +268,21 @@ void cc_selftest_focusdiag(void) {
     // (1) (3) (4) a real text view, a delegate that agrees
     gDelegate = [CCFocusTestDelegate new];
     gDelegate.answer = YES;
+    NSUInteger mark = readLog().length;
     gView = [[CCFocusTestMessageInputTextView alloc] initWithFrame:CGRectMake(20, 300, 200, 40)];
     gView.text = kTyped;
     gView.delegate = gDelegate;
     gDelegate.expected = gView;
     [gKey addSubview:gView];
-    NSUInteger mark = readLog().length;
+    BOOL idle = [gView resignFirstResponder];                // not first responder: the original's answer, no line
+    expect(!count(since(mark), @"focus: "), @"idleResignNotLogged", [NSString stringWithFormat:@"ret=%d", idle]);
+    mark = readLog().length;
     BOOL became = [gView becomeFirstResponder];
     BOOL first = gView.isFirstResponder;
     NSString *events1 = since(mark);
     expect(became && first, @"becomeOriginal", [NSString stringWithFormat:@"ret=%d first=%d", became, first]);
     NSString *line = lineWith(events1, @" become cls=");
-    expect(count(events1, @" become cls=CCFocusTestMessageInputTextView ret=1 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x40 len=36 ") == 1 &&
+    expect(count(events1, @" become cls=CCFocusTestMessageInputTextView ret=1 was=0 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x40 len=36 ") == 1 &&
           [line containsString:@"dlg=CCFocusTestDelegate"] && [line containsString:@" app=0 "], @"becomeLine", line);
     expect(gDelegate.asked >= 1 && !gDelegate.wrong &&
           count(events1, @" shouldBegin dlg=CCFocusTestDelegate input=CCFocusTestMessageInputTextView answer=1") == (NSUInteger)gDelegate.asked,
@@ -301,7 +304,7 @@ void cc_selftest_focusdiag(void) {
     [scan scanString:@"focus: #" intoString:NULL];
     [scan scanInt:&later];
     expect(resigned && !gView.isFirstResponder &&
-          count(events2, @" resign cls=CCFocusTestMessageInputTextView ret=1 win=1 key=1 first=0 ") == 1 && later > number,
+          count(events2, @" resign cls=CCFocusTestMessageInputTextView ret=1 was=1 win=1 key=1 first=0 ") == 1 && later > number,
           @"resignLine", line);
     expect(count(events2, @" editing end cls=CCFocusTestMessageInputTextView") == 1, @"editingEnd", lineWith(events2, @" editing end"));
 
@@ -314,7 +317,7 @@ void cc_selftest_focusdiag(void) {
     expect(!became && !gView.isFirstResponder && gDelegate.asked > asked && !gDelegate.wrong, @"delegateNoKept",
           [NSString stringWithFormat:@"ret=%d first=%d asked=%d", became, gView.isFirstResponder, gDelegate.asked - asked]);
     expect(count(events3, @" shouldBegin dlg=CCFocusTestDelegate input=CCFocusTestMessageInputTextView answer=0") == (NSUInteger)(gDelegate.asked - asked) &&
-          count(events3, @" become cls=CCFocusTestMessageInputTextView ret=0 win=1 key=1 first=0 ") == 1 &&
+          count(events3, @" become cls=CCFocusTestMessageInputTextView ret=0 was=0 win=1 key=1 first=0 ") == 1 &&
           !count(events3, @" editing begin"), @"delegateNoLines", lineWith(events3, @" become cls="));
     Method m = class_getInstanceMethod(CCFocusTestDelegate.class, @selector(textViewShouldBeginEditing:));
     expect(![gDelegate respondsToSelector:@selector(textViewDidBeginEditing:)] && m &&
@@ -333,8 +336,8 @@ void cc_selftest_focusdiag(void) {
     resigned = [field resignFirstResponder];
     NSString *events4 = since(mark);
     expect(became && first && resigned && !field.isFirstResponder && !gDelegate.wrong &&
-          count(events4, @" become cls=UITextField ret=1 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x30 len=36 ") == 1 &&
-          count(events4, @" resign cls=UITextField ret=1 ") == 1 &&
+          count(events4, @" become cls=UITextField ret=1 was=0 win=1 key=1 first=1 edit=1 ui=1 hidden=0 alpha=1 size=200x30 len=36 ") == 1 &&
+          count(events4, @" resign cls=UITextField ret=1 was=1 ") == 1 &&
           count(events4, @" shouldBegin dlg=CCFocusTestDelegate input=UITextField answer=1") >= 1 &&
           count(events4, @" editing begin cls=UITextField") == 1 && count(events4, @" editing end cls=UITextField") == 1,
           @"textField", lineWith(events4, @" become cls="));
