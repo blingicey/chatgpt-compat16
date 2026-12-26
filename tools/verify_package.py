@@ -1,0 +1,60 @@
+"""Verify the actual device library and patched files before creating an IPA staging directory."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gpt import check_exports
+from tools import app_profile, os16_floor as floor
+
+
+def check_bindings(main, images):
+    # Match each two-level bind using the app's rpaths, never the union of exports.
+    libraries = {"@rpath/" + lib for lib in floor.LIBS}
+    for lib in floor.LIBS:
+        image = images[floor.APP + "Frameworks/" + lib]
+        if image.get("build_platform") != 2:  # PLATFORM_IOS
+            raise ValueError(f"Expected an iOS device library: {lib}")
+    compat = images[floor.APP + "Frameworks/" + floor.LIBS[0]]
+    if compat.get("absolute", {}).get("__swiftImmortalRefCount") != 0x80000004ffffffff:
+        raise ValueError("Expected the absolute Swift array header value for __swiftImmortalRefCount")
+    allow_null = floor.NULL_DEFAULTS | {row["symbol"] for row in check_exports.inventory()
+                                        if check_exports.scope(row).startswith("null-")}
+    namespace = floor.Namespace(main, images, [])
+    count = 0
+    for need in floor.requirements(images):
+        if need.library not in libraries:
+            continue
+        if need.strength == "W":
+            # Data imports can become weak in the patch. Keep checking those that were strong.
+            if ((need.library, need.symbol) not in images[need.owner].get("downgraded", ())
+                    or need.symbol in allow_null):
+                continue
+        if not namespace.bind(need):
+            raise ValueError(f"{need.owner}: unresolved {need.library} {need.symbol}")
+        count += bool(need.symbol)
+    return count
+
+
+def verify(config, bundle, patched, compat):
+    if not compat.is_dir():
+        raise ValueError("Expected the directory containing the three device libraries")
+    work = app_profile.ROOT / ".ci/local"
+    work.mkdir(parents=True, exist_ok=True)
+    images = floor.inputs(config, bundle, compat, work, patched_dir=patched)
+    return check_bindings(floor.APP + config["EXE"], images)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", required=True)
+    for arg in ("bundle", "patched", "compat"):
+        parser.add_argument("--" + arg, type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        checked = verify(app_profile.profile(args.app), args.bundle, args.patched, args.compat)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    print(f"{args.app}: patched binaries match this profile and source, {checked} required compatibility binds resolved")

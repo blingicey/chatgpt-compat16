@@ -8,6 +8,53 @@ private actor CCStd342Counter {
 
 private func ccStd342Cancel() { withUnsafeCurrentTask { $0?.cancel() } }
 
+// A continuation keeps the producer inside the group until cancel() returns.
+// Both the owner and the cancelling call run off the main queue, so the
+// independent CCRoundLog deadline can still record a deadlock as a failure.
+@available(iOS 17, *)
+@MainActor private func ccStd342ExternalCancel(_ log: CCRoundLog, fromTask: Bool) async {
+    let name = fromTask ? "cancel.task" : "cancel.queue"
+    let children = CCStd342Counter()
+    typealias Pause = CheckedContinuation<Bool, Never>
+    var sender: AsyncStream<Pause>.Continuation!
+    let ready = AsyncStream<Pause> { sender = $0 }
+    let signal = sender!
+    let owner = Task.detached {
+        await withDiscardingTaskGroup(returning: (Bool, Bool, Bool).self, isolation: nil) {
+            (handle: inout CCDiscardingTaskGroup) in
+            var sdk = unsafeBitCast(handle, to: DiscardingTaskGroup.self)
+            sdk.addTask {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if Task.isCancelled { await children.add() }
+            }
+            let sourceOK = await withCheckedContinuation { (pause: Pause) in
+                signal.yield(pause)
+                signal.finish()
+            }
+            let rejected = !sdk.addTaskUnlessCancelled { await children.add() }
+            return (sourceOK, Task.isCancelled, rejected)
+        }
+    }
+    for await pause in ready {
+        log.trace("\(name) producer paused")
+        let cancel: @Sendable () -> Void = {
+            let isTask = withUnsafeCurrentTask { $0 != nil }
+            owner.cancel()
+            pause.resume(returning: isTask == fromTask)
+        }
+        if fromTask {
+            Task.detached { cancel() }
+        } else {
+            DispatchQueue.global().async(execute: cancel)
+        }
+    }
+    let (sourceOK, cancelled, rejected) = await owner.value
+    let count = await children.count
+    log.check(sourceOK && cancelled && rejected && count == 1, name,
+              "external cancellation, child cancelled and new submission rejected",
+              "sourceOK=\(sourceOK) cancelled=\(cancelled) rejected=\(rejected) children=\(count)")
+}
+
 // Use the SDK's client-emitted addTask, including its discarding flag.
 @available(iOS 17, *)
 @MainActor @_cdecl("cc_selftest_std342")
@@ -90,6 +137,8 @@ public func cc_selftest_std342() {
         let after = await counter.count
         log.check(cancelled && after == 9, "cancel", "submission rejected",
                   "rejected=\(cancelled) count=\(after)")
+        await ccStd342ExternalCancel(log, fromTask: true)
+        await ccStd342ExternalCancel(log, fromTask: false)
         log.done()
     }
 }
