@@ -213,6 +213,14 @@ for si in range(seg_count):
             if not nxt: break
             o += nxt * 4
 
+decoder = os.path.join(directory, leaf.replace('genuine_', 'decoder_', 1))
+if leaf.startswith('genuine_') and os.path.isfile(decoder):
+    from claude_decoder import adapt, METHOD
+    with open(decoder, encoding='utf-8-sig') as f:
+        layout, = (line.split() for line in f if line.strip() and not line.startswith('#'))
+    log.append(adapt(b, layout, binds, imports, fo + imp_off, ORD_COMPAT))
+    del targets[METHOD]  # descriptor removed, its only live call now uses Tj
+
 def rel_indirect(addr):
     d = struct.unpack_from('<i', b, va2off(addr))[0]
     if d & 1:

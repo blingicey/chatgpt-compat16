@@ -39,7 +39,7 @@ MAIN	W	AlarmKit	_$s8AlarmKit0A8MetadataMp	AlarmKit.AlarmMetadata	missing	NEW	P3	
 MAIN	W	AlarmKit	_$s8AlarmKit0A8MetadataPSeTb	AlarmKit.AlarmMetadata	missing	NEW	P3	D	weak	推断为闹钟功能。+0x3b08c0 检查 iOS 26，失败到 +0x3b0988，成功检查 alarmUpdates 等。其他入口未证	-
 MAIN	W	AlarmKit	_$s8AlarmKit0A8MetadataPSETb	AlarmKit.AlarmMetadata	missing	NEW	P3	D	weak	推断为闹钟功能。+0x3b08c0 检查 iOS 26，失败到 +0x3b0988，成功检查 alarmUpdates 等。其他入口未证	-
 MAIN	W	AlarmKit	_$s8AlarmKit0A8MetadataPSHTb	AlarmKit.AlarmMetadata	missing	NEW	P3	D	weak	推断为闹钟功能。+0x3b08c0 检查 iOS 26，失败到 +0x3b0988，成功检查 alarmUpdates 等。其他入口未证	-
-MAIN	S	Foundation	_$s10Foundation11JSONDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithH0RzlFTq	Foundation.JSONDecoder.decode	missing	NEW	P2	D	weak	配置版父类方法在 16 无槽，跳过 override；+0x16bbb68 父类 lookup 路径未证安全	-
+MAIN	S	Foundation	_$s10Foundation11JSONDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithH0RzlFTq	Foundation.JSONDecoder.decode	missing	ADAPTED	P2	-	rename	16.x 无配置版父类槽。移除对应 override，唯一父类 lookup 改用实际 Tj，旧 decode 与 init 保留	+0x425df44、+0x16bbb60
 MAIN	W	SwiftUI	_$s7SwiftUI10ShapeStyleP8ResolvedAC_AaBTn	SwiftUI.ShapeStyle.SwiftUI.ShapeStyle	missing	NULL	-	D	skip	iOS 16 系统协议不含此要求，空描述符让运行时跳过	-
 MAIN	W	SwiftUI	_$s8Resolved7SwiftUI10ShapeStylePTl	SwiftUI.ShapeStyle.Resolved	missing	NULL	-	D	skip	iOS 16 系统协议不含此要求，空描述符让运行时跳过	-
 MAIN	S	SwiftUI	_$s7SwiftUI17EnvironmentValuesV18listSectionSpacingAA04ListfG0VSgvpMV	SwiftUI.EnvironmentValues.listSectionSpacing	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
@@ -469,11 +469,11 @@ MAIN	S	SwiftUI	_$s7SwiftUI7ForEachVyxq_q0_GAA10TabContentA2aER0_rlMc	SwiftUI.For
 MAIN	S	SwiftUI	_$s7SwiftUI17TabContentBuilderV0D0VMn	SwiftUI.TabContentBuilder.Content	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	SwiftUI	_$s7SwiftUI14ScrollGeometryVMn	SwiftUI.ScrollGeometry	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	AppIntents	_$s10AppIntents25IntentParameterDependencyCMn	AppIntents.IntentParameterDependency	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
-MAIN	S	Foundation	_$s10Foundation4UUIDVSLAAMc	Foundation.UUID	missing	NEW	P2	D	weak	UUID Comparable 一致性仅见 +0x49ab900 的 __const 绑定，未证运行时可省略	-
+MAIN	S	Foundation	_$s10Foundation4UUIDVSLAAMc	Foundation.UUID	missing	ALIAS	P1	D	floor	按 UUID 规范字符串的 UTF-8 字典序实现 Comparable	+0x49ab900
 MAIN	S	AppIntents	_$s10AppIntents13OpenURLIntentVMa	AppIntents.OpenURLIntent	missing	NEW	P1	F	pair?	ClaudeSystem.swift 配置意图、进度和 URL 表示，缺系统执行能力时抛 featureUnsupported	-
 MAIN	S	AppIntents	_$s10AppIntents13OpenURLIntentVMn	AppIntents.OpenURLIntent	missing	NEW	P1	D	pair?	ClaudeSystem.swift 配置意图、进度和 URL 表示，缺系统执行能力时抛 featureUnsupported	-
 MAIN	S	AppIntents	_$s10AppIntents13OpenURLIntentVAA0A6IntentAAMc	AppIntents.OpenURLIntent	missing	NEW	P1	D	pair?	ClaudeSystem.swift 配置意图、进度和 URL 表示，缺系统执行能力时抛 featureUnsupported	-
-MAIN	S	AppIntents	_$ss5NeverO10AppIntents12IntentResultACMc	Swift.Never	missing	NEW	P2	D	weak	Never 的 IntentResult 一致性未补，配置型扩展已裁剪，主包元数据风险待查	-
+MAIN	S	AppIntents	_$ss5NeverO10AppIntents12IntentResultACMc	Swift.Never	missing	ALIAS	P1	D	floor	仅为不可实例化 Never 提供符合 16.2 的 IntentResult 见证	+0x49ab828
 MAIN	S	SwiftUI	_$s7SwiftUI12MeshGradientV9LocationsOMa	SwiftUI.MeshGradient.Locations	missing	NEW	P1	F	pair?	ClaudeUIGraphics.swift，保留 SDK 枚举标签与色序，线性渐变近似	-
 MAIN	S	SwiftUI	_$s7SwiftUI12MeshGradientV6ColorsOMa	SwiftUI.MeshGradient.Colors	missing	NEW	P1	F	pair?	ClaudeUIGraphics.swift，保留 SDK 枚举标签与色序，线性渐变近似	-
 MAIN	S	WidgetKit	_$s7SwiftUI17EnvironmentValuesV9WidgetKitE05ShowsE13BackgroundKeyVMa	SwiftUI.EnvironmentValues.ShowsWidgetBackgroundKey	missing	NEW	P2	F	unpaired	小组件或时间线专用接口。扩展已裁剪，主包仍可能解析元数据	-

@@ -25,6 +25,7 @@ extension CCTabContent where Self._IdentifiedView == CC_TabContentBodyAdaptor<Se
 }
 
 extension Never: CCTabContent {
+    public typealias _IdentifiedView = Never
     public typealias TabValue = Never
     @MainActor @preconcurrency public var _identifiedView: Never { fatalError() }
 }

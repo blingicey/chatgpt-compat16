@@ -4,6 +4,9 @@ import Foundation
 import HealthKit
 import SwiftUI
 
+@_silgen_name("cc_media_probe_unit")
+private func ccMediaProbeUnit() -> Int32
+
 @available(iOS 16.1, *)
 private struct CCActivityFixture: ActivityAttributes {
     typealias ContentState = Int
@@ -57,6 +60,7 @@ func ccTestClaudeMedia(_ log: CCRoundLog) async {
     log.check(lower == .zero && upper.minY == 9 && item.topCandidates(1).isEmpty,
               "ocr.coordinates", "0/9, empty", "\(lower.y)/\(upper.minY)")
 
+    log.check(ccMediaProbeUnit() == 1, "health.unit", "dimensionless", "configuration only")
     let store = HKHealthStore()
     let unsupported = await ccProbeUnsupported {
         try await store.g16_requestAuthorization(toShare: [], read: [])

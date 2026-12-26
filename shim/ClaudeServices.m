@@ -17,9 +17,17 @@
 @end
 
 // MAIN +0x25d225c queries domainState.companion.availableCompanionTypes.
-// No other domain state is requested here. Nil is safe for the subsequent
-// Objective-C message and the Swift empty-set getter ignores the receiver.
-static id ccNoDomainState(id receiver, SEL command) { return nil; }
+// Keep both non-optional Objective-C receivers alive until the Swift
+// getter supplies the empty set. Do not report any authentication state.
+@interface CCUnavailableDomainState : NSObject
+@end
+@implementation CCUnavailableDomainState
+- (id)companion { return self; }
+- (NSSet *)availableCompanionTypes { return [NSSet set]; }
+@end
+static id ccNoDomainState(id receiver, SEL command) {
+    return [[[CCUnavailableDomainState alloc] init] autorelease];
+}
 __attribute__((constructor)) static void ccInstallDomainState(void) {
     Class cls = [LAContext class];
     SEL selector = sel_registerName("domainState");

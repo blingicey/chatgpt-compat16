@@ -286,5 +286,8 @@ g_pair_remaining()
 SUBS.extend(('_AuthenticationServices_SwiftUI.' + name, 'GPTCompat16.CC' + name)
             for name in ('WebAuthenticationSession', 'ASAuthorizationResult', 'AuthorizationController'))
 MODS = MODS[:-1] + '|Vision|ActivityKit|CryptoKit|XPC|Network)'
-from claude_aliases import add_claude_aliases
+if __name__ == '__main__':
+    from claude_aliases import add_claude_aliases
+else:
+    from tools.claude_aliases import add_claude_aliases
 add_claude_aliases(SUBS, g_pair_remaining)

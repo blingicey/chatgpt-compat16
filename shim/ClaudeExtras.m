@@ -26,12 +26,17 @@ static void ccCancelUpload(NSURLSessionUploadTask *task, SEL sel, void (^reply)(
     [task cancel];
     if (reply) dispatch_async(dispatch_get_main_queue(), ^{ reply(nil); });
 }
+// JavaScript inspection was first provided in 16.4. Preserve the old
+// default (off), including on web views that have no such setter.
+static void ccNoInspection(id receiver, SEL sel, BOOL enabled) {}
 static void ccAddAbsent(Class cls, const char *name, IMP imp, const char *types) {
     SEL sel = sel_registerName(name);
     if (cls && !class_getInstanceMethod(cls, sel)) class_addMethod(cls, sel, imp, types);
 }
 __attribute__((constructor))
 static void ccInstallExtras(void) {
+    ccAddAbsent(objc_getClass("WKWebView"), "setInspectable:", (IMP)ccNoInspection, "v@:B");
+    ccAddAbsent(objc_getClass("JSContext"), "setInspectable:", (IMP)ccNoInspection, "v@:B");
     Class picker = objc_getClass("PKToolPicker");
     ccAddAbsent(picker, "initWithToolItems:", (IMP)ccPickerInit, "@@:@");
     ccAddAbsent(picker, "toolItems", (IMP)ccPickerItems, "@@:");

@@ -95,7 +95,7 @@ public protocol CCXPCPeerHandler {
 public struct CCXPCDictionary {
     private let storage: AnyObject
     @_silgen_name("$s3XPC13XPCDictionaryVyACSo13OS_xpc_object_pcfC")
-    public init(_ storage: AnyObject) { self.storage = storage }
+    public static func wrap(_ storage: AnyObject) -> Self { Self(storage: storage) }
     @_silgen_name("$s3XPC13XPCDictionaryV30withUnsafeUnderlyingDictionaryyxxSo13OS_xpc_object_pKXEKlF")
     public func withUnsafeUnderlyingDictionary<T>(_ body: (AnyObject) throws -> T) rethrows -> T {
         try body(storage)
@@ -138,14 +138,18 @@ private func ccCheckRestrictedStore(_ store: WKWebsiteDataStore, _ other: WKWebs
     log.check(ccEmptyCompanionTypes().isEmpty, "services.companions", "empty", "count=\(ccEmptyCompanionTypes().count)")
     let session = CCXPCSession()
     let value = NSObject()
-    let dict = CCXPCDictionary(value)
+    let dict = CCXPCDictionary.wrap(value)
     var called = false
     session.setTargetQueue(.main)
     session.setIncomingMessageHandler { _ in called = true; return nil }
     session.setCancellationHandler { _ in called = true }
     var rejected = 0
-    do { try session.activate() } catch CocoaError.featureUnsupported { rejected += 1 } catch {}
-    do { try session.send(message: dict) } catch CocoaError.featureUnsupported { rejected += 1 } catch {}
+    do { try session.activate() } catch {
+        if (error as? CocoaError)?.code == .featureUnsupported { rejected += 1 }
+    }
+    do { try session.send(message: dict) } catch {
+        if (error as? CocoaError)?.code == .featureUnsupported { rejected += 1 }
+    }
     session.cancel(reason: "")
     let same = dict.withUnsafeUnderlyingDictionary { $0 === value }
     log.check(!called && same && rejected == 2, "services.xpc", "unavailable", "same=\(same) rejected=\(rejected)")

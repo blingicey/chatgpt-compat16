@@ -16,8 +16,9 @@
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 297, 'func': 810, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
+#TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #executor witnesses patched: 5
-#compat targets: F=810 A=31 D=579
+#compat targets: F=810 A=31 D=578
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -81,7 +82,6 @@ A	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12con
 D	_$s10AppIntents43CustomURLRepresentationParameterConvertibleMp
 D	_$s10AppIntents43CustomURLRepresentationParameterConvertibleP017urlRepresentationE0SSSgvgTq
 F	_$s10Foundation11JSONDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithH0RzlFTj
-D	_$s10Foundation11JSONDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithH0RzlFTq
 F	_$s10Foundation13URLComponentsV6string25encodingInvalidCharactersACSgSSh_SbtcfC
 F	_$s10Foundation16AttributedStringV13CharacterViewV6_countSivg
 F	_$s10Foundation16AttributedStringV13CharacterViewV6_index_8offsetBy07limitedH0AC5IndexVSgAJ_SiAJtF
