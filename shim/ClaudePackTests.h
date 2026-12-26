@@ -79,7 +79,14 @@ static void probe_loaded(void *mode) {
         check_case("empty-names",from_name && from_name==empty.features && from_name==indexed &&
                    second==from_name && from_name!=six.features);
         if (empty.features) {
+            check_case("empty-dynamic",swift_conformsToProtocol(empty.features,base+0x42ffdd8)==empty.table);
+            check_case("six-dynamic",swift_conformsToProtocol(six.features,base+0x42ffdd8)==six.table);
+            check_case("Cards-dynamic",swift_conformsToProtocol(cards,base+0x42ffdd8)==cw);
             probe_feature(&empty,empty.features,empty.table);
+            check_case("organization-name",swift_getTypeByMangledNameInContext(
+                base+0x3e5919c,84,base+0x42341f8,args)!=NULL);
+            check_case("feed-name",swift_getTypeByMangledNameInContext(
+                base+0x3eb56ac,199,NULL,NULL)!=NULL);
             probe_body("OrganizationNoticePresentation",instantiate(args,0x42341f8),0x3fc63c8,0x49bb878,1);
             probe_body("FeedPresentations",((Accessor)(base+0x91ffe8))(0).type,0x40fb188,0x49d5e48,1);
         }

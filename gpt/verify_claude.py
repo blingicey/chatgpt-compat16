@@ -117,6 +117,9 @@ def check_pack(path):
         check(relative(clone+4) == (0x7300 if count and clone == 0x7380 else relative(orig+4))
               and all(relative(orig+j) == relative(clone+j) for j in refs)
               and data[orig+36:orig+48] == data[clone+36:clone+48], "Empty metadata cache")
+    check([relative(i) for i in (0x7500, 0x7504, 0x7508, 0x7520)] ==
+          [0x42ffdd8, 0x7300, 0x4c98620, 0x7500] and
+          data[0x750c:0x751c] == data[0x39b476c:0x39b477c], "Empty ChatFeature conformance")
     check(relative(0x700c) == 0x7040 and relative(0x720c) == 0x18574 and
           all(data[at] == 1 and relative(at+1) == 0x7000 and data[at+5:at+10] == b"ySimG"
               for at in (0x3e591d7, 0x3eb56ec)), "Empty or query pack accessor")

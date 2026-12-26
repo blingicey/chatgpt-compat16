@@ -95,6 +95,24 @@ class PackTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     packs.lower_query(data, QUERY, [])
 
+    def test_empty_conformance_has_a_separate_type_but_reuses_the_template(self):
+        b, src = Sparse(), 0x39b4760
+        b.pack_into("<iii4I", b, src, 0x42ffdd8-src, 0x425eed8-src-4, 0x4c98620-src-8,
+                    0x20000, 0x10019, 0, 0)
+        before = Sparse(b)
+        packs.isolate_conformance(b)
+        self.assertEqual(b.relative(0x7520), 0x7500)
+        self.assertEqual(b.relative(0x7504), 0x7300)
+        for j in (0, 8):
+            self.assertEqual(b.relative(0x7500+j), before.relative(src+j))
+        self.assertEqual(b[0x750c:0x751c], before[src+12:src+28])
+        self.assertEqual(b[src:src+28], before[src:src+28])
+        for at in (0x7520, src, src+4, src+8, src+12, src+16, src+24):
+            bad = Sparse(before)
+            bad.word(at, 1)
+            with self.assertRaises(ValueError):
+                packs.isolate_conformance(bad)
+
     def test_isolated_descriptor_rebases_all_references(self):
         d, out = 0x425ef50, 0x7380
         b = Sparse()

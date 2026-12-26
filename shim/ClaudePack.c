@@ -75,6 +75,9 @@ static void configure(void) {
         0x7320+rel(b+0x7320)!=0x39b48a8 || 0x73a0+rel(b+0x73a0)!=0x39b48b8 ||
         rel(b+0x7480)!=0xd1 || 0x74a0+rel(b+0x74a0)!=0x39b4938 ||
         0x7420+rel(b+0x7420)!=0x39b4938 || 0x7384+rel(b+0x7384)!=0x7300) return;
+    if (0x7500+rel(b+0x7500)!=0x42ffdd8 || 0x7504+rel(b+0x7504)!=0x7300 ||
+        0x7508+rel(b+0x7508)!=0x4c98620 || rel(b+0x750c)!=0x20000 ||
+        rel(b+0x7510)!=0x10019 || rel(b+0x7520)!=-32) return;
     base = b;
 }
 
@@ -207,11 +210,13 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     // SwiftUI's runtime-internal associated-type queries via the Cards witness.
     Ptr features=instantiate(args,0x425eed8);
     if (!features) return 0;
-    Ptr *wp=(Ptr *)swift_getWitnessTable(base+0x39b4760,features,NULL);
-    if (!wp || (Ptr)wp==base+0x4c98620 || wp[0]!=base+0x39b4760) return 0;
+    Ptr mc=base+(count ? 0x39b4760 : 0x7500);
+    Ptr *wp=(Ptr *)swift_getWitnessTable(mc,features,NULL);
+    if (!wp || (Ptr)wp==base+0x4c98620 || (wp[0]!=base+0x39b4760 && wp[0]!=mc)) return 0;
     static const uint32_t expected[] = {0x3e90e23,0x3e4e2d9,0x3e9f8a7,0x3ea293b,0x3e51e7d};
     for (int i=0; i<NTypes; ++i)
         if (wp[6+i] != base+expected[i] && wp[6+i] != a[i]) return 0;
+    if (wp[0]!=mc) wp[0]=mc;
     wp[2]=set->hash;
     wp[3]=set->view[1];
     wp[4]=set->view[0];
@@ -222,9 +227,20 @@ static int populate(FeatureSet *set, size_t count, Ptr const *args) {
     return 1;
 }
 
+extern void swift_registerProtocolConformances(const int32_t *, const int32_t *);
+extern Ptr swift_conformsToProtocol(Ptr,Ptr);
 static void make_empty(void) {
     Ptr args[5]={0};
-    if (!populate(&empty,0,args)) TRACE("empty specialization failed\n");
+    if (!populate(&empty,0,args)) {
+        TRACE("empty specialization failed\n");
+        return;
+    }
+    // The shim is entered from the empty name accessor. Publish the
+    // conformance only after filling the concrete witness, before the
+    // caller resolves any enclosing generic requirements.
+    const int32_t *record=(const int32_t *)(base+0x7520);
+    swift_registerProtocolConformances(record,record+1);
+    TRACE("empty conformance registered\n");
 }
 
 static void materialize(void) {

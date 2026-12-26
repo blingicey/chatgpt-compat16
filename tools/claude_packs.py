@@ -65,6 +65,19 @@ def isolate_empty(b, d, out, requirements, pattern):
         put(b, out+4, (0x7300-out-4) & 0xffffffff)
 
 
+def isolate_conformance(b):
+    src, out = 0x39b4760, 0x7500
+    check(32 + word(b, 20) <= out and not any(b[out:out+36]), "empty conformance space")
+    check([target(b, src+i) for i in (0, 4, 8)] == [0x42ffdd8, 0x425eed8, 0x4c98620] and
+          struct.unpack_from("<4I", b, src+12) == (0x20000, 0x10019, 0, 0), "ChatFeature conformance")
+    b[out:out+28] = b[src:src+28]
+    move_ref(b, out, src-out)
+    move_ref(b, out+8, src-out)
+    struct.pack_into("<i", b, out+4, 0x7300-out-4)
+    # Single relative ProtocolConformanceRecord, passed as [start,end).
+    struct.pack_into("<i", b, out+32, -32)
+
+
 def lower(b, sec, rows, log):
     # Type name, metadata accessor, number of requirements, key count.
     values = {
@@ -102,6 +115,10 @@ def lower(b, sec, rows, log):
     # descriptor and give Action a separate cache with the same pattern.
     isolate_empty(b, 0x4233dfc, 0x7480, 0, 0x39b4938)
     log.append("separate pack caches for empty and Action, original patterns and lengths")
+    # The legacy demangler looks up ChatFeature dynamically for the empty
+    # argument to SettingsFlow. Reuse the protocol, template and generic
+    # witness instantiation flags, replacing just the nominal descriptor.
+    isolate_conformance(b)
     lower_query(b, 0x425f138, log)
     lower_conditional(b, 0x3f3ce28, 1)
     lower_conditional(b, 0x3f83510, 4)
