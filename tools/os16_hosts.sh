@@ -15,6 +15,7 @@ for group in "${groups[@]}"; do
     url) wait_s=25; dump=20; tests=arc16 ;;
     offline) wait_s=52; dump=46; tests='layout16,offline16 CC_SIM_OFFLINE=1' ;;
     focus) wait_s=60; dump=54; tests=focusdiag ;;
+    entry) wait_s=45; dump=40; tests=entry ;;
     controls) wait_s=24; dump=20; tests=controltouch ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
     localtap) wait_s=55; dump=51; tests=codexlocaltap ;;
