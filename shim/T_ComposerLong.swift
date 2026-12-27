@@ -304,7 +304,18 @@ private struct LongScreen: View {
         let last = v.position(from: end, offset: -1).flatMap { v.textRange(from: $0, to: end) }
         let tail = last.map { v.firstRect(for: $0) } ?? .zero
         let inset = v.adjustedContentInset
-        let clip = v.bounds.inset(by: inset).insetBy(dx: -1, dy: -1)
+        // An adjusted inset changes the scrolling target. The actual clipping
+        // rectangle is the view intersected with the on-screen composer. Check
+        // both. Compare pixel edges so a one-point allowance at 3x includes a
+        // difference of exactly three pixels even at fractional UIKit offsets.
+        let clip = v.bounds.inset(by: inset)
+        let scale = w.screen.scale
+        func excessPixels(_ r: CGRect, _ bounds: CGRect) -> CGFloat {
+            func px(_ n: CGFloat) -> CGFloat { (n * scale).rounded() }
+            return max(0, px(bounds.minX) - px(r.minX), px(bounds.minY) - px(r.minY),
+                       px(r.maxX) - px(bounds.maxX), px(r.maxY) - px(bounds.maxY))
+        }
+        let caretExcess = excessPixels(caret, clip), lastExcess = excessPixels(tail, clip)
         let selection = v.selectedRange
         let atEnd = selection.length == 0 && selection.location == v.text.utf16.count
         let samples = draft.samples
@@ -312,8 +323,8 @@ private struct LongScreen: View {
         let keyboard = w.convert(draft.keyboard, from: w.screen.coordinateSpace).intersection(w.bounds)
         let bottom = min(visible.maxY, a.minY, b.minY, keyboard.isEmpty ? w.bounds.maxY : keyboard.minY)
         let viewport = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: max(0, bottom - visible.minY))
-            .intersection(v.convert(clip, to: w)).insetBy(dx: -1, dy: -1)
-        let onScreen = viewport.contains(v.convert(caret, to: w)) && viewport.contains(v.convert(tail, to: w))
+        let onScreen = excessPixels(v.convert(caret, to: w), viewport) == 0 &&
+            excessPixels(v.convert(tail, to: w), viewport) == 0
         let screenshot = UIGraphicsImageRenderer(bounds: w.bounds).pngData { _ in
             w.drawHierarchy(in: w.bounds, afterScreenUpdates: false)
         }
@@ -366,8 +377,8 @@ private struct LongScreen: View {
                       "\(name).size", "text fit to cap plus row", dimensions)
         }
         log.check(v.isFirstResponder && atEnd && caret.height > 0 && tail.height > 0 &&
-                  clip.contains(caret) && clip.contains(tail) && onScreen,
-                  "\(name).end", "caret and final glyph visible", "end=\(atEnd) caret=\(box(caret)) last=\(box(tail)) clip=\(box(v.bounds)) viewport=\(box(viewport))")
+                  caretExcess <= scale && lastExcess <= scale && onScreen,
+                  "\(name).end", "caret and final glyph visible", "end=\(atEnd) caret=\(box(caret)) last=\(box(tail)) clip=\(box(v.bounds)) viewport=\(box(viewport)) physical=\(onScreen) excessPx=\(caretExcess),\(lastExcess) scale=\(scale)")
         let canScroll = v.isScrollEnabled && content.height > frame.height - inset.top - inset.bottom + 1 && offset.y > 1
         log.check(overflow ? canScroll : abs(offset.y) < 1,
                   "\(name).scroll", "internal scrolling on overflow only",
