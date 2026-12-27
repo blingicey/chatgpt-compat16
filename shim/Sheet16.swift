@@ -55,6 +55,15 @@ struct CCSheet16: UIViewRepresentable {
         private var undo: ((UISheetPresentationController) -> Void)?
         private var policy: Policy?
         private var generation = 0
+        private weak var confirmed: UISheetPresentationController?
+        private var enclosingController: UIViewController? {
+            var node = next
+            while let parent = node {
+                if let vc = parent as? UIViewController { return vc }
+                node = parent.next
+            }
+            return nil
+        }
         private var sheet: UISheetPresentationController? {
             guard window != nil else { return nil }
             var node = next
@@ -74,12 +83,13 @@ struct CCSheet16: UIViewRepresentable {
         func detach() {
             generation &+= 1
             policy = nil
+            confirmed = nil
             restore()
         }
         override func didMoveToWindow() {
             super.didMoveToWindow()
             generation &+= 1
-            if window == nil { restore() }
+            if window == nil { confirmed = nil; restore() }
             else if let policy { schedule(policy) }
         }
         func schedule(_ policy: Policy) {
@@ -89,7 +99,48 @@ struct CCSheet16: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, token == self.generation else { return }
                 self.apply(policy)
+                if #available(iOS 16.1, *) { return }
+                self.checkPresentation(policy, token)
             }
+        }
+        // On 16.0 the first medium presentation was observed with all three
+        // defaults intact. Verify once after that presentation. Do not carry
+        // a write to another anchor, sheet, policy update or replacement.
+        private func checkPresentation(_ policy: Policy, _ token: Int) {
+            guard let scope = enclosingController, window != nil else { return }
+            let original = sheet
+            if let original, confirmed === original { return }
+            let hadSheet = original != nil
+            let presenting = original?.presentedViewController.isBeingPresented == true
+            let verify: @MainActor () -> Void = { [weak self, weak scope, weak original] in
+                guard let self, let scope, self.generation == token,
+                      self.enclosingController === scope, let current = self.sheet,
+                      !hadSheet || original === current else { return }
+                self.confirmed = current
+                #if targetEnvironment(simulator)
+                let before = current.prefersScrollingExpandsWhenScrolledToEdge
+                let stop = current.largestUndimmedDetentIdentifier
+                let corner = current.preferredCornerRadius
+                #endif
+                self.apply(policy)
+                #if targetEnvironment(simulator)
+                if getenv("CC_TEST_HOST") != nil {
+                    let key: String, changed: Bool
+                    switch policy {
+                    case .corner: key = "corner"; changed = corner != current.preferredCornerRadius
+                    case .content: key = "expand"; changed = before != current.prefersScrollingExpandsWhenScrolledToEdge
+                    case .background: key = "undim"; changed = stop != current.largestUndimmedDetentIdentifier
+                    }
+                    fputs("[GPTCompat16][sheet16] verify \(key) attached=\(hadSheet) presenting=\(presenting) changed=\(changed)\n", stderr)
+                }
+                #endif
+            }
+            if presenting, let transition = original?.presentedViewController.transitionCoordinator,
+               transition.animate(alongsideTransition: nil, completion: { context in
+                   if !context.isCancelled { DispatchQueue.main.async { verify() } }
+               }) { return }
+            // No exposed coordinator, including attachment before presentation.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { verify() }
         }
         private func apply(_ policy: Policy) {
             guard let s = sheet else { restore(); return }
