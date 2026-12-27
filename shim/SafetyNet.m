@@ -266,8 +266,19 @@ void gptc_type_event(const char *site, const char *category, unsigned kind, int 
     if (!atomic_load(&evidenceProfile) || g_log_fd < 0) return;
     const gptc_image *image = gptc_image_find((uintptr_t)site);
     if (!image || (image != frameworkImage && !image->is_main)) return;
-    static _Atomic unsigned missCount;
-    if (miss && atomic_fetch_add(&missCount, 1) >= 16) return;
+    if (miss) {
+        // A repeatedly missing site may be a recoverable probe. Reserve
+        // space for other sites without retaining any app object or name.
+        static _Atomic uintptr_t missed[16];
+        uintptr_t key = (uintptr_t)site;
+        unsigned slot = 0;
+        for (; slot < 16; ++slot) {
+            uintptr_t before = 0;
+            if (atomic_compare_exchange_strong(&missed[slot], &before, key)) break;
+            if (before == key) return;
+        }
+        if (slot == 16) return;
+    }
     char line[256];
     gptc_sb b = sb_make(line, sizeof line);
     sb_prefix(&b);

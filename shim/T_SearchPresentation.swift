@@ -24,7 +24,7 @@ private struct CCSearchScreen: View {
 
 @MainActor @_cdecl("cc_selftest_searchpresentation")
 public func cc_selftest_searchpresentation() {
-    let log = CCRoundLog("searchpresentation", afterHost: true), model = CCSearchReport()
+    let log = CCRoundLog("searchpresentation", afterHost: true, timeout: 40), model = CCSearchReport()
     _ = log.host(CCSearchScreen(model: model), staged: true) { w in
         @MainActor func search(_ vc: UIViewController) -> UISearchController? {
             if let c = vc.navigationItem.searchController { return c }

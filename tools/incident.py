@@ -320,6 +320,8 @@ def summarize(paths, compat=None, patched=None, out=sys.stdout):
         else:
             w("log launch: none paired by launch time and version. Uncertain: the log may have rotated, "
               "belong to another build, or the app never reached the compatibility constructor.")
+        report_ids = uuids(data, expected)
+        can_name = table and expected.get(COMPAT[0]) and report_ids.get(COMPAT[0]) == expected[COMPAT[0]]
         sites = library_sites(hdr.get("app_version") or (data.get("bundleInfo") or {}).get("CFBundleShortVersionString"))
         threads = data.get("threads") or []
         thread = next((t for t in threads if t.get("triggered")), None)
@@ -329,7 +331,7 @@ def summarize(paths, compat=None, patched=None, out=sys.stdout):
         if thread:
             w("  faulting thread frames:")
             for label, off, loc in frames(data, thread.get("frames", [])):
-                if table and label == COMPAT[0] and not loc:
+                if can_name and label == COMPAT[0] and not loc:
                     loc = name_at(table, off)
                 w(f"    {label:28s} +{off:#x} {loc}" + library_note(sites, label, off))
         last = data.get("lastExceptionBacktrace")

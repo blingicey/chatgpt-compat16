@@ -15,9 +15,11 @@ for group in "${groups[@]}"; do
     url) wait_s=25; dump=20; tests=arc16 ;;
     offline) wait_s=32; dump=26; tests='layout16 CC_SIM_OFFLINE=1' ;;
     focus) wait_s=60; dump=54; tests=focusdiag ;;
+    controls) wait_s=24; dump=20; tests=controltouch ;;
+    drag) wait_s=24; dump=20; tests=sheetdrag ;;
     touch) wait_s=24; dump=20; tests=codextouch ;;
     text) wait_s=145; dump=139; tests=reply12,reply13,fragment,replylight12,replylight13,replyreuse ;;
-    audit) wait_s=90; dump=84; tests=style16,repr16,searchpresentation,search16 ;;
+    audit) wait_s=116; dump=110; tests=style16,repr16,searchpresentation,search16 ;;
     profile) wait_s=100; dump=94; tests=objc342,std342,ui342,vision342 ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run a single coordinate tap against the pre-launched public test fixture.
+# Run a single coordinate tap or drag against the pre-launched public test fixture.
 # The target is a standalone UI testing bundle without an associated app:
 # Xcode must not install or launch an app on behalf of this test.
 set -euo pipefail
@@ -14,7 +14,13 @@ echo 'fixture=org.compat16.fixture probe=starting' > "$out"
 tmp=$(mktemp -d "$PWD/work/focus.XXXXXXXX")
 project="$tmp/Focus.xcodeproj"
 mkdir -p "$project/xcshareddata/xcschemes"
-cp "$here/FocusTouch.swift" "$tmp/FocusTouch.swift"
+case "${3:-codextouch}" in
+    codextouch) source_file=FocusTouch.swift; method=testColdComposer; proof='one tap and keyboard visible' ;;
+    controltouch) source_file=ControlTouch.swift; method=testPriorityAndControls; proof='tap hold cancel and scroll' ;;
+    sheetdrag) source_file=SheetDrag.swift; method=testLibraryDismiss; proof='one drag and sheet dismissed' ;;
+    *) exit 2 ;;
+esac
+cp "$here/$source_file" "$tmp/FocusTouch.swift"
 cat > "$project/project.pbxproj" <<'PBX'
 // !$*UTF8*$!
 {
@@ -129,17 +135,17 @@ xcodebuild test -project "$project" -scheme FocusTouch -configuration Debug \
   -disableAutomaticPackageResolution -skipPackageUpdates \
   > "$tmp/runner.log" 2>&1 || rc=$?
 echo "xcodebuild=$rc" >> "$out"
-for event in foreground target_ready tap_returned keyboard_visible fixture_not_foreground \
+for event in foreground target_ready tap_returned keyboard_visible hold_returned button_returned cancel_returned scroll_returned scroll_missing drag_returned sheet_gone dismiss_missing fixture_not_foreground \
     target_missing target_ambiguous target_not_hittable keyboard_already_present target_offscreen keyboard_missing; do
     if grep -Fq "CCTOUCH_$event" "$tmp/runner.log"; then echo "$event" >> "$out"; fi
 done
 if [[ "$rc" == 0 ]] && grep -Eq 'Executed 1 test, with 0 failures' "$tmp/runner.log" &&
-   grep -Eq "Test Case .*testColdComposer.* passed " "$tmp/runner.log"; then
-    echo 'PASS one tap and keyboard visible' >> "$out"
+   grep -Eq "Test Case .*$method.* passed " "$tmp/runner.log"; then
+    echo "PASS $proof" >> "$out"
     cat "$out"
     exit 0
 fi
-echo 'FAIL no confirmed cold tap and keyboard' >> "$out"
+echo "FAIL no confirmation of $proof" >> "$out"
 # Retain only build diagnostics for this synthetic target. XCTest diagnostics
 # may contain arbitrary element descriptions, so map those to fixed categories.
 sed -nE 's/^.*FocusTouch\.swift:([0-9]+:[0-9]+: (fatal )?error: .*)$/FocusTouch.swift:\1/p' \

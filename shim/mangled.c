@@ -88,14 +88,17 @@ static int cc_has_objc_proto_ref(const char *s, size_t n, struct cc_observation 
     return 0;
 }
 
-static void cc_record_lookup(struct cc_observation obs, const char *after, pair2 result) {
+static void cc_record_start(struct cc_observation obs, const char *after) {
     static _Atomic unsigned seen;
     int i = obs.index;
     if (i >= 0 && !(atomic_fetch_or(&seen, 1u << i) & (1u << i)))
         gptc_type_event(obs.site, cc_library_types[i].role, 1, after != obs.site, 0);
-    if (!result.a)
-        gptc_type_event(obs.site, i < 0 ? "other" : cc_library_types[i].role,
-                        i < 0 ? obs.kind : 1, after != obs.site, 1);
+}
+
+static void cc_record_miss(struct cc_observation obs, const char *after) {
+    int i = obs.index;
+    gptc_type_event(obs.site, i < 0 ? "other" : cc_library_types[i].role,
+                    i < 0 ? obs.kind : 1, after != obs.site, 1);
 }
 
 // ---- arenas near the originals
@@ -279,8 +282,9 @@ pair2 swift_getTypeByMangledNameInContext(const char *name, size_t len, const vo
     pthread_once(&types_once, cc_resolve_real);
     struct cc_observation obs;
     if (cc_has_objc_proto_ref(name, len, &obs)) name = cc_rewrite(name, len, &len);
+    if (obs.index >= 0) cc_record_start(obs, name);
     pair2 result = real_getty(name, len, ctx, args);
-    cc_record_lookup(obs, name, result);
+    if (!result.a) cc_record_miss(obs, name);
     return result;
 }
 
@@ -290,8 +294,9 @@ pair2 swift_getTypeByMangledNameInContextInMetadataState(size_t state, const cha
     pthread_once(&types_once, cc_resolve_real);
     struct cc_observation obs;
     if (cc_has_objc_proto_ref(name, len, &obs)) name = cc_rewrite(name, len, &len);
+    if (obs.index >= 0) cc_record_start(obs, name);
     pair2 result = real_getty_state(state, name, len, ctx, args);
-    cc_record_lookup(obs, name, result);
+    if (!result.a) cc_record_miss(obs, name);
     return result;
 }
 
