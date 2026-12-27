@@ -212,6 +212,15 @@ if [[ " ${EXTRA_ENV:-} " =~ " CC_APP_GROUPS="([a-z,]+)" " ]]; then
     export SIMCTL_CHILD_CC_SIM_OFFLINE=1
   fi
   source tools/os16_apps.sh "${BASH_REMATCH[1]}"
+elif [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
+  # Use the same installed runtime and libraries, but separate devices and
+  # results. Preserve either failure and collect the other suite as well.
+  status=0
+  run_app || status=1
+  HOST_GROUP=space WAIT=180 \
+    EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=tabs,tabstyle,tabstylesys,library16,search16,style16,repr16,spacegraph,spacemenu,spaceshelf,spacefield,space16' \
+    bash tools/test_host.sh || status=1
+  exit "$status"
 else
   run_app
 fi
