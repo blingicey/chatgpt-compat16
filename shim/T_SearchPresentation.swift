@@ -117,7 +117,10 @@ public func cc_selftest_searchpresentation() {
     }
     ccReadSteps([
         // Another window is key and nobody types there: the search opens.
-        (0.35, { request(.constant(true)) }),
+        (0.35, {
+            check("notKey", first, !w.isKeyWindow && prior?.isKeyWindow == true)
+            request(.constant(true))
+        }),
         (0.9, {
             check("nonKeyIdle", first, first.isActive && first.searchBar.searchTextField.isFirstResponder)
             request(nil)
@@ -132,6 +135,7 @@ public func cc_selftest_searchpresentation() {
         (0.75, {
             check("typingElsewhere", first, !w.isKeyWindow && !first.isActive && elsewhere.isFirstResponder)
             elsewhere.resignFirstResponder()
+            check("stillNotKey", first, !w.isKeyWindow)
         }),
         (1.2, {
             check("typingEnded", first, first.isActive && first.searchBar.searchTextField.isFirstResponder)
@@ -145,7 +149,7 @@ public func cc_selftest_searchpresentation() {
             request(.constant(true))
         }),
         (0.75, {
-            check("nonKey", first, !w.isKeyWindow && !first.searchBar.searchTextField.isFirstResponder)
+            check("nonKey", first, !w.isKeyWindow && !first.isActive && elsewhere.isFirstResponder)
             w.makeKey()
         }),
         (0.9, {
