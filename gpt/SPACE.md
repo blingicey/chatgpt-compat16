@@ -48,12 +48,13 @@
 | spaceshelf | T_Space.swift:600 | Group(subviews:) 经过按二分组、Subview.ID 和双层 ForEach，测 4→3→0→1→4 项变化和三组筛选。 |
 | spacefield | T_Space.swift:686 | 浮动 TextField、可选焦点请求和 FocusState、四个 LazyState、显示及销毁。只查焦点和视图标记。 |
 | spacecontrol | T_SpaceApp.swift:215–256 | 原生 ScrollView、ForEach、tag、tabItem、DefaultTabViewStyle，控制组不安装兼容滚动或状态修饰器。与后续测试共用驱动，实测变更 id 同时请求首页后的模型选择、已出现页和控制器索引，成为本次运行的基准。 |
-| spaceremount | T_SpaceApp.swift:207、258–332 | 小宿主用一字节枚举和本地色块复用 342 的测试驱动。第四页切回第一页的同一轮替换整个 TabView，检查绑定、选中索引、页标识和内容偏移。 |
-| spacebase | T_SpaceApp.swift:337–383 | 保留 52121290640 使用的五实例结构，真实主枚举、普通 LazyState 初始化及直接包入 TabContentBuilder.Content 的 ForEach。与扩展版共用同一个偏移检查。 |
+| spaceremount | T_SpaceApp.swift:207、290–370 | 小宿主用一字节枚举和本地色块复用 342 的测试驱动。第四页切回第一页的同一轮替换整个 TabView，检查绑定、选中索引、页标识和内容偏移。 |
+| spacepath | T_SpaceApp.swift:261–288 | 根据 0xae57f66 和 0xae5c64c，在 NavigationStack(path:) 中加入文件夹目的地、标题、工具栏与覆盖层。宿主用色块，离线 342 进程用九个真实实例。必须真正到达每个请求的页面。 |
+| spacebase | T_SpaceApp.swift:374–420 | 保留 52121290640 使用的五实例结构，真实主枚举、普通 LazyState 初始化及直接包入 TabContentBuilder.Content 的 ForEach。与扩展版共用同一个偏移检查。 |
 | spaceapp | T_SpaceApp.swift:185、T_SpaceTypes.c:11 | 仅限 342 模拟器离线进程。按固定白名单解析完整 typeref。用真实主枚举构造 Page 和 ForEach，以 Binding 读写四项位置，换页及重挂后核对 UIScrollView。详情枚举没有 CaseIterable，只验证泛型类型，不猜枚举值。 |
 | spacenative、tabstyle、tabstylesys | T_TabStyle.swift:118–169、199、232–254 | 原生组直接用系统 ForEach、tag、tabItem 和默认样式，另两组用兼容行配两种样式。检查选中控制器和重挂后的当前页头。正常回退等待转场，early.back 在推入后 0.2 秒发出。三组同跑时，先由原生组记录栈深、路径和文件夹可见性，其他组逐项比对。一致不代表提前回退成功。 |
 
-重挂驱动依次请求 0、1、2、3，记录的目标偏移为 90、120、150、180 点。第 5 步同时变更 id 和选择 0。与 spacecontrol 同跑时，match.tab4 要求模型、出现页和控制器与原生一致，首页存值为 90，实际选中页按其自身存值恢复。该步不保证选中首页，单独运行不带对照时仍严格要求首页。最后两步只切 1、0，不再发送滚动命令，要求实测回到 120、90 点。原生对照没有 CCScrollProbe，数值报告中的 -1 表示此处无探针或无绑定。
+重挂驱动依次请求 0、1、2、3，记录的目标偏移为 90、120、150、180 点。第 5 步同时变更 id 和选择 0。后两步只切 1、0，不再发送滚动命令。对于没有路径绑定的最小导航栈，match.tab4–6 要求各步模型、出现页和控制器与同场原生组一致，请求页存值正确且实际选中页按其自身存值恢复。即使系统保留末页也不表示已成功切换。spacepath 对有路径绑定的页面独立要求 0、1、0 及 90、120、90 点，无原生豁免。数值报告中的 page=-1 表示清零后没有新的 onAppear。原生组未装滚动探针，偏移相关的 -1 表示没有对应读数。
 
 spaceapp 对每个离线叶节点先核对全部字段名、偏移、类型及值的大小、步长和对齐，再按实际 View 或 Layout 见证挂载。LoadingItems 使用布局枚举的两个 case，FolderCardCover 不提供预览，ImageCreationsGrid 传空数组，UploadFileIcon 使用合成文件名。扩展检查另有 SpaceTabFilterControl 两种计数和 NaturalMediaLayout 两种配置。叶节点进入视图树不能证明内部每条分支都运行。各轮实际执行版本详见 [状态记录](STATUS_space.md)。
 
