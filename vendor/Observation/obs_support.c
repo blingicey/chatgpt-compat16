@@ -518,7 +518,14 @@ static SEL s_subviews, s_layout, s_count, s_at;
 static struct { Class cls; int host; } hcache[HCN];
 static int is_hosting(Class c) {
     size_t i = ((uintptr_t)c >> 4) & (HCN - 1);
-    if (hcache[i].cls != c) { hcache[i].host = strstr(class_getName(c), "_UIHostingView") != NULL; hcache[i].cls = c; }
+    if (hcache[i].cls != c) {
+        // UIHostingConfiguration owns a separate graph in a table/collection
+        // cell. Laying out the surrounding controller does not flush that graph.
+        const char *name = class_getName(c);
+        hcache[i].host = strstr(name, "_UIHostingView") != NULL ||
+            (strncmp(name, "_TtGC7SwiftUI", 13) == 0 && strstr(name, "20UIHostingContentView") != NULL);
+        hcache[i].cls = c;
+    }
     return hcache[i].host;
 }
 static void walk_hosting(id v, int depth) {
