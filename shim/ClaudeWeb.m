@@ -70,12 +70,12 @@ static CCWebRoute windowRoute(uintptr_t image) {
         }
         if (pc==0x2f271e0 || pc==0x2f2603c) { route=CCWindowApple; break; }
         if (pc==0x2f1d1bc || pc==0x2f2316c) { route=CCWindowSSO; break; }
-        // Direct slot 24 invocation (including the isolated probe). Count
-        // only a caller outside the Window bridge. The inner thunk at
-        // +716ab8 also resumes at +285d54, before +2f1d8a0.
-        if (witness && frames[i]) { route=CCWindowSSO; break; }
     }
 #if TARGET_OS_SIMULATOR
+    // The isolated probe invokes slot 24 directly. There is no app
+    // business continuation in that case. Never infer a device consumer
+    // from an unidentified parent or skip a later known continuation.
+    if (route==CCUnknown && witness && getenv("CC_CLAUDE_PROBE")) route=CCWindowSSO;
     if (getenv("CC_CLAUDE_PROBE")) {
         static int previous=-1;
         if (previous!=route)
