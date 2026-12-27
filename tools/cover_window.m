@@ -6,6 +6,7 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 
+extern void cc_cover_setup(void);
 extern void cc_obs_selftest(const char *);
 
 static void ccFixtureReady(void) {
@@ -38,6 +39,7 @@ int main(int argc, char *argv[]) {
         }
         void (*start)(void (*)(void)) = dlsym(RTLD_DEFAULT, "cc_cover_app_main");
         if (!start) return 3;
+        cc_cover_setup();
         start(ccFixtureReady);
         return 4;
     }

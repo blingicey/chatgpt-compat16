@@ -58,11 +58,27 @@ tap_args=()
 if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=codexlocaltap "* ]]; then
   tap_args=(tools/FixtureCodexTap.m -DCC_FIXTURE_LOCAL_TOUCH=1 -Wl,-export_dynamic)
 fi
+if [[ "$host_main" == tools/cover_window.m ]]; then
+  xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
+    -c "$host_main" -o "$TMP/window.o"
+  xcrun swiftc -target arm64-apple-ios16.0-simulator -sdk "$SDK" -swift-version 5 \
+    -parse-as-library tools/cover_client.swift "$TMP/window.o" \
+    "$FIXTURE/Frameworks/libGPTCompat16.dylib" "$FIXTURE/Frameworks/libswiftObservation.dylib" \
+    "$FIXTURE/Frameworks/libswiftSynchronization.dylib" -framework UIKit -framework Foundation \
+    -Xlinker -needed_framework -Xlinker MetricKit \
+    -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -rpath -Xlinker /usr/lib/swift \
+    -o "$FIXTURE/CompatFixture"
+  # A source call alone cannot establish which provider the executable used.
+  nm -m "$FIXTURE/CompatFixture" | grep -E '7SwiftUI(4ViewPAAE11environment|11EnvironmentVyACy).*Observation' \
+    > "$R/cover_bindings.txt"
+  [[ $(grep -c 'from libGPTCompat16' "$R/cover_bindings.txt") -ge 3 ]]
+else
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
-  "$host_main" ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
+  tools/test_host.m ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
   "$FIXTURE/Frameworks/libswiftObservation.dylib" "$FIXTURE/Frameworks/libswiftSynchronization.dylib" \
   "$FIXTURE/Frameworks/libGPTCompat16.dylib" -o "$FIXTURE/CompatFixture"
+fi
 codesign --force --sign - "$FIXTURE"
 otool -L "$FIXTURE/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.framework' > "$R/fixture_links.txt"
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"

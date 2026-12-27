@@ -257,11 +257,42 @@ prior = {
     'scroll': 'View.defaultScrollAnchor.anchor',
     'targets': 'View.onScrollTargetVisibilityChange',
     'style16': 'Color.style',
+    'border': 'ButtonBorderShape.Shape',
+    'listspacing': 'View.listSectionSpacing ListSectionSpacingTraitKey',
+    'ui342': 'Group.sections GroupSectionsOfContent',
     'gesturelocation': 'View.gesture UIGestureRecognizerRepresentable',
 }
 # Each case must have all five assertions in a real fixture report before
 # it is credited, even if another case in the same process finished.
 cases = {
+    'window': 'WindowGroup.lazyContent',
+    'sdkEnvironment': 'View.environment',
+    'inputs': 'Layout._makeLayoutView EmptyVisualEffect PagingScrollTargetBehavior ViewAlignedScrollTargetBehavior',
+    'visual': 'View.visualEffect',
+    'scrollEffect': 'View.scrollTransition',
+    'paging': 'View.scrollTargetBehavior View.onScrollPhaseChange.context View.onScrollTargetVisibilityChange',
+    'insets': 'View.contentMargins.insets View.scrollIndicatorsFlash',
+    'anchor': 'View.defaultScrollAnchor.role View.defaultScrollAnchor.anchor',
+    'geometry': 'View.onGeometryChange',
+    'relativeClosure': 'View.containerRelativeFrame.closure',
+    'relativeCount': 'View.containerRelativeFrame.count',
+    'transition': 'Transition.apply',
+    'map': 'Map.position MapContentView MapStyle View.mapStyle View.onMapCameraChange ForEach.map',
+    'platform': """UIViewRepresentable._layoutOptions UIViewRepresentable.animate UITraitDefinition
+        UITraitDisplayScale UITraitUserInterfaceStyle UITraitPreferredContentSizeCategory
+        UITraitUserInterfaceLevel UITraitVerticalSizeClass UITraitHorizontalSizeClass UITraitUserInterfaceIdiom
+        UITraitAccessibilityContrast UITraitDisplayGamut UITraitLayoutDirection""",
+    'controller': 'UIViewControllerRepresentable._layoutOptions UIViewControllerRepresentable.animate',
+    'values': """UITraitBridgedEnvironmentKey EnvironmentValues.bridged EnvironmentValues.appearsActive
+        EnvironmentValues.overlayArrangementZIndex EnvironmentValues.splitArrangementAxis
+        EnvironmentValues.navigationIndicatorVisibility EnvironmentValues.allowedDynamicRange
+        EnvironmentValues.listSectionSpacing EnvironmentValues.backgroundProminence EnvironmentValues.accessibilityPlayAnimatedImages""",
+    'txn': 'TransactionKey _ValueTransactionModifier',
+    'placeholder': 'PlaceholderTextShapeStyle',
+    'borderShape': 'Shape.buttonBorder ButtonBorderShape.Shape',
+    'menu': 'View.menuActionDismissBehavior',
+    'spacing': 'View.listSectionSpacing ListSectionSpacingTraitKey',
+    'groupSections': 'Group.sections GroupSectionsOfContent',
     'environment': 'Environment.optional Environment.required Bindable',
     'hierarchy': 'FillShapeStyle HierarchicalShapeStyleModifier Text.foregroundStyle',
     'link': 'LinkShapeStyle',

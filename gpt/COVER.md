@@ -8,145 +8,145 @@
 
 |目标|实现|调用 / 取址 / 类型|镜像和样例偏移|模块|风险|既有测试|新用例及通过版本|
 |---|---|---:|---|---|---|---|---|
-|View.visualEffect|Scroll.swift:1627|18 / 34 / 20|CGF+1bea6cc|~TibroCore、^ChatGPTConversationHome、~ChatGPTCalpicoRooms 等14|图入口|—|—|
-|PagingScrollTargetBehavior|Scroll.swift:218|17 / 19 / 6|CGF+1eb8278|^ChatGPTImageGen、~ChatGPTImageGen、^ChatGPTMessages 等5|图入口|—|—|
+|View.visualEffect|Scroll.swift:1627|18 / 34 / 20|CGF+1bea6cc|~TibroCore、^ChatGPTConversationHome、~ChatGPTCalpicoRooms 等14|图入口|—|visual 待验|
+|PagingScrollTargetBehavior|Scroll.swift:218|17 / 19 / 6|CGF+1eb8278|^ChatGPTImageGen、~ChatGPTImageGen、^ChatGPTMessages 等5|图入口|—|inputs 待验|
 |Environment.required|SwiftUIObs.swift:72|9 / 0 / 0|CGF+4cb9900|~ChatGPTBrowserAuth、~ChatGPTPresentation、^ChatGPTPresentation|trap|—|environment 16.4|
-|View.scrollTransition|Scroll.swift:1631|3 / 1 / 3|CGF+2ab6a00|^ChatGPTFamily、^ChatGPTPlaces、~ChatGPTConversationHome|图入口|—|—|
-|ForEach.map|G_MapView.swift:141|2 / 0 / 0|CGF+6d70528|^ChatGPTPlacesUI|重解释|—|—|
-|Map.position|G_MapView.swift:47|1 / 0 / 0|CGF+6d6f134|~ChatGPTPlacesUI|重解释、布局|—|—|
-|MapContentView|G_MapView.swift:8|0 / 0 / 1|CGF body+b2d233c|ChatGPTPlacesUI|重解释|—|—|
-|View.listSectionSpacing|Misc17.swift:446|6 / 0 / 0|CGF+27fc238|^ChatGPTPresentation、~ChatGPTSettings、~ChatGPTModelSelection 等4|布局|—|—|
+|View.scrollTransition|Scroll.swift:1631|3 / 1 / 3|CGF+2ab6a00|^ChatGPTFamily、^ChatGPTPlaces、~ChatGPTConversationHome|图入口|—|scrollEffect 待验|
+|ForEach.map|G_MapView.swift:141|2 / 0 / 0|CGF+6d70528|^ChatGPTPlacesUI|重解释|—|map 待验|
+|Map.position|G_MapView.swift:47|1 / 0 / 0|CGF+6d6f134|~ChatGPTPlacesUI|重解释、布局|—|map 待验|
+|MapContentView|G_MapView.swift:8|0 / 0 / 1|CGF body+b2d233c|ChatGPTPlacesUI|重解释|—|map 待验|
+|View.listSectionSpacing|Misc17.swift:446|6 / 0 / 0|CGF+27fc238|^ChatGPTPresentation、~ChatGPTSettings、~ChatGPTModelSelection 等4|布局|—|spacing 待验|
 |LinkShapeStyle|Tabs18.swift:353|2 / 4 / 0|CGF+7917e50|^ChatGPTBugReportLocalToolsPlugins、^ChatGPTRemindersLocalToolsPlugins|布局|—|link 16.4|
 |_TextRendererViewModifier|Tabs18.swift:293|1 / 2 / 3|CGF+7fc144c|^OAIMarkdownUI|布局|—|renderer 16.4|
-|Shape.buttonBorder|G_ButtonBorder.swift:6|1 / 0 / 0|CGF+9334414|^SwiftUIStyleguide|布局|—|—|
+|Shape.buttonBorder|G_ButtonBorder.swift:6|1 / 0 / 0|CGF+9334414|^SwiftUIStyleguide|布局|—|borderShape 待验|
 |_GeometryGroupEffect|Animation17.swift:439|0 / 23 / 41|CGF body+a99094e|ChatGPTMessageInput、ChatGPTImageGen、^ChatGPTMessageInput 等36 +?|布局|—|safeArea 16.4|
 |_ShapeSubtraction|Tabs18.swift:371|0 / 1 / 3|CGF body+aa2227e|ChatGPTBusinessAgentUI、TibroCore、SwiftUIStyleguide 等4|布局|—|subtraction 16.4|
 |FillShapeStyle|Tabs18.swift:361|0 / 0 / 2|CGF body+b3649f6|ChatGPTMessageInputUI|布局|—|hierarchy 16.4|
 |HierarchicalShapeStyleModifier|Tabs18.swift:365|0 / 0 / 2|CGF body+b3649f6|ChatGPTMessageInputUI|布局|—|hierarchy 16.4|
-|ButtonBorderShape.Shape|conf/Conformances.swift:22|0 / 2 / 0|CGF ldr+9334428|^SwiftUIStyleguide|布局|—|—|
-|PlaceholderTextShapeStyle|Tabs18.swift:357|0 / 4 / 0|CGF ldr+6f4ae0|~ChatGPTBugReport、^SwiftUIToolbelt|布局|—|—|
+|ButtonBorderShape.Shape|conf/Conformances.swift:22|0 / 2 / 0|CGF ldr+9334428|^SwiftUIStyleguide|布局|—|borderShape 待验|
+|PlaceholderTextShapeStyle|Tabs18.swift:357|0 / 4 / 0|CGF ldr+6f4ae0|~ChatGPTBugReport、^SwiftUIToolbelt|布局|—|placeholder 待验|
 |View.hoverEffect|SwiftUIView.swift:274|75 / 114 / 115|CGF+236e1c8|~SwiftUIStyleguide、~ChatGPTReadAloud、~ChatGPTVoiceFeedback 等41 +?|常规|—|hover 待验|
 |PlaceholderContentView|Animation17.swift:237|74 / 102 / 78|CGF+1c17d7c|^CodexRemoteThread、^ChatGPTCalpicoRooms、^ChatGPTMessageRow 等22 +?|常规|—|transaction 16.4|
 |View.animation|Animation17.swift:418|70 / 86 / 81|CGF+1c7d43c|^ChatGPTMessageInputUI、~ChatGPTImageGen、~ChatGPTMessageInputUI 等33 +?|常规|—|animation 16.4|
 |Image.resource|SwiftUIScene.swift:349|48 / 0 / 0|CGF+1e0868c|~TibroCore、~ChatGPTSettings、^ChatGPTSharing 等28 +?|常规|—|resourceImage 待验|
 |SafeAreaPaddingModifier|Misc17.swift:319|37 / 66 / 32|CGF+2063460|~SwiftUIStyleguide、^ChatGPTProjects、~ChatGPTProjects 等21 +?|常规|—|safeArea 16.4|
 |Color.mix|Batch5.swift:87|32 / 0 / 0|CGF+2079ae8|^ChatGPTCloudBrowser、~TibroCore、~ChatGPTNotifications 等15|常规|—|mix 待验|
-|View.defaultScrollAnchor.role|Scroll.swift:1510|27 / 54 / 32|CGF+1eb8ec4|~ChatGPTLogin、~CodexRemoteThread、~ChatGPTCalpicoRooms 等19 +?|常规|—|—|
-|UITraitDefinition|UIKitTraits.swift:11|25 / 0 / 98|CGF+57d6338|ChatGPTCalpicoRooms、ChatGPTElicitationUI、ChatGPTConversationInterface 等8|常规|—|—|
+|View.defaultScrollAnchor.role|Scroll.swift:1510|27 / 54 / 32|CGF+1eb8ec4|~ChatGPTLogin、~CodexRemoteThread、~ChatGPTCalpicoRooms 等19 +?|常规|—|anchor 待验|
+|UITraitDefinition|UIKitTraits.swift:11|25 / 0 / 98|CGF+57d6338|ChatGPTCalpicoRooms、ChatGPTElicitationUI、ChatGPTConversationInterface 等8|常规|—|platform 待验|
 |View.coordinateSpace|CoordinateSpaces.swift:42|23 / 48 / 28|CGF+1eb2620|~TibroCore、~ChatGPTCloudBrowser、~ChatGPTMessages 等16 +?|常规|—|tap 待验|
 |Environment.optional|SwiftUIObs.swift:77|22 / 0 / 0|CGF+226738c|~ChatGPTLogin、^ChatGPTCalpicoRooms、^ChatGPTValdi 等11|常规|—|environment 16.4|
 |View.toolbarBackgroundVisibility|SwiftUIView.swift:229|19 / 33 / 16|CGF+1e2bc64|~ChatGPTImageGen、~ChatGPTNovaRoot、~TibroCore 等12 +?|常规|—|chrome 待验|
-|View.environment|SwiftUIObs.swift:85|19 / 23 / 8|CGF+22a2e34|~ChatGPTBrowserAuth、^ChatGPTValdi、^ChatGPTLogin 等10 +?|常规|—|—|
-|UITraitPreferredContentSizeCategory|UIKitTraits.swift:65|18 / 22 / 0|CGF+21d0a74|~ChatGPTCalpicoRooms、^ChatGPTLockedChats、~TibroCore 等13 +?|常规|—|—|
-|UITraitUserInterfaceStyle|UIKitTraits.swift:57|17 / 26 / 0|CGF+2db9e1c|~ChatGPTCalpicoRooms、^ChatGPTSites、^CodexRemoteThread 等15 +?|常规|—|—|
+|View.environment|SwiftUIObs.swift:85|19 / 23 / 8|CGF+22a2e34|~ChatGPTBrowserAuth、^ChatGPTValdi、^ChatGPTLogin 等10 +?|常规|—|sdkEnvironment 待验|
+|UITraitPreferredContentSizeCategory|UIKitTraits.swift:65|18 / 22 / 0|CGF+21d0a74|~ChatGPTCalpicoRooms、^ChatGPTLockedChats、~TibroCore 等13 +?|常规|—|platform 待验|
+|UITraitUserInterfaceStyle|UIKitTraits.swift:57|17 / 26 / 0|CGF+2db9e1c|~ChatGPTCalpicoRooms、^ChatGPTSites、^CodexRemoteThread 等15 +?|常规|—|platform 待验|
 |View.popover.isPresented|SwiftUIView.swift:235|15 / 0 / 0|CGF+26a32c4|~CodexRemoteThread、^ChatGPTProjects、~ChatGPTSpaces 等10 +?|常规|—|popover 待验|
-|EnvironmentValues.bridged|SwiftUIScene.swift:389|13 / 7 / 0|CGF+57d3030|~ChatGPTCalpicoRooms、^ChatGPTCalpicoRooms、^ChatGPTEcosystemInterface 等5 +?|常规|—|—|
+|EnvironmentValues.bridged|SwiftUIScene.swift:389|13 / 7 / 0|CGF+57d3030|~ChatGPTCalpicoRooms、^ChatGPTCalpicoRooms、^ChatGPTEcosystemInterface 等5 +?|常规|—|values 待验|
 |View.sensoryFeedback.trigger|Misc17.swift:73|12 / 20 / 14|CGF+1bea290|~ChatGPTMessageInputUI、~ChatGPTConversationHome、~TibroCore 等8|常规|—|feedback 待验|
 |View.containerBackground|Misc17.swift:363|12 / 12 / 13|CGF+1e871dc|^CodexRemoteThread、~TibroCore、^ChatGPTWallet 等8 +?|常规|—|chrome 待验|
 |Color.resource|SwiftUIScene.swift:345|11 / 0 / 0|CGF+2c824ec|~ChatGPTLoginNoAuthUI、^ChatGPTBeacons、~ChatGPTWritingBlocks 等17 +?|常规|—|resourceColor 待验|
 |View.accessibilityHidden|SwiftUIView.swift:9|11 / 0 / 0|CGF+2e0d424|~ChatGPTSites、~ChatGPTMessageRow、^ChatGPTMessageRow 等6|常规|—|a11yFlags 待验|
-|View.containerRelativeFrame.closure|SwiftUIView.swift:195|9 / 4 / 10|CGF+394a1d4|~ChatGPTCalpico、^ChatGPTCalpico、~CodexRemoteThread 等6 +?|常规|—|—|
+|View.containerRelativeFrame.closure|SwiftUIView.swift:195|9 / 4 / 10|CGF+394a1d4|~ChatGPTCalpico、^ChatGPTCalpico、~CodexRemoteThread 等6 +?|常规|—|relativeClosure 待验|
 |View.onKeyPress.key|Misc17.swift:110|7 / 8 / 7|CGF+3922548|~CodexRemoteThread、~ChatGPTNotifications|常规|—|key 待验|
-|View.onScrollPhaseChange.context|Scroll.swift:1482|7 / 9 / 6|CGF+1ece89c|~CodexRemoteThread、~ChatGPTImageGen、^ChatGPTImageGen 等5 +?|常规|—|—|
+|View.onScrollPhaseChange.context|Scroll.swift:1482|7 / 9 / 6|CGF+1ece89c|~CodexRemoteThread、~ChatGPTImageGen、^ChatGPTImageGen 等5 +?|常规|—|paging 待验|
 |View.presentationSizing|Misc17.swift:220|7 / 8 / 3|CGF+1d8ac60|^ChatGPTHealth、^ChatGPTMediaPhotoPicker、~ChatGPTModelSelection 等6 +?|常规|—|sizing 待验|
-|UIViewRepresentable._layoutOptions|G_Layout.swift:13|7 / 0 / 0|CGF+97be864|Sentry、ValdiUIIOS、ValdiLayerFilters 等5 +?|常规|—|—|
+|UIViewRepresentable._layoutOptions|G_Layout.swift:13|7 / 0 / 0|CGF+97be864|Sentry、ValdiUIIOS、ValdiLayerFilters 等5 +?|常规|—|platform 待验|
 |View.accessibilityLabel.text|SwiftUIView.swift:15|7 / 0 / 0|CGF+2fab9d0|~ChatGPTSpace、^ChatGPTSpace、~TibroCore 等6 +?|常规|—|a11yLabel 待验|
-|MapStyle|G_MapCamera.swift:19|6 / 0 / 0|CGF+6d6ede8|~ChatGPTPlacesUI|常规|—|—|
-|UITraitHorizontalSizeClass|UIKitTraits.swift:63|6 / 7 / 0|CGF+2402568|^ChatGPTNovaRoot、^ChatGPTMessageRow、^OAIMarkdownUI 等5 +?|常规|—|—|
+|MapStyle|G_MapCamera.swift:19|6 / 0 / 0|CGF+6d6ede8|~ChatGPTPlacesUI|常规|—|map 待验|
+|UITraitHorizontalSizeClass|UIKitTraits.swift:63|6 / 7 / 0|CGF+2402568|^ChatGPTNovaRoot、^ChatGPTMessageRow、^OAIMarkdownUI 等5 +?|常规|—|platform 待验|
 |View.accessibilityValue.string|SwiftUIView.swift:26|6 / 0 / 0|CGF+3956e08|~CodexRemoteThread、^CodexRemoteThread、~ChatGPTBrowserAuth 等7|常规|—|a11yValue 待验|
-|View.contentMargins.insets|Scroll.swift:1500|5 / 12 / 6|CGF+23df5dc|~SwiftUIStyleguide、^ChatGPTNovaRoot、~ChatGPTCodex 等5|常规|—|—|
+|View.contentMargins.insets|Scroll.swift:1500|5 / 12 / 6|CGF+23df5dc|~SwiftUIStyleguide、^ChatGPTNovaRoot、~ChatGPTCodex 等5|常规|—|insets 待验|
 |View.keyframeAnimator.trigger|Keyframes17.swift:311|5 / 7 / 6|CGF+4fa9f7c|~ChatGPTMedia、~ChatGPTCalpicoRooms、~ChatGPTMessageRow 等5|常规|—|keyModifier 16.4|
-|View.menuActionDismissBehavior|OS16Presentation.swift:102|5 / 5 / 5|CGF+23e2160|~ChatGPTNovaRoot、^ChatGPTVoiceFeedback、^ChatGPTWritingBlocks +?|常规|—|—|
+|View.menuActionDismissBehavior|OS16Presentation.swift:102|5 / 5 / 5|CGF+23e2160|~ChatGPTNovaRoot、^ChatGPTVoiceFeedback、^ChatGPTWritingBlocks +?|常规|—|menu 待验|
 |View.sensoryFeedback.condition|Misc17.swift:76|5 / 6 / 5|CGF+23a34b4|~ChatGPTMedia、~ChatGPTMessageReactions、~ChatGPTFlashcards|常规|—|feedbackIf 待验|
 |TextField.selection|Misc17.swift:142|5 / 0 / 0|CGF+2f201c4|~ChatGPTBrowserUI、~ChatGPTSpaces、~CodexRemoteHost 等5|常规|—|field 待验|
-|UITraitAccessibilityContrast|UIKitTraits.swift:67|5 / 5 / 0|CGF+39bd448|^CodexRemoteThread、^TibroVoiceBackground、~ChatGPTCalpicoRooms 等4 +?|常规|—|—|
-|UITraitVerticalSizeClass|UIKitTraits.swift:64|5 / 6 / 0|CGF+6633664|^ChatGPTMessageRow、^OAIMarkdownUI、~ChatGPTCalpicoRooms 等4 +?|常规|—|—|
+|UITraitAccessibilityContrast|UIKitTraits.swift:67|5 / 5 / 0|CGF+39bd448|^CodexRemoteThread、^TibroVoiceBackground、~ChatGPTCalpicoRooms 等4 +?|常规|—|platform 待验|
+|UITraitVerticalSizeClass|UIKitTraits.swift:64|5 / 6 / 0|CGF+6633664|^ChatGPTMessageRow、^OAIMarkdownUI、~ChatGPTCalpicoRooms 等4 +?|常规|—|platform 待验|
 |View.transaction|Animation17.swift:422|4 / 11 / 8|CGF+1ec5260|~ChatGPTImageGen、~CodexRemoteThread、~ChatGPTElicitationUI 等5|常规|—|transaction 16.4|
 |Text.LayoutKey|UI342.swift:67|4 / 2 / 1|CGF+49f0a04|^TibroCore|常规|—|renderer 16.4|
-|EnvironmentValues.appearsActive|SwiftUIObs.swift:96|4 / 0 / 0|CGF+24032c0|~ChatGPTNovaRoot、~ChatGPTConversationSidebar|常规|—|—|
-|UITraitDisplayScale|UIKitTraits.swift:62|4 / 4 / 0|CGF+5767b90|^ChatGPTCalpicoRooms、^ChatGPTWalletUI、~ChatGPTWalletUI 等5|常规|—|—|
-|UITraitLayoutDirection|UIKitTraits.swift:61|4 / 4 / 0|CGF+5767ba4|^ChatGPTCalpicoRooms、~ChatGPTCalpicoRooms、^ChatGPTMessageInputUI +?|常规|—|—|
+|EnvironmentValues.appearsActive|SwiftUIObs.swift:96|4 / 0 / 0|CGF+24032c0|~ChatGPTNovaRoot、~ChatGPTConversationSidebar|常规|—|values 待验|
+|UITraitDisplayScale|UIKitTraits.swift:62|4 / 4 / 0|CGF+5767b90|^ChatGPTCalpicoRooms、^ChatGPTWalletUI、~ChatGPTWalletUI 等5|常规|—|platform 待验|
+|UITraitLayoutDirection|UIKitTraits.swift:61|4 / 4 / 0|CGF+5767ba4|^ChatGPTCalpicoRooms、~ChatGPTCalpicoRooms、^ChatGPTMessageInputUI +?|常规|—|platform 待验|
 |View.accessibilityLabel.string|SwiftUIView.swift:19|4 / 0 / 0|CGF+480deb8|~TibroCore、^SwiftUIStyleguide +?|常规|—|a11yLabel 待验|
 |View.colorEffect|Tabs18.swift:220|3 / 4 / 3|CGF+6f7b64c|~DotBall、~SwiftUIStyleguide +?|常规|—|shader 待验|
 |View.keyframeAnimator.loop|Keyframes17.swift:317|3 / 5 / 3|CGF+23d690c|~ChatGPTNovaRoot、~ChatGPTCalpicoRooms、~SwiftUIStyleguide|常规|—|keyLoop 16.4|
-|View.scrollIndicatorsFlash|SwiftUIView.swift:216|3 / 3 / 3|CGF+5008648|^ChatGPTMedia、~ChatGPTMessages、~ChatGPTMessageRowUI|常规|—|—|
+|View.scrollIndicatorsFlash|SwiftUIView.swift:216|3 / 3 / 3|CGF+5008648|^ChatGPTMedia、~ChatGPTMessages、~ChatGPTMessageRowUI|常规|—|insets 待验|
 |PlainTextEditorStyle|Misc17.swift:162|3 / 4 / 1|CGF+267aa40|^ChatGPTProjects|常规|—|editor 待验|
 |View.matchedTransitionSource.config|Tabs18.swift:347|3 / 3 / 1|CGF+3a5c080|^CodexRemoteThread、^ChatGPTWritingBlocks、~SwiftUIToolbelt|常规|—|zoom 待验|
 |Color.resolved|Animation17.swift:511|3 / 0 / 0|CGF+276a734|^CodexRemoteThread、~ChatGPTReadAloud|常规|—|resolved 待验|
 |KeyframeAnimator.loop|Keyframes17.swift:301|3 / 0 / 0|CGF+39fd274|~CodexRemoteThread、~PhoneUI、~SwiftUIStyleguide|常规|—|keyRepeat 16.4|
 |KeyframeAnimator.trigger|Keyframes17.swift:295|3 / 0 / 0|CGF+58153bc|~ChatGPTCalpicoRooms、~ChatGPTMessageRow、~ChatGPTFlashcards|常规|—|keyTrigger 16.4|
 |ModifiedContent.accessibilityValue.string|SwiftUIView.swift:287|3 / 0 / 0|CGF+54f22d8|~ChatGPTWallet、~ChatGPTCalpicoRooms、^SwiftUIStyleguide|常规|—|a11yAttached 待验|
-|UIViewRepresentable.animate|Animation17.swift:220|3 / 0 / 0|CGF+1ef6bfc|~ChatGPTImageGen、~ChatGPTCalpicoRooms +?|常规|—|—|
+|UIViewRepresentable.animate|Animation17.swift:220|3 / 0 / 0|CGF+1ef6bfc|~ChatGPTImageGen、~ChatGPTCalpicoRooms +?|常规|—|platform 待验|
 |View.onContinuousHover|CoordinateSpaces.swift:49|2 / 5 / 6|CGF+6481574|^ChatGPTMessageWidgets +?|常规|—|continuous 待验|
 |View.focusEffectDisabled|SwiftUIView.swift:211|2 / 5 / 3|CGF+7056574|~EmojiKit +?|常规|—|phases 待验|
 |View.typesettingLanguage.locale|Misc17.swift:377|2 / 2 / 3|CGF+4cc5168|~ChatGPTBrowserAuth|常规|—|locale 待验|
 |PhaseAnimator|Keyframes17.swift:358|2 / 2 / 2|CGF+7d21ba8|~ChatGPTMessageInputUI|常规|—|phase 16.4|
-|View.containerRelativeFrame.count|SwiftUIView.swift:201|2 / 4 / 2|CGF+23d5f30|?|常规|—|—|
-|View.onGeometryChange|SwiftUIView.swift:100|2 / 10 / 2|CGF+6442db4|~ChatGPTMessageWidgets、^ChatGPTMessageInputUI|常规|—|—|
+|View.containerRelativeFrame.count|SwiftUIView.swift:201|2 / 4 / 2|CGF+23d5f30|?|常规|—|relativeCount 待验|
+|View.onGeometryChange|SwiftUIView.swift:100|2 / 10 / 2|CGF+6442db4|~ChatGPTMessageWidgets、^ChatGPTMessageInputUI|常规|—|geometry 待验|
 |View.presentationCompactAdaptation.axes|OS16Presentation.swift:98|2 / 6 / 2|CGF+1e25c24|^ChatGPTImageGen、~ChatGPTCollegePlan|常规|—|sheetAxes 待验|
 |View.sensoryFeedback.closure|Misc17.swift:80|2 / 3 / 2|CGF+4eb8c88|~ChatGPTCloudBrowser、~ChatGPTMessageInputUI|常规|—|feedbackChoice 待验|
-|EnvironmentValues.accessibilityPlayAnimatedImages|SwiftUIObs.swift:102|2 / 0 / 0|CGF+1e371d8|^ChatGPTImageGen +?|常规|—|—|
-|EnvironmentValues.navigationIndicatorVisibility|Misc17.swift:428|2 / 0 / 0|CGF+7c762f8|?|常规|—|—|
+|EnvironmentValues.accessibilityPlayAnimatedImages|SwiftUIObs.swift:102|2 / 0 / 0|CGF+1e371d8|^ChatGPTImageGen +?|常规|—|values 待验|
+|EnvironmentValues.navigationIndicatorVisibility|Misc17.swift:428|2 / 0 / 0|CGF+7c762f8|?|常规|—|values 待验|
 |ModifiedContent.accessibilityValue.text|SwiftUIView.swift:283|2 / 0 / 0|CGF+2faba34|~ChatGPTSpace、^ChatGPTSpace|常规|—|a11yAttached 待验|
-|UITraitDisplayGamut|UIKitTraits.swift:66|2 / 2 / 0|CGF+4c72a8c|^TibroVoiceBackground、^ChatGPTCalpicoRooms|常规|—|—|
-|UIViewControllerRepresentable._layoutOptions|G_Layout.swift:18|2 / 0 / 0|CGF+7c76828|~ChatGPTAccountRoot、~ChatGPTBugReport、Sentry|常规|—|—|
+|UITraitDisplayGamut|UIKitTraits.swift:66|2 / 2 / 0|CGF+4c72a8c|^TibroVoiceBackground、^ChatGPTCalpicoRooms|常规|—|platform 待验|
+|UIViewControllerRepresentable._layoutOptions|G_Layout.swift:18|2 / 0 / 0|CGF+7c76828|~ChatGPTAccountRoot、~ChatGPTBugReport、Sentry|常规|—|controller 待验|
 |View.popover.item|SwiftUIView.swift:239|2 / 0 / 0|CGF+7c76d3c|~ChatGPTMessageInput、^SwiftUIToolbelt|常规|—|popoverItem 待验|
-|TransactionKey|Animation17.swift:170|1 / 0 / 6|CGF+5821028|ChatGPTCalpicoRooms、SwiftUIStyleguide|常规|—|—|
+|TransactionKey|Animation17.swift:170|1 / 0 / 6|CGF+5821028|ChatGPTCalpicoRooms、SwiftUIStyleguide|常规|—|txn 待验|
 |View.typesettingLanguage.explicit|Misc17.swift:378|1 / 1 / 2|CGF+8c260e8|^Files|常规|—|typeset 待验|
-|GroupSectionsOfContent|UI342.swift:20|1 / 0 / 1|CGF+7c76624|~ChatGPTBugReport|常规|—|—|
+|GroupSectionsOfContent|UI342.swift:20|1 / 0 / 1|CGF+7c76624|~ChatGPTBugReport|常规|—|groupSections 待验|
 |Shape.size.size|Tabs18.swift:397|1 / 0 / 1|CGF+9323d44|^SwiftUIStyleguide|常规|—|sized 16.4|
 |Shape.size.width|UI342.swift:37|1 / 2 / 1|CGF+7c76e5c|?|常规|—|sized 16.4|
-|Transition.apply|Animation17.swift:270|1 / 1 / 1|CGF+7d21568|~ChatGPTMessageInputUI|常规|—|—|
+|Transition.apply|Animation17.swift:270|1 / 1 / 1|CGF+7d21568|~ChatGPTMessageInputUI|常规|—|transition 待验|
 |View.accessibilityLabel.builder|Animation17.swift:426|1 / 1 / 1|CGF+58115e0|~ChatGPTCalpicoRooms|常规|—|a11yLabel 待验|
 |View.fileExporter|Misc17.swift:462|1 / 1 / 1|CGF+6578ef8|~ChatGPTFileOpener|常规|—|export 待验|
 |View.fontDesign|OS16Font.swift:7|1 / 1 / 1|CGF+22816f0|~ChatGPTLogin|常规|—|font 待验|
 |View.labelsVisibility|SwiftUIView.swift:212|1 / 1 / 1|CGF+2bc3dc0|~ChatGPTModelSelection|常规|—|selectionTrait 16.4|
-|View.mapStyle|G_MapCamera.swift:36|1 / 3 / 1|CGF+6d6f200|~ChatGPTPlacesUI|常规|—|—|
+|View.mapStyle|G_MapCamera.swift:36|1 / 3 / 1|CGF+6d6f200|~ChatGPTPlacesUI|常规|—|map 待验|
 |View.onKeyPress.keys|Misc17.swift:113|1 / 1 / 1|CGF+7c76a80|~ChatGPTConversation|常规|—|keys 待验|
 |View.onKeyPress.phases|Misc17.swift:117|1 / 2 / 1|CGF+7056658|~EmojiKit|常规|—|phases 待验|
-|View.onMapCameraChange|G_MapCamera.swift:37|1 / 1 / 1|CGF+6d6fdd8|^ChatGPTPlacesUI|常规|—|—|
+|View.onMapCameraChange|G_MapCamera.swift:37|1 / 1 / 1|CGF+6d6fdd8|^ChatGPTPlacesUI|常规|—|map 待验|
 |View.onTapGesture|CoordinateSpaces.swift:45|1 / 1 / 1|CGF+7c76b00|?|常规|—|tap 待验|
 |View.phaseAnimator|Keyframes17.swift:372|1 / 2 / 1|CGF+665da8c|~ChatGPTMessageRow|常规|—|phaseModifier 16.4|
 |View.textEditorStyle|Misc17.swift:183|1 / 2 / 1|CGF+267ac24|^ChatGPTProjects|常规|—|editor 待验|
-|EnvironmentValues.allowedDynamicRange|Misc17.swift:422|1 / 1 / 0|CGF+4a6c178|?|常规|—|—|
-|EnvironmentValues.backgroundProminence|Misc17.swift:419|1 / 1 / 0|CGF+7c762dc|?|常规|—|—|
-|EnvironmentValues.listSectionSpacing|Misc17.swift:425|1 / 1 / 0|CGF+7c762c4|?|常规|—|—|
-|Group.sections|UI342.swift:29|1 / 0 / 0|CGF+7c76e0c|?|常规|—|—|
+|EnvironmentValues.allowedDynamicRange|Misc17.swift:422|1 / 1 / 0|CGF+4a6c178|?|常规|—|values 待验|
+|EnvironmentValues.backgroundProminence|Misc17.swift:419|1 / 1 / 0|CGF+7c762dc|?|常规|—|values 待验|
+|EnvironmentValues.listSectionSpacing|Misc17.swift:425|1 / 1 / 0|CGF+7c762c4|?|常规|—|values 待验|
+|Group.sections|UI342.swift:29|1 / 0 / 0|CGF+7c76e0c|?|常规|—|groupSections 待验|
 |ModifiedContent.accessibilityHint.string|UI342.swift:8|1 / 0 / 0|CGF+578d3e4|~ChatGPTCalpicoRooms|常规|—|a11yAttached 待验|
 |ModifiedContent.accessibilityLabel.string|SwiftUIView.swift:280|1 / 0 / 0|CGF+48b57ac|~TibroCore|常规|—|a11yAttached 待验|
 |Text.typesettingLanguage|Misc17.swift:381|1 / 0 / 0|CGF+4caba10|~ChatGPTBrowserAuth|常规|—|locale 待验|
-|UITraitUserInterfaceIdiom|UIKitTraits.swift:56|1 / 2 / 0|CGF+7c7596c|?|常规|—|—|
-|UITraitUserInterfaceLevel|UIKitTraits.swift:71|1 / 1 / 0|CGF+5767b54|^ChatGPTCalpicoRooms|常规|—|—|
-|UIViewControllerRepresentable.animate|Animation17.swift:227|1 / 0 / 0|CGF+4d84a00|~ChatGPTCalpico|常规|—|—|
+|UITraitUserInterfaceIdiom|UIKitTraits.swift:56|1 / 2 / 0|CGF+7c7596c|?|常规|—|platform 待验|
+|UITraitUserInterfaceLevel|UIKitTraits.swift:71|1 / 1 / 0|CGF+5767b54|^ChatGPTCalpicoRooms|常规|—|platform 待验|
+|UIViewControllerRepresentable.animate|Animation17.swift:227|1 / 0 / 0|CGF+4d84a00|~ChatGPTCalpico|常规|—|controller 待验|
 |View.accessibilityHint.string|SwiftUIView.swift:30|1 / 0 / 0|CGF+7cc8870|^ChatGPTMessageInputUI|常规|—|a11yValue 待验|
 |View.accessibilityIdentifier|SwiftUIView.swift:12|1 / 0 / 0|XPLAT+95ed8|?|常规|—|a11yFlags 待验|
-|WindowGroup.lazyContent|SwiftUIScene.swift:313|1 / 0 / 0|MAIN+141c4|?|常规|—|—|
-|UITraitBridgedEnvironmentKey|SwiftUIScene.swift:380|0 / 0 / 39|CGF witness+9da1f04|ChatGPTCalpicoRooms、ChatGPTConversationInterface、SwiftUIStyleguide 等7|常规|—|—|
-|ListSectionSpacingTraitKey|Misc17.swift:407|0 / 0 / 20|CGF body+a9d87f0|ChatGPTSettings、ChatGPTConnectors、ChatGPTCalpicoRooms 等12|常规|—|—|
+|WindowGroup.lazyContent|SwiftUIScene.swift:313|1 / 0 / 0|MAIN+141c4|?|常规|—|window 待验|
+|UITraitBridgedEnvironmentKey|SwiftUIScene.swift:380|0 / 0 / 39|CGF witness+9da1f04|ChatGPTCalpicoRooms、ChatGPTConversationInterface、SwiftUIStyleguide 等7|常规|—|values 待验|
+|ListSectionSpacingTraitKey|Misc17.swift:407|0 / 0 / 20|CGF body+a9d87f0|ChatGPTSettings、ChatGPTConnectors、ChatGPTCalpicoRooms 等12|常规|—|spacing 待验|
 |KeyframeAnimator|Keyframes17.swift:293|0 / 7 / 6|CGF body+ab63f8c|~ChatGPTMessageRow、ChatGPTFlashcards、CodexRemoteThread 等11 +?|常规|—|keyTrigger 16.4|
 |IsSelectionEnabledTraitKey|G_Layout.swift:22|0 / 0 / 2|CGF body+ade13ba|ChatGPTModelSelection、CodexRemoteThread|常规|—|selectionTrait 16.4|
-|EnvironmentValues.overlayArrangementZIndex|Misc17.swift:431|0 / 0 / 0|CGF|?|常规|—|—|
-|EnvironmentValues.splitArrangementAxis|Misc17.swift:434|0 / 0 / 0|CGF|?|常规|—|—|
+|EnvironmentValues.overlayArrangementZIndex|Misc17.swift:431|0 / 0 / 0|CGF|?|常规|—|values 待验|
+|EnvironmentValues.splitArrangementAxis|Misc17.swift:434|0 / 0 / 0|CGF|?|常规|—|values 待验|
 
 ## 已有执行证据
 
 |目标|实现|调用 / 取址 / 类型|镜像和样例偏移|模块|风险|既有测试|新用例及通过版本|
 |---|---|---:|---|---|---|---|---|
 |LazyState|SwiftUIObs.swift:227|3791 / 609 / 2491|CGF+1bea350|^CodexRemoteThread、^SwiftUIStyleguide、^ChatGPTMessageInputUI 等225 +?|图入口、布局|space16|—|
-|EmptyVisualEffect|Scroll.swift:1539|56 / 30 / 22|CGF+1c2ef50|^CodexRemoteThread、~TibroCore、^ChatGPTCalpicoRooms 等20 +?|图入口|spacegraph|—|
-|ViewAlignedScrollTargetBehavior|Scroll.swift:203|42 / 19 / 10|CGF+1f2fcb0|^ChatGPTPlaces、~ChatGPTImageGen、^TibroCore 等8 +?|图入口|library16|—|
-|View.scrollTargetBehavior|Scroll.swift:1497|13 / 31 / 17|CGF+1eb8e58|^ChatGPTImageGen、~ChatGPTImageGen、~ChatGPTPluginsDirectory 等10 +?|图入口|library16|—|
+|EmptyVisualEffect|Scroll.swift:1539|56 / 30 / 22|CGF+1c2ef50|^CodexRemoteThread、~TibroCore、^ChatGPTCalpicoRooms 等20 +?|图入口|spacegraph|inputs 待验|
+|ViewAlignedScrollTargetBehavior|Scroll.swift:203|42 / 19 / 10|CGF+1f2fcb0|^ChatGPTPlaces、~ChatGPTImageGen、^TibroCore 等8 +?|图入口|library16|inputs 待验|
+|View.scrollTargetBehavior|Scroll.swift:1497|13 / 31 / 17|CGF+1eb8e58|^ChatGPTImageGen、~ChatGPTImageGen、~ChatGPTPluginsDirectory 等10 +?|图入口|library16|paging 待验|
 |TabBarOnlyTabViewStyle|Tabs18.swift:164|3 / 2 / 1|CGF+343acb8|~ChatGPTSpacesUI、^ChatGPTSpacesUI|图入口、布局|space16|—|
 |TabContent|Tabs18.swift:10|3 / 4 / 0|CGF+1d29480|^ChatGPTHealth +?|trap|space16|—|
 |Tab.value|Tabs18.swift:122|2 / 0 / 0|CGF+343c2a4|^ChatGPTSpacesUI +?|trap、布局|space16|—|
-|Layout._makeLayoutView|G_Layout.swift:31|1 / 0 / 0|CGF+7c76ea4|~ChatGPTBazaar|图入口|spacegraph|—|
+|Layout._makeLayoutView|G_Layout.swift:31|1 / 0 / 0|CGF+7c76ea4|~ChatGPTBazaar|图入口|spacegraph|inputs 待验|
 |ForEach.TabContent|Tabs18.swift:63|0 / 2 / 0|CGF ldr+343aeec|~ChatGPTSpacesUI、^ChatGPTSpacesUI|trap、布局|space16|—|
 |Text.foregroundStyle|Animation17.swift:531|227 / 0 / 0|CGF+1d19dfc|~ChatGPTCalpicoRooms、~ChatGPTConnectors、^ChatGPTSettings 等86 +?|布局|space16|hierarchy 16.4|
 |Subview|Containers17.swift:86|89 / 50 / 31|CGF+27e7e5c|^SwiftUIStyleguide、^ChatGPTMessageRow、~SwiftUIStyleguide 等7 +?|下标|library16|—|
 |Section|Section17.swift:11|57 / 129 / 194|CGF+28f8f2c|^SwiftUIStyleguide、^ChatGPTMessageRow、^ChatGPTModelSelection 等20 +?|布局|space16|—|
 |SubviewsCollection|Containers17.swift:115|44 / 86 / 62|CGF+26cd428|^SwiftUIStyleguide、^ChatGPTMessageRow、^ChatGPTSettings 等19 +?|下标|library16|—|
 |LimitedAvailabilityToolbarContent|Misc17.swift:475|21 / 8 / 0|CGF+1eea420|^ChatGPTNovaRoot、^SwiftUIStyleguide、~ChatGPTImageGen 等15 +?|布局|library16|tabsToolbar 待验|
-|_ValueTransactionModifier|Misc17.swift:542|8 / 54 / 45|CGF+7c7675c|^SwiftUIStyleguide、~ChatGPTCalpico、~ChatGPTCalpicoRooms 等6 +?|布局|modifiers|—|
+|_ValueTransactionModifier|Misc17.swift:542|8 / 54 / 45|CGF+7c7675c|^SwiftUIStyleguide、~ChatGPTCalpico、~ChatGPTCalpicoRooms 等6 +?|布局|modifiers|txn 待验|
 |SubviewsCollectionSlice|Containers17.swift:130|8 / 12 / 3|CGF+63f6cec|^ChatGPTMessageWidgets、^SwiftUIStyleguide +?|下标|library16|—|
 |StrokeShapeView|ShapeViews.swift:8|7 / 35 / 263|CGF+396f960|^CodexRemoteThread、^SwiftUIStyleguide、~CodexRemoteThread 等4|布局|space16|—|
 |Tab|Tabs18.swift:105|4 / 8 / 4|CGF+343ae3c|^ChatGPTSpacesUI、~ChatGPTSpacesUI +?|布局|space16|—|
@@ -179,13 +179,13 @@
 |View.scrollPosition.position|Scroll.swift:1491|14 / 27 / 14|CGF+1ecdcac|~CodexRemoteThread、^ChatGPTSpace、~ChatGPTImageGen 等10 +?|常规|space16|—|
 |Group.subviews|Containers17.swift:165|13 / 0 / 0|CGF+287bd68|^SwiftUIStyleguide、~SwiftUIStyleguide、~SwiftUIToolbelt 等5 +?|常规|library16|—|
 |View.presentationCornerRadius|OS16Presentation.swift:83|12 / 131 / 93|CGF+251ab48|~ChatGPTVoiceConversationUI、~ChatGPTPluginsDirectory、~ChatGPTModelSelectionUI 等12|常规|library16|—|
-|View.defaultScrollAnchor.anchor|Scroll.swift:1513|10 / 20 / 12|CGF+21730c0|~ChatGPTLogin、~ChatGPTLearningBlocks、^ChatGPTLogin 等8|常规|scroll|—|
+|View.defaultScrollAnchor.anchor|Scroll.swift:1513|10 / 20 / 12|CGF+21730c0|~ChatGPTLogin、~ChatGPTLearningBlocks、^ChatGPTLogin 等8|常规|scroll|anchor 待验|
 |View.presentationBackgroundInteraction|OS16Presentation.swift:91|10 / 19 / 9|CGF+2cba118|~ChatGPTSharing、~ChatGPTSpaces、~ChatGPTFileLibrary 等6 +?|常规|library16|—|
 |View.containerRelativeFrame.axes|SwiftUIView.swift:191|8 / 20 / 12|CGF+1bfbe8c|^ChatGPTFileLibrary、^ChatGPTConversationHome、~ChatGPTMemory 等6 +?|常规|library16|—|
 |ContentUnavailableView.search|Misc17.swift:272|7 / 0 / 0|CGF+1d2b008|~ChatGPTHealth、~ChatGPTSettings、~ChatGPTMemory 等6 +?|常规|library16|searchEmpty 待验|
 |View.toolbar|Misc17.swift:350|6 / 27 / 11|CGF+1eaf8b4|~ChatGPTImageGen、~ChatGPTSpace、~ChatGPTNovaRoot +?|常规|space16|chrome 待验|
 |View.presentationContentInteraction|OS16Presentation.swift:87|4 / 6 / 4|CGF+2d27068|~ChatGPTSharing、~ChatGPTFileLibrary、~ChatGPTEcosystem 等4|常规|library16|—|
-|View.onScrollTargetVisibilityChange|Scroll.swift:1488|4 / 9 / 3|CGF+1ece5f0|~ChatGPTImageGen、~TibroCore、^ChatGPTWalletUI +?|常规|targets|—|
+|View.onScrollTargetVisibilityChange|Scroll.swift:1488|4 / 9 / 3|CGF+1ece5f0|~ChatGPTImageGen、~TibroCore、^ChatGPTWalletUI +?|常规|targets|paging 待验|
 |TabContentBuilder|Tabs18.swift:32|3 / 5 / 3|CGF+343af18|~ChatGPTSpacesUI、^ChatGPTSpacesUI、~ChatGPTCreatorProfiles|常规|space16|—|
 |Tab.label|Tabs18.swift:129|3 / 0 / 0|CGF+1d29398|^ChatGPTHealth +?|常规|tabs|—|
 |TabView.selection|Tabs18.swift:147|3 / 0 / 0|CGF+1d29228|~ChatGPTHealth、~ChatGPTSpacesUI +?|常规|space16|—|
@@ -219,6 +219,28 @@
 
 |用例|独立宿主|16.1|16.2|16.4|
 |---|---|---|---|---|
+|window|待验|—|—|—|
+|sdkEnvironment|待验|—|—|—|
+|inputs|待验|—|—|—|
+|visual|待验|—|—|—|
+|scrollEffect|待验|—|—|—|
+|paging|待验|—|—|—|
+|insets|待验|—|—|—|
+|anchor|待验|—|—|—|
+|geometry|待验|—|—|—|
+|relativeClosure|待验|—|—|—|
+|relativeCount|待验|—|—|—|
+|transition|待验|—|—|—|
+|map|待验|—|—|—|
+|platform|待验|—|—|—|
+|controller|待验|—|—|—|
+|values|待验|—|—|—|
+|txn|待验|—|—|—|
+|placeholder|待验|—|—|—|
+|borderShape|待验|—|—|—|
+|menu|待验|—|—|—|
+|spacing|待验|—|—|—|
+|groupSections|待验|—|—|—|
 |environment|coverenv|—|—|52156608258|
 |hierarchy|coverink|—|—|52156608258|
 |link|coverink|—|—|52156608258|

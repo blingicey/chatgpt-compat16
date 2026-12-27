@@ -86,7 +86,9 @@ private struct CoverRoot: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { verify(remaining - 1) }
                     return
                 }
-                let valid = matches && !input.checks.values.contains(false)
+                let needsValue = ["environment", "sdkEnvironment", "platform", "controller", "values", "map", "borderShape"].contains(id)
+                let reported = !needsValue || (value.map { input.checks[$0] == true } ?? true)
+                let valid = matches && reported && !input.checks.values.contains(false)
                 log.check(valid, "\(id).\(step)", "attached, updated, detached, reattached, detached",
                           "live=\(live) tag=\(view?.tag ?? -1) made=\(current) removed=\(detached) values=\(input.checks.count)")
                 if step == steps.count - 1 { index += 1; next(0) }
@@ -156,5 +158,28 @@ public func cc_selftest_coverwindow() {
         }
     }
     step(0)
+}
+
+@MainActor private var coverSDKBody: (@MainActor (Int, @escaping @MainActor (Bool) -> Void) -> AnyView)?
+
+@_silgen_name("cc_cover_install_client")
+@MainActor public func ccCoverInstallClient(
+    _ build: @escaping @MainActor (Int, @escaping @MainActor (Bool) -> Void) -> AnyView) {
+    coverSDKBody = build
+}
+
+@MainActor @_cdecl("cc_selftest_coverclient")
+public func cc_selftest_coverclient() {
+    guard let build = coverSDKBody else {
+        let log = CCRoundLog("coverclient")
+        log.check(false, "entry", "linked Swift client", "absent")
+        log.done()
+        return
+    }
+    coverRun("coverclient", [
+        CoverCase("sdkEnvironment") { n, p in
+            build(n) { ok in p.require(n, ok) }
+        }
+    ])
 }
 #endif
