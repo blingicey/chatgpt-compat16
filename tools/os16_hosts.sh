@@ -14,6 +14,7 @@ for group in "${groups[@]}"; do
     layout) wait_s=25; dump=20; tests=layout16 ;;
     url) wait_s=25; dump=20; tests=arc16 ;;
     offline) wait_s=32; dump=26; tests='layout16 CC_SIM_OFFLINE=1' ;;
+    focus) wait_s=60; dump=54; tests=focusdiag ;;
     touch) wait_s=24; dump=20; tests=codextouch ;;
     text) wait_s=145; dump=139; tests=reply12,reply13,fragment,replylight12,replylight13,replyreuse ;;
     audit) wait_s=90; dump=84; tests=style16,repr16,searchpresentation,search16 ;;

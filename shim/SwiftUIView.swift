@@ -243,7 +243,10 @@ extension View {
 
     public func searchable(text: Binding<String>, isPresented: Binding<Bool>,
                            placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View {
-        searchable(text: text, placement: placement, prompt: prompt)
+        background {
+            CCSearchActivity16(presented: isPresented)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }.searchable(text: text, placement: placement, prompt: prompt)
     }
 
     public func navigationDestination<D: Hashable, C: View>(item: Binding<D?>,

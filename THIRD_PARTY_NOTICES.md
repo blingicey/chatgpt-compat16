@@ -16,6 +16,7 @@ Some files come from other projects under their own terms:
 | --- | --- | --- |
 | `vendor/Observation/` | [Swift](https://github.com/swiftlang/swift), modified | Apache 2.0 with Runtime Library Exception, <https://swift.org/LICENSE.txt> |
 | `vendor/Synchronization/` | [Swift](https://github.com/swiftlang/swift) (Synchronization, from Swift Atomics), modified | same |
+| `shim/Search16.swift` and `shim/Sheet16.swift` | px86-dev/Encore-Lite `shims/subviews/Search.swift` and `shims/subviews/Older16.swift` at af53e2a, modified | GPL-3.0 |
 | Files whose header says "Adapted from px86-dev/Encore-Lite" | [Encore-Lite](https://github.com/px86-dev/Encore-Lite), modified | GPL-3.0 |
 
 Each file adapted from another project names its source, the commit it was taken from and what was changed

@@ -81,13 +81,16 @@ extension View {
         cc16SheetBackground(self, style)
     }
     public nonisolated func g16_presentationCornerRadius(_ radius: CGFloat?) -> some View {
-        cc16SheetCorner(self, radius)
+        if #available(iOS 16.4, *) { return cc16SheetCorner(self, radius) }
+        return AnyView(background(CCSheet16(.corner(radius))))
     }
     public nonisolated func g16_presentationContentInteraction(_ behavior: CCPresentationContentInteraction) -> some View {
-        cc16SheetContent(self, behavior.mode)
+        if #available(iOS 16.4, *) { return cc16SheetContent(self, behavior.mode) }
+        return AnyView(background(CCSheet16(.content(behavior.mode))))
     }
     public nonisolated func g16_presentationBackgroundInteraction(_ interaction: CCPresentationBackgroundInteraction) -> some View {
-        cc16SheetInteraction(self, interaction.mode, interaction.detent)
+        if #available(iOS 16.4, *) { return cc16SheetInteraction(self, interaction.mode, interaction.detent) }
+        return AnyView(background(CCSheet16(.background(interaction.mode, interaction.detent))))
     }
     public nonisolated func g16_presentationCompactAdaptation(_ adaptation: CCPresentationAdaptation) -> some View {
         cc16SheetAdaptation(self, adaptation.mode, adaptation.mode)

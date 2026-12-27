@@ -87,6 +87,10 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
             if timeline && o == 0 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.TimelineView<") { off = o }
             if representable && o == 0 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.") &&
                 _typeName(ft, qualified: false).hasPrefix("Attribute<PlatformViewRepresentableAdaptor<") { off = o }
+            // The controller adaptor owns the same _view input as the view
+            // adaptor. A plain invalidation leaves updateUIViewController stale.
+            if representable && o == 0 &&
+                input.hasPrefix("AttributeGraph.Attribute<SwiftUI.PlatformViewControllerRepresentableAdaptor<") { off = o }
         }
         if ccIsSim && (ccDynOffsets.count < 40 || !dynamic) {
             fputs("[GPTCompat16][obs] rule \(name.prefix(230)) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)

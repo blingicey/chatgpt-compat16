@@ -97,14 +97,21 @@ public func cc_selftest_style16() {
             let same = ccCurrent16(first), different = ccCurrent16(second)
             let wrongMain = ccCurrent16(main)
             let unknown = ccCurrent16(other.asUnownedSerialExecutor())
-            DispatchQueue.main.async {
-                log.check(location == 1 && same >= 0 && same & 1 == 1, "queue.same",
-                          "running on own queue", "location=\(location) code=\(same)")
-                log.check(location == 1 && different == 0, "queue.other",
-                          "other serial queue rejected", "location=\(location) code=\(different)")
-                log.check(wrongMain == 0, "queue.main", "main rejected off main", "code=\(wrongMain)")
-                log.trace("unknown code=\(unknown) outsideActor=\(outside)")
-                withExtendedLifetime((a, b, other, native)) { log.done() }
+            let child = DispatchQueue(label: "fixture.child", target: a)
+            child.async {
+                let target = ccCurrent16(first)
+                DispatchQueue.main.async {
+                    log.check(target >= 0 && target & 1 == 1, "queue.target", "serial target accepted", "code=\(target)")
+                    log.check(location == 1 && same >= 0 && same & 1 == 1, "queue.same",
+                              "running on own queue", "location=\(location) code=\(same)")
+                    log.check(location == 1 && different == 0, "queue.other",
+                              "other serial queue rejected", "location=\(location) code=\(different)")
+                    log.check(wrongMain == 0, "queue.main", "main rejected off main", "code=\(wrongMain)")
+                    log.trace("unknown code=\(unknown) outsideActor=\(outside)")
+                    log.check(unknown >= 0 && unknown & 1 == 1 && outside >= 0 && outside & 1 == 1,
+                              "fallback", "unknown executors retain previous behavior", "unknown=\(unknown) actor=\(outside)")
+                    withExtendedLifetime((a, b, other, native, child)) { log.done() }
+                }
             }
         }
     }
