@@ -52,7 +52,7 @@ private struct GridFields<Item, H> {
     let actionHandler: H
 }
 
-@MainActor private func appLeaves(_ log: CCRoundLog) -> [AnyView] {
+@MainActor private func appLeaves(_ log: CCRoundLog, baseline: Bool = false) -> [AnyView] {
     func checked<T, V: View>(_ value: T, _ real: V.Type) -> AnyView? {
         guard let view = spaceCopy(value, as: real) else { return nil }
         return AnyView(view)
@@ -111,6 +111,7 @@ private struct GridFields<Item, H> {
     else { add(nil, "grid") }
     if let type = spaceType(0xae64800) as? any View.Type { add(checked(UploadIcon(name: "fixture.pdf"), type), "icon") }
     else { add(nil, "icon") }
+    if baseline { return leaves }
     if let type = spaceType(0xaea1f90) as? any View.Type {
         add(checked(FilterControl(count: 0, onOpen: {}), type), "filter.empty")
         add(checked(FilterControl(count: 2, onOpen: {}), type), "filter.active")
@@ -209,7 +210,7 @@ public func cc_selftest_spaceremount() {
     exerciseSpaceTabs(HostTab.self, Array(repeating: AnyView(Color.gray), count: 9), log)
 }
 
-@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog) {
+@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog, baseline: Bool = false) {
     let keys = Array(K.allCases)
     guard keys.count == 4, Set(keys).count == 4, let first = keys.first else {
         log.check(false, "keys", "four distinct cases", "count=\(keys.count)")
@@ -217,10 +218,13 @@ public func cc_selftest_spaceremount() {
         return
     }
     let p = NativeProbe(keys, first)
-    _ = log.host(NavigationStack { NativeSpace(probe: p, leaves: views) }, staged: true) { w in
+    let expected = baseline ? 5 : 9
+    let root = baseline ? AnyView(NavigationStack { BaselineSpace(probe: p, leaves: views) })
+                        : AnyView(NavigationStack { NativeSpace(probe: p, leaves: views) })
+    _ = log.host(root, staged: true) { w in
         @MainActor func drive(_ i: Int) {
             guard i <= keys.count else {
-                log.check(p.mounted.count == 9 && p.map?.wrappedValue.count == 4, "mount", "nine leaves, four keys",
+                log.check(p.mounted.count == expected && p.map?.wrappedValue.count == 4, "mount", "\(expected) leaves, four keys",
                           "mounted=\(p.mounted.count) keys=\(p.map?.wrappedValue.count ?? -1)")
                 p.map = nil
                 log.done()
@@ -258,5 +262,54 @@ public func cc_selftest_spaceremount() {
         }
         log.afterInitialLayout(in: w) { drive(0) }
     }
+}
+// Keep the five-view failure from 52121290640 reproducible. This arm uses
+// the original TabContent wrapper and .initially storage, with the same
+// binding and simultaneous return-to-first-page + identity replacement.
+private struct BaselinePage<K: Hashable>: Identifiable { let id: K }
+private struct BaselineSpace<K: Hashable>: View {
+    @ObservedObject var probe: NativeProbe<K>
+    let leaves: [AnyView]
+    @CCLazyState private var positions: [K: CCScrollPosition] = [:]
+    var body: some View {
+        let map = $positions
+        let rows = ccSpaceRows(probe.keys.map { BaselinePage(id: $0) }) { page in
+            let key = page.id
+            let initial = CCScrollPosition(idType: Never.self, edge: .top)
+            let position = Binding(get: { map.wrappedValue[key] ?? initial },
+                                   set: { map.wrappedValue[key] = $0 })
+            return CCTab(value: key) {
+                ScrollView {
+                    VStack {
+                        ForEach(leaves.indices, id: \.self) { index in
+                            leaves[index].frame(height: 140).clipped().onAppear { probe.mounted.insert(index) }
+                        }
+                        Color.clear.frame(height: 980)
+                    }
+                }
+                .scrollPosition(position, anchor: .top)
+                .onAppear { probe.shown = key }
+                .toolbarVisibility(.hidden, for: .tabBar)
+            }
+        }
+        return TabView(selection: $probe.tab) {
+            CCTabContentBuilder<K>.Content(content: rows)
+        }
+        .tabViewStyle(CCTabBarOnlyTabViewStyle())
+        .id(probe.generation)
+        .onAppear { probe.map = map }
+        .background(CCObsPumpView())
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_spacebase")
+public func cc_selftest_spacebase() {
+    let log = CCRoundLog("spacebase", afterHost: true, timeout: 40)
+    guard let tab = spaceType(0xae5144a) as? any (CaseIterable & Hashable).Type else {
+        log.check(false, "types", "342 in offline simulator", "unavailable")
+        log.done()
+        return
+    }
+    exerciseSpaceTabs(tab, appLeaves(log, baseline: true), log, baseline: true)
 }
 #endif

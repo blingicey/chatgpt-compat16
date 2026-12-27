@@ -11,7 +11,11 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   fi
   exec bash tools/test_host.sh
 fi
-W=work; R=$W/result; rm -rf $W; mkdir -p $R
+W=work; R=$W/result
+# The Space run starts in a fresh CI checkout. Retain the simulator build
+# report so the export count is auditable beside the runtime checks.
+if [[ " ${EXTRA_ENV:-} " != *" CC_SPACE_OFFLINE=1 "* ]]; then rm -rf "$W"; fi
+mkdir -p "$R"
 source tools/sim_runtime.sh || exit 1
 require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
