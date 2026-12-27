@@ -54,3 +54,5 @@ origin/wip/int 在 3037b8a 的状态首行已为 DONE。合并时保留 `shim/UR
 
 - Claude 的 `os` 组在一个兼容进程中核对这 216 项，结果见 `sim-result/os/url_parts.txt` 和 `url_parts.tsv`。模式为 compat，原生列为 skipped，含义是本组未执行原生对照。独立的 `url` 组仍测上文的 144 项。
 - ChatGPT 的 `os` 和 `url` 组保留 216 项 paired 模式，每次原生调用另起进程。两边各自按相同的固定期望核对，原生缺失值中断时只允许兼容层的 nil 或空路径。其他信号和超时记作失败。
+
+**合并后首次实测**为 ck015_hosts160（52041756102，c2e2d1b）。iOS 16.0 的 os 组给出 `calls=216`、`mismatches=0`、`mode=compat`，逐项表含表头共 217 行。同次 claude 组的 `claudegap` 完成 28 组组件数组及六项缺失值检查。此处记录合并后的首次结果，最终各系统的运行版本和完整宿主证据见 [JOB J 交接](../HANDOFF_claude.md)。
