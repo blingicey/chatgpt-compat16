@@ -18,6 +18,8 @@
 |cover10|b1696bc|52158816629|16.1|失败|350 / 10|0|304|相同|coverbridge 45、coverclient 5、coverenv 5、coverink 45、coverinput 55、coverkeys 5、covermap 5、covermotion 30、covernav 50、covertext 60、coverwindow 5、**covergraph 失败**|
 |cover11|01d519e|52158943230|16.4|失败|449 / 1|0|304|相同|分组见下表|
 |cover12|0c38a1c|52159664941|16.2|失败|355 / 17|0|304|相同|coverbridge 45、coverenv 5、coverfind 6、coverink 45、coverinput 55、coverkeys 5、covermap 5、covermotion 30、covernav 50、covertext 60、**covergraph 失败**、**covernative 失败**|
+|cover13|43e3ea5|52160104707|16.1|通过|455 / 0|0|304|相同|分组见下表|
+|cover14|4f66977|52161038391|16.4|失败|425 / 17|0|304|相同|coverbridge 45、coverclient 5、coverenv 5、coverfind 6、coverink 45、coverinput 55、coverkeys 5、covermap 5、covermotion 30、covernav 50、coverstate 60、covertext 60、coverwindow 5、**covergraph 失败**、**covernative 失败**|
 
 ## 既有独立分组
 
@@ -30,3 +32,10 @@
 |cover11|01d519e|52158943230|16.4|profile|通过|objc342 19、std342 12、ui342 14、vision342 9|
 |cover11|01d519e|52158943230|16.4|h|通过|codexfocus 46、obsonce 65、onchange17 27|
 |cover11|01d519e|52158943230|16.4|g|通过|listspacing 5、logtag 9、obspressure 9、push 66、sectionmenu 4、tabdescriptor 5|
+|cover13|43e3ea5|52160104707|16.1|views|通过|repr16 27、search16 27、style16 11|
+|cover13|43e3ea5|52160104707|16.1|search|通过|searchpresentation 17|
+|cover13|43e3ea5|52160104707|16.1|layout|通过|layout16 3|
+|cover13|43e3ea5|52160104707|16.1|os|通过|activity16 7、arc16 3、bounce16 11、early16 4、library16 13、os16intents 10、os16ui 8、sweep16 24|
+|cover13|43e3ea5|52160104707|16.1|profile|通过|objc342 19、std342 12、ui342 14、vision342 9|
+|cover13|43e3ea5|52160104707|16.1|h|通过|codexfocus 46、obsonce 65、onchange17 27|
+|cover13|43e3ea5|52160104707|16.1|g|通过|listspacing 5、logtag 9、obspressure 9、push 66、sectionmenu 4、tabdescriptor 5|

@@ -13,5 +13,8 @@ s18 是否需要后继版本待定。尚未确认新的首帧崩溃。
 * cover09 / 52158288132 / 16.4，窗口懒内容 5/5、地图与桥接 50/50。covergraph 仍为 40/50。
 * cover10 / 52158816629 / 16.1，SDK 独立客户端 5/5，两个 Environment 初始化器及 View.environment 的函数和 opaque 描述符均绑定到 libGPTCompat16。covergraph 仍为 40/50。
 * cover12 / 52159664941 / 16.2，covergraph 45/60。原生与兼容图入口在本轮宿主都没挂上探针。visual 先创建 2 个销毁 1 个，更新稳定，移除时配平，原生直接变换为 1 个。下一轮加入原生 AnyView 类型切换，并以独立类型化根检验实际投影子节点。搜索替换同轮直接激活系统控制器 4/6，兼容层绑定 6/6，激活方式不同，未归因。
+* cover11 / 52158943230 / 16.4，search、layout、os、profile、h、g 通过，views 的 style16 在 57.190 秒记录 deadline（阈值 25 秒），repr16 和 search16 通过。按原始分组复跑。
+* cover14 / 52161038391 / 16.4，coverstate 60/60，coverclient 5/5，covermap 5/5 且确认真实 MKMapView 窗口归属。与 cover12 相同的图和原生搜索对照失败。未发现进程中止。
+* 本支基于 165489e。wip/s18 新增的 9229d73 不在本轮代码内。lead_0445 另有搜索说明，本支只记录自己实际看到的断言和对照结果。
 * 完整记录见 gpt/COVER_runs.md。现有复测和分组回归仍在进行，尚未判为全部通过。
 
