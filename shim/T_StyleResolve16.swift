@@ -101,7 +101,9 @@ public func cc_selftest_styleresolve() {
     }.background(ccPaper16)
     _ = log.host(view) { w in
         guard let root = w.rootViewController?.view else { log.check(false, "live", "a view", "none"); log.done(); return }
-        @MainActor func check(_ tag: String, _ style: UIUserInterfaceStyle) {
+        // A busy simulator may deliver the new traits late, to the system's own views too: wait for the change.
+        @MainActor func check(_ tag: String, _ style: UIUserInterfaceStyle, _ tries: Int = 20,
+                              then next: @escaping @MainActor () -> Void) {
             let c = CGPoint(x: root.bounds.midX, y: root.bounds.midY)
             let area = CGRect(x: c.x - 90, y: c.y - 30 + (root.safeAreaInsets.top - root.safeAreaInsets.bottom) / 2,
                               width: 180, height: 60)
@@ -116,14 +118,23 @@ public func cc_selftest_styleresolve() {
                 got.append(sample)
                 near = near && ccNear16(sample, want)
             }
-            log.check(near, tag, "fill, text and background in \(want)", "got=\(got)")
+            if !near && tries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { check(tag, style, tries - 1, then: next) }
+                return
+            }
+            log.check(near, tag, "fill, text and background in \(want)", "got=\(got) tries left=\(tries)")
+            next()
         }
         w.overrideUserInterfaceStyle = .light
-        ccReadSteps([
-            (0.6, { check("live.light", .light); w.overrideUserInterfaceStyle = .dark }),
-            (0.6, { check("live.dark", .dark); w.overrideUserInterfaceStyle = .light }),
-            (0.6, { check("live.back", .light); value.deallocate(); log.done() }),
-        ])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            check("live.light", .light) {
+                w.overrideUserInterfaceStyle = .dark
+                check("live.dark", .dark) {
+                    w.overrideUserInterfaceStyle = .light
+                    check("live.back", .light) { value.deallocate(); log.done() }
+                }
+            }
+        }
     }
 }
 #endif

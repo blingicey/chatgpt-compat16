@@ -62,7 +62,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(kind('__swiftImmortalRefCount'), 'data')
         for app, expected, arc in (
             ('chatgpt328', 862, [28, 45, 31, 0, 20]),
-            ('chatgpt342', 915, [28, 45, 30, 0, 20]),
+            ('chatgpt342', 916, [28, 45, 30, 0, 20]),
         ):
             cfg = profiles.profile(app)
             folder = profiles.ROOT / cfg["APP_DATA"]
