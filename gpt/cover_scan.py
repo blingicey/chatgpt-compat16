@@ -174,7 +174,14 @@ def scan(tag, path):
         # Resolve up to three intervening direct helpers, excluding high-fan-in
         # routines. Keep the nearest provenance. No inferred ownership by range.
         graph = defaultdict(set)
-        frontier = targets-set(labelled)
+        # Escape closures are usually referenced by their code addresses,
+        # not direct calls. Follow explicit address formation in the text
+        # section, also when a child function never has a direct caller.
+        unknown = targets-set(labelled)
+        for call, child, mode in (code.xrefs(unknown) if unknown else []):
+            if mode == 'add' and len(graph[child]) <= 40 and func(call) != child:
+                graph[child].add(func(call))
+        frontier = unknown
         seen = set()
         for _ in range(4):
             if not frontier:

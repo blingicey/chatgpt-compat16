@@ -9,6 +9,9 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   if [[ " $EXTRA_ENV " == *" CC_COVER_INDEX=1 "* ]]; then
     python3 gpt/cover_index.py > work/result/cover_index.tsv || exit 1
   fi
+  if [[ " $EXTRA_ENV " == *" CC_COVER_EXPORTS=1 "* ]]; then
+    python3 gpt/cover_exports.py > work/result/cover_exports.txt || exit 1
+  fi
   if [[ " $EXTRA_ENV " =~ " CC_OS_GROUPS="([a-z,]+)" " ]]; then
     exec bash tools/os16_hosts.sh "${BASH_REMATCH[1]}"
   fi

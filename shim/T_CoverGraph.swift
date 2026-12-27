@@ -147,6 +147,8 @@ private struct CoverMap: View {
             CCMKAnnotation("A", coordinate: CLLocationCoordinate2D(latitude: 0, longitude: 0),
                            anchor: .center) { Text("A").id(pin.id) }.tag(pin.id)
         }
+        let _ = routes.content(routes.data[0])
+        let _ = pins.content(pins.data[0])
         let _ = input.require(n, routes.data.count == 1 && pins.data[0].id == AnyHashable(n))
         let annotation = CCMKUserAnnotation(anchor: .center) { Circle() }
         let content = CCMKTuple(value: (routes, pins, annotation))

@@ -1,6 +1,7 @@
 #if targetEnvironment(simulator)
 import SwiftUI
 import UIKit
+import MapKit
 
 // Each case has a concrete root up to the observation boundary. Changing the
 // published input leaves the tree identity intact. An empty branch must detach
@@ -82,15 +83,17 @@ private struct CoverRoot: View {
                 } else {
                     matches = view?.window == nil && detached == (step == 2 ? 1 : 2)
                 }
-                if !matches && remaining > 0 {
+                let map = id == "map" ? CCRoundLog.find(MKMapView.self, in: window) : nil
+                let mapOK = id != "map" || (value == nil ? map == nil : (map?.window === window && map?.bounds.isEmpty == false))
+                if (!matches || !mapOK) && remaining > 0 {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { verify(remaining - 1) }
                     return
                 }
-                let needsValue = ["inputs", "nativeInputs", "environment", "sdkEnvironment", "platform", "controller", "values", "map", "borderShape"].contains(id)
+                let needsValue = ["containerKey", "inputs", "nativeInputs", "environment", "sdkEnvironment", "platform", "controller", "values", "map", "borderShape"].contains(id)
                 let reported = !needsValue || (value.map { input.checks[$0] == true } ?? true)
-                let valid = matches && reported && !input.checks.values.contains(false)
+                let valid = matches && mapOK && reported && !input.checks.values.contains(false)
                 log.check(valid, "\(id).\(step)", "attached, updated, detached, reattached, detached",
-                          "live=\(live) tag=\(view?.tag ?? -1) made=\(current) removed=\(detached) values=\(input.checks.count)")
+                          "live=\(live) tag=\(view?.tag ?? -1) made=\(current) removed=\(detached) values=\(input.checks.count) map=\(map != nil)")
                 if step == steps.count - 1 { index += 1; next(0) }
                 else { next(step + 1) }
             }

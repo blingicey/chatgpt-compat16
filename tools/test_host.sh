@@ -71,7 +71,7 @@ if [[ "$host_main" == tools/cover_window.m ]]; then
   # A source call alone cannot establish which provider the executable used.
   nm -m "$FIXTURE/CompatFixture" | grep -E '7SwiftUI(4ViewPAAE11environment|11EnvironmentVyACy).*Observation' \
     > "$R/cover_bindings.txt"
-  [[ $(grep -c 'from libGPTCompat16' "$R/cover_bindings.txt") -ge 3 ]]
+  [[ $(grep -c 'from libGPTCompat16' "$R/cover_bindings.txt") -eq 4 ]]
 else
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
   tools/test_host.m ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \

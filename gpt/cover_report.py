@@ -270,6 +270,22 @@ prior = {
 # it is credited, even if another case in the same process finished.
 cases = {
     'window': 'WindowGroup.lazyContent',
+    'lazyScroll': """LazyState View.scrollPosition.position View.scrollPosition.id View.scrollClipDisabled
+        View.containerRelativeFrame.axes View.scrollTargetLayout View.onScrollVisibilityChange
+        View.scrollBounceBehavior View.contentMargins.length View.onScrollPhaseChange.pair View.onScrollGeometryChange""",
+    'pages': """Tab Tab.value TabBarOnlyTabViewStyle TabContent TabContentBuilder
+        ForEach.TabContent TabView.selection View.toolbarVisibility""",
+    'tabTuple': 'Tab.label DefaultTabLabel _TupleTabContent',
+    'groups': 'Group.subviews GroupElementsOfContent Subview SubviewsCollection SubviewsCollectionSlice',
+    'eachRow': 'ForEach.subviews',
+    'eachSection': 'ForEach.sections Section',
+    'containerKey': 'ContainerValueKey _ContainerValueWritingModifier',
+    'stroke': 'StrokeBorderShapeView StrokeShapeView _LayoutDirectionBehaviorEffect',
+    'styleColor': 'Color.style',
+    'events': 'View.onChange.pair View.onChange.zero',
+    'directory': 'View.searchable View.navigationDestination',
+    'policy': """View.presentationBackground View.presentationCornerRadius View.presentationContentInteraction
+        View.presentationBackgroundInteraction View.presentationCompactAdaptation.one""",
     'sdkEnvironment': 'View.environment',
     'inputs': 'Layout._makeLayoutView EmptyVisualEffect PagingScrollTargetBehavior ViewAlignedScrollTargetBehavior',
     'visual': 'View.visualEffect',
@@ -375,7 +391,7 @@ for status in sorted(results.glob('cover*/status.json')):
                 current[case][runtime] = (name, str(run['run_id']))
 before = {k: t for t, ks in prior.items() if t in executed for k in ks.split()}
 after = {k: t for t, ks in cases.items() for k in ks.split()}
-assert not set(after)-groups.keys(), set(after)-groups.keys()
+assert set(after) == groups.keys(), set(after)^groups.keys()
 assert not set(before)-groups.keys(), set(before)-groups.keys()
 runtimes = ['16.1','16.2','16.4']
 checked = {k for k, case in after.items() if all(v in current[case] for v in runtimes)}
@@ -480,9 +496,12 @@ ordered = sorted(groups, key=lambda k:(k in before, -stats[k][7], -stats[k][0], 
 out = []
 add = out.append
 add('# ChatGPT 342 · iOS 16 兼容层首帧覆盖\n')
-add(f'共 **{len(groups)}** 个渲染目标（{sum(map(len,groups.values()))} 个导入符号），已有执行证据 **{len(before)}** 个。'
+add(f'共 **{len(groups)}** 个目标（{sum(map(len,groups.values()))} 个导入符号），已有执行证据 **{len(before)}** 个。'
     f'新增独立宿主三版本五步均通过 **{len(full-set(before))}** 个，合计 **{len(set(before)|full)}** 个。'
     '首表按初始缺口排列。同一风险级别内先看直接调用多的目标，再看类型引用数。')
+add(f'\n五步复测三版本均通过 **{len(full)}** 个渲染目标，另有 **{len(checked & structural)}** 个非视图构造目标。'
+    '各用例对应的类型记录、见证或调用位置见 [泛型样本](cover_shapes.tsv)。'
+    '验证范围与系统对照见 [用例说明](COVER_cases.md)。')
 add('\n调用、取址、类型为静态计数。路径相对 shim/。~ 表示由调用者推得的候选，^ 表示前后两个已标记函数同模块的区间推测，? 表示未归属。'
     '无直接调用时列出引用模块。只有间接证据时标“引用”。完整名称和模块计数见 [导入明细](cover_imports.tsv)，每个直接调用点见 [调用清单](cover_calls.tsv)。')
 for existing in (False,True):
@@ -514,7 +533,7 @@ add("""
 ## 统计口径与复查方法
 
 从项目根目录运行 python gpt/cover_scan.py <ChatGPT.app> .ci/local/sites.json，再运行 python gpt/cover_report.py。
-前者只读原镜像，后者读取本机 .ci/results 内由 cover01 生成的别名表和各宿主结果。全程不需要账号或应用进程。
+生成泛型样本时另运行 python gpt/cover_shapes.py <ChatGPT.app>。扫描只读原镜像，报告读取本机 .ci/results 内由 cover01 生成的别名表和各宿主结果。全程不需要账号或应用进程。
 输出表依据 genuine 和 relocated 与各自 report 的 F/A/D 交集。系统重定位没有进入本轮兼容库交集。
 同一类型的元数据、访问器、构造及见证归到该类型，返回不同结构或参数不同的 View 重载单列，opaque 描述符合入对应方法。
 同时保留环境值、UIKit 特征键、容器与事务键的读写、布局和图入口。仅作为参数的数值、动画曲线、手势值、ChartContent、非视图 MapContent 等不单列。
