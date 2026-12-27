@@ -625,6 +625,9 @@ private struct CFRoot: View {
         w.rootViewController = UIHostingController(rootView: CFRoot(model: model, probe: probe, cached: cached))
         window = w
         w.makeKeyAndVisible()
+        if external {
+            probe.physicalTap = { [weak self] in self?.probe.note("early tap during mount") }
+        }
         probe.note("window visible key=\(w.isKeyWindow)")
         log.afterInitialLayout(in: w) {
             self.after(0.25) { self.baseline() }
@@ -648,6 +651,8 @@ private struct CFRoot: View {
         }
         switch name {
         case "cold":
+            log.check(p.touchActions == 0 && UIApplication.shared.applicationState == .active,
+                      "cold.ready", "active, no early delivery", "early=\(p.touchActions)")
             // Only the SwiftUI gesture (driven by XCTest) can advance this
             // run. No automatic fallback to the closure-only control.
             p.physicalTap = { [weak self] in

@@ -33,7 +33,10 @@ APP_IMAGES = {"ChatGPT.framework": "CGF", "OpenAIXPlat.framework": "XPLAT",
               "ExperianIDVerifySDK.framework": "EXP",
               "ChatGPTFinanceExperianImplementation.framework": "FIN"}
 COMPAT = ("libGPTCompat16.dylib", "libswiftObservation.dylib", "libswiftSynchronization.dylib")
-CONTAINER = re.compile(r"(/private)?/var/containers/\S+?/([^/ ]+\.app)")
+IDENTITY = re.compile(r" incident start_ms=(\d{12,15}) MAIN=([A-Fa-f0-9-]+) CGF=([A-Fa-f0-9-]+) compat=([A-Fa-f0-9-]+)$")
+EVENT = re.compile(r"^(?:\d\d:\d\d:\d\d\.\d{3} )?(\+[\d.]+) (?:M|T\d+) "
+                   r"(library ref|type miss)=([A-Za-z.]+) site=((?:MAIN|CGF)\+0x[0-9a-f]+) "
+                   r"kind=(\d+) rewrite=([01])$")
 HANG = {0x8BADF00D: "watchdog (main thread did not respond)", 0xC00010FF: "thermal",
         0xDEAD10CC: "held a file lock or database in the background"}
 
@@ -45,21 +48,30 @@ def seconds(h, m, s, ms):
 def read_logs(paths):
     """Launch records in time order of their files: prev log first."""
     launches = []
+    current = None
     for path in sorted(paths, key=lambda p: (".prev." not in p.name, p.name)):
-        current = None
-        for raw in path.read_text(encoding="utf8", errors="replace").splitlines():
+        lines = path.read_text(encoding="utf8", errors="replace").splitlines()
+        if not lines or not lines[0].startswith("---- rotated:"):
+            current = None
+        for raw in lines:
             m = LAUNCH.match(raw)
             if m:
                 fields = dict(FIELD.findall(m.group(6)))
                 current = dict(file=path.name, start=seconds(*m.group(1, 2, 3, 4)), clock=raw[:12],
-                               build=m.group(5), fields=fields, fails=[], tail=[])
+                               build=m.group(5), fields=fields, fails=[], events=[], identities={}, epoch=None)
                 launches.append(current)
                 continue
             if current is None:
                 continue
+            if m := IDENTITY.search(raw):
+                current["epoch"] = int(m[1]) / 1000
+                current["identities"] = {key: val.upper() for key, val in
+                                         zip(("MAIN", "CGF", COMPAT[0]), m.groups()[1:]) if len(val) == 36}
+            if m := EVENT.fullmatch(raw):
+                if len(current["events"]) < 32:
+                    current["events"].append(f"{m[1]} {m[2]}={m[3]} site={m[4]} kind={m[5]} rewrite={m[6]}")
             if FAIL.search(raw) and len(current["fails"]) < 8:
                 current["fails"].append(raw)
-            current["tail"] = (current["tail"] + [raw])[-6:]
     return launches
 
 
@@ -118,11 +130,14 @@ def reason(data):
                      else f"termination {term.get('namespace', '?')} code={code}")
         if term.get("namespace") == "FRONTBOARD" and isinstance(code, int) and code in HANG:
             parts.append("hang: " + HANG[code])
-        for key in ("indicator", "details", "reasons"):
-            val = term.get(key)
-            if val:
-                vals = val if isinstance(val, list) else [val]
-                parts.extend(key + ": " + CONTAINER.sub(r"\2", str(v)) for v in vals[:4])
+        # Termination reasons and details can contain arbitrary arguments
+        # and paths. Only extract the missing loader symbol, never its tail.
+        if term.get("namespace") == "DYLD":
+            reasons = term.get("reasons", [])
+            for val in (reasons if isinstance(reasons, list) else [reasons])[:4]:
+                match = re.search(r"(?m)^Symbol not found: ([_$A-Za-z0-9.]+)\s*$", str(val))
+                if match:
+                    parts.append("Symbol not found: " + match[1])
     return parts
 
 
@@ -192,17 +207,45 @@ def pair(report, launches):
     hdr, data = report["header"], report["data"]
     when = clock(data.get("procLaunch")) if data.get("procLaunch") else None
     version = hdr.get("app_version") or (data.get("bundleInfo") or {}).get("CFBundleShortVersionString")
-    best = None
+    term = data.get("termination") or {}
+    if term.get("namespace") == "DYLD" and term.get("code") == 4:
+        return None
+    try:
+        stamp = dt.datetime.fromisoformat(re.sub(r" ([+-]\d{4})$", r"\1", data.get("procLaunch") or ""))
+        epoch = stamp.timestamp() if stamp.tzinfo else None
+    except ValueError:
+        epoch = None
+    candidates = []
     for item in launches:
         if version and item["fields"].get("app") not in (None, version):
             continue
         if when is None:
             continue
-        gap = abs(item["start"] - when)
-        gap = min(gap, 86400 - gap)
-        if gap <= 10 and (best is None or gap < best[0]):
-            best = (gap, item)
-    return best
+        ids = item["identities"]
+        if any(ids[k] != v for k, v in uuids(data, ids).items()):
+            continue
+        exact = epoch is not None and item["epoch"] is not None
+        if exact:
+            gap = abs(epoch - item["epoch"])
+        else:
+            gap = abs(item["start"] - when)
+            gap = min(gap, 86400 - gap)
+        if gap <= 10:
+            candidates.append((not exact, gap, item))
+    candidates.sort(key=lambda c: c[:2])
+    if not candidates or (len(candidates) > 1 and candidates[0][:2] == candidates[1][:2]):
+        return None
+    return candidates[0][1:]
+
+
+def evidence(item, write):
+    if item["epoch"] is not None:
+        write(f"  process start (UTC ms): {round(item['epoch'] * 1000)} "
+              + " ".join(f"{k}={v}" for k, v in item["identities"].items()))
+    if item["events"]:
+        write("  type lookups (may be speculative, not proof of a visible screen or a crash cause):")
+        for event in item["events"]:
+            write("    " + event)
 
 
 def summarize(paths, compat=None, patched=None, out=sys.stdout):
@@ -234,13 +277,10 @@ def summarize(paths, compat=None, patched=None, out=sys.stdout):
             item = match[1]
             w(f"log launch {item['clock']} in {item['file']} (gap {match[0]:.1f} s): build={item['build']} "
               + " ".join(f"{k}={v}" for k, v in item["fields"].items()))
+            evidence(item, w)
             w("  first failed site: " + (item["fails"][0] if item["fails"] else "none logged"))
             for extra in item["fails"][1:4]:
                 w("  then: " + extra)
-            if not item["fails"]:
-                w("  last log lines:")
-                for line in item["tail"][-3:]:
-                    w("    " + line)
         elif loader:
             w("log launch: none. The loader stopped the process before libGPTCompat16 could write; "
               "the termination reason above is the whole record.")
@@ -268,10 +308,14 @@ def summarize(paths, compat=None, patched=None, out=sys.stdout):
     for item in launches:
         if id(item) in used:
             continue
+        if item["events"] and not item["fails"]:
+            w(f"== unpaired type observations {item['clock']} in {item['file']} build={item['build']}")
+            evidence(item, w)
         if item["fails"]:
             w()
             w(f"== log-only incident {item['clock']} in {item['file']} build={item['build']} "
               + " ".join(f"{k}={v}" for k, v in item["fields"].items()))
+            evidence(item, w)
             w("  first failed site: " + item["fails"][0])
             for extra in item["fails"][1:4]:
                 w("  then: " + extra)

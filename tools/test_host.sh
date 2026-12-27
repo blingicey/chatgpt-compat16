@@ -78,8 +78,16 @@ for kv in "${settings[@]}"; do
       export "SIMCTL_CHILD_$kv" ;;
   esac
 done
+touch_status=0
 touch "$TMP/launch-start"
 if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"; then
+  if [[ " $EXTRA_ENV " == *" CC_SELFTEST=codextouch "* ]]; then
+    for (( n=0; n<36; ++n )); do
+      grep -Fq "PASS cold.ready " "$R/stderr.txt" && break
+      sleep 1
+    done
+    bash tools/focus_touch.sh "$UDID" "$R" || touch_status=$?
+  fi
   for (( t=0; t<WAIT; t+=5 )); do
     if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
     xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
@@ -129,4 +137,5 @@ fi
 if [[ "${HOST_GROUP:-}" == os || "${HOST_GROUP:-}" == url ]]; then
   bash tools/url_parts.sh "$UDID" "$FIXTURE" "$R" || fixture_status=1
 fi
+if (( touch_status )); then exit "$touch_status"; fi
 exit "$fixture_status"

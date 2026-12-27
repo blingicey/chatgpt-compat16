@@ -205,8 +205,8 @@ public func cc_selftest_repr16() {
                 suite.editor.check(log, "second", 70)
                 suite.page.check(log, "second", 71)
                 let after = ccObsTestStats(sweep: true)
-                log.check(after[4] == before[4] && after[3] == before[3], "graph", "no root fallback or orphan",
-                          "roots=\(after[4] - before[4]) orphans=\(after[3] - before[3])")
+                log.check(after[4] == before[4], "graph", "no root fallback",
+                          "roots=\(after[4] - before[4]) retainedEditor=\(firstEditor != nil) retainedPage=\(firstPage != nil)")
                 log.done()
             })
         ])

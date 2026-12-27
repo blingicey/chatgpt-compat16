@@ -260,7 +260,7 @@ static UITextView *findInput(UIView *view, unsigned *budget, UITextView **fallba
     return nil;
 }
 
-static void snapshot(unsigned becameBefore, unsigned resignedBefore) {
+static void snapshot(unsigned becameBefore, unsigned resignedBefore, unsigned writesBefore, const char *hit) {
     static id lastInput;            // weak
     static unsigned lastInputCount;
     static unsigned long long lastTime;
@@ -308,14 +308,14 @@ static void snapshot(unsigned becameBefore, unsigned resignedBefore) {
     CGPoint origin = [input convertPoint:CGPointZero toView:nil];
     gptc_log("focus: tap-no-keyboard n=%u #%u t=%llu state=%s input=%.80s %s above=hidden%d,clear%d,disabled%d "
              "at=%.0f,%.0f keyWindow=%.80s inputWindow=%.80s level=%.0f windows=%lu become=+%u resign=+%u "
-             "app=%ld dlg=%.80s",
+             "app=%ld dlg=%.80s hit=%s writes=+%u",
              atomic_load(&used[kTap]), next(), ms(),
              input.isFirstResponder ? "first-responder-no-keyboard" : "not-first-responder",
              className(input), flags,
              hiddenAbove, clearAbove, disabledAbove, origin.x, origin.y,
              className(key), className(own), own ? own.windowLevel : -1, windows,
              atomic_load(&becomes) - becameBefore, atomic_load(&resigns) - resignedBefore,
-             appState(), className(delegateOf(input)));
+             appState(), className(delegateOf(input)), hit, atomic_load(&used[kWrite]) - writesBefore);
 }
 
 // Cost per event: a type check and, for touch events, three getters. A touch that goes up within
@@ -323,13 +323,28 @@ static void snapshot(unsigned becameBefore, unsigned resignedBefore) {
 static void observeEvent(UIEvent *event) {
     static CGPoint downAt;
     static BOOL down, pending;
+    static unsigned downB, downR, downW;
+    static const char *downHit;
     if (atomic_load(&used[kTap]) >= caps[kTap]) return;
     if (event.type != UIEventTypeTouches) return;
     NSSet *touches = event.allTouches;
     if (touches.count != 1) { down = NO; return; }
     UITouch *touch = touches.anyObject;
     UITouchPhase phase = touch.phase;
-    if (phase == UITouchPhaseBegan) { downAt = [touch locationInView:nil]; down = YES; return; }
+    if (phase == UITouchPhaseBegan) {
+        downAt = [touch locationInView:nil];
+        down = YES;
+        // Include changes dispatched synchronously on touch-down. Keep a
+        // fixed category, never the coordinates, target instance or label.
+        downB = atomic_load(&becomes);
+        downR = atomic_load(&resigns);
+        downW = atomic_load(&used[kWrite]);
+        UIView *target = [touch respondsToSelector:@selector(view)] ? touch.view : nil;
+        downHit = !target ? "unknown" : isInput(target) ? "input" :
+                  [target isKindOfClass:UIControl.class] ? "control" :
+                  strstr(className(target), "Hosting") ? "host" : "other";
+        return;
+    }
     if (phase == UITouchPhaseMoved || phase == UITouchPhaseStationary) return;
     BOOL wasDown = down;
     down = NO;
@@ -338,11 +353,12 @@ static void observeEvent(UIEvent *event) {
     if (hypot(at.x - downAt.x, at.y - downAt.y) > 20) return;
     if (pending || atomic_load(&keyboardVisible)) return;
     pending = YES;
-    unsigned shows = atomic_load(&keyboardShows), b = atomic_load(&becomes), r = atomic_load(&resigns);
+    unsigned shows = atomic_load(&keyboardShows), b = downB, r = downR, w = downW;
+    const char *hit = downHit;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(tapDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         pending = NO;
         if (atomic_load(&keyboardShows) != shows || atomic_load(&keyboardVisible)) return;
-        snapshot(b, r);
+        snapshot(b, r, w, hit);
     });
 }
 

@@ -6,6 +6,7 @@
 // with other relative symbolic references must be within ±2 GB of each target.
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <pthread.h>
@@ -30,14 +31,71 @@ static void cc_resolve_real(void) {
     real_getty = (getty_fn)dlsym(h, "swift_getTypeByMangledNameInContext");
 }
 
-static int cc_has_objc_proto_ref(const char *s, size_t n) {
+// Original CGF nominal type descriptor offsets, in profile order. The
+// existing scanner already visits each relative reference. Only consider
+// direct references (01) inside the corresponding framework. Compare the
+// offset numerically without dereferencing the target or copying a name.
+static const struct { uint32_t v328, v342; const char *role; } cc_library_types[] = {
+    {0xb3524a0, 0xb9df0e4, "images.screen"},
+    {0xb352690, 0xb9df318, "images.content"},
+    {0xb352910, 0xb9df554, "images.item"},
+    {0xb3888bc, 0xba1e5a8, "space.screen"},
+    {0xb388dd4, 0xba1eb5c, "space.navigation"},
+    {0xb38e230, 0xba22b78, "files.directory"},
+    {0xb38f2a4, 0xba26180, "files.grid"},
+    {0xb38f280, 0xba2615c, "files.list"},
+    {0xb390e94, 0xba26610, "files.card"},
+    {0xb3910e0, 0xba266c0, "files.row"},
+    {0xb391110, 0xba266f0, "files.directoryMenu"},
+    {0xb391140, 0xba26714, "files.itemMenu"},
+    {0xb390804, 0xba26410, "files.menu"},
+};
+extern void gptc_type_event(const char *, const char *, unsigned, int, int);
+static _Atomic uintptr_t cc_library_base;
+static uintptr_t cc_library_end;
+static int cc_library_version;
+__attribute__((visibility("hidden")))
+void cc_set_library_base(uintptr_t base, uintptr_t end, int version) {
+    cc_library_end = end;
+    cc_library_version = version;
+    atomic_store(&cc_library_base, base);
+}
+
+static int cc_library_ref(uintptr_t target, int version) {
+    if (target < 0xb3524a0 || target > 0xba26714) return -1;
+    for (int i = 0; i < sizeof cc_library_types / sizeof cc_library_types[0]; ++i)
+        if (target == (version == 328 ? cc_library_types[i].v328 : cc_library_types[i].v342)) return i;
+    return -1;
+}
+
+struct cc_observation { const char *site; unsigned kind; int index; };
+static int cc_has_objc_proto_ref(const char *s, size_t n, struct cc_observation *obs) {
+    uintptr_t base = atomic_load_explicit(&cc_library_base, memory_order_acquire);
+    if ((uintptr_t)s < base || (base && (uintptr_t)s >= cc_library_end)) base = 0;
+    *obs = (struct cc_observation){s, 0, -1};
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
+        if (c && c <= 0x1f && !obs->kind) obs->kind = c;
         if (c == 0x0c) return 1;
+        if (base && c == 1 && n - i >= 5 && obs->index < 0) {
+            int32_t delta;
+            memcpy(&delta, s + i + 1, 4);
+            obs->index = cc_library_ref((uintptr_t)(s + i + 1) - base + delta, cc_library_version);
+        }
         if (c >= 0x01 && c <= 0x17) i += 4;
         else if (c >= 0x18 && c <= 0x1f) i += 8;
     }
     return 0;
+}
+
+static void cc_record_lookup(struct cc_observation obs, const char *after, pair2 result) {
+    static _Atomic unsigned seen;
+    int i = obs.index;
+    if (i >= 0 && !(atomic_fetch_or(&seen, 1u << i) & (1u << i)))
+        gptc_type_event(obs.site, cc_library_types[i].role, 1, after != obs.site, 0);
+    if (!result.a)
+        gptc_type_event(obs.site, i < 0 ? "other" : cc_library_types[i].role,
+                        i < 0 ? obs.kind : 1, after != obs.site, 1);
 }
 
 // ---- arenas near the originals
@@ -219,16 +277,22 @@ unchanged:
 __attribute__((visibility("default")))
 pair2 swift_getTypeByMangledNameInContext(const char *name, size_t len, const void *ctx, const void *const *args) {
     pthread_once(&types_once, cc_resolve_real);
-    if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
-    return real_getty(name, len, ctx, args);
+    struct cc_observation obs;
+    if (cc_has_objc_proto_ref(name, len, &obs)) name = cc_rewrite(name, len, &len);
+    pair2 result = real_getty(name, len, ctx, args);
+    cc_record_lookup(obs, name, result);
+    return result;
 }
 
 __attribute__((visibility("default")))
 pair2 swift_getTypeByMangledNameInContextInMetadataState(size_t state, const char *name, size_t len,
                                                                const void *ctx, const void *const *args) {
     pthread_once(&types_once, cc_resolve_real);
-    if (cc_has_objc_proto_ref(name, len)) name = cc_rewrite(name, len, &len);
-    return real_getty_state(state, name, len, ctx, args);
+    struct cc_observation obs;
+    if (cc_has_objc_proto_ref(name, len, &obs)) name = cc_rewrite(name, len, &len);
+    pair2 result = real_getty_state(state, name, len, ctx, args);
+    cc_record_lookup(obs, name, result);
+    return result;
 }
 
 // ---- associated-type lookups for requirements that don't exist on iOS 16 (see AsyncIter.swift)
