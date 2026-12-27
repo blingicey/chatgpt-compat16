@@ -24,10 +24,12 @@ public struct CCIsSelectionEnabledTraitKey: _ViewTraitKey {
 }
 
 extension Layout {
+    private var ccEmptyLayoutView: EmptyView { EmptyView() }
+
     // iOS 16 drives Layout directly. If a client calls the new default
     // explicitly, return valid empty outputs without fabricating graph data.
     public static func g16__makeLayoutView(root: _GraphValue<Self>, inputs: _ViewInputs,
         body: (_Graph, _ViewInputs) -> _ViewListOutputs) -> _ViewOutputs {
-        EmptyView._makeView(view: unsafeBitCast(root, to: _GraphValue<EmptyView>.self), inputs: inputs)
+        EmptyView._makeView(view: root[\.ccEmptyLayoutView], inputs: inputs)
     }
 }

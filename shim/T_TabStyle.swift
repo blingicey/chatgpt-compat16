@@ -39,15 +39,15 @@ private struct CCSpaceMark: UIViewRepresentable {
 // ForEach: TabContent and Tab: TabContent. The iOS 16 initializer wants View elements, so build it over a wrapper with
 // Tab as its only field and reinterpret it: ForEach stores the data, a closure with an indirect result and the id key
 // path, and none of them depends on the element type.
-private struct CCSpaceWrap<V: View>: View {
-    let tab: CCTab<CCSpaceTab, V, EmptyView>
+private struct CCSpaceWrap<ID: Hashable, V: View>: View {
+    let tab: CCTab<ID, V, EmptyView>
     var body: EmptyView { EmptyView() }
 }
 
-@MainActor private func ccSpaceRows<V: View>(_ pages: [CCSpacePage], _ make: @escaping (CCSpaceTab) -> CCTab<CCSpaceTab, V, EmptyView>)
-    -> ForEach<[CCSpacePage], CCSpaceTab, CCTab<CCSpaceTab, V, EmptyView>> {
-    unsafeBitCast(ForEach(pages) { CCSpaceWrap(tab: make($0.id)) },
-                  to: ForEach<[CCSpacePage], CCSpaceTab, CCTab<CCSpaceTab, V, EmptyView>>.self)
+@MainActor func ccSpaceRows<P: Identifiable, V: View>(_ pages: [P], _ make: @escaping (P) -> CCTab<P.ID, V, EmptyView>)
+    -> ForEach<[P], P.ID, CCTab<P.ID, V, EmptyView>> {
+    unsafeBitCast(ForEach(pages) { CCSpaceWrap(tab: make($0)) },
+                  to: ForEach<[P], P.ID, CCTab<P.ID, V, EmptyView>>.self)
 }
 
 private struct CCSpacePageView: View {
@@ -68,8 +68,9 @@ private struct CCSpaceDetail: View {
     @ObservedObject var state: CCSpaceState
     private var tabs: some View {
         let back: AnyView? = state.path.isEmpty ? AnyView(Color.white) : nil
-        let rows = ccSpaceRows(state.pages) { tab in
-            CCTab(value: tab) {
+        let rows = ccSpaceRows(state.pages) { page in
+            let tab = page.id
+            return CCTab(value: tab) {
                 CCSpacePageView(tab: tab, state: state)
                     .background(Color.white)
                     .toolbarVisibility(.hidden, for: .tabBar)
@@ -114,15 +115,63 @@ private struct CCSpaceRoot: View {
     }
 }
 
+// No CC tab content, wrapper cast, style or back-deployed view modifiers.
+// Keep the same selection, destination, page view and timing as the other arms.
+private struct CCSpaceSystemRoot: View {
+    @ObservedObject var state: CCSpaceState
+    var body: some View {
+        NavigationStack(path: $state.path) {
+            TabView(selection: $state.tab) {
+                ForEach(state.pages) { page in
+                    CCSpacePageView(tab: page.id, state: state)
+                        .background(Color.white)
+                        .toolbar(.hidden, for: .tabBar)
+                        .tabItem { EmptyView() }.tag(page.id)
+                }
+            }
+            .tabViewStyle(DefaultTabViewStyle())
+            .id(state.generation)
+            .overlayPreferenceValue(CCSpaceHeaderTop.self) { anchor in
+                GeometryReader { geometry in
+                    if let anchor {
+                        CCSpaceMark(name: "header").frame(height: 44)
+                            .onAppear { state.headerWidth = geometry.size.width }
+                            .offset(y: max(0, geometry[anchor].y))
+                            .allowsHitTesting(false)
+                    }
+                }.clipped()
+            }
+            .animation(.default, value: state.path.isEmpty)
+            .onAppear { if state.changes.isEmpty { state.changes.append(state.tab) } }
+            .onChange(of: state.tab) { state.changes.append($0) }
+            .navigationTitle("Space").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("New") {} } }
+            .navigationDestination(for: Int.self) { n in CCSpaceMark(name: "folder\(n)") }
+        }
+    }
+}
+
+private struct CCSpaceEarlyBack: Equatable {
+    let animating: Bool
+    let stack, path: Int
+    let folder: Bool
+    var report: String { "animating=\(animating) stack=\(stack) path=\(path) folder=\(folder)" }
+    @MainActor static var native: Self?
+}
+
+@MainActor @_cdecl("cc_selftest_spacenative")
+public func cc_selftest_spacenative() { ccSpaceTest("spacenative", system: true, native: true) }
+
 @MainActor @_cdecl("cc_selftest_tabstyle")
 public func cc_selftest_tabstyle() { ccSpaceTest("tabstyle", system: false) }
 
 @MainActor @_cdecl("cc_selftest_tabstylesys")
 public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true) }
 
-@MainActor private func ccSpaceTest(_ name: String, system: Bool) {
+@MainActor private func ccSpaceTest(_ name: String, system: Bool, native: Bool = false) {
     let log = CCRoundLog(name, afterHost: true, timeout: 60), state = CCSpaceState(system: system)
-    _ = log.host(CCSpaceRoot(state: state), staged: true) { window in
+    let root = native ? AnyView(CCSpaceSystemRoot(state: state)) : AnyView(CCSpaceRoot(state: state))
+    _ = log.host(root, staged: true) { window in
         @MainActor func frame(_ name: String) -> CGRect? {
             func walk(_ v: UIView) -> UIView? {
                 if v.isHidden || v.alpha < 0.01 { return nil }
@@ -147,6 +196,12 @@ public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true)
         }
         @MainActor func navigation() -> UINavigationController? { controller(UINavigationController.self) }
         @MainActor func pages() -> Int { controller(UITabBarController.self)?.viewControllers?.count ?? -1 }
+        @MainActor func selected() -> Bool {
+            guard let tabs = controller(UITabBarController.self),
+                  let index = state.pages.firstIndex(where: { $0.id == state.tab }),
+                  let list = tabs.viewControllers, list.indices.contains(index) else { return false }
+            return tabs.selectedIndex == index && tabs.selectedViewController === list[index]
+        }
         @MainActor func made(_ name: String) -> Int { state.made[name] ?? 0 }
         // A stack that is still animating may drop a path change, so each navigation step waits for its transition.
         @MainActor func depth(_ n: Int) -> Bool {
@@ -160,7 +215,7 @@ public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true)
         }
         steps += [
             ("folder", { state.path.append(7) }, { shown("folder7") && depth(2) }),
-            ("back", { state.path.removeLast() }, { shown("recent") && !shown("folder7") && depth(1) }),
+            ("back", { if state.path.count == 1 { state.path.removeLast() } }, { shown("recent") && !shown("folder7") && depth(1) }),
             ("folderAgain", { state.path.append(7) }, { shown("folder7") && depth(2) }),
             ("backButton", { _ = navigation()?.popViewController(animated: true) },
              { shown("recent") && !shown("folder7") && depth(1) }),
@@ -169,20 +224,35 @@ public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true)
             ("remount", { state.generation += 1; state.tab = .files }, { shown("files") && pages() == 3 && made("files") == 2 })
         ]
         @MainActor func run(_ rest: ArraySlice<Step>) {
+            guard !window.isHidden else { return }
             guard let step = rest.first else {
                 let bar = controller(UITabBarController.self)?.tabBar
                 log.check(bar.map { $0.isHidden || $0.frame.minY >= window.bounds.maxY } ?? false, "tabBar", "hidden",
                           "\(bar.map { "\($0.frame) hidden=\($0.isHidden)" } ?? "none")")
-                log.check(state.headerWidth == window.bounds.width, "header", "\(window.bounds.width)", "\(state.headerWidth)")
+                let liveWidth = frame("header")?.width ?? 0
+                log.check(shown("header") && liveWidth == window.bounds.width && state.headerWidth == liveWidth,
+                          "header", "\(window.bounds.width)", "current=\(liveWidth) observed=\(state.headerWidth)")
                 let changes = state.changes.map { "\($0)" }.joined(separator: ",")
                 log.check(changes == "recent,files,spaces,images,recent,files", "onChange", "each selection once", changes)
-                // Last and not judged: a path change while the push still animates. Both variants should report the same.
+                // Capture the native result first. The shim arms must agree when run with spacenative.
                 state.path.append(7)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    guard !window.isHidden else { return }
                     let animating = navigation()?.transitionCoordinator != nil
-                    state.path.removeLast()
+                    if !state.path.isEmpty { state.path.removeLast() }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        log.trace("early.back animating=\(animating) stack=\(navigation()?.viewControllers.count ?? -1) path=\(state.path.count) folder=\(shown("folder7"))")
+                        guard !window.isHidden else { return }
+                        let result = CCSpaceEarlyBack(animating: animating, stack: navigation()?.viewControllers.count ?? -1,
+                                                      path: state.path.count, folder: shown("folder7"))
+                        log.trace("early.back " + result.report)
+                        if native {
+                            CCSpaceEarlyBack.native = result
+                            log.check(result.animating && result.path == 0 &&
+                                      ((result.stack == 1 && !result.folder) || (result.stack == 2 && result.folder)),
+                                      "control", "observed push in flight and settled stack", result.report)
+                        } else if let control = CCSpaceEarlyBack.native {
+                            log.check(result == control, "early.match", control.report, result.report)
+                        }
                         log.done()
                     }
                 }
@@ -191,8 +261,10 @@ public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true)
             log.trace(step.name)
             step.act()
             @MainActor func poll(_ left: Int) {
-                if step.ready() || left == 0 {
-                    log.check(step.ready(), step.name, "visible", "recent=\(shown("recent")) files=\(shown("files")) images=\(shown("images")) spaces=\(shown("spaces")) header=\(shown("header")) folder=\(shown("folder7")) stack=\(navigation()?.viewControllers.count ?? -1) path=\(state.path.count) pages=\(pages()) made=\(state.made.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ","))")
+                guard !window.isHidden else { return }
+                let ready = step.ready() && (!state.path.isEmpty || selected())
+                if ready || left == 0 {
+                    log.check(ready, step.name, "visible and selected", "selected=\(selected()) recent=\(shown("recent")) files=\(shown("files")) images=\(shown("images")) spaces=\(shown("spaces")) header=\(shown("header")) folder=\(shown("folder7")) stack=\(navigation()?.viewControllers.count ?? -1) path=\(state.path.count) pages=\(pages()) made=\(state.made.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ","))")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { run(rest.dropFirst()) }
                 } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll(left - 1) } }
             }

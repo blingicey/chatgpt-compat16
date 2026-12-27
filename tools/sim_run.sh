@@ -11,7 +11,11 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   fi
   exec bash tools/test_host.sh
 fi
-W=work; R=$W/result; rm -rf $W; mkdir -p $R
+W=work; R=$W/result
+# The Space run starts in a fresh CI checkout. Retain the simulator build
+# report so the export count is auditable beside the runtime checks.
+if [[ " ${EXTRA_ENV:-} " != *" CC_SPACE_OFFLINE=1 "* ]]; then rm -rf "$W"; fi
+mkdir -p "$R"
 source tools/sim_runtime.sh || exit 1
 require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
@@ -31,7 +35,7 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_OBJC_PROTOCOLS=1 "* ]]; then
 fi
 # diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
 CAR="${cgf%/*}/Assets_Assets.bundle/Assets.car"
-[[ -n "$cgf" && -f "$CAR" ]] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
+[[ " ${EXTRA_ENV:-} " != *" CC_SPACE_OFFLINE=1 "* && -n "$cgf" && -f "$CAR" ]] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
 import json, sys, collections
 d = json.load(sys.stdin)
 with open("work/glyph_names.txt", "w") as f:
@@ -101,6 +105,11 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
+if [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
+  [[ "$APP" == chatgpt342 && " ${EXTRA_ENV:-} " == *" CC_SIM_OFFLINE=1 "* ]] || exit 2
+  bash tools/space_offline.sh "$UDID" "$BUNDLE_ID" "$R"
+  exit $?
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBRARY_META=1 "* ]]; then
   bash tools/library_metadata.sh "$UDID" "$R"
   exit $?
@@ -207,6 +216,15 @@ if [[ " ${EXTRA_ENV:-} " =~ " CC_APP_GROUPS="([a-z,]+)" " ]]; then
     export SIMCTL_CHILD_CC_SIM_OFFLINE=1
   fi
   source tools/os16_apps.sh "${BASH_REMATCH[1]}"
+elif [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
+  # Use the same installed runtime and libraries, but separate devices and
+  # results. Preserve either failure and collect the other suite as well.
+  status=0
+  run_app || status=1
+  HOST_GROUP=space WAIT=230 \
+    EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=search16,tabs,style16,repr16,library16,spacegraph,spacecontrol,spaceremount,spacepath,spacemenu,spaceshelf,spacefield,space16,spacenative,tabstyle,tabstylesys' \
+    bash tools/test_host.sh || status=1
+  exit "$status"
 else
   run_app
 fi
