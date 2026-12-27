@@ -177,9 +177,18 @@ def scan(tag, path):
                     if len(found) <= 32:
                         candidates[pc] = sorted(found)
                     break
+    # With no call-path owner, expose locality only if the adjacent labelled
+    # functions agree. A named range is explicitly weaker than a caller.
+    bounds = sorted(labelled)
     for pc, sym, kind in refs:
         start = func(pc)
         names = labelled.get(start) or ['~'+n for n in candidates.get(start, ())]
+        if not names and tag == 'CGF':
+            i = bisect.bisect_left(bounds, pc)
+            if 0 < i < len(bounds) and bounds[i]-bounds[i-1] < 0x18000:
+                near = {n.split('.')[0] for root in bounds[i-1:i+1] for n in labelled[root]}
+                if len(near) == 1 and '?' not in near:
+                    names = ['^'+near.pop()]
         rows[sym][kind].append([pc-base, ','.join(names) or '?', start-base])
     print(tag, len(rows), len(got), len(stubs), len(refs), len(types), flush=True)
     return rows
