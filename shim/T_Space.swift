@@ -351,15 +351,15 @@ public func cc_selftest_space16() {
 // Invoke both normally dormant graph defaults with real SwiftUI inputs.
 // A child below EmptyModifier must still update when the parent changes.
 private struct SpaceGraph: View {
-    typealias Body = Never
+    var body: EmptyView { EmptyView() }
     let layout = HStackLayout()
     let effect = CCEmptyVisualEffect()
     let child: SpaceStamp
-    let empty = EmptyView()
 
     nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
-        _ = HStackLayout.g16__makeLayoutView(root: view[\.layout], inputs: inputs) { _, list in
-            EmptyView._makeViewList(view: view[\.empty], inputs: list)
+        _ = HStackLayout.g16__makeLayoutView(root: view[\.layout], inputs: inputs) { _, _ in
+            // The empty layout default must not request any child list.
+            preconditionFailure("unexpected layout children in spacegraph")
         }
         return CCEmptyVisualEffect._makeVisualEffect(effect: view[\.effect], inputs: inputs) { _, childInputs in
             SpaceStamp._makeView(view: view[\.child], inputs: childInputs)
