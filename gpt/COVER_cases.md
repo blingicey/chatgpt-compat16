@@ -4,7 +4,7 @@
 
 ## 从调用点到宿主
 
-[泛型样本](cover_shapes.tsv) 提供每个目标至多四个位置。body、field 和 assoc 的 origin 是类型串，reference 指向其中的符号引用。左右标识符保留原始顺序，方括号标出导入目标。仅展示名称和部分 Swift 常用类型替代项，未展开重复引用，问号表示未解码。call 的 origin 是函数起点，reference 是调用指令。witness 的 origin 是见证实现地址。ldr、add 是取址指令。keypath 是键路径模式的代码引用。只有 import 的行未找到直接代码引用。
+[泛型样本](cover_shapes.tsv) 提供每个目标至多四个位置。body、field 和 assoc 的 origin 是类型串，reference 指向其中的符号引用。左右标识符保留原始顺序，方括号标出导入目标。仅展示名称和部分 Swift 常用类型替代项，未展开重复引用，问号表示未解码。call 的 origin 是函数起点，reference 是调用指令。witness 的 origin 是见证实现地址。ldr、add 是取址指令。keypath 是键路径模式的代码引用。descriptor 是 __const 内的键路径属性描述符。仅有描述符或 import 的行未找到直接代码引用。
 
 112 个分组有可关联的 Body 或字段记录，其他入口依靠调用、见证、取址和 SDK 声明约束。相同类型的不同特化可能出现在不同模块。宿主选择其中一条可还原的结构，保留关键的泛型参数、约束和可选层级。应用自己的模型、视图和闭包用本地同类类型或静态控件代替。无法还原的特化不得据此推断通过。
 
@@ -47,3 +47,10 @@ coverwindow,coverclient,coverenv,coverink,covermotion,coverinput,covernav,covert
 ```
 
 同时启用 CC_SIM_OFFLINE=1 和 CC_COVER_INDEX=1。coverwindow 必须排第一，才能使用独立的 SwiftUI 场景和编译自 SDK 的客户端。配置 CC_OS_GROUPS 时切回原来的独立分组启动。CC_COVER_EXPORTS=1 在独立目录中用同一组构建输入排除新增测试源，重新构建三个模拟器库并比较导出的符号集合，产物仅保留统计值。
+
+## 对照边界
+
+* 早期 cover08、09、10 的图用例把背景标记挂在列表路径。cover12、14 增加了原生 EmptyModifier，两条路径都没有创建标记。cover16 改用单视图的具体根类型，检查由真实图投影传入的 UILabel 是否在窗口中、更新时身份是否稳定、最终是否销毁。没有改动图入口的产品实现。
+* 早期 visual 的背景标记每次挂载创建 2 次、销毁 1 次，移除后配平。后续把稳定的外层标记和被测子树内部的标记分开。nativeVisual 从首次布局起直接变换，nativeSwitch 在出现后给 AnyView 更换具体类型。不同树结构下的重建次数不可直接当作同一处状态丢失。没有据此修改产品代码。
+* covernative 通过系统 UISearchController 直接激活，coverfind 使用兼容层绑定。替换同轮和等替换挂载后激活是不同测试条件。两者都不会模拟输入。早期同轮失败的记录保留在执行账本。
+* coverfield 是输入组的独立补充对照，先调用系统 TextField，再调用增加可选选择绑定的兼容重载。两者使用同一标题类型、提示和轴，不填写文本。

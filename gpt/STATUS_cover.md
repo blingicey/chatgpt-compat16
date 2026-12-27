@@ -16,5 +16,7 @@ s18 是否需要后继版本待定。尚未确认新的首帧崩溃。
 * cover11 / 52158943230 / 16.4，search、layout、os、profile、h、g 通过，views 的 style16 在 57.190 秒记录 deadline（阈值 25 秒），repr16 和 search16 通过。按原始分组复跑。
 * cover14 / 52161038391 / 16.4，coverstate 60/60，coverclient 5/5，covermap 5/5 且确认真实 MKMapView 窗口归属。与 cover12 相同的图和原生搜索对照失败。未发现进程中止。
 * 本支基于 165489e。wip/s18 新增的 9229d73 不在本轮代码内。lead_0445 另有搜索说明，本支只记录自己实际看到的断言和对照结果。
+* cover13 / 52160104707 / 16.1，7 组既有宿主合计 455/455，缺失 0。
+* cover16 / 52162828443 / 16.2，独立根的 covergraph 65/65，具名子视图和外层生命周期均通过，coverpopup 10/10，covernative 和 coverfind 各 7/7。coverinput 25 项后超时，场景首个文本框与编辑器的开始时间差 72.889 秒，未归因。此前 cover12 的 coverinput 为 55/55。
 * 完整记录见 gpt/COVER_runs.md。现有复测和分组回归仍在进行，尚未判为全部通过。
 

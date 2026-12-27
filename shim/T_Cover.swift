@@ -64,6 +64,9 @@ private struct CoverRoot: View {
         var made = 0, removed = 0, childMade = 0, childRemoved = 0, firstMount = 0
         let steps: [Int?] = [0, 1, nil, 2, nil]
         @MainActor func next(_ step: Int) {
+            // CCRoundLog hides its window on deadline. Do not queue further
+            // checks against a discarded hierarchy after the failure.
+            guard !window.isHidden else { return }
             guard index < cases.count else { log.done(); return }
             let id = cases[index].id
             if step == 0 {
@@ -77,6 +80,7 @@ private struct CoverRoot: View {
             let value = steps[step]
             input.revision = value
             @MainActor func verify(_ remaining: Int) {
+                guard !window.isHidden else { return }
                 window.layoutIfNeeded()
                 let view = input.attached
                 let current = input.creates - made

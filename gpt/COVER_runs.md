@@ -21,6 +21,7 @@
 |cover13|43e3ea5|52160104707|16.1|通过|455 / 0|0|304|相同|分组见下表|
 |cover14|4f66977|52161038391|16.4|失败|425 / 17|0|304|相同|coverbridge 45、coverclient 5、coverenv 5、coverfind 6、coverink 45、coverinput 55、coverkeys 5、covermap 5、covermotion 30、covernav 50、coverstate 60、covertext 60、coverwindow 5、**covergraph 失败**、**covernative 失败**|
 |cover16|3c9085a|52162828443|16.2|失败|429 / 1|0|304|相同|coverbridge 45、coverclient 5、coverenv 5、coverfind 7、covergraph 65、coverink 45、coverkeys 5、covermap 5、covermotion 30、covernative 7、covernav 50、coverpopup 10、coverstate 60、covertext 60、coverwindow 5、**coverinput 失败**|
+|cover17|3c9085a|52162988152|16.1|通过|459 / 0|0|304|相同|coverbridge 45、coverclient 5、coverenv 5、coverfind 7、covergraph 65、coverink 45、coverinput 55、coverkeys 5、covermap 5、covermotion 30、covernative 7、covernav 50、coverpopup 10、coverstate 60、covertext 60、coverwindow 5|
 
 ## 既有独立分组
 

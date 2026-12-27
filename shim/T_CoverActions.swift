@@ -63,6 +63,22 @@ public func cc_selftest_coverkeys() {
     ])
 }
 
+// Paired field controls. There is no TextSelection on iOS 16. The shim
+// accepts the extra Binding but delegates to the same native constructor.
+@MainActor @_cdecl("cc_selftest_coverfield")
+public func cc_selftest_coverfield() {
+    coverRun("coverfield", [
+        CoverCase("nativeField") { n, _ in
+            TextField(String("A"), text: .constant(""),
+                      prompt: Text("B"), axis: n == 1 ? .vertical : .horizontal)
+        },
+        CoverCase("shimField") { n, _ in
+            TextField(String("A"), text: .constant(""), selection: Binding<CCTextSelection?>.constant(nil),
+                      prompt: Text("B"), axis: n == 1 ? .vertical : .horizontal)
+        }
+    ])
+}
+
 @MainActor @_cdecl("cc_selftest_coverinput")
 public func cc_selftest_coverinput() {
     coverRun("coverinput", [
