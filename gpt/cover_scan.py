@@ -99,6 +99,17 @@ def scan(tag, path):
         desc = rel(ptr)
         name = types.get(rel(desc+4), '?')
         flags = word(desc+12)
+        # The pattern of a direct conformance begins with the conformance
+        # descriptor followed by function or associated-type witnesses. Only
+        # use text pointers, and stop at a different pattern or non-code slot.
+        if name != '?' and word(desc+8) and not flags & 0x10000:
+            pattern = rel(desc+8)
+            if imp.ptr(pattern) == ('ptr', desc):
+                for j in range(1, 13):
+                    ent = imp.ptr(pattern+8*j)
+                    if not ent or ent[0] != 'ptr' or ent[1] not in text:
+                        break
+                    roots[ent[1]].add(name)
         if not flags & 0x10000 or flags >> 24:
             continue
         p = desc+16+4*bool(flags & 64)+12*((flags >> 8) & 255)
@@ -141,9 +152,8 @@ def scan(tag, path):
         for source, dest in zip(pc[dst >= text.stop], dst[dst >= text.stop]):
             if int(dest) in stubs:
                 refs.append((int(source), stubs[int(dest)], 'call'))
-        if tag == 'CGF':
-            keep = (dst >= text.start) & (dst < text.stop)
-            arrays.append((pc[keep].astype(np.int32), dst[keep].astype(np.int32)))
+        keep = (dst >= text.start) & (dst < text.stop)
+        arrays.append(((pc[keep]-base).astype(np.int32), (dst[keep]-base).astype(np.int32)))
     if got:
         refs.extend((pc, got[t], mode) for pc, t, mode in code.xrefs(got))
     labelled = {pc: sorted(v) for pc, v in roots.items() if len(v) < 6}
@@ -151,6 +161,15 @@ def scan(tag, path):
     if arrays:
         src, dest = [np.concatenate(parts) for parts in zip(*arrays)]
         del arrays
+        # Linker branch islands are one-instruction functions. Count the
+        # original B/BL sites once instead of counting their shared jump.
+        islands = {pc-base: sym for pc, sym, kind in refs if kind == 'call'
+                   and word(pc) >> 26 == 5 and pc == func(pc) and pc+4 == func(pc+4)}
+        if islands:
+            refs = [(pc, sym, kind) for pc, sym, kind in refs if pc-base not in islands]
+            use = np.isin(dest, np.array(sorted(islands), dtype=np.int32))
+            for s, d in zip(src[use].tolist(), dest[use].tolist()):
+                refs.append((s+base, islands[d], 'call'))
         targets = {func(pc) for pc, _, _ in refs}
         # Resolve up to three intervening direct helpers, excluding high-fan-in
         # routines. Keep the nearest provenance. No inferred ownership by range.
@@ -161,8 +180,10 @@ def scan(tag, path):
             if not frontier:
                 break
             seen.update(frontier)
-            use = np.isin(dest, np.array(sorted(frontier), dtype=np.int32))
+            use = np.isin(dest, np.array([p-base for p in frontier], dtype=np.int32))
             for s, d in zip(src[use].tolist(), dest[use].tolist()):
+                s += base
+                d += base
                 parent = func(s)
                 if s != d and parent != d and len(graph[d]) <= 40:
                     graph[d].add(parent)
@@ -183,14 +204,14 @@ def scan(tag, path):
     for pc, sym, kind in refs:
         start = func(pc)
         names = labelled.get(start) or ['~'+n for n in candidates.get(start, ())]
-        if not names and tag == 'CGF':
+        if not names:
             i = bisect.bisect_left(bounds, pc)
             if 0 < i < len(bounds) and bounds[i]-bounds[i-1] < 0x18000:
                 near = {n.split('.')[0] for root in bounds[i-1:i+1] for n in labelled[root]}
                 if len(near) == 1 and '?' not in near:
                     names = ['^'+near.pop()]
         rows[sym][kind].append([pc-base, ','.join(names) or '?', start-base])
-    print(tag, len(rows), len(got), len(stubs), len(refs), len(types), flush=True)
+    print(tag, len(rows), len(got), len(stubs), len(refs), len(types), len(labelled), len(islands), flush=True)
     return rows
 
 

@@ -20,6 +20,8 @@ for p in profile.glob('genuine_*.tsv'):
 alias = {}
 for p in sorted(results.glob('cover*/**/cover_index.tsv')):
     for s, sdk, actual in csv.reader(p.open(encoding='utf8'), delimiter='\t'):
+        if s in alias and alias[s][1] != 'NULL' and actual == 'NULL':
+            raise ValueError(f'Lost export {s} in {p}')
         alias[s] = (sdk, actual)
 
 # Source locations are looked up, never assigned by line number. Swift UI
@@ -189,14 +191,18 @@ def classify(symbol):
         return 'Transition.apply', locate('apply','Animation17')
     if '5UIKit17UITraitDefinition' in symbol:
         return 'UITraitDefinition', locate('CCUITraitDefinition')
-    if '7SwiftUI09ContainerA3Key' in symbol:
+    if '7SwiftUI09ContainerA3Key' in symbol or s.startswith('15ContainerValuesVy5Value'):
+        return 'ContainerValueKey', locate('CCContainerValueKey')
+    if s.startswith('11TransactionVy5Value'):
+        return 'TransactionKey', locate('CCTransactionKey')
+    if s.startswith('17ContainerValueKeyMp'):
         return 'ContainerValueKey', locate('CCContainerValueKey')
     if '7SwiftUI14TransactionKey' in symbol:
         return 'TransactionKey', locate('CCTransactionKey')
     if s.startswith('_$s5UIKit') and 'UITrait' in s:
         s = s[9:]
     for root, token in names.items():
-        if re.match(r'\d+'+root+'[VPCO]', s):
+        if re.match(r'\d+'+root+'(?:[VPCO]|Mp)', s):
             return token[2:], locate(token, pick=-1 if token == 'CCLazyState' else 0)
     for prefix, label, token, file in [
             ('13PhaseAnimator', 'PhaseAnimator', 'CCPhaseAnimator','Keyframes17'),
@@ -217,7 +223,6 @@ def classify(symbol):
         if s.startswith(prefix):
             return label, find(file, token)
 
-
 groups = defaultdict(list)
 locations = {}
 weak = []
@@ -230,7 +235,6 @@ for s in symbols:
         key, loc = row
         groups[key].append(s)
         locations[key] = loc
-
 
 # Evidence links describe the subtree the assertion actually reaches. A type
 # dump, ABI match or a test name in a run request alone is not a rendering.
@@ -374,7 +378,9 @@ after = {k: t for t, ks in cases.items() for k in ks.split()}
 assert not set(after)-groups.keys(), set(after)-groups.keys()
 assert not set(before)-groups.keys(), set(before)-groups.keys()
 runtimes = ['16.1','16.2','16.4']
-full = {k for k, case in after.items() if all(v in current[case] for v in runtimes)}
+checked = {k for k, case in after.items() if all(v in current[case] for v in runtimes)}
+structural = {'ForEach.map'}
+full = checked - structural
 
 # Inspect the declaration plus its implementation. A few adapters delegate
 # hazardous work to a helper or protocol default outside that declaration.
@@ -417,7 +423,7 @@ def risk(key):
                            (r'MemoryLayout|fieldOffset|Mirror\(reflecting:','布局')]:
         if re.search(pattern, body):
             tags.append(label)
-    if '@frozen' in src[f][max(0,a-72):a] or key in ('Section','Tab','View.listSectionSpacing','ButtonBorderShape.Shape','Map.position','Shape.buttonBorder','TabBarOnlyTabViewStyle','_TupleTabContent','LazyState'):
+    if '@frozen' in src[f][max(0,a-72):a].split('}')[-1] or key in ('Section','Tab','View.listSectionSpacing','ButtonBorderShape.Shape','Map.position','Shape.buttonBorder','TabBarOnlyTabViewStyle','_TupleTabContent','LazyState'):
         tags.append('布局')
     if key in ('Subview','SubviewsCollection','SubviewsCollectionSlice'):
         tags.append('下标')
@@ -451,6 +457,9 @@ def stat(key):
                     for n in sorted(set(module(t) for t in names.split(','))):
                         bucket[n] += 1
     owner = mod if mod else refmod
+    if mod and not set(mod)-{'?'} and set(refmod)-{'?'}:
+        owner = Counter({'引用 '+n: v for n,v in refmod.items() if n!='?'})
+        owner['?'] += mod['?']
     details = ' '.join(n+'×'+str(v) for n,v in owner.most_common())
     shortlist = [n for n,v in owner.most_common() if n!='?']
     shown = '、'.join(shortlist[:3]) or '?'
@@ -475,7 +484,7 @@ add(f'共 **{len(groups)}** 个渲染目标（{sum(map(len,groups.values()))} �
     f'新增独立宿主三版本五步均通过 **{len(full-set(before))}** 个，合计 **{len(set(before)|full)}** 个。'
     '首表按初始缺口排列。同一风险级别内先看直接调用多的目标，再看类型引用数。')
 add('\n调用、取址、类型为静态计数。路径相对 shim/。~ 表示由调用者推得的候选，^ 表示前后两个已标记函数同模块的区间推测，? 表示未归属。'
-    '无直接调用时列出引用模块。完整名称和模块计数见 [导入明细](cover_imports.tsv)，每个直接调用点见 [调用清单](cover_calls.tsv)。')
+    '无直接调用时列出引用模块。只有间接证据时标“引用”。完整名称和模块计数见 [导入明细](cover_imports.tsv)，每个直接调用点见 [调用清单](cover_calls.tsv)。')
 for existing in (False,True):
     add('\n## '+('已有执行证据' if existing else '开始时没有已核实的渲染测试')+'\n')
     add('|目标|实现|调用 / 取址 / 类型|镜像和样例偏移|模块|风险|既有测试|新用例及通过版本|')
@@ -488,6 +497,8 @@ for existing in (False,True):
         suffix = ' '.join(v for v in runtimes if v in current.get(case,{}))
         if case:
             suffix = case+' '+(suffix or '待验')
+        if k in structural:
+            suffix += '（仅构造）'
         add(f'|{k}|{name_at(locations[k])}|{calls} / {loads} / {refs}|{sample or images}|{shown}|{"、".join(tags) or "常规"}|{before.get(k,"—")}|{suffix or "—"}|')
 add('\n## 已执行的既有宿主测试\n')
 for t in sorted(set(before.values())):
@@ -506,10 +517,10 @@ add("""
 前者只读原镜像，后者读取本机 .ci/results 内由 cover01 生成的别名表和各宿主结果。全程不需要账号或应用进程。
 输出表依据 genuine 和 relocated 与各自 report 的 F/A/D 交集。系统重定位没有进入本轮兼容库交集。
 同一类型的元数据、访问器、构造及见证归到该类型，返回不同结构或参数不同的 View 重载单列，opaque 描述符合入对应方法。
-同时保留环境值、UIKit 特征键、布局和图入口。仅作为参数的数值、动画曲线、手势值、ChartContent、非视图 MapContent 等不单列。
+同时保留环境值、UIKit 特征键、容器与事务键的读写、布局和图入口。仅作为参数的数值、动画曲线、手势值、ChartContent、非视图 MapContent 等不单列。
 NULL 是构建索引没有导出的槽，包括弱描述符，不尝试执行。它们在导入明细中单列，不能算通过。
 
-调用为 __text 中到导入桩的 B/BL 指令数，包括尾调用。取址为相邻且寄存器匹配的 ADRP+LDR/ADD。
+调用为 __text 中到导入桩的 B/BL 指令数，包括尾调用。遇到单条 B 指令组成的跳板，改计上游 B/BL，跳板本身不计入。取址为相邻且寄存器匹配的 ADRP+LDR/ADD。
 类型列按 Body、关联类型、字段与见证引用的出现次数计，同一类型字符串可以有多个使用者。
 对符号引用解相对指针和绑定，按 Swift 名义类型父链求模块。按 LC_FUNCTION_STARTS 归并函数，
 从已知类型访问器与见证经至多四级直接调用推断候选。共享入口可对应多个模块，模块次数不能相加。
@@ -519,13 +530,16 @@ NULL 是构建索引没有导出的槽，包括弱描述符，不尝试执行。
 旧测试只认已执行且挂载相应子树的证据。新测试要求同一用例的五项断言和整个测试的零失败 DONE，
 五步是挂载、改变输入、移除、重挂、再次移除。仅有元数据、构造或布局尺寸检查不计。
 探针检查 SwiftUI 返回树的挂载和销毁，不能证明每个像素、用户操作、异步分支或登录后页面可用。
+Map.position 返回的原生地图会挂载。兼容层没有执行内容构建器，ForEach.map 是 MapContent 而非独立 View，单列构造与数据检查，不加到渲染数。
+popover、fileExporter 检查修饰器所在的首帧。未操作选择器、写文件或向外发送。WindowGroup 只创建一次，重挂的是其根内容中的条件子树。
+资源名称只用于触发无资源时的回退，不据此判定图标配色。原生对照与异常记录见 [状态](STATUS_cover.md)。
 """)
 Path('gpt/COVER.md').write_text('\n'.join(out), encoding='utf8')
 with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a, \
      Path('gpt/cover_calls.tsv').open('w', encoding='utf8', newline='') as b:
     index = csv.writer(a, delimiter='\t',lineterminator='\n')
     calls = csv.writer(b, delimiter='\t',lineterminator='\n')
-    index.writerow('target implementation symbol sdk image calls loads types modules baseline'.split())
+    index.writerow('target implementation symbol sdk image calls loads types modules baseline case'.split())
     calls.writerow('target image call function candidates symbol'.split())
     for k in ordered+['NULL']:
         for s in (weak if k=='NULL' else groups[k]):
@@ -542,6 +556,6 @@ with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a, 
                 index.writerow([k,name_at(locations[k]) if k!='NULL' else '—',s,alias[s][0],tag,len(hits),
                                 sum(len(r.get(t,[])) for t in ['ldr','add']),
                                 sum(len(r.get(t,[])) for t in ['body','field','assoc','witness']),
-                                ','.join(n+'='+str(c) for n,c in owners.most_common()),before.get(k,'')])
+                                ','.join(n+'='+str(c) for n,c in owners.most_common()),before.get(k,''),after.get(k,'')])
 print(len(groups), len(before), len(full), len(set(before)|full), 'remaining', sorted(set(groups)-set(before)-set(after)))
 
