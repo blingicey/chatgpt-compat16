@@ -4,6 +4,11 @@ import UIKit
 
 // All inputs and all UI belong to this simulator window. No pasteboard,
 // conversation, network, dictation or shared application state is needed.
+#if arch(arm64)
+@_silgen_name("cc_test_create_editor") private func makeAppEditor() -> UnsafeMutableRawPointer?
+@_silgen_name("cc_test_dictation_absent") private func noDictation(_ view: UnsafeMutableRawPointer) -> Int32
+#endif
+
 private let editorLimit: CGFloat = 200
 private func points(_ x: CGFloat?) -> String {
     guard let x else { return "nil" }
@@ -15,7 +20,14 @@ private func box(_ r: CGRect) -> String {
 
 @MainActor private final class LongDraft: NSObject, ObservableObject, UITextViewDelegate {
     @Published var revision = 0
-    weak var editor: UITextView?
+    var editor: UITextView?
+    var native = false
+    func dictationAbsent(_ view: UITextView) -> Bool {
+        #if arch(arm64)
+        if native { return noDictation(Unmanaged.passUnretained(view).toOpaque()) == 1 }
+        #endif
+        return !native
+    }
     weak var left: UIButton?
     weak var right: UIButton?
     weak var panel: UIView?
@@ -28,7 +40,7 @@ private struct LongEditor: UIViewRepresentable {
     let draft: LongDraft
     let revision: Int
     func makeUIView(context: Context) -> UITextView {
-        let v = UITextView()
+        let v = draft.editor ?? UITextView()
         v.font = .monospacedSystemFont(ofSize: 16, weight: .regular)
         v.autocorrectionType = .no
         v.autocapitalizationType = .none
@@ -119,6 +131,17 @@ private struct LongScreen: View {
     let cases = ["single", "grow", "wrap", "word", "paste", "delete"]
 
     func start() {
+        let host = Bundle.main.bundleIdentifier == "org.compat16.fixture"
+        if !host {
+            #if arch(arm64)
+            if let offline = getenv("CC_SIM_OFFLINE"), String(cString: offline) == "1", let p = makeAppEditor() {
+                draft.editor = Unmanaged<UITextView>.fromOpaque(p).takeRetainedValue()
+                draft.native = true
+            }
+            #endif
+        }
+        log.check(host || draft.native, "source", "known offline editor", "host=\(host) native=\(draft.native)")
+        guard host || draft.native else { log.done(); return }
         guard let w = log.host(LongScreen(draft: draft)) else { return }
         previousKey = w.windowScene?.windows.first { $0.isKeyWindow && $0 !== w }
         w.windowLevel = UIWindow.Level(rawValue: 1)
@@ -202,6 +225,7 @@ private struct LongScreen: View {
         func rect(_ view: UIView) -> CGRect { view.convert(view.bounds, to: w) }
         let outer = rect(panel), frame = rect(v), a = rect(left), b = rect(right)
         let offset = v.contentOffset, content = v.contentSize
+        let absent = draft.dictationAbsent(v)
         let identity = v.text == expected && draft.revision > priorRevision
         let end = v.endOfDocument
         let caret = v.caretRect(for: end)
@@ -233,9 +257,9 @@ private struct LongScreen: View {
         let overflow = name == "word" || name == "paste"
         let one = name == "single" || name == "delete"
         let linesOK = one ? ys.count == 1 : ys.count >= (wrapped ? 8 : 2)
-        log.check(identity && linesOK && content.width <= frame.width + 1 && abs(offset.x) < 1,
+        log.check(absent && identity && linesOK && content.width <= frame.width + 1 && abs(offset.x) < 1,
                   "\(name).wrap", "edit, wrapped rows, no horizontal overflow",
-                  "edit=\(identity) lines=\(ys.count) content=\(points(content.width))x\(points(content.height))")
+                  "dictationAbsent=\(absent) edit=\(identity) lines=\(ys.count) content=\(points(content.width))x\(points(content.height))")
         if name == "single" { first = frame.height }
         let growth = one ? abs(frame.height - first) < 1 : overflow ? abs(frame.height - editorLimit) < 1 : frame.height > previous + 1
         previous = frame.height
