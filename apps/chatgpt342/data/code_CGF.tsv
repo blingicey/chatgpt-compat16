@@ -1,0 +1,5 @@
+# Single instructions replaced in the original image. See patch_bin.py step 5 for the columns.
+# MessageInputUITextViewRepresentable.sizeThatFits ends with "expanded hit area ? proposed height : text height" for a
+# proposal taller than the text. A tall proposal then makes the composer fill the screen and pushes its buttons away.
+# fcsel d9, d10, d8, ne -> mov v9.16b, v8.16b keeps the text height, still capped by the style and by shorter proposals.
+C	e81fa4	1e681d49	4ea81d09	e81f68	64	5764d3b60aaed6cb548f1074178ba3f1863de03c36ef7f75bd11b70916a081a3	composer height follows its text

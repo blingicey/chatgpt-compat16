@@ -19,6 +19,7 @@
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 491, 'func': 803, 'asyncfp': 22, 'data': 655, 'null': 1, 'weakfunc': 383}
 #executor witnesses patched: 8
+#code 0xdca404 1e681d49 -> 4ea81d09 composer height follows its text
 #compat targets: F=803 A=22 D=655
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
