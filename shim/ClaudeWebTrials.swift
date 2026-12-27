@@ -13,23 +13,39 @@ private func ccWebTestParent(_ index: Int32) -> Bool
 
 @_silgen_name("cc_web_test_route")
 func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
+@_silgen_name("cc_web_test_unclassified")
+private func ccWebHostUnknown(_ cb: AnyObject)
 
 @MainActor final class CCWebTrial: NSObject {
     let notifications = NotificationCenter()
     weak var scene: UIScene?
     @objc dynamic var observedURL: URL?
     static var current: CCWebTrial?
+    enum Route: String { case query, fragment, unknown }
     enum Event: String, CaseIterable {
         case response, both, delayed, duplicates, refused, popup, swipe, task, inactive, invalid, disconnect
         case settledRefusal, emptyError, bareError, latePair, queryTimeout, fragmentTimeout
+        case queryFirst, fragmentFirst, partialQuery, emptyFragment, duplicateQuery, duplicateFragment
+        case fragmentRefusal, redirect, correction, slowLanding, background, cancelWait, overallTimeout
         case field, fieldTerminal, fieldPartial, fieldFrame
 
         var carriesField: Bool { [.field, .fieldTerminal, .fieldPartial, .fieldFrame].contains(self) }
         var queryOnly: Bool { [.settledRefusal, .emptyError, .bareError, .latePair, .queryTimeout].contains(self) }
-        var timeout: Bool { self == .queryTimeout || self == .fragmentTimeout }
+        var timeout: Bool { [.queryTimeout, .fragmentTimeout, .overallTimeout].contains(self) }
+        var timed: Bool { [.redirect, .correction, .slowLanding, .background, .cancelWait, .overallTimeout].contains(self) }
+        var fragmentSample: Bool { [.fragmentFirst, .partialQuery, .duplicateQuery].contains(self) }
+        var mixed: Bool { fragmentSample || [.queryFirst, .emptyFragment, .duplicateFragment].contains(self) }
+        var hostRoutes: [Route] {
+            if mixed || self == .response || self == .both { return [.query, .fragment, .unknown] }
+            if self == .settledRefusal { return [.query, .unknown] }
+            if self == .fragmentRefusal { return [.unknown] }
+            return [self == .delayed || self == .fragmentTimeout || carriesField ? .fragment : .query]
+        }
     }
     let event: Event
-    let apple: Bool
+    let route: Route
+    var apple: Bool { route == .fragment }
+    private var readFragment: Bool { apple || (route == .unknown && (event.fragmentSample || event == .fragmentRefusal)) }
     var replies = 0
     var starts = 0
     weak var page: CCWebSheet16?
@@ -38,26 +54,53 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
     var valid = true
     var earlyFieldRefusal = false
     var windowWitness = false
-    private var timeoutFloor: DispatchTime?
-    private var repeatedCandidate = false
+    private let started = DispatchTime.now()
+    var elapsedMS: UInt64 { (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000 }
+    private var earliest: DispatchTime?
+    private var progressMS: UInt64?
+    private var redirectTimer: DispatchSourceTimer?
+    var details: String {
+        let step = progressMS.map { " progress_ms=\($0)" } ?? ""
+        return "replies=\(replies) starts=\(starts) elapsed_ms=\(elapsedMS)" + step
+    }
+    private func markProgress() {
+        if replies == 0 { progressMS = elapsedMS }
+    }
 
-    init(_ event: Event, apple: Bool) {
+    init(_ event: Event, route: Route) {
         self.event = event
-        self.apple = apple
+        self.route = route
     }
 
     var start: URL {
         URL(string: event == .refused ? "https://other.invalid/start" : "https://fixture.invalid/start")!
     }
+    // Reserved test destination and literal placeholders only. No fixture
+    // ever leaves the simulator, reaches a provider or enters a login task.
+    private func fixture(_ suffix: String) -> URL { URL(string: "https://fixture.invalid/return/" + suffix)! }
+    private let pair = "?code=fixture&state=fixture"
+    private let fragment = "#code=fixture"
+    private var sample: URL {
+        switch event {
+        case .queryFirst: return fixture(pair)
+        case .fragmentFirst: return fixture(fragment)
+        case .partialQuery: return fixture("?code=fixture" + fragment)
+        case .emptyFragment: return fixture(pair + "#code=")
+        case .duplicateQuery: return fixture(pair + "&code=fixture" + fragment)
+        case .duplicateFragment: return fixture(pair + fragment + "&code=fixture")
+        default: return cleanup
+        }
+    }
     var target: URL {
-        // Isolated non-provider test destinations. The Apple-shaped test is
-        // explicitly an error. Do not imitate a successful provider reply.
-        let base = "https://fixture.invalid/return/"
-        if event == .settledRefusal { return URL(string: base + "?error=fixture")! }
+        if event.mixed {
+            return readFragment == event.fragmentSample ? sample : fixture(readFragment ? fragment : pair)
+        }
+        if event == .settledRefusal { return fixture("?error=fixture") }
+        if event == .fragmentRefusal { return fixture("?code=fixture#error=fixture") }
         let query = apple && event != .both ? "?local=1" : "?code=fixture&state=fixture"
-        if event == .emptyError { return URL(string: base + query + "&error=")! }
-        if event == .bareError { return URL(string: base + query + "&error")! }
-        return URL(string: base + query + (apple || event == .both ? "#error=fixture" : ""))!
+        if event == .emptyError { return fixture(query + "&error=") }
+        if event == .bareError { return fixture(query + "&error") }
+        return fixture(query + (apple || event == .both ? "#error=fixture" : ""))
     }
     var intermediate: URL { URL(string: "https://fixture.invalid/return?local=1")! }
     var cleanup: URL { URL(string: "https://fixture.invalid/return")! }
@@ -80,31 +123,137 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
         valid = valid && calls == 1
     }
 
+    private func navigate(_ sheet: CCWebSheet16, _ url: URL, finish: Bool) {
+        var calls = 0
+        sheet.action(URLRequest(url: url), main: true) { policy in
+            calls += 1
+            valid = valid && policy == .allow
+        }
+        valid = valid && calls == 1 && replies == 0
+        checkPolicy(sheet, url, .allow)
+        if finish { sheet.finished(url) }
+    }
+
+    // Timers are real main-queue timers; only the overall watchdog in the
+    // dedicated dead-result case is shortened in the simulator.
+    private func after(_ delay: Double, _ body: @escaping @MainActor (CCWebSheet16) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now()+delay) { [weak self] in
+            guard let self, let page = self.page, self.replies == 0 else { return }
+            body(page)
+        }
+    }
+
+    private func bound(_ seconds: Double) {
+        after(seconds) { [weak self] page in
+            self?.valid = false
+            page.stop()
+        }
+    }
+
+    private func timing(_ sheet: CCWebSheet16) {
+        let start = DispatchTime.now()
+        navigate(sheet, intermediate, finish: event != .slowLanding)
+        bound(event == .overallTimeout ? 8 : 12)
+        switch event {
+        case .redirect, .correction:
+            // The second navigation or distinct same-document edit has
+            // to invalidate the first candidate's original t=5 deadline.
+            let next = fixture("?code=fixture")
+            if event == .redirect {
+                // Leave the second redirect just 100 ms ahead of expiry.
+                // Avoid ordinary asyncAfter coalescing across that boundary.
+                let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+                redirectTimer = timer
+                timer.setEventHandler { [weak self] in
+                    guard let self, let page = self.page, self.replies == 0 else { return }
+                    self.navigate(page, next, finish: true)
+                    self.markProgress()
+                }
+                timer.schedule(deadline: start + 4.9, leeway: .milliseconds(1))
+                timer.resume()
+            } else {
+                after(3) { [self] _ in
+                    observedURL = next
+                    markProgress()
+                }
+            }
+            earliest = start + 5.1
+            after(5.2) { [self] _ in observedURL = target }
+        case .slowLanding:
+            earliest = start + 8
+            after(8.1) { [self] page in
+                page.finished(intermediate)
+                markProgress()
+                observedURL = target
+            }
+        case .background:
+            earliest = start + 5.5
+            after(0.25) { [self] _ in
+                notifications.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+            }
+            after(5.6) { [self] _ in
+                notifications.post(name: UIScene.didActivateNotification, object: scene)
+                after(0.2) { [self] _ in
+                    markProgress()
+                    observedURL = target
+                }
+            }
+        case .cancelWait:
+            after(0.2) { [self] page in
+                markProgress()
+                page.stop()
+                valid = valid && replies == 1 && !page.accept(target, main: true)
+            }
+        case .overallTimeout:
+            earliest = start + 5.95
+            after(4) { [self] page in
+                // Expiry must still occur at t=6 even though a loading
+                // redirect invalidated the settled timer at t=4.
+                navigate(page, fixture("?code=fixture"), finish: false)
+                markProgress()
+            }
+        default: valid = false; sheet.stop()
+        }
+    }
+
     func begin(_ sheet: CCWebSheet16, _ request: URLRequest) {
         starts += 1
         page = sheet
-        valid = sheet.fragmentRequired == apple && request.url == start
+        valid = sheet.fragmentRequired == apple && sheet.queryRequired == (route == .query) && request.url == start
         if event == .task { withUnsafeCurrentTask { $0?.cancel() } }
         DispatchQueue.main.async { [self, weak sheet] in
             guard let sheet else { return }
             switch event {
             case .response:
-                // A direct Window slot-24 probe has no business parent.
-                // Its unclassified callback must accept either terminal
-                // shape. A known consumer still waits for its own shape.
-                let wrong = apple ? "?code=fixture&state=fixture" : "#error=fixture"
-                let other = URL(string: "https://fixture.invalid/return" + wrong)!
-                if windowWitness && !apple {
-                    valid = valid && sheet.ready(other, main: true) && !sheet.ready(other, main: false)
-                } else {
-                    checkPolicy(sheet, other, .allow)
-                }
+                // Includes an unclassified direct Window slot-24 call.
+                // An isolated refusal must not pre-empt the later pair.
+                let other = fixture(apple ? pair : "#error=fixture")
+                checkPolicy(sheet, other, .allow)
+                sheet.finished(other)
                 valid = valid && replies == 0
                 checkPolicy(sheet, target, .cancel)
+            case .queryFirst, .fragmentFirst, .partialQuery, .emptyFragment, .duplicateQuery, .duplicateFragment:
+                valid = valid && !sheet.accept(sample, main: false)
+                if sample != target {
+                    checkPolicy(sheet, sample, .allow)
+                    sheet.finished(sample)
+                    valid = valid && replies == 0
+                }
+                checkPolicy(sheet, target, .cancel)
+                // A later complete shape cannot replace the accepted one.
+                let late = fixture(readFragment ? pair : fragment)
+                valid = valid && replies == 1 && !sheet.accept(late, main: true)
             case .both:
                 valid = valid && !sheet.accept(target, main: false)
                 sheet.accept(target, main: true)
-            case .settledRefusal, .emptyError, .bareError:
+            case .settledRefusal, .fragmentRefusal, .emptyError, .bareError:
+                if route == .unknown && (event == .settledRefusal || event == .fragmentRefusal) {
+                    checkPolicy(sheet, target, .allow)
+                    earliest = .now()+4.95
+                    sheet.finished(target)
+                    bound(7)
+                    return
+                }
                 // No subsequent update, stop or navigation error can rescue
                 // this case. Return the matched URL to the app as received.
                 checkPolicy(sheet, target, .cancel)
@@ -119,24 +268,23 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
                     self.observedURL = self.target
                 }
                 return
+            case .redirect, .correction, .slowLanding, .background, .cancelWait, .overallTimeout:
+                timing(sheet)
+                return
             case .queryTimeout, .fragmentTimeout:
-                let base = "https://fixture.invalid/return"
                 let duplicate = apple ? "#error=x&error=x" : "?code=x&state=x&state=x"
-                let conflict = apple ? "#code=x&error=x" : "?code=x&state=x&error=x"
-                timeoutFloor = .now()+4.95
-                checkPolicy(sheet, URL(string: base + duplicate)!, .allow)
-                DispatchQueue.main.asyncAfter(deadline: .now()+3) { [weak sheet] in
-                    guard let sheet else { return }
-                    self.checkPolicy(sheet, URL(string: base + conflict)!, .allow)
-                    self.repeatedCandidate = self.replies == 0
+                let same = fixture(duplicate)
+                earliest = .now()+4.95
+                navigate(sheet, same, finish: true)
+                // Repeated notifications and subframes aren't progress.
+                after(3) { [self] page in
+                    observedURL = same
+                    page.action(URLRequest(url: target), main: false) { policy in
+                        valid = valid && policy == .allow
+                    }
+                    markProgress()
                 }
-                // A restarted five-second timer would now fire at t=8.
-                // Fail and release a stuck test before then.
-                DispatchQueue.main.asyncAfter(deadline: .now()+7) { [weak self, weak sheet] in
-                    guard let self, let sheet, self.replies == 0 else { return }
-                    self.valid = false
-                    sheet.stop()
-                }
+                bound(7)
                 return
             case .duplicates:
                 let ambiguous = apple
@@ -205,22 +353,30 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
     }
 
     func expected(_ result: Result<URL,Error>, app: Bool) -> Bool {
+        if let earliest, DispatchTime.now() < earliest { return false }
+        if (event.timeout || event.timed) && progressMS == nil { return false }
         if case let .success(url) = result {
             if earlyFieldRefusal || url != target { return false }
-            if event == .delayed || (event.queryOnly && !event.timeout) {
-                return !app || ccWebAppParserTrial(url, apple: apple, intermediate: intermediate, cleanup: cleanup,
-                                                   ssoRefusal: event == .settledRefusal)
+            guard event.mixed || (event.timed && event != .cancelWait && !event.timeout)
+                || (event.queryOnly && !event.timeout)
+                || [.response,.both,.delayed,.duplicates,.fieldTerminal,.fragmentRefusal].contains(event)
+            else { return false }
+            guard app else { return true }
+            // Exercise MAIN's pure lookup functions on the actual value
+            // returned by the witness. Never call a business continuation.
+            func parsed(_ useFragment: Bool) -> Bool {
+                ccWebAppParserTrial(url, apple: useFragment, intermediate: intermediate, cleanup: cleanup,
+                                    ssoRefusal: event == .settledRefusal, fragmentCode: event.mixed)
             }
-            return [.response,.both,.duplicates,.fieldTerminal].contains(event)
+            if event == .both { return parsed(true) && parsed(false) }
+            return parsed(readFragment)
         }
         guard case let .failure(error) = result else { return false }
         if event == .task { return error is CancellationError }
-        if event.timeout {
-            guard let timeoutFloor, DispatchTime.now() >= timeoutFloor, repeatedCandidate else { return false }
-        }
+        let cancelled = [.swipe,.disconnect,.cancelWait].contains(event)
         let refused = event.timeout || [.refused,.popup,.field,.fieldPartial,.fieldFrame].contains(event)
         if app {
-            if event == .swipe || event == .disconnect {
+            if cancelled {
                 return (error as? CocoaError)?.code == .userCancelled
             }
             let tag = withUnsafeBytes(of: error) { bytes -> Int32 in
@@ -241,28 +397,31 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
         if event == .inactive { return e.code == .presentationContextNotProvided }
         if event == .invalid { return e.code == .presentationContextInvalid }
         if e.code != .canceledLogin { return false }
-        if event == .swipe || event == .disconnect { return e.userInfo[NSDebugDescriptionErrorKey] == nil }
+        if cancelled { return e.userInfo[NSDebugDescriptionErrorKey] == nil }
         return refused && e.userInfo[NSDebugDescriptionErrorKey] != nil
     }
 }
 
 @MainActor func ccTestWebTrials(_ log: CCRoundLog, _ start: URL, _ cb: AnyObject, _ web: CCWebAuthenticationSession) async {
     for event in CCWebTrial.Event.allCases {
-        let apple = event == .delayed || event == .fragmentTimeout || event.carriesField
-        ccWebHostRoute(cb, apple)
-        let trial = CCWebTrial(event, apple: apple)
-        CCWebTrial.current = trial
-        let outcome = await Task { @MainActor () -> Bool in
-            do {
-                let value = try await web.authenticate(using: trial.start, callback: cb, preferredBrowserSession: nil,
-                        additionalHeaderFields: apple ? ["X-Claude-Apple-State": "fixture"] : [:])
-                return trial.expected(.success(value), app: false)
-            } catch { return trial.expected(.failure(error), app: false) }
-        }.value
-        let gone = await trial.released()
-        CCWebTrial.current = nil
-        log.check(gone && outcome, "web.policy." + event.rawValue, "one result and released",
-                  "outcome=\(outcome) released=\(gone) replies=\(trial.replies) starts=\(trial.starts)")
+        for route in event.hostRoutes {
+            if route == .unknown { ccWebHostUnknown(cb) }
+            else { ccWebHostRoute(cb, route == .fragment) }
+            let trial = CCWebTrial(event, route: route)
+            CCWebTrial.current = trial
+            let outcome = await Task { @MainActor () -> Bool in
+                do {
+                    let value = try await web.authenticate(using: trial.start, callback: cb, preferredBrowserSession: nil,
+                            additionalHeaderFields: event.carriesField ? ["X-Claude-Apple-State": "fixture"] : [:])
+                    return trial.expected(.success(value), app: false)
+                } catch { return trial.expected(.failure(error), app: false) }
+            }.value
+            let gone = await trial.released()
+            CCWebTrial.current = nil
+            let suffix = event.hostRoutes.count == 1 ? "" : "." + route.rawValue
+            log.check(gone && outcome, "web.policy." + event.rawValue + suffix, "one result and released",
+                      "outcome=\(outcome) released=\(gone) \(trial.details)")
+        }
     }
 }
 
@@ -329,7 +488,8 @@ public func ccWebAppProbe() {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         var failures = 0
-        for (index, name) in ["sso1", "sso2", "apple", "delegated", "unknown"].enumerated() {
+        for (index, name) in ["sso1", "sso2", "apple", "delegated", "unknown",
+                              "swiftSSO", "swiftApple", "unclassified"].enumerated() {
             let ok = ccWebTestParent(Int32(index))
             if !ok { failures += 1 }
             let status = ok ? "PASS" : "FAIL"
@@ -340,9 +500,13 @@ public func ccWebAppProbe() {
             for event in CCWebTrial.Event.allCases {
                 if (event.carriesField || event == .fragmentTimeout) && !second { continue }
                 if event.queryOnly && second { continue }
+                if event.timed && (window || second) { continue }
+                if event == .fragmentRefusal && (!window || second) { continue }
                 let name = route + "." + event.rawValue
                 fputs("[GPTCompat16][pack] asking \(name)\n",stderr)
-                let trial = CCWebTrial(event, apple: second)
+                // The direct Window slot-24 invocation has no business
+                // parent. Do not override the app's consumer classification.
+                let trial = CCWebTrial(event, route: second ? .fragment : (window ? .unknown : .query))
                 trial.windowWitness = window
                 trial.earlyFieldRefusal = window && event.carriesField
                 CCWebTrial.current = trial
@@ -354,7 +518,7 @@ public func ccWebAppProbe() {
                 let ok = outcome && released
                 if !ok { failures += 1 }
                 let status = ok ? "PASS" : "FAIL"
-                fputs("[GPTCompat16][pack] test \(name) \(status) outcome=\(outcome) released=\(released) replies=\(trial.replies) starts=\(trial.starts)\n", stderr)
+                fputs("[GPTCompat16][pack] test \(name) \(status) outcome=\(outcome) released=\(released) \(trial.details)\n", stderr)
             }
         }
         fputs("[GPTCompat16][pack] DONE web fail=\(failures)\n", stderr)

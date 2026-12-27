@@ -153,31 +153,48 @@ extension CCWebAuthenticationSession {
         self.reply = reply
     }
 
+    private weak var panel: UIViewController?
+    private weak var presenter: UIViewController?
+    private var limit = DispatchTime.now()
+    private var recovering = false
+
     func wait(in scene: UIScene, panel: UIViewController? = nil) {
+        self.panel = panel
+        presenter = panel?.presentingViewController
+        limit = .now() + 30
         center.addObserver(self, selector: #selector(deliver),
                            name: UIScene.didDisconnectNotification, object: scene)
-        // This is the sole unconditional lifetime root while UIKit may
-        // drop its completion. deliver() releases the payload immediately.
-        DispatchQueue.main.asyncAfter(deadline: .now()+2) { [weak panel] in
-            if let panel { Self.recover(panel) }
-            self.deliver()
-        }
+        // UIKit may reject or drop a transition completion. Two seconds
+        // starts recovery, not delivery. Only one polling chain owns us.
+        DispatchQueue.main.asyncAfter(deadline: .now()+2) { self.check() }
     }
 
-    // A cancelled interaction can restore a panel after its delegates were
-    // cleared. UIKit can also decline registration of a transition completion.
-    // Only remove our own panel, never a replacement on the same presenter.
-    private static func recover(_ panel: UIViewController) {
-        guard panel.presentingViewController != nil else { return }
-        if panel.isBeingDismissed || panel.isBeingPresented {
-            // Bound the reply independently. If the user is still holding the
-            // sheet, follow only the panel (no result or session retained).
-            DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { [weak panel] in
-                if let panel { recover(panel) }
-            }
-        } else {
-            panel.dismiss(animated: false)
+    func transitioned() {
+        guard reply != nil else { return }
+        // The coordinator can call back before UIKit has detached the
+        // controllers. Check again on a later turn in that case.
+        if free { deliver() }
+    }
+
+    private var free: Bool {
+        panel?.presentingViewController == nil && panel?.isBeingDismissed != true
+            && presenter?.presentedViewController == nil && presenter?.isBeingDismissed != true
+    }
+
+    private func check() {
+        guard reply != nil else { return }
+        if free { deliver(); return }
+        // A reversed gesture restores the panel. Never dismiss a replacement
+        // or interfere with an ongoing interactive transition.
+        if let panel, panel.presentingViewController != nil,
+           !panel.isBeingDismissed, !panel.isBeingPresented, !recovering {
+            recovering = true
+            panel.dismiss(animated: false) { [weak self] in self?.transitioned() }
         }
+        guard reply != nil else { return }
+        // A lost UIKit transition must not retain the captured result forever.
+        if free || DispatchTime.now() >= limit { deliver(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { self.check() }
     }
 
     @objc func deliver() {
@@ -207,8 +224,17 @@ extension CCWebAuthenticationSession {
     private var observerCenter = NotificationCenter.default
     private var locationChange: NSKeyValueObservation?
     private(set) var fragmentRequired = false
-    private var queryRequired = false
-    private var awaitingResult = false
+    private(set) var queryRequired = false
+    // Only foreground time counts. A new navigation invalidates the short
+    // deadline, never the overall one. One timer covers both deadlines.
+    private var clock: DispatchSourceTimer?
+    private var pausedAt: TimeInterval?
+    private var pausedTime: TimeInterval = 0
+    private var overall: TimeInterval?
+    private var idle: TimeInterval?
+    private var settled = false
+    private var candidate: URL?
+    private var loading: WKNavigation?
     @objc(holdSession:) func hold(_ owner: ASWebAuthenticationSession) {
         if completion != nil { Self.sessions[ObjectIdentifier(self)] = owner }
         #if targetEnvironment(simulator)
@@ -219,6 +245,7 @@ extension CCWebAuthenticationSession {
     #if targetEnvironment(simulator)
     @objc var localProbe = false
     var refuseAfterPresentation = false
+    var settleProbe = false
     var localReturn: URL?
     #endif
 
@@ -294,7 +321,13 @@ extension CCWebAuthenticationSession {
         }
         #endif
         observerCenter.addObserver(self, selector: #selector(disconnected),
-                                               name: UIScene.didDisconnectNotification, object: scene)
+                                   name: UIScene.didDisconnectNotification, object: scene)
+        observerCenter.addObserver(self, selector: #selector(pauseClock),
+                                   name: UIScene.willDeactivateNotification, object: scene)
+        observerCenter.addObserver(self, selector: #selector(pauseClock),
+                                   name: UIScene.didEnterBackgroundNotification, object: scene)
+        observerCenter.addObserver(self, selector: #selector(resumeClock),
+                                   name: UIScene.didActivateNotification, object: scene)
         guard let request else {
             DispatchQueue.main.async { [weak self] in self?.refuse() }
             return true
@@ -335,6 +368,12 @@ extension CCWebAuthenticationSession {
             guard let web, self?.browser === web else { return }
             #if targetEnvironment(simulator)
             if self?.localProbe == true {
+                CCWebTiming.current?.presented()
+                if self?.settleProbe == true {
+                    CCWebTiming.current?.policy()
+                    self?.finished(URL(string: "https://fixture.invalid/return")!)
+                    return
+                }
                 if let interaction = CCWebInteraction.current {
                     interaction.presented = self
                     return
@@ -349,7 +388,9 @@ extension CCWebAuthenticationSession {
                 }
                 // In-memory top-level redirect. Refuse all traffic before
                 // asking WebKit to retrieve any resource.
-                web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return?code=fixture&state=fixture'>", baseURL: nil)
+                if web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return?code=fixture&state=fixture'>", baseURL: nil) != nil {
+                    CCWebTiming.current?.loading()
+                }
                 return
             }
             #endif
@@ -373,9 +414,12 @@ extension CCWebAuthenticationSession {
             // KVO supplies URL?? for an optional property. Capture this
             // notification's immutable value before a cleanup can replace it.
             guard let observed = change.newValue, let url = observed else { return }
-            DispatchQueue.main.async {
-                guard let self, self.completion != nil else { return }
-                self.accept(url, main: true)
+            // Arbitrate immediately on the main actor, including an update
+            // in the same turn as expiry. Do not re-read a later location.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { _ = self?.accept(url, main: true) }
+            } else {
+                DispatchQueue.main.async { self?.accept(url, main: true) }
             }
         }
     }
@@ -395,6 +439,13 @@ extension CCWebAuthenticationSession {
     private func end(_ url: URL?, _ error: Error?) {
         guard let done = completion else { return }
         completion = nil
+        #if targetEnvironment(simulator)
+        CCWebTiming.current?.dismissing()
+        #endif
+        clock?.cancel()
+        clock = nil
+        candidate = nil
+        loading = nil
         observerCenter.removeObserver(self)
         locationChange?.invalidate()
         locationChange = nil
@@ -421,19 +472,20 @@ extension CCWebAuthenticationSession {
         gate.wait(in: scene, panel: nav)
         if nav.isBeingDismissed {
             #if targetEnvironment(simulator)
-            // Exercise the missing-coordinator path on a real transition.
-            if let interaction = CCWebInteraction.current {
+            if let interaction = CCWebInteraction.current, interaction.suppressCoordinator {
                 interaction.usedFallback = true
                 return
             }
             #endif
-            nav.transitionCoordinator?.animate(alongsideTransition: nil) { context in
-                if context.isCancelled, nav.presentingViewController != nil {
-                    nav.dismiss(animated: false) { gate.deliver() }
-                } else { gate.deliver() }
-            }
+            let registered = nav.transitionCoordinator?.animate(alongsideTransition: nil) { [weak gate] _ in
+                gate?.transitioned()
+            } ?? false
+            #if targetEnvironment(simulator)
+            CCWebInteraction.current?.registered = registered
+            CCWebInteraction.current?.usedFallback = !registered
+            #endif
         } else {
-            nav.dismiss(animated: true) { gate.deliver() }
+            nav.dismiss(animated: true) { [weak gate] in gate?.transitioned() }
         }
     }
 
@@ -441,53 +493,136 @@ extension CCWebAuthenticationSession {
         main && Self.transport(url) && ccWebMatches(callback, url as NSURL)
     }
 
-    // A landing page may supply the result only after its first response.
-    // Never manufacture a query or fragment. Return the original URL.
-    func ready(_ url: URL, main: Bool) -> Bool {
-        guard returning(url, main: main), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        else { return false }
-        // A missing parent leaves both parsers eligible. Deliver the original
-        // value only at this exact destination. Never combine two components.
-        var fragmentReady = false
+    // MAIN uses independent lookups. Never join components or rewrite
+    // the value passed to the application for its own validation.
+    private enum ReturnKind { case unrelated, incomplete, refusal, complete }
+
+    private func classify(_ url: URL) -> ReturnKind {
+        guard returning(url, main: true),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return .unrelated }
+        var refusal = false
         if !queryRequired {
-            // +2d97fac reads the encoded fragment into *query*, not
-            // percentEncodedQuery. Keep the same escaping semantics.
+            // +2d97fac assigns the encoded fragment to *query*.
             var fragment = URLComponents()
             fragment.query = parts.percentEncodedFragment
-            let items = fragment.queryItems ?? []
-            let results = items.filter { $0.name == "code" || $0.name == "error" }
-            fragmentReady = results.count == 1 && results[0].value?.isEmpty == false
-            if fragmentRequired || !results.isEmpty && !fragmentReady { return fragmentReady }
+            let results = (fragment.queryItems ?? []).filter { $0.name == "code" || $0.name == "error" }
+            if results.count == 1, results[0].value?.isEmpty == false {
+                if results[0].name == "code" || fragmentRequired { return .complete }
+                refusal = true
+            }
         }
-        // MAIN +2cf12dc/+2cf12f4 takes the first code and state. An empty
-        // error is irrelevant. Missing code on an explicit refusal takes
-        // +2cf1308. Do not let a duplicate or conflicting pair win by order.
-        let items = parts.queryItems ?? []
-        let codes = items.filter { $0.name == "code" }
-        let states = items.filter { $0.name == "state" }
-        let errors = items.filter { $0.name == "error" }
-        guard codes.count <= 1, states.count <= 1, errors.count <= 1 else { return false }
-        if errors.first?.value?.isEmpty == false { return codes.isEmpty }
-        if codes.isEmpty { return fragmentReady }
-        return codes.first?.value?.isEmpty == false && states.first?.value?.isEmpty == false
+        if !fragmentRequired {
+            // +2cf12dc/+2cf12f4 takes the first code and state. Empty
+            // error is irrelevant. Do not select among duplicate values.
+            let items = parts.queryItems ?? []
+            let codes = items.filter { $0.name == "code" }
+            let states = items.filter { $0.name == "state" }
+            let errors = items.filter { $0.name == "error" }
+            if codes.count <= 1, states.count <= 1, errors.count <= 1 {
+                if errors.first?.value?.isEmpty == false {
+                    if codes.isEmpty {
+                        if queryRequired { return .complete }
+                        refusal = true
+                    }
+                } else if codes.first?.value?.isEmpty == false && states.first?.value?.isEmpty == false {
+                    return .complete
+                }
+            }
+        }
+        // With no known consumer, an isolated error can precede a usable
+        // return in the other component. Give it the same settling interval.
+        return refusal ? .refusal : .incomplete
+    }
+
+    func ready(_ url: URL, main: Bool) -> Bool { main && classify(url) == .complete }
+
+    private var now: TimeInterval { (pausedAt ?? ProcessInfo.processInfo.systemUptime) - pausedTime }
+
+    @objc private func pauseClock() {
+        guard pausedAt == nil else { return }
+        pausedAt = ProcessInfo.processInfo.systemUptime
+        clock?.schedule(deadline: .distantFuture)
+    }
+
+    @objc private func resumeClock() {
+        guard let pausedAt else { return }
+        pausedTime += ProcessInfo.processInfo.systemUptime - pausedAt
+        self.pausedAt = nil
+        schedule()
+    }
+
+    private func schedule() {
+        guard let overall, completion != nil, pausedAt == nil else { return }
+        if clock == nil {
+            let timer = DispatchSource.makeTimerSource(queue: .main)
+            timer.setEventHandler { [weak self] in
+                // Re-check the current deadlines after queued WebKit events.
+                DispatchQueue.main.async { self?.expired() }
+            }
+            clock = timer
+            timer.activate()
+        }
+        clock?.schedule(deadline: .now() + max(0, min(overall, idle ?? overall) - now))
+    }
+
+    private func expired() {
+        guard let overall, completion != nil, pausedAt == nil else { return }
+        if originScene?.activationState == .background { pauseClock(); return }
+        // A previously queued wake-up can survive rescheduling. It cannot
+        // expire a newer candidate or beat a result already taken by end().
+        if let idle, settled, idle <= now, let candidate {
+            if classify(candidate) == .refusal { end(candidate, nil) }
+            else { refuse() }
+        } else if overall <= now {
+            refuse()
+        } else {
+            schedule()
+        }
+    }
+
+    private func navigating() {
+        settled = false
+        candidate = nil
+        if idle != nil {
+            idle = nil
+            schedule()
+        }
     }
 
     private func consider(_ url: URL, main: Bool) -> Bool {
-        guard completion != nil else { return false }
-        if ready(url, main: main) { return true }
-        if !awaitingResult && returning(url, main: main) {
-            // Start once, even if action, response and KVO all report the
-            // landing page. A correction may win until this deadline. A
-            // duplicate could look valid to MAIN, so fail via its explicit
-            // refusal branch instead of forwarding an ambiguous value.
-            awaitingResult = true
-            DispatchQueue.main.asyncAfter(deadline: .now()+5) { [weak self] in self?.refuse() }
+        guard completion != nil, main else { return false }
+        let kind = classify(url)
+        if kind == .complete { return true }
+        if kind != .unrelated && overall == nil {
+            overall = now + 120
+            #if targetEnvironment(simulator)
+            if CCWebTrial.current?.event == .overallTimeout { overall = now + 6 }
+            #endif
+            schedule()
         }
+        // A KVO correction on an already finished document is progress.
+        // Repeated observations of the same value do not buy more time.
+        let next = kind == .unrelated ? nil : url
+        if candidate != next {
+            candidate = next
+            idle = nil
+        }
+        if settled && candidate != nil && idle == nil { idle = now + 5 }
+        schedule()
         return false
+    }
+
+    func finished(_ url: URL) {
+        settled = true
+        accept(url, main: true)
     }
 
     @discardableResult func accept(_ url: URL, main: Bool) -> Bool {
         guard consider(url, main: main) else { return false }
+        #if targetEnvironment(simulator)
+        CCWebTiming.current?.policy()
+        #endif
         end(url, nil)
         return true
     }
@@ -505,14 +640,24 @@ extension CCWebAuthenticationSession {
     }
 
     func action(_ request: URLRequest, main: Bool?, _ decisionHandler: (WKNavigationActionPolicy) -> Void) {
+        #if targetEnvironment(simulator)
+        if localProbe && main == nil { CCWebTiming.current?.policy() }
+        #endif
         guard completion != nil, let main, let url = request.url else {
             decisionHandler(.cancel)
             refuse()
             return
         }
+        if main {
+            loading = nil
+            navigating()
+        }
         // A strictly terminal top-level return is consumed locally. Cancel
         // before replying: even a copied initial field must not be sent.
         if consider(url, main: main) {
+            #if targetEnvironment(simulator)
+            CCWebTiming.current?.policy()
+            #endif
             decisionHandler(.cancel)
             end(url, nil)
             return
@@ -543,16 +688,38 @@ extension CCWebAuthenticationSession {
         response(navigationResponse.response.url, main: navigationResponse.isForMainFrame, decisionHandler)
     }
     func response(_ candidate: URL?, main: Bool, _ decisionHandler: (WKNavigationResponsePolicy) -> Void) {
+        if main { navigating() }
         if let url = candidate, consider(url, main: main) {
+            #if targetEnvironment(simulator)
+            CCWebTiming.current?.policy()
+            #endif
             decisionHandler(.cancel)
             end(url, nil)
         } else { decisionHandler(.allow) }
     }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === browser else { return }
+        loading = navigation
+        navigating()
+    }
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === browser else { return }
+        loading = navigation
+        navigating()
+    }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === browser else { return }
+        loading = navigation
         sheet?.topViewController?.title = webView.url?.host
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if webView === browser, let url = webView.url { accept(url, main: true) }
+        guard webView === browser, let url = webView.url else { return }
+        if let navigation, navigation === loading {
+            loading = nil
+            finished(url)
+        } else if ready(url, main: true) {
+            accept(url, main: true)
+        }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code != NSURLErrorCancelled { end(nil, error) }

@@ -6,7 +6,8 @@ import MachO
 // synchronous, side-effect-free lookups from the two response consumers.
 // Do not enter a login task, construct credentials or invoke a continuation.
 @MainActor
-func ccWebAppParserTrial(_ url: URL, apple: Bool, intermediate: URL, cleanup: URL, ssoRefusal: Bool) -> Bool {
+func ccWebAppParserTrial(_ url: URL, apple: Bool, intermediate: URL, cleanup: URL,
+                         ssoRefusal: Bool, fragmentCode: Bool) -> Bool {
     guard let mode = getenv("CC_CLAUDE_PROBE"), String(cString: mode) == "web",
           ccClaudeRegistrationEnabled() == 1, let header = _dyld_get_image_header(0) else { return false }
     for item in [intermediate, url, cleanup] {
@@ -48,7 +49,11 @@ func ccWebAppParserTrial(_ url: URL, apple: Bool, intermediate: URL, cleanup: UR
     guard fields(intermediate) == (nil, nil) else { return false }
     let result = fields(url)
     guard fields(cleanup) == (nil, nil) else { return false }
-    if apple {
+    if apple && fragmentCode {
+        // Only verify selection of the literal placeholder by the lookup.
+        // No account, credential or successful provider result is built.
+        guard result == ("fixture", nil) else { return false }
+    } else if apple {
         guard result.0 == nil, let refusal = result.1, refusal == "fixture" else { return false }
         // The raw-value initializer consumes the string (+abfeb0..+abfecc).
         // An unrecognized refusal returns the optional enum's nil tag. MAIN

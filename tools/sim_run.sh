@@ -156,13 +156,15 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web)$ 
     # budget. A missing DONE after startup still fails the case.
     started=$SECONDS
     entered=-1
-    for ((t=0; t<165; ++t)); do
+    limit=75
+    if [[ "$kind" == web ]]; then limit=135; fi
+    for ((t=0; t<90+limit; ++t)); do
       sleep 1
       if (( entered<0 )) && grep -qF '[GPTCompat16] loaded' "$raw/stderr.txt" 2>/dev/null; then
         entered=$((SECONDS-started))
       fi
       grep -qF "[pack] DONE $kind " "$raw/stderr.txt" 2>/dev/null && break
-      if (( entered>=0 && SECONDS-started-entered>=75 )); then break; fi
+      if (( entered>=0 && SECONDS-started-entered>=limit )); then break; fi
       if (( t>5 )) && ! kill -0 "$pid" 2>/dev/null; then break; fi
     done
     printf 'loaded=%s total=%s\n' "$entered" "$((SECONDS-started))" > "$dest/timing.txt"

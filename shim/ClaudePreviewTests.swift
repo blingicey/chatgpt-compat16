@@ -24,6 +24,8 @@ public func ccPreviewHost() {
 }
 
 @MainActor private func ccPreviewCase(_ log: CCRoundLog, _ svg: Bool, _ phase: Int32) async {
+    let startedAt = DispatchTime.now()
+    func elapsed() -> UInt64 { (DispatchTime.now().uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1_000_000 }
     let store = WKWebsiteDataStore.nonPersistent()
     store.g16_proxyConfigurations = [CCProxyConfiguration(socksv5Proxy: .hostPort(host:"localhost",port:1))]
     let config = WKWebViewConfiguration()
@@ -36,22 +38,29 @@ public func ccPreviewHost() {
     let scroll = view.scrollView
     var callbacks = 0
     let observation = scroll.observe(\.contentSize,options:[.initial,.new]) { _,_ in callbacks += 1 }
-    defer { observation.invalidate(); view.removeFromSuperview() }
+    defer { observation.invalidate(); view.stopLoading(); view.removeFromSuperview() }
     let document = svg ? "<svg width='80' height='60'><rect width='60' height='40' fill='blue'/></svg>" :
                          "<html><body><div style='height:48px;background:blue'></div></body></html>"
     let started = view.loadHTMLString(document, baseURL:nil) != nil
+    let loadMS = elapsed()
     let name = (svg ? "svg" : "html") + ".\(phase)"
-    let valid = view.superview === host && callbacks > 0 && scroll === view.scrollView
-    if phase != 0 {
-        let blocked = !started && view.url == nil && !view.isLoading && !view.isUserInteractionEnabled
-        log.check(valid && blocked,name,"inert placeholder, mounted and observed","blocked=\(blocked) observed=\(valid)")
-    } else {
-        for _ in 0..<80 {
-            if !view.isLoading && view.estimatedProgress == 1 { break }
-            try? await Task.sleep(nanoseconds:80_000_000)
+    if phase == 0 && started {
+        // WebKit can reach 100% before the first non-empty layout.
+        let deadline = DispatchTime.now() + 30
+        while DispatchTime.now() < deadline {
+            if !view.isLoading && view.estimatedProgress == 1 && scroll.contentSize.height > 0 { break }
+            try? await Task.sleep(nanoseconds: 80_000_000)
         }
-        let rendered = !view.isLoading && view.estimatedProgress == 1 && scroll.contentSize.height > 0
-        log.check(valid && started && rendered,name,"local document loaded","loaded=\(rendered) observed=\(valid)")
+    }
+    let mounted = view.superview === host && scroll === view.scrollView
+    let idle = !view.isLoading, complete = view.estimatedProgress == 1, height = scroll.contentSize.height > 0
+    let valid = mounted && callbacks > 0
+    let details = "started=\(started) mounted=\(mounted) observed=\(callbacks > 0) idle=\(idle) progress=\(complete) height=\(height) load_ms=\(loadMS) total_ms=\(elapsed())"
+    if phase != 0 {
+        let blocked = !started && view.url == nil && idle && !view.isUserInteractionEnabled
+        log.check(valid && blocked,name,"inert placeholder, mounted and observed","blocked=\(blocked) \(details)")
+    } else {
+        log.check(valid && started && idle && complete && height,name,"local document loaded",details)
     }
 }
 #endif

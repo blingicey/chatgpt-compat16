@@ -52,8 +52,10 @@ private func exerciseObjC(_ cb: AnyObject, _ location: NSURL, _ target: NSURL, _
     }
 }
 
-// Independent fixture group. The WebKit process and both modal
-// transitions have their own bounded wait. No regular group deadline changes.
+@_silgen_name("cc_auth_host_done")
+private func ccAuthHostDone()
+
+// Signal completion only after all async modal work and the final report.
 @MainActor @_cdecl("cc_selftest_claudeauth")
 public func ccClaudeAuthHost() {
     guard getenv("CC_TEST_HOST") != nil else { return }
@@ -66,6 +68,7 @@ public func ccClaudeAuthHost() {
         await ccTestClaudeAuthorization(log)
         await ccTestClaudeWeb(log)
         log.done()
+        ccAuthHostDone()
     }
 }
 
@@ -140,12 +143,13 @@ public func ccClaudeAuthHost() {
     }
     log.check(sheet.returning(web,main:true) && !sheet.returning(web,main:false) && accepted.isEmpty,
               "web.boundary", "only exact top frame", "unexpected indices=\(accepted)")
-    let fragment = URL(string: "https://fixture.invalid/return#error=fixture")!
-    let mixed = URL(string: "https://fixture.invalid/return?code=x&code=x&state=x#error=fixture")!
+    let fragment = URL(string: "https://fixture.invalid/return#code=fixture")!
+    let mixed = URL(string: "https://fixture.invalid/return?code=x&code=x&state=x#code=fixture")!
+    let refusal = URL(string: "https://fixture.invalid/return#error=fixture")!
     let unknown = sheet.initialRequest() != nil && sheet.ready(web, main: true)
         && sheet.ready(fragment, main: true) && !sheet.ready(fragment, main: false)
-        && !sheet.ready(mixed, main: true)
-    log.check(unknown, "web.unclassified", "initial and both terminal formats", "valid=\(unknown)")
+        && sheet.ready(mixed, main: true) && !sheet.ready(refusal, main: true)
+    log.check(unknown, "web.unclassified", "either complete format, wait on refusal", "valid=\(unknown)")
     ccWebHostRoute(https, true)
     sheet.headers(["X-Claude-Apple-State": "fixture"])
     let set = sheet.initialRequest()?.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
@@ -158,90 +162,149 @@ public func ccClaudeAuthHost() {
     CCWebDouble.current = nil
     await ccTestWebTrials(log, origin, https, session)
     ccWebHostRoute(https, false)
-    let nav = await localWebNavigation(origin, https, web)
-    log.check(nav, "web.navigation", "in-memory redirect and dismissal", "finished=\(nav)")
-    await ccWebRetryTest(log, origin, https, web, refusal: nil)
-    let refusal = URL(string: "https://fixture.invalid/return?error=fixture")!
-    await ccWebRetryTest(log, origin, https, web, refusal: refusal)
-    await ccWebInteractionTest(log, origin, https, web)
+    guard let anchor = ccAuthAnchor(), let parent = anchor.rootViewController, let scene = anchor.windowScene,
+          await ccWebWait(10, { parent.presentedViewController == nil }) else {
+        log.check(false, "web.presenter", "free root presenter", "unavailable")
+        return
+    }
+    let host = CCWebModalHost(log: log, anchor: anchor, parent: parent, start: origin, callback: https, expected: web)
+    guard await host.navigate() else { return }
+    for test in CCWebModalHost.Retry.allCases {
+        guard await host.retry(test) else { return }
+    }
+    await ccWebDeliveryTest(log, scene)
+    for test in CCWebModalHost.Gesture.allCases {
+        guard await host.interact(test) else { return }
+    }
 }
 
 @_silgen_name("cc_web_test_present")
 private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
 
-// Exercise the same UI and navigation delegate, with no provider, no network
-// connection and a bounded wait. The test document contains only a redirect.
-@MainActor private func localWebNavigation(_ start: URL, _ callback: AnyObject, _ expected: URL) async -> Bool {
-    guard let anchor = ccAuthAnchor() else { return false }
-    var replies = 0, passed = false
-    let provider = CCWebCall(anchor)
-    defer { withExtendedLifetime(provider) {} }
-    weak var held: ASWebAuthenticationSession?
-    do {
-        let reply: CCWebDone = { location,error in
-            replies += 1
-            passed = (location as URL?) == expected && error == nil
-        }
-        guard let session = makeWeb(start as NSURL, callback, reply)?.takeRetainedValue() else { return false }
-        session.presentationContextProvider = provider
-        session.prefersEphemeralWebBrowserSession = true
-        held = session
-        guard presentLocalSession(session) else { return false }
-        // Drop the caller's reference now. A started session owns its UI.
+// Keep one clock per presentation, including the retry started in a reply.
+// All times are relative milliseconds. -1 means the stage was not observed.
+@MainActor final class CCWebTiming {
+    static var current: CCWebTiming?
+    private let origin = DispatchTime.now()
+    var elapsed: Int { Int((DispatchTime.now().uptimeNanoseconds - origin.uptimeNanoseconds) / 1_000_000) }
+    private var shown = -1, loaded = -1, dismiss = -1
+    private(set) var decision = -1, reply = -1
+    func presented() { shown = elapsed }
+    func loading() { loaded = elapsed }
+    func policy() { if decision < 0 { decision = elapsed } }
+    func dismissing() { if dismiss < 0 { dismiss = elapsed } }
+    func replied() { if reply < 0 { reply = elapsed } }
+    var report: String {
+        "present_ms=\(shown) load_ms=\(loaded) policy_ms=\(decision) dismiss_ms=\(dismiss) reply_ms=\(reply)"
     }
-    for _ in 0..<150 {
-        if replies > 0 { break }
-        try? await Task.sleep(nanoseconds: 100_000_000)
-    }
-    if replies == 0 { held?.cancel(); return false }
-    for _ in 0..<15 {
-        if held == nil { break }
-        try? await Task.sleep(nanoseconds: 100_000_000)
-    }
-    return passed && replies == 1 && held == nil
 }
-// Refuse a popup *after* UIKit presentation. The reply starts another
-// sheet on the same anchor, in the same call stack, without yielding.
-@MainActor private func ccWebRetryTest(_ log: CCRoundLog, _ start: URL, _ callback: AnyObject,
-                                       _ expected: URL, refusal: URL?) async {
-    let label = refusal == nil ? "web.retry" : "web.refusalRetry"
-    guard let anchor = ccAuthAnchor(), let root = anchor.rootViewController, let scene = anchor.windowScene else {
-        log.check(false, label, "anchor", "missing")
-        return
-    }
-    var parent = root
-    while let child = parent.presentedViewController { parent = child }
-    var first = 0, second = 0, started = false, correct = false
-    let retry = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
-        second += 1
-        correct = error == nil && (location as URL?) == expected && parent.presentedViewController == nil
-    }
-    retry.localProbe = true
-    let original = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
-        first += 1
-        guard parent.presentedViewController == nil else { return }
-        if let refusal {
-            guard error == nil, (location as URL?) == refusal else { return }
-        } else {
-            guard location == nil, error?.userInfo[NSDebugDescriptionErrorKey] != nil else { return }
-        }
-        started = retry.present(in: anchor, ephemeral: true)
-    }
-    original.localProbe = true
-    original.refuseAfterPresentation = refusal == nil
-    original.localReturn = refusal
-    let shown = original.present(in: anchor, ephemeral: true)
-    for _ in 0..<160 {
-        if second > 0 || !shown || (first > 0 && !started) { break }
-        try? await Task.sleep(nanoseconds: 100_000_000)
-    }
-    original.stop()
-    retry.stop()
-    log.check(shown && first == 1 && started && second == 1 && correct,
-              label, "same anchor immediately available",
-              "shown=\(shown) first=\(first) started=\(started) second=\(second) correct=\(correct)")
 
-    if refusal != nil { return }
+@MainActor private func ccWebWait(_ seconds: Double, _ ready: () -> Bool) async -> Bool {
+    let deadline = DispatchTime.now() + seconds
+    while !ready() {
+        if DispatchTime.now() >= deadline { return false }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+    return true
+}
+
+// Keep the original parent for the entire sequence. Never discover a new
+// "parent" by walking into a previous sheet while it is being dismissed.
+// The Bool from each test means safe to start another case, not test success.
+@MainActor private struct CCWebModalHost {
+    let log: CCRoundLog
+    let anchor: UIWindow
+    let parent: UIViewController
+    let start: URL
+    let callback: AnyObject
+    let expected: URL
+    var free: Bool {
+        anchor.rootViewController === parent && parent.presentedViewController == nil
+            && parent.viewIfLoaded?.window === anchor && !parent.isBeingDismissed
+    }
+
+    func navigate() async -> Bool {
+        let timing = CCWebTiming()
+        CCWebTiming.current = timing
+        defer { CCWebTiming.current = nil }
+        var replies = 0, correct = false, started = false
+        let provider = CCWebCall(anchor)
+        defer { withExtendedLifetime(provider) {} }
+        weak var held: ASWebAuthenticationSession?
+        do {
+            let reply: CCWebDone = { location,error in
+                timing.replied()
+                replies += 1
+                correct = (location as URL?) == expected && error == nil && free
+            }
+            if let session = makeWeb(start as NSURL, callback, reply)?.takeRetainedValue() {
+                session.presentationContextProvider = provider
+                session.prefersEphemeralWebBrowserSession = true
+                held = session
+                started = presentLocalSession(session)
+            }
+        } // Drop the caller's reference. A started session owns its UI.
+        let received = await ccWebWait(45) { !started || replies > 0 }
+        if !received { held?.cancel() }
+        let clean = await ccWebWait(15) { free && held == nil && (!started || replies > 0) }
+        let release = started && held == nil ? timing.elapsed : -1
+        log.check(started && received && correct && replies == 1 && clean, "web.navigation",
+                  "in-memory redirect, dismissal and release",
+                  "started=\(started) onTime=\(received) correct=\(correct) replies=\(replies) clear=\(free) "
+                  + "released=\(held == nil) \(timing.report) release_ms=\(release) total_ms=\(timing.elapsed)")
+        return clean
+    }
+
+    enum Retry: String, CaseIterable { case retry, refusalRetry, timeoutRetry }
+    func retry(_ test: Retry) async -> Bool {
+        let one = CCWebTiming()
+        var two: CCWebTiming?
+        CCWebTiming.current = one
+        defer { CCWebTiming.current = nil }
+        let refusal = URL(string: "https://fixture.invalid/return?error=fixture")!
+        var first = 0, second = 0, started = false, correct = false, cleaning = false
+        let retry = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
+            two?.replied()
+            second += 1
+            correct = error == nil && (location as URL?) == expected && free
+        }
+        retry.localProbe = true
+        let original = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
+            one.replied()
+            first += 1
+            guard !cleaning, free else { return }
+            if test == .refusalRetry {
+                guard error == nil, (location as URL?) == refusal else { return }
+            } else {
+                guard location == nil, error?.userInfo[NSDebugDescriptionErrorKey] != nil else { return }
+            }
+            // No yield between checking the presenter and starting the retry.
+            two = CCWebTiming()
+            CCWebTiming.current = two
+            started = retry.present(in: anchor, ephemeral: true)
+        }
+        original.localProbe = true
+        original.refuseAfterPresentation = test == .retry
+        original.localReturn = test == .refusalRetry ? refusal : nil
+        original.settleProbe = test == .timeoutRetry
+        let shown = original.present(in: anchor, ephemeral: true)
+        let firstOnTime = await ccWebWait(30) { !shown || first > 0 }
+        let secondOnTime = await ccWebWait(45) { !started || second > 0 }
+        cleaning = true
+        if shown && first == 0 { original.stop() }
+        if started && second == 0 { retry.stop() }
+        let clean = await ccWebWait(15) { free && (!shown || first > 0) && (!started || second > 0) }
+        let waited = test != .timeoutRetry || (one.decision >= 0 && one.reply - one.decision >= 4_950)
+        let valid = shown && firstOnTime && first == 1 && waited && started && secondOnTime && second == 1 && correct
+        log.check(valid && clean, "web." + test.rawValue, "same presenter immediately available",
+                  "shown=\(shown) first=\(first) firstOnTime=\(firstOnTime) waited=\(waited) [\(one.report)] "
+                  + "started=\(started) second=\(second) secondOnTime=\(secondOnTime) correct=\(correct) "
+                  + "[\(two?.report ?? "no retry")] clear=\(free) total_ms=\(one.elapsed)")
+        return clean
+    }
+}
+
+@MainActor private func ccWebDeliveryTest(_ log: CCRoundLog, _ scene: UIWindowScene) async {
     let center = NotificationCenter()
     var disconnected = 0, timedOut = 0
     let lost = CCWebDelivery(center: center) { disconnected += 1 }
@@ -252,10 +315,7 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     let missing = CCWebDelivery(center: center) { timedOut += 1 }
     missing.wait(in: scene)
     let deferred = timedOut == 0
-    for _ in 0..<40 {
-        if timedOut != 0 { break }
-        try? await Task.sleep(nanoseconds: 100_000_000)
-    }
+    _ = await ccWebWait(4) { timedOut != 0 }
     let recovered = timedOut == 1
     missing.deliver()
     log.check(immediate && deferred && recovered && disconnected == 1 && timedOut == 1,
@@ -263,14 +323,14 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
 }
 
 // An actual interactive UIKit dismissal, driven locally and reversed after
-// the sheet has accepted a result. Suppress only coordinator registration.
+// the sheet has accepted a result. Exercise UIKit registration and its fallback.
 @MainActor final class CCWebInteraction: NSObject, UIViewControllerTransitioningDelegate,
     UIViewControllerAnimatedTransitioning {
     static var current: CCWebInteraction?
     var presented: CCWebSheet16?
     weak var panel: UIViewController?
     var driver: UIPercentDrivenInteractiveTransition?
-    var reversed = false, usedFallback = false
+    var reversed = false, usedFallback = false, suppressCoordinator = false, registered = false
     var replies = 0
     func prepare(_ nav: UIViewController) {
         panel = nav
@@ -296,56 +356,100 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     }
 }
 
-@MainActor private func ccWebInteractionTest(_ log: CCRoundLog, _ start: URL, _ callback: AnyObject,
-                                             _ expected: URL) async {
-    guard let anchor = ccAuthAnchor(), var parent = anchor.rootViewController else {
-        log.check(false, "web.order", "anchor", "missing")
-        return
+@MainActor private extension CCWebModalHost {
+    enum Gesture: String, CaseIterable {
+        case cancelFirst
+        case reverse = "returnFirst.reverse"
+        case coordinated = "returnFirst.heldCoordinator"
+        case fallback = "returnFirst.heldFallback"
     }
-    while let child = parent.presentedViewController { parent = child }
-    for early in [true, false] {
+
+    func interact(_ test: Gesture) async -> Bool {
+        let early = test == .cancelFirst
+        let hold = test == .coordinated || test == .fallback
+        let timing = CCWebTiming()
+        CCWebTiming.current = timing
         let trial = CCWebInteraction()
+        trial.suppressCoordinator = test != .coordinated
         CCWebInteraction.current = trial
-        defer { CCWebInteraction.current = nil }
+        defer { CCWebInteraction.current = nil; CCWebTiming.current = nil }
         let call = CCWebCall(anchor)
-        let task = Task { @MainActor () -> Bool in
+        var outcome: Bool?, clearOnReply = false, retried = false
+        var retryReplies = 0, retryCorrect = false, retryTiming: CCWebTiming?
+        let retry = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
+            retryTiming?.replied()
+            retryReplies += 1
+            retryCorrect = error == nil && (location as URL?) == expected && free
+        }
+        retry.localProbe = true
+        retry.localReturn = expected
+        var cleaning = false
+        let task = Task { @MainActor in
             do {
                 let value = try await call.open(start, callback, true, [:])
-                return !early && value == expected
-            } catch { return early && error is CancellationError }
+                outcome = !early && value == expected
+            } catch { outcome = early && error is CancellationError }
+            timing.replied()
+            clearOnReply = free && trial.panel?.presentingViewController == nil
+            guard hold, !cleaning, clearOnReply, outcome == true else { return }
+            // Retry on the very first continuation turn, with no intervening
+            // yield, even though this task was cancelled after the result.
+            CCWebInteraction.current = nil
+            retryTiming = CCWebTiming()
+            CCWebTiming.current = retryTiming
+            retried = retry.present(in: anchor, ephemeral: true)
         }
-        for _ in 0..<100 where trial.presented == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
-        let label = early ? "web.cancelFirst" : "web.returnFirst.reverse"
-        guard let page = trial.presented, let panel = trial.panel,
-              parent.presentedViewController === panel else {
+        _ = await ccWebWait(30) { trial.presented != nil || outcome != nil }
+        let label = "web." + test.rawValue
+        guard let page = trial.presented, let panel = trial.panel, parent.presentedViewController === panel else {
+            cleaning = true
             task.cancel()
-            log.check(false, label, "panel presented", "missing")
-            return
+            let clean = await ccWebWait(15) { outcome != nil && free }
+            log.check(false, label, "panel presented",
+                      "page=\(trial.presented != nil) panel=\(trial.panel != nil) clear=\(clean) \(timing.report) total_ms=\(timing.elapsed)")
+            return clean
         }
-        var ordered = true
+
+        var ordered = false, heldMS = 0
         if early {
             task.cancel()
-            for _ in 0..<50 where call.taskWon == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
-            ordered = !page.accept(expected, main: true)
+            _ = await ccWebWait(5) { call.taskWon != nil }
+            ordered = call.taskWon == true && !page.accept(expected, main: true)
         } else {
             let driver = UIPercentDrivenInteractiveTransition()
             trial.driver = driver
             panel.dismiss(animated: true)
             driver.update(0.4)
             try? await Task.sleep(nanoseconds: 100_000_000)
+            let began = timing.elapsed
             ordered = panel.isBeingDismissed && page.accept(expected, main: true)
             task.cancel()
+            if hold {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                heldMS = timing.elapsed - began
+                ordered = ordered && heldMS > 2_000 && panel.isBeingDismissed && trial.replies == 0
+                    && parent.presentedViewController === panel && outcome == nil && !retried
+            }
             driver.cancel()
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            ordered = ordered && trial.reversed && trial.usedFallback && trial.replies == 0
-                && parent.presentedViewController === panel && !panel.isBeingDismissed
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
         }
-        let outcome = await task.value
-        let clear = parent.presentedViewController == nil && panel.presentingViewController == nil
-        log.check(ordered && outcome && clear && call.taskWon == early && trial.replies == 1,
-                  label, "first event wins, one reply and free presenter",
-                  "order=\(ordered) result=\(outcome) reversed=\(trial.reversed) fallback=\(trial.usedFallback) clear=\(clear) replies=\(trial.replies)")
+        let onTime = await ccWebWait(30) { outcome != nil }
+        let retryOnTime = await ccWebWait(30) { !retried || retryReplies > 0 }
+        cleaning = true
+        if outcome == nil { page.stop() }
+        if retried && retryReplies == 0 { retry.stop() }
+        let clean = await ccWebWait(15) {
+            free && panel.presentingViewController == nil && outcome != nil && (!retried || retryReplies > 0)
+        }
+        let registration = trial.suppressCoordinator ? (trial.usedFallback && !trial.registered) : trial.registered
+        let route = early || (trial.reversed && registration)
+        let valid = ordered && outcome == true && onTime && clearOnReply && call.taskWon == early
+            && trial.replies == 1 && route && clean && (!hold || (retried && retryOnTime && retryReplies == 1 && retryCorrect))
+        log.check(valid, label, "first event wins, reply only on a free presenter",
+                  "order=\(ordered) result=\(outcome == true) reversed=\(trial.reversed) fallback=\(trial.usedFallback) "
+                  + "clear=\(clearOnReply) replies=\(trial.replies) registered=\(trial.registered) hold_ms=\(heldMS) "
+                  + "[\(timing.report)] retry=\(retried) retryReplies=\(retryReplies) retryCorrect=\(retryCorrect) "
+                  + "[\(retryTiming?.report ?? "no retry")] clean=\(clean) total_ms=\(timing.elapsed)")
+        return clean
     }
 }
 #endif
