@@ -69,7 +69,3 @@ extension Product {
 
 // Retain the pre-merge extension's public getter and property descriptor.
 // The 16.2 alias continues to target CCPurchaseIntent.offer.
-@available(iOS 16.4, *)
-extension PurchaseIntent {
-    public var g16_offer: Product.SubscriptionOffer? { nil }
-}

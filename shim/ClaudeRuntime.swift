@@ -10,16 +10,6 @@ extension CCRangeSet {
         for range in other._ranges { _ranges._insert(contentsOf: range) }
     }
 
-    public func isSubset(of other: Self) -> Bool {
-        var j = 0
-        for range in _ranges {
-            while j < other._ranges.endIndex && other._ranges[j].upperBound <= range.lowerBound { j += 1 }
-            guard j < other._ranges.endIndex, other._ranges[j].lowerBound <= range.lowerBound,
-                  range.upperBound <= other._ranges[j].upperBound else { return false }
-        }
-        return true
-    }
-
     public __consuming func subtracting(_ other: Self) -> Self {
         var result = Self()
         var j = 0
