@@ -306,7 +306,7 @@ private struct LongScreen: View {
         let samples = draft.samples
         let visible = frame.intersection(outer).intersection(w.safeAreaLayoutGuide.layoutFrame)
         let keyboard = w.convert(draft.keyboard, from: w.screen.coordinateSpace).intersection(w.bounds)
-        let bottom = min(visible.maxY, a.minY, b.minY, keyboard.isNull ? w.bounds.maxY : keyboard.minY)
+        let bottom = min(visible.maxY, a.minY, b.minY, keyboard.isEmpty ? w.bounds.maxY : keyboard.minY)
         let viewport = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: max(0, bottom - visible.minY))
             .intersection(v.convert(clip, to: w)).insetBy(dx: -1, dy: -1)
         let onScreen = viewport.contains(v.convert(caret, to: w)) && viewport.contains(v.convert(tail, to: w))
@@ -358,7 +358,7 @@ private struct LongScreen: View {
                   "enabled=\(v.isScrollEnabled) insetB=\(points(inset.bottom)) offset=\(points(offset.x)),\(points(offset.y))")
         if draft.extended {
             let gap = keyboard.minY - max(a.maxY, b.maxY)
-            log.check(!keyboard.isNull && keyboard.height > 100 && gap >= -0.5,
+            log.check(!keyboard.isEmpty && keyboard.height > 100 && gap >= -0.5,
                       "\(name).keyboard", "row above system keyboard", "frame=\(box(keyboard)) gap=\(points(gap))")
             let nilHeight = samples.contains { $0.height == nil && abs(($0.answer ?? -1) - h) < 1 }
             let large = samples.contains { $0.height == 600 && $0.answer == 600 }
