@@ -241,7 +241,7 @@ private struct ControlSpace<K: Hashable>: View {
 
 private struct RemountSelection: Equatable {
     let model, page, selected: Int
-    @MainActor static var system: Self?
+    @MainActor static var system: [Int: Self] = [:]
 }
 
 @MainActor @_cdecl("cc_selftest_spacecontrol")
@@ -255,7 +255,39 @@ public func cc_selftest_spacecontrol() {
     }
 }
 
-@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog, baseline: Bool = false, control: Bool = false) {
+// CGF ae57f66 -> ae5c64c. Unlike the standalone TabView control,
+// SpaceScreen owns a path, route destination and toolbar. The page
+// container is below the navigation title and overlay.
+private struct NativeSpaceScreen<K: Hashable>: View {
+    struct Folder: Hashable { let id: Int }
+    @ObservedObject var probe: NativeProbe<K>
+    let leaves: [AnyView]
+    @CCLazyState private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            NativeSpace(probe: probe, leaves: leaves)
+                .overlay(alignment: .top) { Color.clear.frame(height: 44).allowsHitTesting(false) }
+                .navigationTitle("Space")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: Folder.self) { _ in Color.gray }
+                .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("New") {} } }
+        }
+        .background(CCObsPumpView())
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_spacepath")
+public func cc_selftest_spacepath() {
+    let log = CCRoundLog("spacepath", afterHost: true, timeout: 40)
+    if let tab = spaceType(0xae5144a) as? any (CaseIterable & Hashable).Type {
+        exerciseSpaceTabs(tab, appLeaves(log), log, path: true)
+    } else {
+        exerciseSpaceTabs(HostTab.self, Array(repeating: AnyView(Color.gray), count: 9), log, path: true)
+    }
+}
+
+@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog, baseline: Bool = false, control: Bool = false, path: Bool = false) {
     let keys = Array(K.allCases)
     guard keys.count == 4, Set(keys).count == 4, let first = keys.first else {
         log.check(false, "keys", "four distinct cases", "count=\(keys.count)")
@@ -266,6 +298,7 @@ public func cc_selftest_spacecontrol() {
     let expected = baseline ? 5 : 9
     let root: AnyView
     if control { root = AnyView(NavigationStack { ControlSpace(probe: p, leaves: views) }) }
+    else if path { root = AnyView(NativeSpaceScreen(probe: p, leaves: views)) }
     else if baseline { root = AnyView(NavigationStack { BaselineSpace(probe: p, leaves: views) }) }
     else { root = AnyView(NavigationStack { NativeSpace(probe: p, leaves: views) }) }
     _ = log.host(root, staged: true) { w in
@@ -309,18 +342,22 @@ public func cc_selftest_spacecontrol() {
                                                     page: p.shown.flatMap { keys.firstIndex(of: $0) } ?? -1,
                                                     selected: selected)
                     let details = "shown=\(p.shown == key) selected=\(selected) model=\(observed.model) page=\(observed.page) stored=\(stored) y=\(actual) first=\(firstY ?? -1) active=\(current?.contentOffset.y ?? -1) inset=\(s?.adjustedContentInset.top ?? -1) height=\(s?.contentSize.height ?? -1)"
-                    if i == keys.count && control {
-                        RemountSelection.system = observed
-                        log.check(keys.indices.contains(selected) && observed.page == selected,
-                                  "system.tab4", "mounted system tab", details)
-                    } else if i == keys.count, let reference = RemountSelection.system {
-                        // Compare the actual page, not just the selection
-                        // binding. Its own saved offset must be restored.
+                    if i >= keys.count && control {
+                        // In the standalone iOS 16.4 stack the old tab
+                        // can remain selected without a new onAppear.
+                        // Capture all three outcomes for the parity test.
+                        RemountSelection.system[i] = observed
+                        let retained = selected == keys.count - 1 && observed.page == -1
+                        log.check(observed.model == index && (targetShown || retained),
+                                  "system.tab\(i)", "observed system selection", details)
+                    } else if i >= keys.count && !path, let reference = RemountSelection.system[i] {
                         let visible = keys.indices.contains(selected) ? p.map?.wrappedValue[keys[selected]]?.point?.y : nil
                         let wanted = CGFloat(90 + 30 * selected)
                         log.check(reference == observed && stored == y && visible == wanted && abs(actual - wanted) < 3,
-                                  "match.tab4", "native selection and visible offset", details)
+                                  "match.tab\(i)", "native selection and visible offset", details)
                     } else {
+                        // The path-bound screen must actually switch,
+                        // including both follow-up requests with no writes.
                         log.check(ok, "real.tab\(i)", "key and offset", details)
                     }
                     drive(i + 1)
