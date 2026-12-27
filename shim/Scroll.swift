@@ -1522,11 +1522,13 @@ public protocol CCVisualEffect: Sendable, Animatable {
                                   body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs
 }
 extension CCVisualEffect {
+    private var ccIdentityModifier: EmptyModifier { EmptyModifier() }
+
     public static func _makeVisualEffect(effect: _GraphValue<Self>, inputs: _ViewInputs,
                                          body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs {
         // No iOS 16 visual-effect graph node. Let the native identity
         // modifier forward the current graph and inputs to the child.
-        EmptyModifier._makeView(modifier: unsafeBitCast(effect, to: _GraphValue<EmptyModifier>.self),
+        EmptyModifier._makeView(modifier: effect[\.ccIdentityModifier],
                                 inputs: inputs, body: body)
     }
 }

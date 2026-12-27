@@ -190,7 +190,7 @@ private struct SpaceOwner: View {
 }
 
 @MainActor private func spaceMark(_ name: String, in view: UIView) -> UIView? {
-    guard let window = view.window, !view.isHidden, view.alpha > 0.01 else { return nil }
+    guard let window = (view as? UIWindow) ?? view.window, !view.isHidden, view.alpha > 0.01 else { return nil }
     if view.accessibilityIdentifier == "fixture.space." + name {
         var rect = view.convert(view.bounds, to: window).intersection(window.bounds)
         var parent = view.superview
@@ -320,6 +320,281 @@ public func cc_selftest_space16() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { poll(54) }
         }
         log.afterInitialLayout(in: w) { run((mount + content + identity)[...]) }
+    }
+}
+
+// Invoke both normally dormant graph defaults with real SwiftUI inputs.
+// A child below EmptyModifier must still update when the parent changes.
+private struct SpaceGraph: View {
+    typealias Body = Never
+    let layout = HStackLayout()
+    let effect = CCEmptyVisualEffect()
+    let child: SpaceStamp
+    let empty = EmptyView()
+
+    nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        _ = HStackLayout.g16__makeLayoutView(root: view[\.layout], inputs: inputs) { _, list in
+            EmptyView._makeViewList(view: view[\.empty], inputs: list)
+        }
+        return CCEmptyVisualEffect._makeVisualEffect(effect: view[\.effect], inputs: inputs) { _, childInputs in
+            SpaceStamp._makeView(view: view[\.child], inputs: childInputs)
+        }
+    }
+}
+
+private struct SpaceGraphOwner: View {
+    @ObservedObject var p: SpaceProbe
+    var body: some View {
+        SpaceGraph(child: SpaceStamp(p.grid ? "before" : "after"))
+            .frame(width: 100, height: 50)
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_spacegraph")
+public func cc_selftest_spacegraph() {
+    let log = CCRoundLog("spacegraph", afterHost: true, timeout: 20), p = SpaceProbe()
+    func sameLayout<T: Hashable>(_ type: T.Type) -> Bool {
+        typealias A = _TabViewValue<CCTabBarOnlyTabViewStyle, T>
+        typealias B = _TabViewValue<DefaultTabViewStyle, T>
+        return MemoryLayout<A>.size == MemoryLayout<B>.size && MemoryLayout<A>.stride == MemoryLayout<B>.stride
+            && MemoryLayout<A>.alignment == MemoryLayout<B>.alignment
+    }
+    struct Wide: Hashable { let text: String; let ids: [Int]; let n: UUID }
+    log.check(sameLayout(SpaceKey.self) && sameLayout(Int.self) && sameLayout(Wide.self), "style.layout",
+              "matching size, alignment and stride", "enum, integer and reference-bearing selection")
+    _ = log.host(SpaceGraphOwner(p: p), staged: true) { w in
+        log.afterInitialLayout(in: w) {
+            let child = spaceMark("before", in: w)
+            log.check(child != nil, "defaults", "forwarded child", "mounted=\(child != nil)")
+            p.grid = false
+            log.afterInitialLayout(in: w) {
+                let next = spaceMark("after", in: w)
+                log.check(next != nil && next === child && spaceMark("before", in: w) == nil,
+                          "update", "same child, new value", "mounted=\(next != nil)")
+                log.done()
+            }
+        }
+    }
+}
+
+private final class SpaceMenuModel: ObservableObject {
+    @Published var reversed = false
+    @Published var filtered = false
+}
+
+private struct SpaceMenus: View {
+    @ObservedObject var m: SpaceMenuModel
+
+    @ViewBuilder private var actions: some View {
+        CCSection(header: Text("Display")) {
+            Menu("Sort") {
+                Button("Reverse") { m.reversed.toggle() }
+                Button("Reset") { m.reversed = false }
+            }
+            Menu("Filter") {
+                Button("Favorites") { m.filtered.toggle() }
+            }
+        }
+    }
+
+    var body: some View {
+        VStack {
+            Menu { actions } label: { Label("Options", systemImage: "ellipsis") }
+            Color.teal.frame(height: 70).background(SpaceStamp("options"))
+                .contextMenu { actions }
+            Color.indigo.frame(height: 70).background(SpaceStamp("card"))
+                .contextMenu {
+                    Button("Select") { m.filtered = true }
+                } preview: {
+                    VStack { Image(systemName: "folder"); SpaceStamp("preview") }.frame(width: 120, height: 120)
+                }
+            let ids = m.filtered ? [2] : (m.reversed ? [3, 2, 1] : [1, 2, 3])
+            ForEach(ids, id: \.self) { id in
+                SpaceStamp("id\(id)").frame(height: 36)
+                    .accessibilityLabel(Text("File"), isEnabled: true)
+                    .accessibilityValue(Text("Selected"), isEnabled: m.filtered)
+            }
+        }
+    }
+}
+
+// Fetch the native action tree at the marked row. Exercise the actual
+// SwiftUI closures through UIControl without manufacturing a touch.
+@MainActor @_cdecl("cc_selftest_spacemenu")
+public func cc_selftest_spacemenu() {
+    let log = CCRoundLog("spacemenu", afterHost: true, timeout: 25), m = SpaceMenuModel()
+    _ = log.host(SpaceMenus(m: m), staged: true) { w in
+        @MainActor func config(_ id: String) -> UIContextMenuConfiguration? {
+            guard let card = spaceMark(id, in: w) else { return nil }
+            let point = card.convert(CGPoint(x: card.bounds.midX, y: card.bounds.midY), to: w)
+            func walk(_ view: UIView) -> UIContextMenuConfiguration? {
+                let local = view.convert(point, from: w)
+                if view.bounds.contains(local) {
+                    for case let i as UIContextMenuInteraction in view.interactions {
+                        if let c = i.delegate?.contextMenuInteraction(i, configurationForMenuAtLocation: local) { return c }
+                    }
+                }
+                for child in view.subviews { if let c = walk(child) { return c } }
+                return nil
+            }
+            return walk(w)
+        }
+        @MainActor func actions(_ c: UIContextMenuConfiguration?) -> [UIAction] {
+            guard let c, c.responds(to: NSSelectorFromString("actionProvider")),
+                  let block = c.value(forKey: "actionProvider") else { return [] }
+            typealias Provider = @convention(block) ([UIMenuElement]) -> UIMenu?
+            func flatten(_ item: UIMenuElement) -> [UIAction] {
+                if let action = item as? UIAction { return [action] }
+                return (item as? UIMenu)?.children.flatMap(flatten) ?? []
+            }
+            return unsafeBitCast(block as AnyObject, to: Provider.self)([]).map(flatten) ?? []
+        }
+        @MainActor func tap(_ action: UIAction?) {
+            guard let action else { return }
+            let button = UIButton()
+            button.addAction(action, for: .touchUpInside)
+            button.sendActions(for: .touchUpInside)
+        }
+        @MainActor func y(_ id: Int) -> CGFloat? {
+            guard let v = spaceMark("id\(id)", in: w) else { return nil }
+            return v.convert(v.bounds, to: w).minY
+        }
+        log.afterInitialLayout(in: w) {
+            let card = config("card")
+            var preview = false
+            if let card, card.responds(to: NSSelectorFromString("previewProvider")),
+               let block = card.value(forKey: "previewProvider") {
+                typealias Provider = @convention(block) () -> UIViewController?
+                if let vc = unsafeBitCast(block as AnyObject, to: Provider.self)() {
+                    vc.view.frame = CGRect(x: 0, y: 0, width: 120, height: 120)
+                    w.addSubview(vc.view)
+                    vc.view.layoutIfNeeded()
+                    preview = spaceMark("preview", in: vc.view) != nil
+                    vc.view.removeFromSuperview()
+                }
+            }
+            let items = actions(card)
+            log.check(preview && !items.isEmpty, "preview", "preview content and action", "preview=\(preview) items=\(items.count)")
+            let first = actions(config("options"))
+            log.check(first.count >= 3 && (y(1) ?? 1) < (y(3) ?? 0), "options", "sort and filter menus", "items=\(first.count)")
+            tap(first.first { $0.title == "Reverse" })
+            log.afterInitialLayout(in: w) {
+                log.check(m.reversed && (y(3) ?? 1) < (y(1) ?? 0), "sort", "reversed row order", "state=\(m.reversed)")
+                tap(actions(config("options")).first { $0.title == "Favorites" })
+                log.afterInitialLayout(in: w) {
+                    log.check(m.filtered && y(1) == nil && y(2) != nil && y(3) == nil,
+                              "filter", "only favorite visible", "state=\(m.filtered)")
+                    log.done()
+                }
+            }
+        }
+    }
+}
+
+private enum FillsColumn: CCContainerValueKey { static let defaultValue: Bool? = nil }
+private extension CCContainerValues {
+    var fillsColumn: Bool? {
+        get { self[FillsColumn.self] }
+        set { self[FillsColumn.self] = newValue }
+    }
+}
+
+private struct SpaceFilter<Option: Hashable>: View {
+    let name: String
+    let options: [Option]
+    @Binding var selected: Set<Option>
+    var body: some View {
+        if !options.isEmpty {
+            CCSection(header: Text(name).textCase(nil)) {
+                ForEach(options, id: \.self) { key in
+                    Button {
+                        if !selected.insert(key).inserted { selected.remove(key) }
+                    } label: {
+                        HStack {
+                            Label("Choice", systemImage: "folder")
+                            Spacer()
+                            if selected.contains(key) { Image(systemName: "checkmark") }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.primary)
+                    .background(SpaceStamp(name + (selected.contains(key) ? ".on" : ".off")))
+                }
+            }
+            .containerValue(\.fillsColumn, true)
+        }
+    }
+}
+
+private struct SpaceShelf: View {
+    @ObservedObject var p: SpaceProbe
+    @State private var keys = Set<SpaceKey>()
+    @State private var owners = Set<Int>()
+    @State private var sources = Set<String>()
+
+    private func chunks(_ children: CCSubviewsCollection) -> [CCSubviewsCollectionSlice] {
+        stride(from: children.startIndex, to: children.endIndex, by: 2).map {
+            children[$0..<min($0 + 2, children.endIndex)]
+        }
+    }
+
+    var body: some View {
+        VStack {
+            ScrollView(.horizontal) {
+                Group(subviews: ForEach(p.pages) { page in
+                    SpaceStamp("shelf\(page.id.rawValue)").frame(width: 64, height: 38)
+                }) { children in
+                    HStack {
+                        ForEach(chunks(children), id: \.first?.id) { slice in
+                            VStack { ForEach(slice) { $0 } }
+                                .containerRelativeFrame(.horizontal) { size, _ in size / 2 }
+                        }
+                    }
+                }
+            }
+            .frame(height: 110)
+            .scrollClipDisabled()
+            .contentMargins(.horizontal, 8, for: CCContentMarginPlacement.scrollContent)
+            Form {
+                SpaceFilter(name: "kind", options: [SpaceKey.images], selected: $keys)
+                SpaceFilter(name: "owner", options: [1], selected: $owners)
+                SpaceFilter(name: "source", options: ["local"], selected: $sources)
+            }
+            .onChange(of: p.selecting, initial: true) {
+                keys = p.selecting ? [.images] : []
+                owners = p.selecting ? [1] : []
+                sources = p.selecting ? ["local"] : []
+            }
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_spaceshelf")
+public func cc_selftest_spaceshelf() {
+    let p = SpaceProbe(), log = CCRoundLog("spaceshelf", afterHost: true, timeout: 20)
+    _ = log.host(SpaceShelf(p: p), staged: true) { w in
+        let filters = ["kind", "owner", "source"]
+        let steps = [4, 3, 0, 1, 4]
+        @MainActor func step(_ i: Int) {
+            guard i < steps.count else { log.done(); return }
+            let count = steps[i]
+            p.pages = SpaceKey.allCases.prefix(count).map { SpacePage(id: $0) }
+            p.selecting = i % 2 == 1
+            @MainActor func poll(_ n: Int) {
+                guard !w.isHidden else { return }
+                let visible = (0..<4).filter { spaceMark("shelf\($0)", in: w) != nil }
+                let modes = filters.filter { spaceMark($0 + (p.selecting ? ".on" : ".off"), in: w) != nil }
+                let ok = visible == Array(0..<count) && modes.count == 3
+                if ok || n == 0 {
+                    log.check(ok, "slice\(i)", "\(count) cards, three filters", "ids=\(visible) filters=\(modes.count)")
+                    step(i + 1)
+                } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { poll(n - 1) } }
+            }
+            log.afterInitialLayout(in: w) { poll(35) }
+        }
+        step(0)
     }
 }
 #endif
