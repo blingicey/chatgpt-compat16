@@ -58,10 +58,12 @@ private func ccWebHostUnknown(_ cb: AnyObject)
     var elapsedMS: UInt64 { (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000 }
     private var earliest: DispatchTime?
     private var progressMS: UInt64?
+    private var watchdogMS: UInt64?
     private var redirectTimer: DispatchSourceTimer?
     var details: String {
         let step = progressMS.map { " progress_ms=\($0)" } ?? ""
-        return "replies=\(replies) starts=\(starts) elapsed_ms=\(elapsedMS)" + step
+        let watchdog = watchdogMS.map { " watchdog_ms=\($0)" } ?? ""
+        return "replies=\(replies) starts=\(starts) elapsed_ms=\(elapsedMS)" + step + watchdog
     }
     private func markProgress() {
         if replies == 0 { progressMS = elapsedMS }
@@ -149,9 +151,15 @@ private func ccWebHostUnknown(_ cb: AnyObject)
     }
 
     private func bound(_ seconds: Double) {
-        after(seconds) { [weak self] page in
-            self?.valid = false
-            page.stop()
+        after(seconds) { [weak self] _ in
+            // On a descheduled simulator both timers may already be due.
+            // Production checks expiry one queue turn later so a pending
+            // correction wins. Let that check run before test cleanup.
+            self?.watchdogMS = self?.elapsedMS
+            self?.after(0.25) { [weak self] page in
+                self?.valid = false
+                page.stop()
+            }
         }
     }
 
