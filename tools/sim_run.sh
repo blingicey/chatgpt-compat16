@@ -6,6 +6,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 source tools/app_profile.sh || exit 1
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
+  if [[ " $EXTRA_ENV " == *" CC_COVER_INDEX=1 "* ]]; then
+    python3 gpt/cover_index.py > work/result/cover_index.tsv || exit 1
+  fi
   if [[ " $EXTRA_ENV " =~ " CC_OS_GROUPS="([a-z,]+)" " ]]; then
     exec bash tools/os16_hosts.sh "${BASH_REMATCH[1]}"
   fi
