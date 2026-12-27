@@ -1,0 +1,35 @@
+name: ref-run
+# Branch-only variant: names for system frames of a crash report. Text output only, no Apple file leaves the runner.
+on:
+  workflow_dispatch:
+    inputs:
+      app: { description: unused, type: string, default: 'chatgpt328' }
+      mode: { description: unused, default: '' }
+      wait: { description: unused, default: '' }
+      ios: { description: unused, default: '' }
+      script: { description: unused, default: '' }
+      tl: { description: unused, default: '' }
+      extra: { description: unused, default: '' }
+jobs:
+  symb:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install blacktop/tap/ipsw && ipsw version
+      - name: Read the dyld cache of 16.6.1 for A12
+        run: |
+          U=https://updates.cdn-apple.com/2023SummerFCS/fullrestores/042-43832/D00DE3E3-6FAA-4DAA-B17D-94CEF1B5CA1C/iPhone11,2,iPhone11,4,iPhone11,6_16.6.1_20G81_Restore.ipsw
+          df -h / | tail -1
+          mkdir -p "$RUNNER_TEMP/c" && cd "$RUNNER_TEMP/c"
+          ipsw extract --dyld --dyld-arch arm64e --remote "$U" 2>&1 | tail -20
+          find . -name 'dyld_shared_cache*' | head -80 | xargs ls -la | awk '{print $5,$9}'
+      - name: Names
+        run: |
+          mkdir -p out; C=$(find "$RUNNER_TEMP/c" -name dyld_shared_cache_arm64e | head -1); echo "cache $C"
+          ipsw dyld a2s --help > out/help.txt 2>&1; ipsw dyld info --help >> out/help.txt 2>&1; ipsw dyld image --help >> out/help.txt 2>&1
+          for i in SwiftUI AttributeGraph; do ipsw dyld info "$C" --dylibs 2>/dev/null | grep -E "/$i( |\$|\.|\()" | head -5; ipsw dyld macho "$C" $i --loads 2>&1 | grep -E "LC_UUID|__TEXT|UUID" | head -4; done | tee out/images.txt
+          python3 tools/symb_names.py "$C" tools/symb_offsets.txt | tee out/names.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: names, path: out }
