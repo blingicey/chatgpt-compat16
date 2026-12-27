@@ -2,10 +2,10 @@
 import SwiftUI
 import UIKit
 
-// The entry rule of FocusDiag.m: until the first touch after the app enters the foreground, the main composer
-// does not keep a focus the app asked for; the first request after a touch does. The wrapper follows the app's:
+// The entry rule of FocusDiag.m: in the first seconds and until the first touch, the composer does not keep a focus
+// the app asked for; the first request after a touch does, and so does any later one. The wrapper follows the app's:
 // a binding drives become/resign, and the delegate writes the real state back.
-@_silgen_name("gptc_test_focus_entry") private func ccFocusEntry(_ touched: Bool)
+@_silgen_name("gptc_test_focus_entry") private func ccFocusEntry(_ state: Int32)
 
 private final class CCMessageInputUITextView: UITextView {}     // the rule matches this name
 private final class CCOtherInputTextView: UITextView {}
@@ -32,7 +32,12 @@ private struct CCEntryInput: UIViewRepresentable {
     }
     func updateUIView(_ view: CCMessageInputUITextView, context: Context) {
         context.coordinator.parent = self
-        if focused != view.isFirstResponder { _ = focused ? view.becomeFirstResponder() : view.resignFirstResponder() }
+        guard focused != view.isFirstResponder else { return }
+        // After the update: the delegate writes the binding.
+        DispatchQueue.main.async {
+            let want = context.coordinator.parent.focused
+            if want != view.isFirstResponder { _ = want ? view.becomeFirstResponder() : view.resignFirstResponder() }
+        }
     }
 }
 
@@ -61,26 +66,29 @@ public func cc_selftest_entry() {
     typealias Step = (name: String, act: @MainActor () -> Void, first: Bool, begins: Int, ends: Int)
     let steps: [Step] = [
         // the app's own request on entry: given back, and the app's state follows
-        ("entry", { ccFocusEntry(false); state.focused = true }, false, 1, 1),
+        ("entry", { ccFocusEntry(0); state.focused = true }, false, 1, 1),
         // the first request after a touch holds
-        ("afterTouch", { ccFocusEntry(true); state.focused = true }, true, 2, 1),
+        ("afterTouch", { ccFocusEntry(1); state.focused = true }, true, 2, 1),
         ("dismiss", { state.focused = false }, false, 2, 2),
         // a touch between the request and the answer wins
-        ("touchBetween", { ccFocusEntry(false); _ = input.becomeFirstResponder(); ccFocusEntry(true) }, true, 3, 2),
+        ("touchBetween", { ccFocusEntry(0); _ = input.becomeFirstResponder(); ccFocusEntry(1) }, true, 3, 2),
         // other text inputs are not concerned
-        ("otherInput", { ccFocusEntry(false); _ = other.becomeFirstResponder() }, false, 3, 3),
-        // an app that insists is not fought forever: five times, then the focus stays
+        ("otherInput", { ccFocusEntry(0); _ = other.becomeFirstResponder() }, false, 3, 3),
+        // when the time is over nothing is taken back, touch or not
+        ("late", { ccFocusEntry(2); state.focused = true }, true, 4, 3),
+        // an app that insists is not fought forever: twice, then the focus stays
         ("insists", {
-            ccFocusEntry(false)
+            _ = input.resignFirstResponder()
+            ccFocusEntry(0)
             @MainActor func again(_ n: Int) {
                 if !input.isFirstResponder { _ = input.becomeFirstResponder() }
                 if n > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { again(n - 1) } }
             }
             again(8)
-        }, true, 9, 8)
+        }, true, 7, 6)
     ]
     @MainActor func run(_ rest: ArraySlice<Step>) {
-        guard let step = rest.first else { other.removeFromSuperview(); ccFocusEntry(true); log.done(); return }
+        guard let step = rest.first else { other.removeFromSuperview(); ccFocusEntry(1); log.done(); return }
         step.act()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             let ok = input.isFirstResponder == step.first && state.focused == step.first &&

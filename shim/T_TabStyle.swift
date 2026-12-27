@@ -201,4 +201,44 @@ public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true)
         run(steps[...])
     }
 }
+
+// The early path change of the tests above without one compatibility type: is it iOS 16 itself?
+private struct CCPlainRoot: View {
+    @ObservedObject var state: CCSpaceState
+    var body: some View {
+        NavigationStack(path: $state.path) {
+            TabView(selection: $state.tab) {
+                ForEach(state.pages) { page in CCSpaceMark(name: "\(page.id)").tabItem { EmptyView() }.tag(page.id) }
+            }
+            .navigationTitle("Space").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Int.self) { n in CCSpaceMark(name: "folder\(n)") }
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_earlyback")
+public func cc_selftest_earlyback() {
+    let log = CCRoundLog("earlyback", afterHost: true, timeout: 20), state = CCSpaceState(system: true)
+    _ = log.host(CCPlainRoot(state: state), staged: true) { window in
+        @MainActor func navigation(_ c: UIViewController?) -> UINavigationController? {
+            guard let c else { return nil }
+            if let n = c as? UINavigationController { return n }
+            for child in c.children { if let r = navigation(child) { return r } }
+            return nil
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            state.path.append(7)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let animating = navigation(window.rootViewController)?.transitionCoordinator != nil
+                state.path.removeLast()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let stack = navigation(window.rootViewController)?.viewControllers.count ?? -1
+                    // Not judged: the line says what the system does.
+                    log.check(stack > 0, "navigation", "a stack", "animating=\(animating) stack=\(stack) path=\(state.path.count)")
+                    log.done()
+                }
+            }
+        }
+    }
+}
 #endif

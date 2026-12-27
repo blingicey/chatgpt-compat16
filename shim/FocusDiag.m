@@ -18,7 +18,7 @@ static const unsigned caps[kKinds] = { 100, 80, 40, 50, 40, 30, 20, 40 };
 static const char *const kindNames[kKinds] = { "responder", "keyboard", "editing", "delegate", "window", "app", "tap", "write" };
 static atomic_uint used[kKinds];
 static atomic_uint sequence, becomes, resigns, keyboardShows;
-static atomic_bool acted;            // a touch or key press since the app last entered the foreground
+static atomic_bool acted;            // a touch or key press since the process started
 static atomic_bool keyboardVisible;
 static uint64_t started;
 static double tapDelay = 1.5;       // seconds without a keyboard after a tap
@@ -168,19 +168,22 @@ static void callers(char *out, size_t size) {
     }
 }
 
-// Entering the app must not raise the keyboard by itself (owner request). The known requests are off in the
-// app (code_CGF.tsv); this covers any other: while nothing was touched since the app entered the foreground,
-// the main composer gives the focus back, the way a user dismisses the keyboard, so the app's own state follows.
-// Refusing the focus instead would leave that state wrong and cost the first tap. Bounded, so it cannot fight
-// with an app that insists. Not for VoiceOver and Switch Control: they act without touches.
-enum { kHeld = 5 };
+// Starting the app must not raise the keyboard by itself (owner request). The known requests are off in the app
+// (code_CGF.tsv); this covers any other: in the first seconds of the process, before the first touch or key, the
+// composer gives the focus back, the way a user dismisses the keyboard, so the app's own state follows. Refusing the
+// focus instead would leave that state wrong and cost the first tap. The Codex composer is the same class, and coming
+// back from the background is a way to get its keyboard, so a return to the foreground never opens this again.
+// Twice at most, so it cannot fight an app that insists or an assistive technology that acts without touches.
+enum { kHeld = 2 };
 static unsigned held;
+static unsigned long long entryUntil = 20000;                  // ms after the start
+static BOOL entering(void) { return !atomic_load(&acted) && ms() < entryUntil; }
 static void keepKeyboardDown(UIView *input) {
-    if (atomic_load(&acted) || held >= kHeld || !strstr(className(input), "MessageInputUITextView")) return;
+    if (!entering() || held >= kHeld || !strstr(className(input), "MessageInputUITextView")) return;
     if (UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning()) return;
     unsigned n = ++held;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (atomic_load(&acted) || !input.isFirstResponder) return;
+        if (!entering() || !input.isFirstResponder) return;
         BOOL result = [input resignFirstResponder];
         gptc_log("focus: t=%llu entry keyboard kept down %u/%u ret=%d", ms(), n, kHeld, result);
     });
@@ -431,11 +434,6 @@ static BOOL observeEvents(Class cls) {
     });
 }
 
-static void entered(void) {
-    atomic_store(&acted, false);
-    held = 0;
-}
-
 __attribute__((constructor)) static void ccFocusStart(void) {
     @autoreleasepool {
 #if TARGET_OS_SIMULATOR
@@ -447,8 +445,6 @@ __attribute__((constructor)) static void ccFocusStart(void) {
         BOOL fb = observeResponder(field, YES), fr = observeResponder(field, NO);
         BOOL events = observeEvents(objc_getClass("UIApplication"));
         gptc_log("focus: hooks textView=%d/%d textField=%d/%d sendEvent=%d", vb, vr, fb, fr, events);
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification object:nil
-                                                         queue:nil usingBlock:^(NSNotification *n) { entered(); }];
         for (unsigned i = 0; i < kNotes; i++) {
             [NSNotificationCenter.defaultCenter addObserverForName:*notes[i].name object:nil queue:nil
                                                         usingBlock:^(NSNotification *n) { noted(i, n); }];
@@ -459,10 +455,11 @@ __attribute__((constructor)) static void ccFocusStart(void) {
 #if TARGET_OS_SIMULATOR
 BOOL gptc_test_focus_events(Class cls) { return observeEvents(cls); }
 
-// What entering the foreground, and then a touch, do to the entry rule.
-void gptc_test_focus_entry(BOOL touched) {
-    entered();
-    if (touched) atomic_store(&acted, true);
+// The entry rule as after a start (0), after a touch (1) and when its time is over (2).
+void gptc_test_focus_entry(int state) {
+    held = 0;
+    entryUntil = state == 2 ? 0 : ms() + 20000;
+    atomic_store(&acted, state == 1);
 }
 BOOL gptc_test_focus_acted(void) { return atomic_load(&acted); }
 

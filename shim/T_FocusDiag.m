@@ -209,9 +209,9 @@ static void step(int i) {
     NSUInteger snaps = count(log, @"focus: tap-no-keyboard");
     CGPoint p = CGPointMake(120, 320);
     if (i == 0) {
-        void (*entry)(BOOL) = dlsym(RTLD_DEFAULT, "gptc_test_focus_entry");
+        void (*entry)(int) = dlsym(RTLD_DEFAULT, "gptc_test_focus_entry");
         BOOL (*acted)(void) = dlsym(RTLD_DEFAULT, "gptc_test_focus_acted");
-        if (entry) entry(NO);
+        if (entry) entry(0);
         BOOL before = acted && acted();
         tap(p, CGPointMake(123, 322));
         expect(entry && acted && !before && acted(), @"touchEndsEntry", nil);
