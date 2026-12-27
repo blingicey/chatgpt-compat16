@@ -2,7 +2,7 @@
 
 ## JOB I · c2 · 未登录可测部分的加固
 
-最终代码 **（待填）**，设备库 **（待填：cj009_build 成功后）**。设备包以本节和[c2 打包步骤](gpt/claude_package.md)为准，主 Info.plist 的 `MinimumOSVersion` 为 16.2。基于 86cbbc1，前半由 GPT 完成（至 cf5c70f），后半由 Opus 接手。已合并 wip/claude-hdr（fefdf2a，合并提交 6210b66），MAIN 为 143 条加载命令、16,256 字节，头部检查通过。wip/int 的 `gpt/STATUS_int.md` 首行仍为 `STATE: WORKING`，未合并，16.0/16.1 留待后续构建。没有登录、点按登录按钮、访问供应商服务或制作 IPA。
+最终代码 **d535cb9**（之后只改文档），设备库 **cj009_build · 52022527275**。设备包以本节和[c2 打包步骤](gpt/claude_package.md)为准，主 Info.plist 的 `MinimumOSVersion` 为 16.2。基于 86cbbc1，前半由 GPT 完成（至 cf5c70f），后半由 Opus 接手。已合并 wip/claude-hdr（fefdf2a，合并提交 6210b66），MAIN 为 143 条加载命令、16,256 字节，头部检查通过。wip/int 的 `gpt/STATUS_int.md` 首行仍为 `STATE: WORKING`，未合并，16.0/16.1 留待后续构建。没有登录、点按登录按钮、访问供应商服务或制作 IPA。
 
 ### 所有者可试的路线
 
@@ -15,9 +15,9 @@
 
 - **GPT 部分（cf5c70f 之前）**：参数包冷进程双顺序、六元素 Destination 独立缓存与具体协议记录（[c2 检查](gpt/claude_c2_checks.md)），真实应用叶子视图 getter 与本地消息行、增量 Markdown、前后台（[聊天实验](gpt/claude_chat_i.md)），八组查询的零行/单行真实解码与 QueryPackCursor 步进（[查询](gpt/claude_query_i.md)），Web 会话按应用消费者等待最终数据、拒绝路线交给应用重试判断、场景断开收尾（[Web](gpt/claude_web_i.md)），受限预览返回禁网占位视图，图表按元素渲染，ClaudeAskCard 意图按钮隐藏，Claude 主清单最低版本 16.2。
 - **Opus 部分**：按[审计](.ci/handoff/encore_gap.md)第 4、5、8、12、15 项新增下列设备代码，均改编自 Encore-Lite af53e2a，文件头注明来源，THIRD_PARTY_NOTICES.md 已列出。
-  - `shim/ClaudeLocalAuth.m`：MAIN +25d1414 以策略 3 调 `canEvaluatePolicy:error:`。16.2 实测系统对策略 3、4 抛出文档所述的未知策略异常（claudegap la.companion 的 native3=2）。仅该异常转为 NO 和 LAErrorBiometryNotAvailable（−6），评估回调在主队列回复一次。策略 1、2 的原生结果不变，其他异常照常抛出。iOS 18 以上不安装。
+  - `shim/ClaudeLocalAuth.m`：MAIN +25d1414 以策略 3 调 `canEvaluatePolicy:error:`。16.2 和 16.4 实测系统对策略 3、4 抛出文档所述的未知策略异常（claudegap la.companion 的 native3=2）。仅该异常转为 NO 和 LAErrorBiometryNotAvailable（−6），评估回调在主队列回复一次。策略 1、2 的原生结果不变，其他异常照常抛出。iOS 18 以上不安装。
   - `shim/URLParts16.swift` 与 `apps/claude/data/genuine_MAIN.tsv` 新增六行：MAIN 对 `URL.host/path/user/password/query/fragment(percentEncoded:)` 的六个导入改绑到兼容库（host 11 处调用如 +f7fac，path 5 处如 +85f1c）。经 CoreFoundation 返回 nil 或空路径。Encore-Lite 记录 16.x 系统实现遇缺失部分会终止进程，本项目没有观察到：子进程对照在 16.2 和 16.4 上对六个部分齐全的 URL 也以 SIGSEGV/SIGBUS 结束，换成直接传引用结果相同（cj006–cj008），因此删除了该探针。MAIN +f7fa8、+85f18 的反汇编显示应用以 initializeWithCopy 后的缓冲区地址作为 self，即间接传参。
-  - `shim/ClassNames16.c`：iOS 16 的 Swift 运行时为含 `any Collection<Int>` 等扩展存在类型参数的泛型类命名时会出错。16.2 实测原 Swift 命名函数在子进程中以 SIGABRT 结束（claudegap name.child 的 swift-namer=106）。新命名钩子仅对这类类返回 `<类名>_CCGeneric_<地址>`，其他类交回原命名函数。iOS 17 以上不安装。
+  - `shim/ClassNames16.c`：iOS 16 的 Swift 运行时为含 `any Collection<Int>` 等扩展存在类型参数的泛型类命名时会出错。16.2 和 16.4 实测原 Swift 命名函数在子进程中以 SIGABRT 结束（claudegap name.child 的 swift-namer=106）。新命名钩子仅对这类类返回 `<类名>_CCGeneric_<地址>`，其他类交回原命名函数。iOS 17 以上不安装。
   - `shim/ClaudeMedia.swift`：RecognizeTextRequest 改用系统 VNRecognizeTextRequest（accurate），保留应用设置的三个选项，转换角点、外框与候选文字。系统无法读取的图像返回空结果，任务取消抛出 CancellationError。
   - `shim/T_ClaudeGap.swift`、`shim/T_ClaudeGapC.c`、`shim/T_ClaudeOCR.swift`：新宿主组 claudegap、claudeocr，已加入 `tools/os16_hosts.sh` 的 claude 组（等待 160 秒）。只在模拟器编译，gpt/verify_claude.py 检查设备库不含这些测试符号且含策略保护。
 
@@ -34,7 +34,7 @@
 | R2 实验 1 进程内探针与真实视图 | 冷进程空包先/六元素先、四个空索引、28 个名称、两个不透明结果、25 个图表键、值复制/销毁/相等/哈希（含动态一致性查找），八组查询零行与单行，真实叶子视图 body，挂载本地列表与聊天行、增量 Markdown、前后台 | probes chat、empty、values、views、rows、cursor、query、plot；应用 cycle 的 claudechat 7 项 |
 | R2 实验 2 Web 离线替身 | 见 SF2、SF3 | web 探针 43 项 |
 | R2 实验 3 预览失败 | 见 SF4 | claudepreview |
-| R2 实验 4 16.2 单次完整宿主 | 每组记录起止时间 | cj008 · 52018168114 的 schedule.tsv：os 524 秒、claude 337、c 290、d 261、g 294、h 263，均 rc 0（claude 组 rc 1 来自已删除的 url.system.control） |
+| R2 实验 4 16.2 单次完整宿主 | 每组记录起止时间 | cj010 · 52022579090 的 schedule.tsv：os 369 秒、claude 242、c 216、d 186、g 204、h 171，六组 rc 均为 0，546/546 |
 | R2 实验 5 手机预检 | 无设备，不能离线完成 | 未做 |
 | 审计 3 程序头超限 | 合并 wip/claude-hdr | program_header.py 143/16,256；test_hdr |
 | 审计 4 LAContext 策略 3 | ClaudeLocalAuth.m | claudegap la.native、la.companion、la.classify、la.evaluate |
@@ -49,7 +49,15 @@
 
 ### 最终证据
 
-（待填。最终提交上的 cj009 设备库、cj010 16.2 宿主、16.4 宿主、两版探针、两版应用。）
+代码 d535cb9，此后的提交只改 HANDOFF_claude.md、gpt/STATUS_claude.md、gpt/claude_package.md。
+
+- **设备库** cj009_build · 52022527275（d535cb9）：三库 SHA-256 见 c2 打包步骤。check_exports failures 0，verify_claude.py --device 缺失 0，libGPTCompat16 导出 6,067 项。对 ch007、ci011、ce030、cb040、os016_finalbuild 的双亲比较均为 removed 0、new traps 0。
+- **补丁映像**：本地按打包步骤执行到 make_ipa.ps1 之前（`.ci/local/c2-20261227081302`），四个映像摘要和四份报告一致，`program_header.py` 输出 143 条 / 16,256 字节（上限 16,384）。verify_claude.py --main 通过。
+- **下限**：os16_floor.py（16.4 → 16.2，os004_scan 清单，libSystem 表取 cj008/cj007 的 os 组，各 211 行、末行 DONE）17,156 项去重导入，unanswered 0、missing_loads 0、lost_strong 0、unexpected_null 0。缺失的弱加载 7 个，与 c1b 相同。16.4 基线 unanswered 0、missing_loads 0，补测强 265、弱 2。
+- **宿主** cj010_hosts162 · 52022579090（d535cb9）与 cj011_hosts164 · 52023161452（06fd39b）均成功，各 546/546。os 21、claude 144（claudesystem 23、claude_runtime 16、claudekit 24、claudeui 12、claudeauth 44、claudepreview 7、claudegap 13、claudeocr 5）、c 60、d 85、g 98、h 138。两版 schedule.tsv 记录六组起止，rc 均为 0，libSystem 各 211 行。
+- **进程内探针** cj012_probes162 · 52026316860 与 cj013_probes164 · 52027789985（a6df7f0）均成功：chat、empty、values、views、rows、cursor、query、plot、web、load 十个进程都为 DONE fail=0，共 205 次 PASS，无 FAIL，原应用组保留。
+- **应用** cj014_app162 · 52027835435 与 cj015_app164 · 52029544835（a6df7f0）均成功，原应用组保留。welcome 启动后进程存活，截图为欢迎页；cycle 前后台切换前后为同一进程，scene 3/3、claudechat 7/7，最终截图为欢迎页；bare 60 秒进程存活。三例均无崩溃或 trap 记录，0 failed checks。
+- **离线**：`python -m unittest gpt.test_*` 62 项，59 项通过，3 项跳过（缺少本地 build 产物或链接别名清单）。
 
 ### 仍未验证
 
@@ -64,6 +72,14 @@
 ### 合并提示
 
 共享改动会影响同库的 ChatGPT profile：ClaudeLocalAuth.m（iOS 18 以下的 LAContext 保护）、ClassNames16.c（iOS 17 以下的泛型类命名钩子）、URLParts16.swift（库内导出六个 Foundation 同名函数，只有表内改绑的映像使用，库内自身调用也会使用）、ClaudeMedia.swift 新增 Vision 依赖。Claude 专用为 genuine_MAIN.tsv、report_MAIN.txt、gpt/claude_classification.tsv 六行、gpt/verify_claude.py、tools/os16_hosts.sh 的 claude 组。
+
+### 中文小结
+
+现在欢迎页之外已测：真实应用进程内的参数包冷启动双顺序、28 个名称与值操作、八组查询的零行和单行解码、真实叶子视图 body、本地消息行挂载与增量 Markdown、前后台切换；Web 登录窗口 42 种离线替身（拒绝、无效、迟到、仅响应、同文档、弹窗、滑动关闭、场景断开、释放与单次回复）；受限预览占位；图表；系统文字识别；LAContext 策略 3/4；六个 URL 取值的缺失部分；泛型类命名；只在 updateUIView 读取的桥；Task.startOnMainActor 恰好执行一次。16.2 与 16.4 宿主各 546/546，探针各 10 个进程无失败，欢迎页、前后台、裸跑通过。
+
+没有账号仍无法测试：真实登录与回调、登录后的会话列表和聊天页面、发送与流式回复、附件、语音、设置、登录状态恢复，以及 TrollStore 安装后的签名权限、关联域名、钥匙串和真机程序头限制。
+
+登录建议：原来用 Google 的账号先点 Continue with Google；Apple 账号用系统原生 Apple 面板；邮箱登录时在应用内输入邮件里的验证码，不要依赖邮件链接。只能外部 SSO 的账号目前没有可靠路径。c2 最低 16.2，16.0/16.1 等 wip/int 完成后另出构建。
 
 ## JOB H · iOS 16 系统认证兼容
 

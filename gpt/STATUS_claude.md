@@ -1,8 +1,12 @@
-STATE: WORKING
+STATE: DONE
 
-## JOB I
+## JOB I · c2
 
-基线 86cbbc1，已于 6210b66 合并 wip/claude-hdr（fefdf2a，MAIN 143 条 / 16,256 字节）。cf5c70f（GPT）的全套证据：设备库 ci011 · 51997386228，16.2/16.4 宿主 ci013 · 52000261863、ci014 · 52000788716 各 528/528，探针 ci015 · 52003263174、ci012 · 51999494133，应用 ci016 · 52005608034、ci017 · 52006102775 均成功。Opus 按审计第 4、5、8、12、15 项新增 ClaudeLocalAuth.m、URLParts16.swift（六个 URL 取值导入改绑）、ClassNames16.c、Vision 文字识别，以及 claudegap、claudeocr 两组宿主自测。cj008（3926e82）16.2 全宿主 545/546，cj007（47edbe9）16.4 全宿主 545/546，唯一失败是系统 URL 取值的子进程对照（两种传参都崩溃，探针无效），已在 d535cb9 删除。最终运行中：cj009_build、cj010_hosts162，之后还需 16.4 宿主、两版探针和两版应用。wip/int 仍为 WORKING（674ad82），不合并，c2 保持 16.2。HANDOFF_claude.md 顶部 JOB I 已写入，最终 run id 与 gpt/claude_package.md（c2）待填。接手请看该节。
+最终代码 d535cb9（之后只改文档），设备库 cj009_build · 52022527275。已合并 wip/claude-hdr（6210b66），MAIN 143 条 / 16,256 字节。wip/int 仍为 WORKING（5bcff50），未合并，c2 最低 16.2，16.0/16.1 另出构建。
+
+新增 LAContext 策略 3/4 保护、六个 URL 取值改绑、泛型类命名钩子、Vision 文字识别，以及 claudegap、claudeocr 宿主自测；GPT 部分完成参数包、真实视图、查询、Web 离线替身、受限预览、图表、意图按钮与 16.2 清单。16.2 宿主 cj010 · 52022579090、16.4 宿主 cj011 · 52023161452 各 546/546；探针 cj012 · 52026316860、cj013 · 52027789985 各 10 个进程 fail=0；应用 cj014 · 52027835435、cj015 · 52029544835 的欢迎页、前后台、裸跑通过。16.4 → 16.2 下限 17,156 项强缺口 0。系统 URL 取值的子进程对照在两种传参下都崩溃，已删除，缺失部分会终止进程的说法仍只来自 Encore-Lite。未登录，未制作 IPA，未验证真机签名。
+
+[交接](../HANDOFF_claude.md) · [c2 设备包操作](claude_package.md)
 
 ## JOB H · Claude 1.261223.19 · iOS 16 系统认证
 
