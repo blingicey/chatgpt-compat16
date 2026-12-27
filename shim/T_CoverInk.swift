@@ -31,7 +31,8 @@ public func cc_selftest_coverenv() {
     let models = (0..<3).map { i -> CCTModel in let m = CCTModel(); m.x = i; return m }
     coverRun("coverenv", [
         CoverCase("environment") { n, p in
-            CoverReader(expected: models[n], revision: n, input: p).environment(Optional(models[n]))
+            CoverReader(expected: models[n], revision: n, input: p)
+                .transformEnvironment(\.ccObsStore) { $0[ObjectIdentifier(CCTModel.self)] = models[n] }
         }
     ])
 }

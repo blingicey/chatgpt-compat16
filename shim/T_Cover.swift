@@ -59,7 +59,7 @@ private struct CoverRoot: View {
     _ = log.host(root, staged: true) { window in
         var made = 0, removed = 0
         let steps: [Int?] = [0, 1, nil, 2, nil]
-        func next(_ step: Int) {
+        @MainActor func next(_ step: Int) {
             guard index < cases.count else { log.done(); return }
             let id = cases[index].id
             if step == 0 {
@@ -70,7 +70,7 @@ private struct CoverRoot: View {
             }
             let value = steps[step]
             input.revision = value
-            func verify(_ remaining: Int) {
+            @MainActor func verify(_ remaining: Int) {
                 window.layoutIfNeeded()
                 let view = input.attached
                 let current = input.creates - made
