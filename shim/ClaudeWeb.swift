@@ -413,15 +413,19 @@ extension CCWebAuthenticationSession {
         locationChange = source.observe(path, options: [.new]) { [weak self] _, change in
             // KVO supplies URL?? for an optional property. Capture this
             // notification's immutable value before a cleanup can replace it.
-            guard let observed = change.newValue, let url = observed else { return }
+            guard let observed = change.newValue else { return }
             // Arbitrate immediately on the main actor, including an update
             // in the same turn as expiry. Do not re-read a later location.
             if Thread.isMainThread {
-                MainActor.assumeIsolated { _ = self?.accept(url, main: true) }
+                MainActor.assumeIsolated { self?.observed(observed) }
             } else {
-                DispatchQueue.main.async { self?.accept(url, main: true) }
+                DispatchQueue.main.async { self?.observed(observed) }
             }
         }
+    }
+    private func observed(_ url: URL?) {
+        if let url { accept(url, main: true) }
+        else { navigating() }
     }
     @objc func stop() { end(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
     @objc func cancelTask() -> Bool {
@@ -436,9 +440,12 @@ extension CCWebAuthenticationSession {
     }
     func refuse() { end(nil, ccWebRefused()) }
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { stop() }
-    private func end(_ url: URL?, _ error: Error?) {
-        guard let done = completion else { return }
+    private func end(_ url: URL?, _ error: Error?, beforeReply: () -> Void = {}) {
+        guard let done = completion else { beforeReply(); return }
         completion = nil
+        // Reserve the result before a policy handler can re-enter. Cancel
+        // navigation before calling the local completion or touching WebKit.
+        beforeReply()
         #if targetEnvironment(simulator)
         CCWebTiming.current?.dismissing()
         #endif
@@ -454,6 +461,7 @@ extension CCWebAuthenticationSession {
         browser = nil
         sheet?.presentationController?.delegate = nil
         let nav = sheet
+        (nav as? CCWebPanel)?.retired = true
         sheet = nil
         let owner = Self.sessions.removeValue(forKey: ObjectIdentifier(self))
         let gate = CCWebDelivery(center: observerCenter) {
@@ -658,8 +666,7 @@ extension CCWebAuthenticationSession {
             #if targetEnvironment(simulator)
             CCWebTiming.current?.policy()
             #endif
-            decisionHandler(.cancel)
-            end(url, nil)
+            end(url, nil) { decisionHandler(.cancel) }
             return
         }
         guard permitted(request) else {
@@ -693,8 +700,7 @@ extension CCWebAuthenticationSession {
             #if targetEnvironment(simulator)
             CCWebTiming.current?.policy()
             #endif
-            decisionHandler(.cancel)
-            end(url, nil)
+            end(url, nil) { decisionHandler(.cancel) }
         } else { decisionHandler(.allow) }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -731,6 +737,19 @@ extension CCWebAuthenticationSession {
 }
 @MainActor private final class CCWebPanel: UINavigationController {
     var lost: (() -> Void)?
+    var retired = false
+
+    // UIKit can restore a cancelled swipe even after the bounded recovery
+    // window. Remove only this retired panel without retaining any reply.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard retired else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.presentingViewController != nil,
+                  !self.isBeingDismissed, !self.isBeingPresented else { return }
+            self.dismiss(animated: false)
+        }
+    }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         DispatchQueue.main.async { [weak self] in

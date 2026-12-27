@@ -5,10 +5,27 @@
 #import <string.h>
 #import "SafetyNet.h"
 
-// The observation dylib must not link back to this library.
-static void reportObservation(int background) {
-    void (*report)(int) = (void (*)(int))dlsym(RTLD_DEFAULT, "_cc_obs_report");
-    if (report) report(background);
+// The libraries can be replaced separately. Resolve the optional reporters
+// once off-main after launch, and publish and read them only on the main
+// queue. In particular the 10 s timer must never scan dyld export tries.
+typedef void (*ObsReport)(int);
+typedef void (*ObsPerf)(unsigned long *);
+typedef int (*ObsPerf2)(unsigned long *, int, char *, int);
+static ObsReport report;
+static ObsPerf perf;
+static ObsPerf2 perf2;
+
+static void resolveReporters(void) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        ObsReport stats = (ObsReport)dlsym(RTLD_DEFAULT, "_cc_obs_report");
+        ObsPerf first = (ObsPerf)dlsym(RTLD_DEFAULT, "_cc_obs_perf");
+        ObsPerf2 second = (ObsPerf2)dlsym(RTLD_DEFAULT, "_cc_obs_perf2");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            report = stats;
+            perf = first;
+            perf2 = second;
+        });
+    });
 }
 
 // Where main-thread time goes, for the device log. A pass is the stretch between the main run loop waking
@@ -39,9 +56,6 @@ static void perfPass(CFRunLoopObserverRef observer, CFRunLoopActivity activity, 
 static void perfLine(void) {
     static unsigned long last[8], last2[CC_PERF2], lastRuns, lines;
     static double lastSeconds;
-    void (*perf)(unsigned long *) = (void (*)(unsigned long *))dlsym(RTLD_DEFAULT, "_cc_obs_perf");
-    // A separate entry that is told the buffer size: the two libraries are built and can be replaced separately.
-    int (*perf2)(unsigned long *, int, char *, int) = (int (*)(unsigned long *, int, char *, int))dlsym(RTLD_DEFAULT, "_cc_obs_perf2");
     unsigned long now[8] = {0}, now2[CC_PERF2] = {0}, runs = 0;
     double seconds = 0;
     char top[420] = "";
@@ -73,25 +87,20 @@ static void perfLine(void) {
 
 __attribute__((constructor)) static void startObservationReports(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-#if TARGET_OS_SIMULATOR
-        // Only for the offline main-thread sampler. A delayed heartbeat
-        // alone does not distinguish a blocked queue from a stalled runner.
-        if (getenv("CC_MAIN_WATCH")) {
-            NSTimer *beat = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
-                fprintf(stderr, "[main-watch] %.3f\n", CACurrentMediaTime());
-            }];
-            [[NSRunLoop mainRunLoop] addTimer:beat forMode:NSRunLoopCommonModes];
-        }
+#if TARGET_OS_SIMULATOR && defined(__arm64__)
+        extern void cc_watch_fixture_main(void);
+        if (getenv("CC_MAIN_WATCH")) cc_watch_fixture_main();
 #endif
+        resolveReporters();
         CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, INT_MAX, perfPass, NULL);
         CFRunLoopAddObserver(CFRunLoopGetMain(), o, kCFRunLoopCommonModes);
         [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *timer) { perfLine(); }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                reportObservation(1);
+                if (report) report(1);
             }];
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        reportObservation(0);
+        if (report) report(0);
     });
 }

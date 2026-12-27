@@ -26,7 +26,7 @@ def capture(pid, out):
             if "Thread_" in line:
                 if main:
                     break
-                main = "com.apple.main-thread" in line or "Thread_0 " in line
+                main = "com.apple.main-thread" in line or "DispatchQueue_" not in line
             if main and " (in " in line and not re.search(r"://|@|[/\\]", line):
                 print(line.split("  [0x")[0][:360], file=out)
 

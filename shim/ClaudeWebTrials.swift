@@ -119,6 +119,11 @@ private func ccWebHostUnknown(_ cb: AnyObject)
         page.response(url, main: true) { policy in
             calls += 1
             valid = valid && policy == expected
+            if event == .response && policy == .cancel {
+                // Even a synchronous re-entrant cancellation cannot take
+                // a complete result between policy and delivery.
+                valid = valid && replies == 0 && !page.cancelTask()
+            }
         }
         valid = valid && calls == 1
     }
