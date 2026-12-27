@@ -72,11 +72,11 @@ public func cc_selftest_style16() {
                   "stored.\(tag)", "visible stored color", "native=\(direct) stored=\(stored)")
         log.check(blend.count == 4 && blend != background,
                   "blend.\(tag)", "visible typed blend", "typed=\(blend) bg=\(background)")
-        // These pass through SwiftUI's system _apply implementation. Report
-        // differences separately from the stored-color compatibility entry.
+        // Styles that supply only resolve(in:), through StyleResolve16.swift.
         let tintDefault = ccPixel16(CCTint16(), scheme)
         let blendDefault = ccPixel16(CCBlend16(), scheme)
-        log.trace("resolver.\(tag) color=\(tintDefault) match=\(tintDefault == direct) blend=\(blendDefault) match=\(blendDefault == blend)")
+        log.check(tintDefault == direct, "resolver.\(tag)", "\(direct)", "\(tintDefault)")
+        log.check(blendDefault == blend, "resolverBlend.\(tag)", "\(blend)", "\(blendDefault)")
     }
     let main = MainActor.shared.unownedExecutor
     let onMain = ccCurrent16(main)
