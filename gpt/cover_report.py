@@ -227,7 +227,7 @@ groups = defaultdict(list)
 locations = {}
 weak = []
 for s in symbols:
-    if alias.get(s, ('',''))[1] == 'NULL' and ('SwiftUI' in s or 'ViewStyle' in s or 'UITrait' in s):
+    if (s not in alias or alias[s][1] == 'NULL') and ('SwiftUI' in s or 'ViewStyle' in s or 'UITrait' in s):
         weak.append(s)
         continue
     row = classify(s)
@@ -467,9 +467,11 @@ def stat(key):
                 else:
                     records += len(hits)
                 for pc, names, origin in hits:
-                    rank = {'call':0,'body':1,'field':2,'witness':3}.get(kind,4)
+                    rank = {'call':0,'body':1,'field':2,'witness':3,'descriptor':5}.get(kind,4)
                     evidence.append((rank, names=='?', tag, pc, origin, kind, names))
                     bucket = mod if kind == 'call' else refmod
+                    if kind == 'descriptor':
+                        continue
                     for n in sorted(set(module(t) for t in names.split(','))):
                         bucket[n] += 1
     owner = mod if mod else refmod
@@ -549,10 +551,10 @@ add("""
 
 从项目根目录运行 python gpt/cover_scan.py <ChatGPT.app> .ci/local/sites.json，再运行 python gpt/cover_report.py。
 生成泛型样本时另运行 python gpt/cover_shapes.py <ChatGPT.app>。扫描只读原镜像，报告读取本机 .ci/results 内由 cover01 生成的别名表和各宿主结果。全程不需要账号或应用进程。
-输出表依据 genuine 和 relocated 与各自 report 的 F/A/D 交集。系统重定位没有进入本轮兼容库交集。
+输出表依据 genuine 和 relocated 与各自 report 的 F/A/D 交集。系统重定位没有进入本轮兼容库交集。另扫描 genuine 中指向兼容库的界面弱函数，按实际导出表分列。
 同一类型的元数据、访问器、构造及见证归到该类型，返回不同结构或参数不同的 View 重载单列，opaque 描述符合入对应方法。
 同时保留环境值、UIKit 特征键、容器与事务键的读写、布局和图入口。仅作为参数的数值、动画曲线、手势值、ChartContent、非视图 MapContent 等不单列。
-NULL 是构建索引没有导出的槽，包括弱描述符，不尝试执行。它们在导入明细中单列，不能算通过。
+NULL 是构建索引没有导出的槽，包括弱描述符和经可用性保护的弱函数，不尝试执行。它们在导入明细中单列，不能算通过。
 
 调用为 __text 中到导入桩的 B/BL 指令数，包括尾调用。遇到单条 B 指令组成的跳板，改计上游 B/BL，跳板本身不计入。取址为相邻且寄存器匹配的 ADRP+LDR/ADD。
 类型列按 Body、关联类型、字段、见证与环境键路径引用的出现次数计，同一类型字符串可以有多个使用者。
@@ -571,7 +573,7 @@ popover、fileExporter 检查修饰器所在的首帧。未操作选择器、写
 Path('gpt/COVER.md').write_text('\n'.join(out), encoding='utf8')
 with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a:
     index = csv.writer(a, delimiter='\t',lineterminator='\n')
-    index.writerow('target implementation symbol sdk image calls loads types modules baseline case'.split())
+    index.writerow('target implementation symbol sdk image calls loads types modules baseline case binding'.split())
     for k in ordered+['NULL']:
         for s in (weak if k=='NULL' else groups[k]):
             for tag, image in data.items():
@@ -582,9 +584,10 @@ with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a:
                 owners = Counter()
                 for _, names, _ in hits or [item for group in r.values() for item in group]:
                     owners.update(sorted(set(module(t) for t in names.split(','))))
-                index.writerow([k,name_at(locations[k]) if k!='NULL' else '—',s,alias[s][0],tag,len(hits),
+                index.writerow([k,name_at(locations[k]) if k!='NULL' else '—',s,alias.get(s,('—',''))[0],tag,len(hits),
                                 sum(len(r.get(t,[])) for t in ['ldr','add']),
-                                sum(len(r.get(t,[])) for t in ['body','field','assoc','witness','keypath']),
-                                ','.join(n+'='+str(c) for n,c in owners.most_common()),before.get(k,''),after.get(k,'')])
+                                sum(len(r.get(t,[])) for t in ['body','field','assoc','witness','keypath','descriptor']),
+                                ','.join(n+'='+str(c) for n,c in owners.most_common()),before.get(k,''),after.get(k,''),
+                                ('not indexed' if s not in alias else 'NULL') if k=='NULL' else 'export'])
 print(len(groups), len(before), len(full), len(set(before)|full), 'remaining', sorted(set(groups)-set(before)-set(after)))
 

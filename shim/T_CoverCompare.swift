@@ -72,6 +72,12 @@ private struct CoverListRoot: View {
                 (0.9, {
                     check("pop", false)
                     state.current = CoverQuery()
+                }),
+                // Select the replacement's currently mounted controller after
+                // SwiftUI has had a layout pass. The same-turn observations
+                // from cover12 are retained in STATUS.
+                (0.4, {
+                    check("replacementMounted", false)
                     if native { controller()?.isActive = true } else { state.current.open = true }
                 }),
                 (0.9, { check("replace", true) }),

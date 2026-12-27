@@ -11,6 +11,9 @@ import MapKit
     weak var attached: UIView?
     var creates = 0
     var removes = 0
+    weak var child: UIView?
+    var childCreates = 0
+    var childRemoves = 0
     var checks = [Int: Bool]()
     func require(_ revision: Int, _ condition: Bool) {
         checks[revision] = (checks[revision] ?? true) && condition
@@ -58,7 +61,7 @@ private struct CoverRoot: View {
     var index = 0
     let root = CoverRoot(input: input) { n, p in cases[index].make(n, p) }
     _ = log.host(root, staged: true) { window in
-        var made = 0, removed = 0
+        var made = 0, removed = 0, childMade = 0, childRemoved = 0, firstMount = 0
         let steps: [Int?] = [0, 1, nil, 2, nil]
         @MainActor func next(_ step: Int) {
             guard index < cases.count else { log.done(); return }
@@ -66,6 +69,8 @@ private struct CoverRoot: View {
             if step == 0 {
                 made = input.creates
                 removed = input.removes
+                childMade = input.childCreates
+                childRemoved = input.childRemoves
                 input.checks.removeAll()
                 log.trace("begin \(id)")
             }
@@ -85,19 +90,35 @@ private struct CoverRoot: View {
                 }
                 let map = id == "map" ? CCRoundLog.find(MKMapView.self, in: window) : nil
                 let mapOK = id != "map" || (value == nil ? map == nil : (map?.window === window && map?.bounds.isEmpty == false))
-                if (!matches || !mapOK) && remaining > 0 {
+                let childCount = input.childCreates - childMade
+                let childGone = input.childRemoves - childRemoved
+                let needsChild = ["nativeInputs", "inputs", "nativeVisual", "nativeSwitch", "visual"].contains(id)
+                var childOK = true
+                if needsChild {
+                    if let n = value {
+                        childOK = input.child?.window === window && input.child?.tag == n + 1 &&
+                                  childCount - childGone == 1 &&
+                                  (step != 1 || childCount == firstMount) &&
+                                  (step != 3 || childCount > firstMount)
+                    } else {
+                        childOK = input.child?.window == nil && childCount == childGone && childCount > 0
+                    }
+                }
+                if (!matches || !mapOK || !childOK) && remaining > 0 {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { verify(remaining - 1) }
                     return
                 }
                 let needsValue = ["containerKey", "inputs", "nativeInputs", "environment", "sdkEnvironment", "platform", "controller", "values", "map", "borderShape"].contains(id)
                 let reported = !needsValue || (value.map { input.checks[$0] == true } ?? true)
-                let valid = matches && mapOK && reported && !input.checks.values.contains(false)
+                if step == 0 { firstMount = childCount }
+                let valid = matches && childOK && mapOK && reported && !input.checks.values.contains(false)
                 log.check(valid, "\(id).\(step)", "attached, updated, detached, reattached, detached",
-                          "live=\(live) tag=\(view?.tag ?? -1) made=\(current) removed=\(detached) values=\(input.checks.count) map=\(map != nil)")
+                          "live=\(live) tag=\(view?.tag ?? -1) made=\(current) removed=\(detached) values=\(input.checks.count) map=\(map != nil) child=\(childCount)/\(childGone) ok=\(childOK)")
                 if step == steps.count - 1 { index += 1; next(0) }
                 else { next(step + 1) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) { verify(35) }
+            let delay = ["nativeVisual", "nativeSwitch", "visual"].contains(id) ? 0.28 : 0.10
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { verify(35) }
         }
         next(0)
     }

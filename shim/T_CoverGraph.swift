@@ -8,10 +8,32 @@ import MapKit
 private struct CoverProjected: UIViewRepresentable {
     let n: Int
     let input: CoverInput
-    func makeUIView(context: Context) -> UILabel { UILabel() }
+    func makeCoordinator() -> CoverInput { input }
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        input.child = label
+        input.childCreates += 1
+        return label
+    }
     func updateUIView(_ label: UILabel, context: Context) {
         label.tag = n + 1
         input.require(n, label.tag == n + 1)
+    }
+    static func dismantleUIView(_ label: UILabel, coordinator: CoverInput) {
+        coordinator.childRemoves += 1
+    }
+}
+
+// A zero-body primitive has no default list children. Keep the projection
+// in the single-view graph, with a typed hosting root, just as spacegraph
+// does. Each root must actually deliver the projected label to the window.
+private struct CoverSingleRoot<V: View>: UIViewControllerRepresentable {
+    let root: V
+    func makeUIViewController(context: Context) -> UIHostingController<V> {
+        UIHostingController(rootView: root)
+    }
+    func updateUIViewController(_ host: UIHostingController<V>, context: Context) {
+        host.rootView = root
     }
 }
 
@@ -64,24 +86,55 @@ private struct CoverPush: ViewModifier {
     }
 }
 
+// A system-only control with a change of AnyView's concrete type after the
+// first layout. Keep this separate from the always-transformed control.
+private struct CoverSwitch: ViewModifier {
+    @State private var ready = false
+    let n: Int
+    func body(content: Content) -> some View {
+        let base = AnyView(content)
+        return (ready ? AnyView(base.scaleEffect(0.95).offset(x: 2, y: CGFloat(n))) : base)
+            .background(GeometryReader { _ in Color.clear.onAppear { ready = true } })
+    }
+}
+private struct CoverVisualLeaf: View {
+    let n: Int
+    let input: CoverInput
+    var body: some View {
+        Text(verbatim: "\(n)").background(CoverProjected(n: n, input: input))
+    }
+}
+
 @MainActor @_cdecl("cc_selftest_covergraph")
 public func cc_selftest_covergraph() {
     coverRun("covergraph", [
         CoverCase("nativeInputs") { n, p in
-            CoverNativeInputs(child: CoverProjected(n: n, input: p)).frame(width: 80, height: 44)
+            CoverSingleRoot(root: CoverNativeInputs(child: CoverProjected(n: n, input: p))
+                .frame(width: 80, height: 44)).frame(width: 100, height: 60)
         },
         CoverCase("inputs") { n, p in
-            CoverInputs(child: CoverProjected(n: n, input: p)).frame(width: 80, height: 44)
+            CoverSingleRoot(root: CoverInputs(child: CoverProjected(n: n, input: p))
+                .frame(width: 80, height: 44)).frame(width: 100, height: 60)
         },
-        CoverCase("nativeVisual") { n, _ in
-            Text("A").fixedSize().scaleEffect(0.95).offset(x: 2, y: CGFloat(n))
-                .frame(width: 48, height: 48).clipped()
+        CoverCase("nativeVisual") { n, p in
+            ZStack {
+                CoverVisualLeaf(n: n, input: p).fixedSize().scaleEffect(0.95).offset(x: 2, y: CGFloat(n))
+                    .frame(width: 48, height: 48).clipped()
+            }
         },
-        CoverCase("visual") { n, _ in
+        CoverCase("nativeSwitch") { n, p in
+            ZStack {
+                CoverVisualLeaf(n: n, input: p).fixedSize().modifier(CoverSwitch(n: n))
+                    .frame(width: 48, height: 48).clipped()
+            }
+        },
+        CoverCase("visual") { n, p in
             // FlashcardMarkdownContent ab64016, fixed size, scale then offset.
-            Text("A").fixedSize().visualEffect { (effect: CCEmptyVisualEffect, g: GeometryProxy) in
-                effect.scaleEffect(0.95).offset(x: min(2, g.size.width), y: CGFloat(n))
-            }.frame(width: 48, height: 48).clipped()
+            ZStack {
+                CoverVisualLeaf(n: n, input: p).fixedSize().visualEffect { (effect: CCEmptyVisualEffect, g: GeometryProxy) in
+                    effect.scaleEffect(0.95).offset(x: min(2, g.size.width), y: CGFloat(n))
+                }.frame(width: 48, height: 48).clipped()
+            }
         },
         CoverCase("scrollEffect") { n, _ in
             ScrollView(.horizontal) {

@@ -25,8 +25,13 @@ def profile(tag):
         for line in (DATA/f'{group}_{tag}.tsv').read_text().splitlines():
             if line.strip():
                 wanted.add(line.split('\t')[-1])
-    return {s.split()[1] for s in (DATA/f'report_{tag}.txt').read_text().splitlines()
-            if s.startswith(('F\t', 'A\t', 'D\t')) and s.split()[1] in wanted}
+    primary = {s.split()[1] for s in (DATA/f'report_{tag}.txt').read_text().splitlines()
+               if s.startswith(('F\t', 'A\t', 'D\t')) and s.split()[1] in wanted}
+    # The patcher also redirects weak functions to the compatibility ordinal
+    # without demanding an export. Account for those slots even if absent.
+    weak = {r.split('\t')[-1] for r in (DATA/f'genuine_{tag}.tsv').read_text().splitlines()
+            if r.startswith('W\t') and re.search('SwiftUI|ViewStyle|UITrait',r)}
+    return primary | weak
 
 
 def scan(tag, path):
@@ -187,6 +192,7 @@ def scan(tag, path):
                             and rel(p+8) in symbolic and rel(p+12) in symbolic
                             and code.sect_of(rel(p)) == '__bss'):
                         props_at[p] = props[rel(field) & -4]
+                        rows[props_at[p]]['descriptor'].append([field-base, '?', p-base])
                 for call, addr, mode in (code.xrefs(props_at) if props_at else []):
                     if mode == 'add':
                         refs.append((call, props_at[addr], 'keypath'))

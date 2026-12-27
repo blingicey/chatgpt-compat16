@@ -189,9 +189,9 @@ View.popover.item	popoverItem	call	CGF	0xd37a54	0xd386e4	~ChatGPTMessageInput.At
 EnvironmentValues.listSectionSpacing	values	call	CGF	0x589f98	0x589fa8	~SwiftUIStyleguide.SettingsCardFormStyle	
 EnvironmentValues.backgroundProminence	values	call	CGF	0x147b2a8	0x147b2b8	~SwiftUIStyleguide.ApprovalSheetButtonStyle	
 EnvironmentValues.accessibilityPlayAnimatedImages	values	call	CGF	0x1e371c4	0x1e371d8	~ChatGPTImageGen.LightboxImagePage	
+EnvironmentValues.allowedDynamicRange	values	call	CGF	0x4a6c168	0x4a6c178	~TibroCore.OrbitLandingPulse	
 View.typesettingLanguage.explicit	typeset	body	CGF	0xb3fd9f0	0xb3fda4a	Files.FilePreviewView	FileIconView _OverlayModifier VStack [View.typesettingLanguage] ? _EnvironmentKeyWritingModifier Font Optional _ForegroundStyleModifier Color Int Optional _FlexFrameLayout _PaddingLayout AccessibilityAttachmentModifier _BackgroundModifier _ShapeView RoundedRectangle StrokeBorderShapeView EmptyView Optional _ContentShapeModifier
 View.typesettingLanguage.explicit	typeset	call	CGF	0x8c25eec	0x8c260e8	^Files	
-EnvironmentValues.allowedDynamicRange	values	call	CGF	0x4a6c168	0x4a6c178	~TibroCore.OrbitLandingPulse	
 Shape.size.size	sized	body	CGF	0xb448af2	0xb448b98	SwiftUIStyleguide.BottomBarFade	_ShapeView _ShapeSubtraction OffsetShape [Shape.size] RoundedRectangle AdjustedBarMaterial OAIDivider _AnimationModifier Bool _AllowsHitTestingModifier AccessibilityAttachmentModifier
 Shape.size.size	sized	call	CGF	0x93239f0	0x9323d44	^SwiftUIStyleguide	
 Shape.size.width	sized	body	CGF	0xabea248	0xabea278	ChatGPTConversation.VoiceLiveVideoButton	Button ? ? [Shape.size] Circle _OpacityEffect _AnimationModifier Bool _ContentShapeModifier Rectangle AutomaticHoverEffect AccessibilityAttachmentModifier _FlexFrameLayout _GeometryActionModifier CGRect Optional _TraitWritingModifier TransitionTraitKey
@@ -233,10 +233,10 @@ KeyframeAnimator	keyTrigger	body	CGF	0xab63f8c	0xab63f92	ChatGPTFlashcards.Flash
 KeyframeAnimator	keyTrigger	body	CGF	0xaf73630	0xaf7365d	CodexRemoteThread.PersistentLoopIcon	Path _OpacityEffect _OverlayModifier [KeyframeAnimator] CGFloat KeyframeTrack KeyframesBuilder MoveKeyframe LinearKeyframe Optional _ForegroundStyleModifier Color _FrameLayout _ScaleEffect
 KeyframeAnimator	keyTrigger	body	CGF	0xb14ffa8	0xb14fff6	ChatGPTCalpicoRooms.CalpicoDotTypingSurface	_BlurEffect _FrameLayout View.keyframeAnimator [KeyframeAnimator] Double KeyframeTrack KeyframesBuilder Double MoveKeyframe Double LinearKeyframe Double _ConditionalContent Text _EnvironmentKeyWritingModifier Font Optional Int Optional _FixedSizeLayout _BackgroundModifier CalpicoWorkingEmojiExposure
 KeyframeAnimator	keyTrigger	body	CGF	0xb26a216	0xb26a237	ChatGPTMessageRow.ImageGenerationPlusPreviewLoadingSubheaderPart	View.onChange ModifiedContent View.accessibilityElement [KeyframeAnimator] Double KeyframeTrack KeyframeTrackContentBuilder Double MoveKeyframe Double LinearKeyframe Double Text _OpacityEffect _FlexFrameLayout _OverlayModifier _FixedSizeLayout AccessibilityAttachmentModifier Optional _EnvironmentKeyWritingModifier Font Optional
+EnvironmentValues.overlayArrangementZIndex	values	keypath	CGF	0x4e59b60	0x4e59bd0	^ChatGPTCloudBrowser	
 IsSelectionEnabledTraitKey	selectionTrait	body	CGF	0xade13ba	0xade1423	ChatGPTModelSelection.ComposerModelPickerMenuItemView	Action ? _TraitWritingModifier [IsSelectionEnabledTraitKey] Section ComposerModelPickerMenuItemsView EmptyView Menu
 IsSelectionEnabledTraitKey	selectionTrait	body	CGF	0xaefeb0c	0xaefebcf	CodexRemoteThread.CodexRemoteDraftDestinationControls	Text Image _TraitWritingModifier [IsSelectionEnabledTraitKey] InlinePickerStyle _OpacityEffect ButtonMenuStyle View.buttonStyle View.menuStyle View.menuOrder Toggle Divider Array HostWorkspaceOption ID Optional Optional CodexRemoteCloudEnvironmentPicker Optional CodexRemoteComputerFolderControl Optional CodexRemoteDraftGitControls
-EnvironmentValues.overlayArrangementZIndex	values	keypath	CGF	0x4e59b60	0x4e59bd0	^ChatGPTCloudBrowser	
-EnvironmentValues.splitArrangementAxis	values	import	CGF			?	
+EnvironmentValues.splitArrangementAxis	values	descriptor	CGF	0x9f65100	0x9f6511c	?	
 LazyState	lazyScroll	field	CGF	0xa958ac6	0xa958ac6	ChatGPT.PostPurchaseUpgradeLoadingOverlayModifier	[LazyState] ? Optional
 LazyState	lazyScroll	field	CGF	0xa9631ce	0xa9631ce	ChatGPTADAVisualization.ADAVisualizationContentView	[LazyState] SpreadsheetCellSelection Optional
 LazyState	lazyScroll	field	CGF	0xa9675bc	0xa9675bc	ChatGPTADAVisualization.PieChartView	[LazyState] ? Optional

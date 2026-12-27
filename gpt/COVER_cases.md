@@ -1,10 +1,10 @@
 # 首帧用例与证据
 
-本轮按 SDK 入口及其关联见证分组。每个目标对应一个有名字的用例。共享同一棵树的入口共用一次生命周期，例如地图的两个修饰器由同一个 Map 驱动。测试源码位于 shim/T_Cover*.swift。按目标查 [覆盖表](COVER.md)，按具体重载查 [导入明细](cover_imports.tsv)。
+本轮按 SDK 入口及其关联见证分组。每个目标对应一个具名用例。共享同一棵树的入口共用一次生命周期，例如地图的两个修饰器由同一个 Map 驱动。测试源码位于 `shim/T_Cover*.swift`。按目标查 [覆盖表](COVER.md)，按具体重载查 [导入明细](cover_imports.tsv)。
 
 ## 从调用点到宿主
 
-[泛型样本](cover_shapes.tsv) 提供每个目标至多四个位置。body、field 和 assoc 的 origin 是类型串，reference 指向其中的符号引用。左右标识符保留原始顺序，方括号标出导入目标。仅展示名称和部分 Swift 常用类型替代项，未展开重复引用，问号表示未解码。call 的 origin 是函数起点，reference 是调用指令。witness 的 origin 是见证实现地址。ldr、add 是取址指令。只有 import 的行未找到直接引用。
+[泛型样本](cover_shapes.tsv) 提供每个目标至多四个位置。body、field 和 assoc 的 origin 是类型串，reference 指向其中的符号引用。左右标识符保留原始顺序，方括号标出导入目标。仅展示名称和部分 Swift 常用类型替代项，未展开重复引用，问号表示未解码。call 的 origin 是函数起点，reference 是调用指令。witness 的 origin 是见证实现地址。ldr、add 是取址指令。keypath 是键路径模式的代码引用。只有 import 的行未找到直接代码引用。
 
 112 个分组有可关联的 Body 或字段记录，其他入口依靠调用、见证、取址和 SDK 声明约束。相同类型的不同特化可能出现在不同模块。宿主选择其中一条可还原的结构，保留关键的泛型参数、约束和可选层级。应用自己的模型、视图和闭包用本地同类类型或静态控件代替。无法还原的特化不得据此推断通过。
 
@@ -12,8 +12,8 @@
 |---|---|---|
 |window|MAIN +141c4，ChatGPTApp 的 WindowGroup 调用|独立 SwiftUI App 启动，检查懒内容构造计数与子树更新。窗口只启动一次|
 |sdkEnvironment、environment|CGF +4cb9900 等。必需和可选的 Observable 读取，View.environment 注入|单独编译 SDK 客户端，核对绑定来源，并对三次挂载时的模型做对象身份检查。另用同模块模型读写 Bindable|
-|inputs、nativeInputs|CGF 的 Layout 和滚动行为图入口，参见调用清单|从真实 _GraphValue 投影到布局、特效、分页行为和子视图。原生行仅经 EmptyModifier 转发|
-|visual、nativeVisual|CGF +ab64016，FlashcardMarkdownContent|固定尺寸内容做 scale、offset、frame、clip。原生行直接做同次序的变换|
+|inputs、nativeInputs|CGF 的 Layout 和滚动行为图入口，参见调用清单|从真实 _GraphValue 投影到布局、特效、分页行为和子视图。两组使用带具体根类型的 UIHostingController。原生行仅经 EmptyModifier 转发|
+|visual、nativeVisual、nativeSwitch|CGF +ab64016，FlashcardMarkdownContent|固定尺寸内容做 scale、offset、frame、clip。两组原生行分别直接变换和在一次布局后切换 AnyView 内容类型|
 |scrollEffect|CGF +abf5b72，ComposerItemsScrollingWheelRowScaleModifier|以 ViewModifier.Content 为输入，返回双轴缩放|
 |transaction|CGF +abae626，SideMenuBackgroundModifier|占位内容背景在 Capsule 与 RoundedRectangle 之间切换|
 |transition|CGF +b3995f4，ModelTitlePush|PushTransition 作用于 ViewModifier.Content，随后模糊|
@@ -34,16 +34,16 @@
 
 ## 结果判据
 
-普通行经 UIHostingController 放入独立窗口。输入顺序为 0、1、空、2、空。背景 UIViewRepresentable 须有非空尺寸，属于对应窗口，更新时保持实例，移除后收到 dismantle，重挂生成新实例，最终再次移除。图入口、容器键、模型、UIKit 和地图另核对子树或实际读值。每项都要有五条 PASS 记录且所在测试有零失败 DONE，才记该系统通过。
+普通行经 UIHostingController 放入独立窗口。输入顺序为 0、1、空、2、空。背景 UIViewRepresentable 须有非空尺寸，属于对应窗口，更新时保持实例，移除后收到 dismantle，重挂生成新实例，最终再次移除。图入口、容器键、模型、UIKit 和地图另核对子树或实际读值。特效内部另记录子视图创建和销毁，允许同一帧内切换类型，但稳定后的更新必须保持实例且移除时数量配平。每项都要有五条 PASS 记录且所在测试有零失败 DONE，才记该系统通过。
 
-这检查了返回树及部分见证的执行。空实现返回 self 仍可通过。没有替应用加载素材、定位、访问账号、拨打语音、提交文档或操作相册。系统对照只能说明对应控制条件，不等同于线上页面可用。
+这检查了返回树及部分见证的执行。空实现返回 self 仍可通过。coverpopup 额外检查两种弹出内容的展示、改变数据、关闭和重开。它与调用修饰器的首帧分开记账。没有替应用加载素材、定位、访问账号、拨打语音、提交文档或操作相册。系统对照只能说明对应控制条件，不等同于线上页面可用。
 
 ## 复查
 
-扫描和报告命令见覆盖表。CI 仅使用 sim.yml 的 chatgpt342 配置及 CC_TEST_HOST=1。完整首帧批次的 CC_SELFTEST 依次为
+扫描和报告命令见覆盖表。CI 仅使用 sim.yml 的 chatgpt342 配置及 CC_TEST_HOST=1。复查各轮及分组结果请运行 python gpt/cover_runs.py，输出为 [执行账本](COVER_runs.md)。完整首帧批次的 CC_SELFTEST 依次为
 
 ```text
-coverwindow,coverclient,coverenv,coverink,covermotion,coverinput,covernav,covertext,coverkeys,covergraph,coverbridge,covermap,coverstate,covernative,coverfind
+coverwindow,coverclient,coverenv,coverink,covermotion,coverinput,covernav,covertext,coverkeys,covergraph,coverbridge,covermap,coverstate,covernative,coverfind,coverpopup
 ```
 
-同时启用 CC_SIM_OFFLINE=1 和 CC_COVER_INDEX=1。coverwindow 必须排第一，才能使用独立的 SwiftUI 场景和编译自 SDK 的客户端。配置 CC_OS_GROUPS 时切回原来的独立分组启动。CC_COVER_EXPORTS=1 在独立目录里从同一组构建输入删去新增测试源的影响，重新构建三个模拟器库并比较导出的符号集合，产物仅保留统计值。
+同时启用 CC_SIM_OFFLINE=1 和 CC_COVER_INDEX=1。coverwindow 必须排第一，才能使用独立的 SwiftUI 场景和编译自 SDK 的客户端。配置 CC_OS_GROUPS 时切回原来的独立分组启动。CC_COVER_EXPORTS=1 在独立目录中用同一组构建输入排除新增测试源，重新构建三个模拟器库并比较导出的符号集合，产物仅保留统计值。

@@ -86,7 +86,7 @@ def main():
             for r in entries:
                 tag = r['image']
                 records = data[tag][r['symbol']]
-                for priority, kind in enumerate(('body','field','assoc','witness','call','keypath','add','ldr')):
+                for priority, kind in enumerate(('body','field','assoc','witness','call','keypath','add','ldr','descriptor')):
                     for pc, owner, origin in records.get(kind, []):
                         choices.append((priority, owner == '?', tag, origin, pc, kind, owner))
             label = entries[0]['case'] or entries[0]['baseline']
