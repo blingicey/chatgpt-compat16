@@ -78,6 +78,11 @@ public func cc_selftest_searchpresentation() {
                 ]
                 @MainActor func run(_ i: Int) {
                     guard !w.isHidden else { return }
+                    // UIKit ignores isActive during its own transition, which a slow machine stretches.
+                    if sc.isBeingDismissed || sc.isBeingPresented {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { run(i) }
+                        return
+                    }
                     steps[i]()
                     if i + 1 < steps.count {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { run(i+1) }
