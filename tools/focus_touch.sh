@@ -140,23 +140,57 @@ python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
 import os, signal, subprocess, sys, time
 start = time.monotonic()
 with open(sys.argv[1], 'wb') as log, open(sys.argv[2], 'a') as out:
-    child = subprocess.Popen(sys.argv[3:], stdout=log, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, start_new_session=True)
-    try:
-        rc = child.wait(timeout=int(os.environ['CC_RUNNER_LIMIT']))
-    except subprocess.TimeoutExpired:
-        print("timeout=" + os.environ['CC_RUNNER_LIMIT'], file=out)
+    limit = int(os.environ['CC_RUNNER_LIMIT'])
+    def run(cmd):
+        child = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, start_new_session=True)
         try:
-            os.killpg(child.pid, signal.SIGTERM)
-            child.wait(timeout=5)
-        except ProcessLookupError:
-            pass
+            return child.wait(timeout=max(1, limit - (time.monotonic()-start)))
         except subprocess.TimeoutExpired:
+            print(f"timeout={limit}", file=out)
             try:
-                os.killpg(child.pid, signal.SIGKILL)
+                os.killpg(child.pid, signal.SIGTERM)
+                child.wait(timeout=5)
             except ProcessLookupError:
                 pass
-        rc = 124
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            return 124
+
+    cmd = sys.argv[3:]
+    if limit == 455:
+        # On a fresh runtime the test manager can ask FBS to launch the
+        # runner before the simulator has registered its bundle identifier.
+        # Preinstall only this generated UI test runner, never the fixture.
+        from pathlib import Path
+        build = cmd[:]
+        build[1] = 'build-for-testing'
+        i = build.index('-resultBundlePath')
+        del build[i:i+2]
+        rc = run(build)
+        print(f"runner_build={rc}", file=out, flush=True)
+        if not rc:
+            products = Path(cmd[cmd.index('-derivedDataPath')+1]) / 'Build/Products'
+            apps = list(products.glob('*-iphonesimulator/FocusTouch-Runner.app'))
+            device = cmd[cmd.index('-destination')+1].split('id=')[-1]
+            if len(apps) == 1:
+                simctl = ['xcrun', 'simctl']
+                install = run(simctl + ['install', device, str(apps[0])])
+                print(f"runner_install={install}", file=out, flush=True)
+                if not install:
+                    check = simctl + ['get_app_container', device, 'org.compat16.FocusTouch.xctrunner', 'app']
+                    for _ in range(12):
+                        if not run(check):
+                            print("runner_registered=1", file=out, flush=True)
+                            break
+                        time.sleep(1)
+            cmd[1] = 'test-without-building'
+            rc = run(cmd)
+    else:
+        rc = run(cmd)
     print(f"runner_seconds={time.monotonic()-start:.1f}", file=out)
 sys.exit(rc)
 RUN
