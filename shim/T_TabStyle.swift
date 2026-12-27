@@ -30,27 +30,38 @@ private struct CCSpaceMark: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) { view.accessibilityIdentifier = "space." + name }
 }
 
+// ForEach's iOS 16 initializer requires View elements (see T_TabRows): the row is a representable by type,
+// the page it contributes is the real SwiftUI content.
+private struct CCSpaceRow: UIViewRepresentable, CCTabContent {
+    typealias TabValue = CCSpaceTab
+    let value: CCSpaceTab
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ view: UIView, context: Context) {}
+    var _identifiedView: some View {
+        CCTab(value: value) {
+            ScrollView {
+                LazyVStack {
+                    CCSpaceMark(name: "\(value)").frame(height: 40)
+                    ForEach(0..<30, id: \.self) { Text("Row \($0)").frame(maxWidth: .infinity) }
+                }
+            }
+            .anchorPreference(key: CCSpaceHeaderTop.self, value: .topLeading) { $0 }
+            .toolbarVisibility(.hidden, for: .tabBar)
+            .background(Color.white)
+        }._identifiedView
+    }
+}
+
 private struct CCSpaceDetail: View {
     @ObservedObject var state: CCSpaceState
     var body: some View {
-        TabView(selection: $state.tab) {
-            CCTabContentBuilder<CCSpaceTab>.buildBlock(ForEach(state.pages) { page in
-                CCTab(value: page.id) {
-                    ScrollView {
-                        LazyVStack {
-                            CCSpaceMark(name: "\(page.id)").frame(height: 40)
-                            ForEach(0..<30, id: \.self) { Text("Row \($0)").frame(maxWidth: .infinity) }
-                        }
-                    }
-                    .anchorPreference(key: CCSpaceHeaderTop.self, value: .topLeading) { $0 }
-                    .toolbarVisibility(.hidden, for: .tabBar)
-                    .background(Color.white)
-                }
-            })
+        let rows = ForEach(state.pages) { CCSpaceRow(value: $0.id) }
+        return TabView(selection: $state.tab) {
+            CCTabContentBuilder<CCSpaceTab>.Content(content: rows)
         }
         .tabViewStyle(CCTabBarOnlyTabViewStyle())
         .id(state.generation)
-        .contentMargins(.top, 44, for: .scrollContent)
+        .contentMargins(.top, 44, for: CCContentMarginPlacement.scrollContent)
         .overlayPreferenceValue(CCSpaceHeaderTop.self) { anchor in
             GeometryReader { g in
                 if let anchor {
