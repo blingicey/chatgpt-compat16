@@ -32,196 +32,97 @@ private struct CCSearchDriver16: UIViewRepresentable {
     static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.detach() }
 
     final class Anchor: UIView {
-        // Keep the binding until SwiftUI closes the request. A newer edit
-        // consumes its focus intent even if the binding remains true.
-        private var requestBinding: Binding<Bool>?
-        private var requested = false
-        private weak var external: UISearchController?
-        private weak var observedItem: UINavigationItem?
-        private var itemObservation: NSKeyValueObservation?
+        private var pending: Binding<Bool>?
+        private var generation = 0
         private weak var observed: UISearchController?
         private var observation: NSKeyValueObservation?
-        private var generation = 0
-        private var queued = false
-        private var attempts = 0
-
-        // A navigation transition can remove and reinsert the same view
-        // without another updateUIView. Keep its live request across that
-        // gap, but never carry focus to a different window.
-        private weak var origin: UIWindow?
+        private var revision = 0
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            stopWatchingController()
-            guard let window else { return }
-            if origin !== window {
-                if origin != nil { consume() }
-                stopWatchingWindow()
-                origin = window
-                let center = NotificationCenter.default
-                center.addObserver(self, selector: #selector(ready(_:)), name: UIWindow.didBecomeKeyNotification, object: window)
-                center.addObserver(self, selector: #selector(ready(_:)), name: UIScene.didActivateNotification, object: window.windowScene)
-                for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
-                    center.addObserver(self, selector: #selector(editBegan(_:)), name: name, object: nil)
-                }
-            }
-            watch()
+            if window == nil { detach() } else { watch() }
         }
-
-        private func stopWatchingWindow() {
-            for name in [UIWindow.didBecomeKeyNotification, UIScene.didActivateNotification,
-                         UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
-                NotificationCenter.default.removeObserver(self, name: name, object: nil)
-            }
-            origin = nil
-        }
-
-        private func stopWatchingController() {
-            generation &+= 1
-            queued = false
-            external = nil
+        func detach() {
+            revision &+= 1
             observation = nil
             observed = nil
-            itemObservation = nil
-            observedItem = nil
+            request(nil)
         }
-
-        func detach() {
-            stopWatchingWindow()
-            stopWatchingController()
-            requestBinding = nil
-            requested = false
+        func watch() {
+            guard window != nil, observed == nil || controller !== observed else { return }
+            observation = nil
+            observed = nil
+            revision &+= 1
+            observe(revision, 0)
         }
-
-        private func consume() {
-            generation &+= 1
-            queued = false
-            attempts = 0
-            requested = false
-            external = nil
-        }
-
-        @objc private func editBegan(_ note: Notification) {
-            guard requested || external != nil, let editor = note.object as? UIView,
-                  let scene = origin?.windowScene, editor.window?.windowScene === scene else { return }
-            // Our own edit completes the request. Any other edit supersedes
-            // it, including one which resigns before our next main-queue turn.
-            consume()
-        }
-
-        func request(_ next: Binding<Bool>?) {
-            let changed = (requestBinding == nil) != (next == nil)
-            requestBinding = next
-            guard changed else { return }
-            consume()
-            requested = next != nil
-        }
-
-        @objc private func ready(_ note: Notification) { watch() }
-        func watch() { schedule(after: 0) }
-        private func schedule(after delay: Double) {
-            guard !queued, window != nil else { return }
-            queued = true
-            let token = generation
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, self.generation == token else { return }
-                self.queued = false
-                self.reconcile()
+        // An externally activated controller can show the bar without entering
+        // the field. On 16.x that leaves isSearching false. Finish entering
+        // only this item's newly active field. The environment remains the
+        // sole source of binding writes, never a transient KVO value.
+        private func observe(_ token: Int, _ attempt: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.05)) { [weak self] in
+                guard let self, self.revision == token, self.window != nil else { return }
+                guard let sc = self.controller else {
+                    if attempt < 12 { self.observe(token, attempt + 1) }
+                    return
+                }
+                self.observed = sc
+                self.observation = sc.observe(\.isActive, options: [.old, .new]) { [weak self] c, change in
+                    guard change.oldValue == false, change.newValue == true,
+                          let self, self.pending == nil else { return }
+                    let serial = self.generation
+                    DispatchQueue.main.async { [weak self, weak c] in
+                        guard let self, let c, self.generation == serial, self.revision == token,
+                              self.controller === c, c.isActive, !c.isBeingDismissed,
+                              !c.searchBar.searchTextField.isFirstResponder else { return }
+                        _ = c.searchBar.becomeFirstResponder()
+                    }
+                }
             }
         }
-
-        private func waitForAttachment() {
-            // Installation can trail the content by more than 600 ms.
-            // Keep the intent pending for a real attachment or scene event,
-            // with a slow fallback for bars installed without a KVO change.
-            attempts = min(attempts + 1, 13)
-            schedule(after: attempts <= 12 ? 0.05 : 0.4)
-        }
-
-        private var visibleItem: UINavigationItem? {
-            guard let window else { return nil }
+        private var controller: UISearchController? {
+            guard window != nil else { return nil }
             var node = next
             while let parent = node {
-                if let owner = parent as? UIViewController,
-                   owner.navigationController?.topViewController === owner {
-                    guard owner.viewIfLoaded?.window === window,
-                          owner.presentedViewController == nil ||
-                          owner.presentedViewController === owner.navigationItem.searchController
+                if let owner = parent as? UIViewController, let sc = owner.navigationItem.searchController {
+                    guard owner.navigationController?.topViewController === owner,
+                          owner.viewIfLoaded?.window === window,
+                          owner.presentedViewController == nil || owner.presentedViewController === sc
                     else { return nil }
-                    return owner.navigationItem
+                    return sc
                 }
                 if parent is UINavigationController { break }
                 node = parent.next
             }
             return nil
         }
-
-        private func observe(_ item: UINavigationItem?) {
-            if item !== observedItem {
-                observedItem = item
-                itemObservation = item?.observe(\.searchController) { [weak self] _, _ in self?.watch() }
-            }
-            let sc = item?.searchController
-            guard observed !== sc else { return }
-            external = nil
-            observed = sc
-            observation = sc?.observe(\.isActive, options: [.old, .new]) { [weak self] c, change in
-                guard let self, self.observed === c, change.oldValue != change.newValue else { return }
-                if change.newValue == false {
-                    self.consume()
-                } else if self.requestBinding == nil, self.visibleItem?.searchController === c {
-                    // Native activation can leave isSearching false until the
-                    // field enters editing. Never publish intermediate KVO.
-                    self.external = c
-                    self.watch()
+        func request(_ next: Binding<Bool>?) {
+            if pending == nil && next == nil { return }
+            let opening = pending == nil && next != nil
+            pending = next
+            if next != nil && !opening { return }
+            generation &+= 1
+            if opening { activate(generation, attempt: 0) }
+        }
+        private func activate(_ token: Int, attempt: Int) {
+            // The navigation item can be installed later than the content.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.05)) { [weak self] in
+                guard let self, self.generation == token else { return }
+                // A cancel can update the binding before the next render.
+                guard self.pending?.wrappedValue == true else { self.request(nil); return }
+                guard let sc = self.controller, !sc.isBeingDismissed,
+                      sc.searchBar.window != nil || sc.viewIfLoaded != nil else {
+                    if attempt < 12 { self.activate(token, attempt: attempt + 1) }
+                    else { self.pending = nil }
+                    return
                 }
-            }
-        }
-
-        private func hasEditor(_ view: UIView) -> Bool {
-            if view is UITextInput && view.isFirstResponder { return true }
-            return view.subviews.contains(where: hasEditor)
-        }
-
-        private func reconcile() {
-            let item = visibleItem
-            observe(item)
-            guard requested || external != nil else { return }
-            if requested && requestBinding?.wrappedValue != true { consume(); return }
-            guard let window, !window.isHidden, window.isKeyWindow,
-                  window.windowScene?.activationState == .foregroundActive else {
-                // Only explicit, live SwiftUI requests survive a scene switch.
-                external = nil
-                return
-            }
-            guard let sc = item?.searchController, !sc.isBeingDismissed,
-                  sc.viewIfLoaded?.window == nil || sc.viewIfLoaded?.window === window,
-                  sc.searchBar.window === window, sc.searchBar.searchTextField.window === window else {
-                waitForAttachment()
-                return
-            }
-            let field = sc.searchBar.searchTextField
-            if field.isFirstResponder || hasEditor(window) { consume(); return }
-            if !sc.isActive {
-                guard requested else { consume(); return }
-                sc.isActive = true
-                guard sc.isActive else { waitForAttachment(); return }
-                // Check ownership, the scene and any intervening edit again
-                // after UIKit changes the presentation hierarchy.
-                watch()
-                return
-            }
-            guard !field.isHidden, !field.bounds.isEmpty else {
-                waitForAttachment()
-                return
-            }
-            let token = generation
-            let accepted = sc.searchBar.becomeFirstResponder()
-            guard generation == token else { return }
-            if accepted || field.isFirstResponder || !requested {
-                consume()
-            } else {
-                // Presentation can temporarily refuse the first attempt.
-                waitForAttachment()
+                if !sc.isActive { sc.isActive = true }
+                DispatchQueue.main.async { [weak self, weak sc] in
+                    guard let self, self.generation == token else { return }
+                    defer { self.pending = nil }
+                    guard let sc, sc.isActive, !sc.isBeingDismissed, self.controller === sc,
+                          self.pending?.wrappedValue == true else { return }
+                    _ = sc.searchBar.becomeFirstResponder()
+                }
             }
         }
     }
