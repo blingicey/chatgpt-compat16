@@ -101,8 +101,12 @@ python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt "${REPORTS
 python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt "${REPORTS[@]}"
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
 xcrun clang -target $T -isysroot "$SDK" -c $B/wp.s -o $B/wp.o
+# Preserve the name seen by older build ce024, without shipping its
+# allocator or changing any client import. dyld forwards to Swift itself.
+echo '_swift_allocateGenericValueMetadata' > "$B/system-reexports.txt"
 echo '== link'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/libGPTCompat16.dylib "${OBJS[@]}" $B/stubs.o $B/wp.o "${LINK[@]}" \
+  -Xlinker -reexported_symbols_list -Xlinker "$B/system-reexports.txt" \
   -Xlinker -alias_list -Xlinker $B/aliases.txt -Xlinker -headerpad -Xlinker 1000
 activity_paths $B/libGPTCompat16.dylib
 install_name_tool -change /usr/lib/swift/libswiftObservation.dylib @rpath/libswiftObservation.dylib $B/libGPTCompat16.dylib
@@ -110,6 +114,16 @@ echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt
 grep -hE '^[FA]	' "${REPORTS[@]}" | cut -f2 | sort -u > $B/want.txt
 comm -23 $B/want.txt $B/exported.txt > $B/missing_exports.txt
+python3 - "$B/libGPTCompat16.dylib" <<'PY'
+import sys
+from tools.os16_macho import scan
+image = scan(sys.argv[1])
+name = "_swift_allocateGenericValueMetadata"
+assert name not in image["exports"]
+assert [row for row in image["aliases"] if row[0] == name] == [
+    [name, "/usr/lib/swift/libswiftCore.dylib", name]
+], "Expected the native Swift metadata allocator, with no local replacement"
+PY
 # Strong binds added through a profile's genuine files outside the normal reports.
 grep -qx '_swift_task_isCurrentExecutor' $B/exported.txt || echo '_swift_task_isCurrentExecutor' >> $B/missing_exports.txt
 grep -hE '^D	' "${REPORTS[@]}" | cut -f2 | sort -u | comm -23 - $B/exported.txt > $B/missing_data.txt
