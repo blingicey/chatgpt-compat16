@@ -86,7 +86,7 @@ private struct CoverRoot: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { verify(remaining - 1) }
                     return
                 }
-                let needsValue = ["environment", "sdkEnvironment", "platform", "controller", "values", "map", "borderShape"].contains(id)
+                let needsValue = ["inputs", "nativeInputs", "environment", "sdkEnvironment", "platform", "controller", "values", "map", "borderShape"].contains(id)
                 let reported = !needsValue || (value.map { input.checks[$0] == true } ?? true)
                 let valid = matches && reported && !input.checks.values.contains(false)
                 log.check(valid, "\(id).\(step)", "attached, updated, detached, reattached, detached",

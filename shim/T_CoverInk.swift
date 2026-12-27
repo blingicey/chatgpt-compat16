@@ -8,6 +8,41 @@ private struct CoverRenderer: CCTextRenderer {
     func draw(layout: CCTextLayout, in ctx: inout GraphicsContext) {}
 }
 
+// SideMenuBackgroundModifier abae626. Preserve the conditional shape inside
+// the PlaceholderContentView returned by the transaction body.
+private struct CoverMenuBackground: ViewModifier {
+    let n: Int
+    func body(content: Content) -> some View {
+        content.transaction({ $0.disablesAnimations = true }) { placeholder in
+            placeholder.background {
+                if n == 1 { Capsule().fill(Color.blue) }
+                else { RoundedRectangle(cornerRadius: 8).fill(Color.gray) }
+            }
+        }
+    }
+}
+
+private enum CoverSpark: CaseIterable { case start, end }
+private struct CoverRotation: ViewModifier {
+    let degrees: Double
+    func body(content: Content) -> some View { content.rotationEffect(.degrees(degrees)) }
+}
+
+// ReorderJiggle acd5c36, including the nested KeyframeTrack builder.
+private struct CoverJiggle: ViewModifier {
+    let n: Int
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 0.0, repeating: true) { v, a in
+            v.modifier(CoverRotation(degrees: a)).animation(.linear, value: n == 1)
+        } keyframes: { _ in
+            CCKeyframeTrack {
+                CCLinearKeyframe(1.0, duration: 0.25)
+                CCMoveKeyframe(0.0)
+            }
+        }
+    }
+}
+
 // Use the same two Environment initializers as the client. The source
 // compiler requires iOS 17 for Observable. The test entry runs via dlsym.
 @available(iOS 17, *)
@@ -43,7 +78,9 @@ public func cc_selftest_coverink() {
         // StructuredInputOptionLabel b3649f6
         CoverCase("hierarchy") { n, _ in
             HStack {
-                Text("A").background(Circle().fill(CCHierarchicalShapeStyleModifier(base: CCFillShapeStyle(), level: n)))
+                if n != 1 {
+                    Circle().fill(CCHierarchicalShapeStyleModifier(base: CCFillShapeStyle(), level: n))
+                }
                 Text("B").foregroundStyle(n == 1 ? Color.green : Color.primary)
             }
         },
@@ -61,7 +98,7 @@ public func cc_selftest_coverink() {
                 .modifier(CC_GeometryGroupEffect())
         },
         CoverCase("transaction") { n, _ in
-            Text("A").transaction({ $0.disablesAnimations = true }) { $0.opacity(n == 1 ? 0.7 : 1) }
+            Text("A").modifier(CoverMenuBackground(n: n))
         },
         CoverCase("animation") { n, _ in
             Text("A").animation(.linear) { $0.scaleEffect(n == 1 ? 0.9 : 1) }
@@ -96,8 +133,8 @@ public func cc_selftest_covermotion() {
             }
         },
         CoverCase("phaseModifier") { n, _ in
-            Image(systemName: "star").phaseAnimator([false, true], trigger: n) { v, large in
-                v.scaleEffect(large ? 1.1 : 1)
+            Image(systemName: "star").font(.body).phaseAnimator(CoverSpark.allCases, trigger: n) { v, phase in
+                v.rotationEffect(.degrees(phase == .end ? 5 : 0))
             }
         },
         // PersistentLoopIcon af73630, CalpicoDotTypingSurface b14ffa8
@@ -118,14 +155,18 @@ public func cc_selftest_covermotion() {
             }
         },
         CoverCase("keyModifier") { n, _ in
-            Text("A").keyframeAnimator(initialValue: 1.0, trigger: n) { v, a in
+            // DocumentScanningShutterEffect b0ca0a8
+            Color.black.keyframeAnimator(initialValue: 1.0, trigger: n == 1 ? Optional(n) : nil) { v, a in
                 v.opacity(a)
-            } keyframes: { _ in CCLinearKeyframe(0.9, duration: 0.25) }
+            } keyframes: { _ in
+                CCKeyframeTrack {
+                    CCMoveKeyframe(0.2)
+                    CCCubicKeyframe(0.9, duration: 0.25)
+                }
+            }
         },
         CoverCase("keyLoop") { n, _ in
-            Text(verbatim: "\(n)").keyframeAnimator(initialValue: 1.0, repeating: true) { v, a in
-                v.opacity(a)
-            } keyframes: { _ in CCLinearKeyframe(0.8, duration: 0.25) }
+            Text(verbatim: "\(n)").modifier(CoverJiggle(n: n))
         }
     ])
 }

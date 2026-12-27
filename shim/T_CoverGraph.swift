@@ -5,12 +5,32 @@ import MapKit
 
 // Drive the graph defaults with the actual projected attributes. These are
 // distinct from just applying the scrollTargetBehavior modifier on iOS 16.
+private struct CoverProjected: UIViewRepresentable {
+    let n: Int
+    let input: CoverInput
+    func makeUIView(context: Context) -> UILabel { UILabel() }
+    func updateUIView(_ label: UILabel, context: Context) {
+        label.tag = n + 1
+        input.require(n, label.tag == n + 1)
+    }
+}
+
+private struct CoverNativeInputs: View {
+    let modifier = EmptyModifier()
+    let child: CoverProjected
+    var body: EmptyView { EmptyView() }
+    nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        EmptyModifier._makeView(modifier: view[\.modifier], inputs: inputs) { _, next in
+            CoverProjected._makeView(view: view[\.child], inputs: next)
+        }
+    }
+}
 private struct CoverInputs: View {
     let page = CCPagingScrollTargetBehavior()
     let align = CCViewAlignedScrollTargetBehavior(limitBehavior: .alwaysByOne)
     let effect = CCEmptyVisualEffect()
     let layout = HStackLayout()
-    let text: Text
+    let child: CoverProjected
     var body: EmptyView { EmptyView() }
     nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
         var next = inputs
@@ -19,27 +39,53 @@ private struct CoverInputs: View {
         _ = HStackLayout.g16__makeLayoutView(root: view[\.layout], inputs: next) { _, _ in
             preconditionFailure("unexpected layout child request")
         }
-        return CCEmptyVisualEffect._makeVisualEffect(effect: view[\.effect], inputs: next) { _, child in
-            Text._makeView(view: view[\.text], inputs: child)
+        return CCEmptyVisualEffect._makeVisualEffect(effect: view[\.effect], inputs: next) { _, childInputs in
+            CoverProjected._makeView(view: view[\.child], inputs: childInputs)
         }
+    }
+}
+
+// CGF abf5b72 and b3995f4 both pass _ViewModifier_Content<Self>.
+private struct CoverWheel: ViewModifier {
+    func body(content: Content) -> some View {
+        content.scrollTransition(CCScrollTransitionConfiguration.interactive.threshold(.centered),
+                                 axis: .horizontal) { effect, phase in
+            let factor = CGFloat(1 - 0.2 * abs(phase.value))
+            return effect.scaleEffect(x: factor, y: factor)
+        }
+    }
+}
+
+private struct CoverPush: ViewModifier {
+    let n: Int
+    func body(content: Content) -> some View {
+        CCPushTransition(edge: .leading).apply(content: content, phase: n == 1 ? .willAppear : .identity)
+            .blur(radius: n == 1 ? 1 : 0)
     }
 }
 
 @MainActor @_cdecl("cc_selftest_covergraph")
 public func cc_selftest_covergraph() {
     coverRun("covergraph", [
-        CoverCase("inputs") { n, _ in CoverInputs(text: Text(verbatim: "\(n)")) },
+        CoverCase("nativeInputs") { n, p in
+            CoverNativeInputs(child: CoverProjected(n: n, input: p)).frame(width: 80, height: 44)
+        },
+        CoverCase("inputs") { n, p in
+            CoverInputs(child: CoverProjected(n: n, input: p)).frame(width: 80, height: 44)
+        },
+        CoverCase("nativeVisual") { n, _ in
+            Text("A").fixedSize().scaleEffect(0.95).offset(x: 2, y: CGFloat(n))
+                .frame(width: 48, height: 48).clipped()
+        },
         CoverCase("visual") { n, _ in
-            Image(systemName: "star").visualEffect { (effect: CCEmptyVisualEffect, g: GeometryProxy) in
-                effect.scaleEffect(x: 1, y: 0.95).offset(x: min(2, g.size.width), y: CGFloat(n)).opacity(0.9)
-            }
+            // FlashcardMarkdownContent ab64016, fixed size, scale then offset.
+            Text("A").fixedSize().visualEffect { (effect: CCEmptyVisualEffect, g: GeometryProxy) in
+                effect.scaleEffect(0.95).offset(x: min(2, g.size.width), y: CGFloat(n))
+            }.frame(width: 48, height: 48).clipped()
         },
         CoverCase("scrollEffect") { n, _ in
             ScrollView(.horizontal) {
-                Text(verbatim: "\(n)").scrollTransition(CCScrollTransitionConfiguration.interactive.threshold(.centered),
-                                                        axis: .horizontal) { effect, phase in
-                    effect.scaleEffect(CGFloat(1 - 0.2 * abs(phase.value))).opacity(0.75)
-                }
+                Text(verbatim: "\(n)").modifier(CoverWheel())
             }
         },
         CoverCase("paging") { n, _ in
@@ -52,7 +98,7 @@ public func cc_selftest_covergraph() {
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { _ in }
         },
         CoverCase("insets") { n, _ in
-            ScrollView { Text("A") }
+            ScrollView(.horizontal) { HStack { if n != 1 { Button("A") {} }; Button("B") {} } }
                 .contentMargins(.vertical, EdgeInsets(top: CGFloat(n), leading: 0, bottom: 1, trailing: 0),
                                 for: CCContentMarginPlacement.scrollContent)
                 .scrollIndicatorsFlash(onAppear: n == 1)
@@ -63,7 +109,10 @@ public func cc_selftest_covergraph() {
                 .defaultScrollAnchor(.center, for: CCScrollAnchorRole.alignment)
         },
         CoverCase("geometry") { n, _ in
-            Text(verbatim: "\(n)").onGeometryChange(for: CGSize.self, of: { $0.size }) { _, _ in }
+            // MessageWidgetContent b215e0a, the measured output is CGFloat?.
+            Button("A") {}.buttonStyle(.plain).accessibilityElement(children: .combine)
+                .frame(width: CGFloat(70+n))
+                .onGeometryChange(for: CGFloat?.self, of: { $0.size.width }) { _, _ in }
         },
         CoverCase("relativeClosure") { n, _ in
             ScrollView(.horizontal) {
@@ -76,8 +125,7 @@ public func cc_selftest_covergraph() {
             }
         },
         CoverCase("transition") { n, _ in
-            CCMoveTransition(edge: .leading).combined(with: CCOpacityTransition())
-                .apply(content: Text(verbatim: "\(n)"), phase: .identity)
+            Text(verbatim: "\(n)").modifier(CoverPush(n: n))
         }
     ])
 }

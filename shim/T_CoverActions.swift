@@ -35,13 +35,30 @@ private struct CoverZoom: View {
     }
 }
 
+// ConversationMessageScrollKeys abc7fda and ModelConfigurationSheetSizing ade166a.
+@available(iOS 17, *)
+private struct CoverScrollKeys: ViewModifier {
+    func body(content: Content) -> some View {
+        content.onKeyPress(keys: [.upArrow, .downArrow], phases: CCKeyPress.Phases.down) { _ in .handled }
+    }
+}
+private struct CoverFit: CCPresentationSizing {
+    func proposedSize(for root: CCPresentationSizingRoot, context: CCPresentationSizingContext) -> ProposedViewSize {
+        .unspecified
+    }
+}
+private struct CoverSheetSizing: ViewModifier {
+    func body(content: Content) -> some View {
+        content.presentationDetents([.medium, .large]).presentationSizing(CoverFit())
+    }
+}
+
 @available(iOS 17, *)
 @MainActor @_cdecl("cc_selftest_coverkeys")
 public func cc_selftest_coverkeys() {
     coverRun("coverkeys", [
         CoverCase("keys") { n, _ in
-            ScrollView { Text(verbatim: "\(n)") }
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: CCKeyPress.Phases.down) { _ in .handled }
+            ScrollView { Text(verbatim: "\(n)") }.modifier(CoverScrollKeys())
         },
     ])
 }
@@ -58,11 +75,14 @@ public func cc_selftest_coverinput() {
             TextEditor(text: .constant("")).textEditorStyle(CCPlainTextEditorStyle()).frame(height: CGFloat(n + 90))
         },
         CoverCase("key") { n, _ in
-            Button("A") {}.onKeyPress(.return) { () -> CCKeyPress.Result in n == 0 ? .handled : .ignored }
+            Button("A") {}
+                .onKeyPress(.return) { () -> CCKeyPress.Result in n == 0 ? .handled : .ignored }
+                .onKeyPress(.escape) { () -> CCKeyPress.Result in .ignored }
+                .onKeyPress(.tab) { () -> CCKeyPress.Result in .handled }
         },
         CoverCase("phases") { n, _ in
-            Text(verbatim: "\(n)").onKeyPress(phases: CCKeyPress.Phases.down) { _ in .ignored }
-                .focusEffectDisabled(n == 1)
+            ScrollView { LazyVGrid(columns: [GridItem()]) { Text(verbatim: "\(n)") } }
+                .focusEffectDisabled(n == 1).onKeyPress(phases: CCKeyPress.Phases.down) { _ in .ignored }
         },
         CoverCase("hover") { n, _ in
             Button("A") {}.hoverEffect(CCAutomaticHoverEffect(), isEnabled: n != 1)
@@ -95,17 +115,21 @@ public func cc_selftest_covernav() {
     coverRun("covernav", [
         // No user files, picker actions or external destinations.
         CoverCase("export") { n, _ in
-            Button("A") {}.fileExporter(isPresented: .constant(false), document: CoverDocument(),
-                                        contentTypes: [.plainText], defaultFilename: nil,
-                                        onCompletion: { _ in }, onCancellation: {}).padding(CGFloat(n))
+            NavigationStack(path: .constant(NavigationPath())) {
+                Text(verbatim: "\(n)").toolbar { ToolbarItem { Button("A") {} } }
+            }
+            .alert(String("A"), isPresented: .constant(false)) { Button("B") {} } message: { Text("C") }
+            .fileExporter(isPresented: .constant(false), document: CoverDocument(),
+                          contentTypes: [.plainText], defaultFilename: nil,
+                          onCompletion: { _ in }, onCancellation: {})
         },
         CoverCase("popover") { n, _ in
-            Button("A") {}.popover(isPresented: .constant(false), attachmentAnchor: .rect(.bounds)) {
+            Button(String(n)) {}.popover(isPresented: .constant(false), attachmentAnchor: .rect(.bounds)) {
                 Text(verbatim: "\(n)")
             }
         },
         CoverCase("popoverItem") { n, _ in
-            Button("A") {}.popover(item: Binding<CoverItem?>.constant(nil), attachmentAnchor: .rect(.bounds)) {
+            Button(String(n)) {}.popover(item: Binding<CoverItem?>.constant(nil), attachmentAnchor: .rect(.bounds)) {
                 item in Text(verbatim: "\(item.id + n)")
             }
         },
@@ -120,7 +144,12 @@ public func cc_selftest_covernav() {
             }
         },
         CoverCase("sizing") { n, _ in
-            VStack { Text(verbatim: "\(n)") }.presentationSizing(CCFormPresentationSizing())
+            VStack {
+                Text(verbatim: "\(n)").modifier(CoverSheetSizing())
+                Text("A").presentationSizing(CCFittedPresentationSizing())
+                Text("B").presentationSizing(CCFormPresentationSizing())
+                Text("C").presentationSizing(CCPagePresentationSizing())
+            }
         },
         CoverCase("sheetAxes") { n, _ in
             Text(verbatim: "\(n)").g16_presentationCompactAdaptation(horizontal: .none, vertical: .fullScreenCover)
