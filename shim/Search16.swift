@@ -25,15 +25,59 @@ struct CCSearchActivity16: View {
 private struct CCSearchDriver16: UIViewRepresentable {
     let request: Binding<Bool>?
     func makeUIView(context: Context) -> Anchor { Anchor() }
-    func updateUIView(_ view: Anchor, context: Context) { view.request(request) }
-    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.request(nil) }
+    func updateUIView(_ view: Anchor, context: Context) {
+        view.request(request)
+        view.watch()
+    }
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.detach() }
 
     final class Anchor: UIView {
         private var pending: Binding<Bool>?
         private var generation = 0
+        private weak var observed: UISearchController?
+        private var observation: NSKeyValueObservation?
+        private var revision = 0
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window == nil { request(nil) }
+            if window == nil { detach() } else { watch() }
+        }
+        func detach() {
+            revision &+= 1
+            observation = nil
+            observed = nil
+            request(nil)
+        }
+        func watch() {
+            guard window != nil, observed == nil || controller !== observed else { return }
+            observation = nil
+            observed = nil
+            revision &+= 1
+            observe(revision, 0)
+        }
+        // An externally activated controller can show the bar without entering
+        // the field. On 16.x that leaves isSearching false. Finish entering
+        // only this item's newly active field. The environment remains the
+        // sole source of binding writes, never a transient KVO value.
+        private func observe(_ token: Int, _ attempt: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.05)) { [weak self] in
+                guard let self, self.revision == token, self.window != nil else { return }
+                guard let sc = self.controller else {
+                    if attempt < 12 { self.observe(token, attempt + 1) }
+                    return
+                }
+                self.observed = sc
+                self.observation = sc.observe(\.isActive, options: [.old, .new]) { [weak self] c, change in
+                    guard change.oldValue == false, change.newValue == true,
+                          let self, self.pending == nil else { return }
+                    let serial = self.generation
+                    DispatchQueue.main.async { [weak self, weak c] in
+                        guard let self, let c, self.generation == serial, self.revision == token,
+                              self.controller === c, c.isActive, !c.isBeingDismissed,
+                              !c.searchBar.searchTextField.isFirstResponder else { return }
+                        _ = c.searchBar.becomeFirstResponder()
+                    }
+                }
+            }
         }
         private var controller: UISearchController? {
             guard window != nil else { return nil }
@@ -52,6 +96,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
             return nil
         }
         func request(_ next: Binding<Bool>?) {
+            if pending == nil && next == nil { return }
             let opening = pending == nil && next != nil
             pending = next
             if next != nil && !opening { return }
