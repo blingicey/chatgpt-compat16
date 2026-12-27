@@ -280,7 +280,7 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
         driver == nil ? nil : self
     }
-    func interactionControllerForDismissal(_ animator: UIViewControllerAnimatedTransitioning)
+    func interactionControllerForDismissal(using animator: UIViewControllerAnimatedTransitioning)
         -> UIViewControllerInteractiveTransitioning? { driver }
     func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { 0.3 }
     func animateTransition(using context: UIViewControllerContextTransitioning) {
