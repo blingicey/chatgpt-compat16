@@ -214,8 +214,13 @@ elif [ "${SKIP_SWIFTUI_VIEWDEBUG:-0}" = 1 ]; then
 else
   export SIMCTL_CHILD_SWIFTUI_VIEW_DEBUG=${VIEW_DEBUG:-27}
 fi
+if [[ "$APP" == claude && "${CLAUDE_CASE:-}" == welcome ]]; then export SIMCTL_CHILD_CC_MAIN_WATCH=1; fi
 SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID "$BUNDLE_ID" 2>&1 | tee $R/launch.txt
+if [[ "${SIMCTL_CHILD_CC_MAIN_WATCH:-}" == 1 ]]; then
+  python3 tools/main_watch.py "$(awk 'END{print $NF}' "$R/launch.txt")" "$W/raw/stderr.txt" "$R/main_watch.txt" &
+  watcher=$!
+fi
 cycle_status=0
 if [ "${SIMCTL_CHILD_CC_SCENE_CYCLE:-0}" = 1 ]; then cycle_status=1; fi
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
@@ -242,6 +247,7 @@ for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   xcrun simctl io $UDID screenshot $R/shot_$(printf %02d $t).png > /dev/null 2>&1
 done
 if (( t >= ${WAIT:-45} )); then sleep $(( ${WAIT:-45} - t + 10 )); fi
+if [[ -n "${watcher:-}" ]]; then kill "$watcher" 2>/dev/null || true; wait "$watcher" || true; fi
 xcrun simctl io $UDID screenshot $R/screen.png > /dev/null 2>&1
 APID=$(pgrep -f "$process_pattern" | head -1)
 if [ -n "$APID" ]; then  # where is the app waiting? thread stacks + Swift task tree

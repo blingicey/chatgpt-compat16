@@ -73,6 +73,16 @@ static void perfLine(void) {
 
 __attribute__((constructor)) static void startObservationReports(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_SIMULATOR
+        // Only for the offline main-thread sampler. A delayed heartbeat
+        // alone does not distinguish a blocked queue from a stalled runner.
+        if (getenv("CC_MAIN_WATCH")) {
+            NSTimer *beat = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+                fprintf(stderr, "[main-watch] %.3f\n", CACurrentMediaTime());
+            }];
+            [[NSRunLoop mainRunLoop] addTimer:beat forMode:NSRunLoopCommonModes];
+        }
+#endif
         CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, INT_MAX, perfPass, NULL);
         CFRunLoopAddObserver(CFRunLoopGetMain(), o, kCFRunLoopCommonModes);
         [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *timer) { perfLine(); }];

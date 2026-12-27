@@ -83,8 +83,15 @@ for kv in "${settings[@]}"; do
   esac
 done
 touch "$TMP/launch-start"
+if [[ "$APP" == claude && "${HOST_GROUP:-}" == claude ]]; then
+  export SIMCTL_CHILD_CC_MAIN_WATCH=1
+fi
 if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"; then
   started=$SECONDS
+  if [[ "${SIMCTL_CHILD_CC_MAIN_WATCH:-}" == 1 ]]; then
+    python3 tools/main_watch.py "$(awk 'END{print $NF}' "$R/launch.txt")" "$R/stderr.txt" "$R/main_watch.txt" &
+    watcher=$!
+  fi
   for (( t=0; t<WAIT; t+=5 )); do
     if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
     xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
@@ -103,6 +110,7 @@ if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID"
       fi
     fi
   done
+  if [[ -n "${watcher:-}" ]]; then kill "$watcher" 2>/dev/null || true; wait "$watcher" || true; fi
 else
   : > "$R/running.txt"
 fi
