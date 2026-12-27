@@ -1,0 +1,202 @@
+#if targetEnvironment(simulator)
+import SwiftUI
+import UIKit
+
+@_silgen_name("cc_space_type")
+private func spaceMetadata(_ address: UInt32) -> UnsafeRawPointer?
+
+private func spaceType(_ address: UInt32) -> Any.Type? {
+    guard let pointer = spaceMetadata(address) else { return nil }
+    return unsafeBitCast(pointer, to: Any.Type.self)
+}
+
+// No object constructors or guessed enum discriminators. Check every field,
+// including nested generic arguments and offsets, before making a value.
+private func spaceCopy<Local, Real>(_ value: Local, as type: Real.Type) -> Real? {
+    let a = ccObservedFields(Local.self), b = ccObservedFields(type)
+    guard !a.isEmpty, a.count == b.count,
+          a.indices.allSatisfy({ a[$0].0 == b[$0].0 && a[$0].1 == b[$0].1 && a[$0].2 == b[$0].2 }),
+          MemoryLayout<Local>.size == MemoryLayout<Real>.size,
+          MemoryLayout<Local>.stride == MemoryLayout<Real>.stride,
+          MemoryLayout<Local>.alignment == MemoryLayout<Real>.alignment else { return nil }
+    return unsafeBitCast(value, to: Real.self)
+}
+
+private struct LayoutKey<L: Hashable>: Hashable { let value: L }
+private struct NoProvider<T>: Hashable {}
+private extension EnvironmentValues {
+    subscript<L: Hashable>(local key: LayoutKey<L>) -> L { key.value }
+    subscript<T>(absent key: NoProvider<T>) -> T? { nil }
+}
+
+private struct Loading<L> { let _contentLayout: Environment<L> }
+private struct UploadIcon { let name: String }
+private struct Cover<ID, Provider, Entry> {
+    let id: ID
+    let _previews: Environment<Provider?>
+    let __entry: CCLazyState<Entry?>
+}
+private struct Handler<Action> {
+    let _handle: (Action) -> Void
+    let _identity: ObjectIdentifier?
+}
+private struct GridFields<Item, H> {
+    let items: [Item]
+    let isLoadingMore: Bool
+    let actionHandler: H
+}
+
+@MainActor private func appLeaves(_ log: CCRoundLog) -> [AnyView] {
+    func checked<T, V: View>(_ value: T, _ real: V.Type) -> AnyView? {
+        guard let view = spaceCopy(value, as: real) else { return nil }
+        return AnyView(view)
+    }
+    func loading<L: CaseIterable & Hashable>(_ layout: L.Type) -> [AnyView] {
+        guard let type = spaceType(0xae5be30) as? any View.Type else { return [] }
+        return L.allCases.compactMap { value in
+            let key = LayoutKey(value: value)
+            return checked(Loading(_contentLayout: Environment(\EnvironmentValues.[local: key])), type)
+        }
+    }
+    func cover<ID: RawRepresentable>(_ tag: ID.Type) -> AnyView? {
+        guard let raw = "fixture" as? ID.RawValue, let id = ID(rawValue: raw),
+              let provider = spaceType(0xae50f40), let entry = spaceType(0xae50f96),
+              let type = spaceType(0xae62868) as? any View.Type else { return nil }
+        func withProvider<P>(_ p: P.Type) -> AnyView? {
+            func withEntry<E>(_ e: E.Type) -> AnyView? {
+                let value = Cover<ID, P, E>(id: id, _previews: Environment(\EnvironmentValues.[absent: NoProvider<P>()]),
+                                             __entry: CCLazyState(wrappedValue: nil))
+                return checked(value, type)
+            }
+            return _openExistential(entry, do: withEntry)
+        }
+        return _openExistential(provider, do: withProvider)
+    }
+    func grid<A>(_ action: A.Type) -> AnyView? {
+        guard let item = spaceType(0xae5194a), let handler = spaceType(0xae57682),
+              let type = spaceType(0xae5767c) as? any View.Type else { return nil }
+        func withHandler<H>(_ h: H.Type) -> AnyView? {
+            guard let local = spaceCopy(Handler<A>(_handle: { _ in }, _identity: nil), as: h) else { return nil }
+            func withItem<I>(_ i: I.Type) -> AnyView? {
+                checked(GridFields<I, H>(items: [], isLoadingMore: false, actionHandler: local), type)
+            }
+            return _openExistential(item, do: withItem)
+        }
+        return _openExistential(handler, do: withHandler)
+    }
+
+    var leaves = [AnyView]()
+    if let layout = spaceType(0xae5114e) as? any (CaseIterable & Hashable).Type { leaves = loading(layout) }
+    log.check(leaves.count == 2, "loading", "both real layout cases", "count=\(leaves.count)")
+    func add(_ view: AnyView?, _ name: String) {
+        log.check(view != nil, name, "verified concrete view", "constructed=\(view != nil)")
+        if let view { leaves.append(view) }
+    }
+    if let tag = spaceType(0xaaca6d8) as? any RawRepresentable.Type { add(cover(tag), "cover") }
+    else { add(nil, "cover") }
+    if let action = spaceType(0xae522e0) { add(_openExistential(action, do: grid), "grid") }
+    else { add(nil, "grid") }
+    if let type = spaceType(0xae64800) as? any View.Type { add(checked(UploadIcon(name: "fixture.pdf"), type), "icon") }
+    else { add(nil, "icon") }
+    return leaves
+}
+
+private struct NativePage<K: Hashable>: Identifiable { let id: K }
+private final class NativeProbe<K: Hashable>: ObservableObject {
+    @Published var tab: K
+    @Published var generation = 0
+    let keys: [K]
+    var map: Binding<[K: CCScrollPosition]>?
+    var shown: K?
+    var mounted = Set<Int>()
+    init(_ keys: [K], _ first: K) { self.keys = keys; tab = first }
+}
+
+private struct NativeSpace<K: Hashable>: View {
+    @ObservedObject var probe: NativeProbe<K>
+    let leaves: [AnyView]
+    @CCLazyState private var positions: [K: CCScrollPosition] = [:]
+    var body: some View {
+        let map = $positions
+        let rows = ccSpaceRows(probe.keys.map { NativePage(id: $0) }) { page in
+            let key = page.id
+            let initial = CCScrollPosition(idType: Never.self, edge: .top)
+            let position = Binding(get: { map.wrappedValue[key] ?? initial },
+                                   set: { map.wrappedValue[key] = $0 })
+            return CCTab(value: key) {
+                ScrollView {
+                    VStack {
+                        ForEach(leaves.indices, id: \.self) { index in
+                            leaves[index].frame(height: 140).clipped().onAppear { probe.mounted.insert(index) }
+                        }
+                        Color.clear.frame(height: 980)
+                    }
+                }
+                .scrollPosition(position, anchor: .top)
+                .onAppear { probe.shown = key }
+                .toolbarVisibility(.hidden, for: .tabBar)
+            }
+        }
+        return TabView(selection: $probe.tab) {
+            CCTabContentBuilder<K>.Content(content: rows)
+        }
+        .tabViewStyle(CCTabBarOnlyTabViewStyle())
+        .id(probe.generation)
+        .onAppear { probe.map = map }
+        .background(CCObsPumpView())
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_spaceapp")
+public func cc_selftest_spaceapp() {
+    let log = CCRoundLog("spaceapp", afterHost: true, timeout: 40)
+    guard let tab = spaceType(0xae5144a) as? any (CaseIterable & Hashable).Type,
+          let detail = spaceType(0xae50f12) as? any Hashable.Type else {
+        log.check(false, "types", "342 in offline simulator", "unavailable")
+        log.done()
+        return
+    }
+    func verify<K: Hashable>(_ type: K.Type, _ address: UInt32, _ name: String) {
+        let ok = spaceType(address) == CCLazyState<[K: CCScrollPosition]>.self
+        log.check(ok && MemoryLayout<K>.size == 1, name, "resolved dictionary wrapper", "matches=\(ok) size=\(MemoryLayout<K>.size)")
+    }
+    verify(tab, 0xae5ba72, "space.map")
+    verify(detail, 0xae517ac, "detail.map")
+    func exercise<K: Hashable & CaseIterable>(_ type: K.Type) {
+        let keys = Array(K.allCases)
+        guard keys.count == 4, Set(keys).count == 4, let first = keys.first else {
+            log.check(false, "keys", "four distinct cases", "count=\(keys.count)")
+            log.done()
+            return
+        }
+        let p = NativeProbe(keys, first), views = appLeaves(log)
+        _ = log.host(NavigationStack { NativeSpace(probe: p, leaves: views) }, staged: true) { w in
+            @MainActor func drive(_ i: Int) {
+                guard i <= keys.count else {
+                    log.check(p.mounted.count == 5 && p.map?.wrappedValue.count == 4, "mount", "five leaves, four keys",
+                              "mounted=\(p.mounted.count) keys=\(p.map?.wrappedValue.count ?? -1)")
+                    p.map = nil
+                    log.done()
+                    return
+                }
+                let key = keys[i % keys.count], y = CGFloat(90 + 30 * (i % keys.count))
+                if i < keys.count { p.map?.wrappedValue[key] = CCScrollPosition(idType: Never.self, x: 0, y: y) }
+                else { p.generation += 1; p.shown = nil }
+                p.tab = key
+                @MainActor func poll(_ n: Int) {
+                    guard !w.isHidden else { return }
+                    let actual = CCRoundLog.find(CCScrollProbeView.self, in: w)?.hook.scrollView?.contentOffset.y ?? -1
+                    let ok = p.shown == key && p.map?.wrappedValue[key]?.point?.y == y && abs(actual - y) < 3
+                    if ok || n == 0 {
+                        log.check(ok, "real.tab\(i)", "key and offset", "shown=\(p.shown == key) y=\(actual)")
+                        drive(i + 1)
+                    } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { poll(n - 1) } }
+                }
+                log.afterInitialLayout(in: w) { poll(40) }
+            }
+            log.afterInitialLayout(in: w) { drive(0) }
+        }
+    }
+    exercise(tab)
+}
+#endif

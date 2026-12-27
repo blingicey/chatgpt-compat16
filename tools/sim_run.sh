@@ -31,7 +31,7 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_OBJC_PROTOCOLS=1 "* ]]; then
 fi
 # diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
 CAR="${cgf%/*}/Assets_Assets.bundle/Assets.car"
-[[ -n "$cgf" && -f "$CAR" ]] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
+[[ " ${EXTRA_ENV:-} " != *" CC_SPACE_OFFLINE=1 "* && -n "$cgf" && -f "$CAR" ]] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
 import json, sys, collections
 d = json.load(sys.stdin)
 with open("work/glyph_names.txt", "w") as f:
@@ -101,6 +101,11 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
+if [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
+  [[ "$APP" == chatgpt342 && " ${EXTRA_ENV:-} " == *" CC_SIM_OFFLINE=1 "* ]] || exit 2
+  bash tools/space_offline.sh "$UDID" "$BUNDLE_ID" "$R"
+  exit $?
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBRARY_META=1 "* ]]; then
   bash tools/library_metadata.sh "$UDID" "$R"
   exit $?

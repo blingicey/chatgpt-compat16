@@ -6,6 +6,7 @@ import UIKit
 // properties outside the ID that replaces the TabView.
 private enum SpaceKey: Int, CaseIterable { case suggested, favorites, images, all }
 private struct SpacePage: Identifiable { let id: SpaceKey }
+private struct SpaceContentPage<V: View>: Identifiable { let id: SpaceKey; let content: V }
 private struct Folder: Hashable { let id: Int }
 private typealias Positions = [SpaceKey: CCScrollPosition]
 
@@ -52,9 +53,26 @@ private struct SpacePreview: View {
         ZStack {
             Color.blue
             Image(systemName: n % 2 == 0 ? "folder" : "play.fill")
+                .modifier(CC_LayoutDirectionBehaviorEffect(behavior: .mirrors))
+                .accessibilityValue(Text("File"), isEnabled: true)
             if loaded { SpaceStamp("thumb\(n)") }
         }
         .frame(height: 110)
+        .overlay {
+            GeometryReader { g in
+                let space = CCNamedCoordinateSpace.scrollView(axis: .vertical)
+                let width = g.bounds(of: space)?.width ?? g.size.width
+                let shape = RoundedRectangle(cornerRadius: 8)
+                if n.isMultiple(of: 2) {
+                    CCStrokeBorderShapeView(shape: shape, style: Color.gray, strokeStyle: StrokeStyle(lineWidth: 1),
+                                            isAntialiased: true, background: EmptyView())
+                        .frame(width: width)
+                } else {
+                    CCStrokeShapeView(shape: shape, style: Color.gray, strokeStyle: StrokeStyle(lineWidth: 1),
+                                      isAntialiased: true, background: EmptyView())
+                }
+            }
+        }
         .onGeometryChange(for: Int.self, of: { Int($0.size.width) }) { pixelWidth = $0 }
         .onScrollVisibilityChange { flag in
             isVisible = flag
@@ -141,15 +159,21 @@ private struct SpaceNavigation: View {
 
     private func binding(_ key: SpaceKey) -> Binding<CCScrollPosition> {
         let map = $positions
-        return Binding(get: { map.wrappedValue[key] ?? CCScrollPosition(idType: Int.self) },
+        // Both tab owners call 3090b6c (Never) then 3090744 (top)
+        // before 954e2e8 builds the per-key Binding(get:set:).
+        let initial = CCScrollPosition(idType: Never.self, edge: .top)
+        return Binding(get: { map.wrappedValue[key] ?? initial },
                        set: { map.wrappedValue[key] = $0 })
     }
 
     var body: some View {
         let back: AnyView? = AnyView(Color.white)
-        let rows = ccSpaceRows(probe.pages) { key in
-            CCTab(value: key) {
-                SpaceResults(key: key, probe: probe, position: binding(key))
+        let pages = probe.pages.map { page in
+            SpaceContentPage(id: page.id, content: SpaceResults(key: page.id, probe: probe, position: binding(page.id)))
+        }
+        let rows = ccSpaceRows(pages) { page in
+            CCTab(value: page.id) {
+                page.content
                     .background(Color.white).toolbarVisibility(.hidden, for: .tabBar)
                     .background { back }
             }
@@ -161,6 +185,7 @@ private struct SpaceNavigation: View {
         .id(probe.generation)
         .contentMargins(.top, 12, for: CCContentMarginPlacement.scrollContent)
         .navigationTitle("Space")
+        .toolbar(removing: CCToolbarDefaultItemKind.sidebarToggle)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $probe.query, isPresented: $probe.open,
                     placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Find"))
@@ -243,7 +268,7 @@ public func cc_selftest_space16() {
         }
         @MainActor func position(_ key: SpaceKey) -> CCScrollPosition? { p.positions?.wrappedValue[key] }
         @MainActor func issue(_ key: SpaceKey, _ target: (inout CCScrollPosition) -> Void) {
-            var request = position(key) ?? CCScrollPosition(idType: Int.self)
+            var request = position(key) ?? CCScrollPosition(idType: Never.self, edge: .top)
             target(&request)
             p.positions?.wrappedValue[key] = request
         }
@@ -595,6 +620,98 @@ public func cc_selftest_spaceshelf() {
             log.afterInitialLayout(in: w) { poll(35) }
         }
         step(0)
+    }
+}
+
+// SpaceTabControls -> FloatingSearchBar -> FloatingAccessorySearchBar.
+// The app has its own field in addition to the native navigation search
+// exercised above. No dictation, text entry, or first-responder override.
+private struct SpaceFloatingField: View {
+    @Binding var query: String
+    @Binding var requested: Bool?
+    @Binding var dictation: Bool
+    @FocusState private var focused: Bool
+    @CCLazyState private var insets = EdgeInsets()
+    @CCLazyState private var keyboardVisible = false
+    @CCLazyState private var duration: Double = 0
+    @CCLazyState private var animation: Animation? = nil
+
+    var body: some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+                .contentShape(ContentShapeKinds.accessibility, Rectangle())
+            TextField("Find", text: $query).focused($focused)
+            Button("Close") { requested = false }
+        }
+        .padding(insets)
+        .modifier(CC_GeometryGroupEffect())
+        .background(SpaceStamp(focused ? "editing" : "idle"))
+        .onChange(of: requested, initial: true) { _, value in
+            if let value { focused = value }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            let info = note.userInfo
+            duration = (info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0
+            animation = .easeInOut(duration: duration)
+            keyboardVisible = (info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.intersects(UIScreen.main.bounds) == true
+        }
+        .onDisappear { focused = false; requested = nil }
+    }
+}
+
+private final class SpaceFocus: ObservableObject {
+    @Published var requested: Bool?
+    @Published var show = false
+    @Published var query = ""
+    @Published var dictation = false
+}
+
+private struct SpaceFloatingOwner: View {
+    @ObservedObject var model: SpaceFocus
+    var body: some View {
+        NavigationStack {
+            ScrollView { Color.gray.frame(height: 1200) }
+                .overlay(alignment: .bottom) {
+                    if model.show {
+                        SpaceFloatingField(query: $model.query, requested: $model.requested, dictation: $model.dictation)
+                            .padding().transition(AnyTransition(CCOpacityTransition()))
+                    }
+                }
+        }
+        .background(CCObsPumpView())
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_spacefield")
+public func cc_selftest_spacefield() {
+    let p = SpaceFocus(), log = CCRoundLog("spacefield", afterHost: true, timeout: 30)
+    _ = log.host(SpaceFloatingOwner(model: p), staged: true) { w in
+        weak var previous = w.windowScene?.windows.first(where: { $0.isKeyWindow && $0 !== w })
+        w.makeKey()
+        @MainActor func field() -> UITextField? { CCRoundLog.find(UITextField.self, in: w) }
+        typealias Step = (String, @MainActor () -> Void, @MainActor () -> Bool)
+        let steps: [Step] = [
+            ("attach", { p.show = true }, { field() != nil && spaceMark("idle", in: w) != nil }),
+            ("enter", { p.requested = true }, { field()?.isFirstResponder == true && spaceMark("editing", in: w) != nil }),
+            ("leave", { p.requested = false }, { field()?.isFirstResponder == false && spaceMark("idle", in: w) != nil }),
+            ("detach", { p.show = false }, { field() == nil && p.requested == nil }),
+            ("reattach", { p.show = true }, { field()?.isFirstResponder == false && spaceMark("idle", in: w) != nil })
+        ]
+        @MainActor func run(_ i: Int) {
+            guard i < steps.count else { previous?.makeKey(); log.done(); return }
+            let step = steps[i]
+            step.1()
+            @MainActor func poll(_ left: Int) {
+                guard !w.isHidden else { previous?.makeKey(); return }
+                if step.2() || left == 0 {
+                    log.check(step.2(), step.0, "field and focus agree",
+                              "attached=\(field() != nil) focused=\(field()?.isFirstResponder == true)")
+                    run(i + 1)
+                } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { poll(left - 1) } }
+            }
+            log.afterInitialLayout(in: w) { poll(36) }
+        }
+        log.afterInitialLayout(in: w) { run(0) }
     }
 }
 #endif

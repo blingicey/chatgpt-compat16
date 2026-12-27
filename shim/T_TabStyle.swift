@@ -44,9 +44,9 @@ private struct CCSpaceWrap<ID: Hashable, V: View>: View {
     var body: EmptyView { EmptyView() }
 }
 
-@MainActor func ccSpaceRows<P: Identifiable, V: View>(_ pages: [P], _ make: @escaping (P.ID) -> CCTab<P.ID, V, EmptyView>)
+@MainActor func ccSpaceRows<P: Identifiable, V: View>(_ pages: [P], _ make: @escaping (P) -> CCTab<P.ID, V, EmptyView>)
     -> ForEach<[P], P.ID, CCTab<P.ID, V, EmptyView>> {
-    unsafeBitCast(ForEach(pages) { CCSpaceWrap(tab: make($0.id)) },
+    unsafeBitCast(ForEach(pages) { CCSpaceWrap(tab: make($0)) },
                   to: ForEach<[P], P.ID, CCTab<P.ID, V, EmptyView>>.self)
 }
 
@@ -68,8 +68,9 @@ private struct CCSpaceDetail: View {
     @ObservedObject var state: CCSpaceState
     private var tabs: some View {
         let back: AnyView? = state.path.isEmpty ? AnyView(Color.white) : nil
-        let rows = ccSpaceRows(state.pages) { tab in
-            CCTab(value: tab) {
+        let rows = ccSpaceRows(state.pages) { page in
+            let tab = page.id
+            return CCTab(value: tab) {
                 CCSpacePageView(tab: tab, state: state)
                     .background(Color.white)
                     .toolbarVisibility(.hidden, for: .tabBar)
