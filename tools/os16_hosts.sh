@@ -13,6 +13,8 @@ for group in "${groups[@]}"; do
     os) wait_s=165; dump=159; tests=arc16,os16ui,os16intents,early16,activity16,sweep16,bounce16,library16 ;;
     layout) wait_s=25; dump=20; tests=layout16 ;;
     url) wait_s=25; dump=20; tests=arc16 ;;
+    text) wait_s=145; dump=139; tests=reply12,reply13,fragment,replylight12,replylight13,replyreuse ;;
+    audit) wait_s=90; dump=84; tests=style16,repr16,searchpresentation,search16 ;;
     profile) wait_s=100; dump=94; tests=objc342,std342,ui342,vision342 ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac

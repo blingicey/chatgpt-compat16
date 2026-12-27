@@ -63,6 +63,8 @@ private final class CFProbe {
     private var printed = 0
     var counts: [String: Int] = [:]
     var tap: (() -> Void)?
+    var physicalTap: (() -> Void)?
+    var touchActions = 0
     weak var textView: CFTextView?
     var cost: UInt32 = 0                    // microseconds the slow sibling's body takes
     var updates = 0, updatesAfterWrite = 0, scheduled = 0, asyncRuns = 0
@@ -343,7 +345,12 @@ private struct CFCompactField: View {
         let action = requestFocus
         return Text(verbatim: "Ask Codex")
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .onTapGesture { action() }
+            .onTapGesture {
+                probe.touchActions += 1
+                if let run = probe.physicalTap { run() }
+                else { action() }
+            }
+            .accessibilityIdentifier("cc_compact")
     }
 }
 
@@ -542,7 +549,8 @@ private struct CFRoot: View {
 @MainActor private final class CFRunner {
     private let log: CCRoundLog
     private let scene: UIWindowScene
-    private let names = ["first", "second", "hold", "noise", "cached"]
+    private var external: Bool { log.name == "codextouch" }
+    private var names: [String] { external ? ["cold"] : ["first", "second", "hold", "noise", "cached"] }
     private let keyboard = CFKeyboard()
     private var tokens: [NSObjectProtocol] = []
     private weak var previousKey: UIWindow?
@@ -587,9 +595,10 @@ private struct CFRoot: View {
             let frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
             keyboard.height = bounds.intersection(frame).height
         })
-        after(40) {
+        let deadline = external ? 165.0 : 40.0
+        after(deadline) {
             guard !self.finished else { return }
-            self.log.check(false, "deadline", "all variants within 40 s", "stopped in \(self.name): \(self.probe.timeline)")
+            self.log.check(false, "deadline", "all variants within \(deadline) s", "stopped in \(self.name): \(self.probe.timeline)")
             self.finish()
         }
         run(0)
@@ -638,6 +647,14 @@ private struct CFRoot: View {
             return
         }
         switch name {
+        case "cold":
+            // Only the SwiftUI gesture (driven by XCTest) can advance this
+            // run. No automatic fallback to the closure-only control.
+            p.physicalTap = { [weak self] in
+                guard let self, !self.finished, self.probe.touchActions == 1 else { return }
+                self.fire()
+            }
+            p.note("waiting for XCTest tap")
         case "hold":
             p.cost = 25_000
             storm(slow: true)
@@ -753,7 +770,15 @@ private struct CFRoot: View {
                   "first_forces=\(stats[5] - stats0[5]) evaluated_once=\(stats[6] - stats0[6]) held=\(stats[0] - stats0[0]) "
                   + "held_ms=\((stats[1] - stats0[1]) / 1_000_000) renders_timed=\(stats[2] - stats0[2]) "
                   + (holdNote.isEmpty ? "" : holdNote + " ") + "timeline: \(p.timeline)")
-        if name == "cached" {
+        if external {
+            after(12) {
+                self.log.check(p.touchActions == 1 && p.resignCalls == 0 && p.keyboardPresented &&
+                               p.textView?.isFirstResponder == true, "cold.delivery",
+                               "one gesture, focus and keyboard retained",
+                               "actions=\(p.touchActions) resign=\(p.resignCalls) keyboard=\(p.keyboardPresented)")
+                self.teardown()
+            }
+        } else if name == "cached" {
             log.check(p.writes.prefix(2).elementsEqual(["true:notified", "true:same"]), "cached.repeat",
                       "only the first tap notified", "\(p.writes)")
             // Positive control for the diagnostic: a known clear from the *second*
@@ -832,10 +857,17 @@ private struct CFRoot: View {
 private var cfRunner: AnyObject?
 
 @available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_codextouch")
+public func cc_selftest_codextouch() { cfStart("codextouch") }
+
+@available(iOS 17.0, *)
 @MainActor @_cdecl("cc_selftest_codexfocus")
-public func cc_selftest_codexfocus() {
+public func cc_selftest_codexfocus() { cfStart("codexfocus") }
+
+@available(iOS 17.0, *)
+@MainActor private func cfStart(_ name: String) {
     // afterHost with no call to host(): CCRoundLog's 7.7 s deadline is not armed. This test has its own (40 s).
-    let log = CCRoundLog("codexfocus", afterHost: true)
+    let log = CCRoundLog(name, afterHost: true)
     guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
         log.check(false, "scene", "UIWindowScene", "none")
         log.done()

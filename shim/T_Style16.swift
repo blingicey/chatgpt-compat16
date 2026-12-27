@@ -48,6 +48,9 @@ private actor CCNative16 {
 
 private final class CCOther16: SerialExecutor, @unchecked Sendable {
     private let queue = DispatchQueue(label: "fixture.other")
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor {
+        UnownedSerialExecutor(ordinary: self)
+    }
     func enqueue(_ job: UnownedJob) {
         queue.async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
     }
