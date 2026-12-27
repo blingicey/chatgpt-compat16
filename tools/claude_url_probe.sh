@@ -24,7 +24,8 @@ names=(user password host path query fragment)
 calls=0 traps=0 failures=0
 while read -r i g e compat; do
   rc=0
-  answer=$(run 30 "$i" "$g" "$e" </dev/null) || rc=$?
+  # Bound the complete simctl launch, including runner contention.
+  answer=$(run 90 "$i" "$g" "$e" </dev/null) || rc=$?
   status=FAIL
   sys=error-$rc
   if [[ "$rc" == 133 && "$answer" == ready ]]; then
