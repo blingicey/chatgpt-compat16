@@ -202,8 +202,15 @@ extension CCWebAuthenticationSession {
     func headers(_ fields: [String:String]) { if !started { initialHeaders = fields } }
 
     static func transport(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false &&
-            url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
+        guard url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return false }
+        // The allow-list contains literal ASCII names. URLComponents may
+        // normalize percent escapes in a host. Check the original authority
+        // as well as the parsed components before a local return or handoff.
+        let text = url.absoluteString
+        guard text.prefix(8).lowercased() == "https://" else { return false }
+        let authority = text.dropFirst(8).prefix { $0 != "/" && $0 != "?" && $0 != "#" }.lowercased()
+        return authority == host.lowercased() || authority == host.lowercased() + ":443"
     }
 
     func initialRequest() -> URLRequest? {
@@ -369,12 +376,7 @@ extension CCWebAuthenticationSession {
     }
 
     func returning(_ url: URL, main: Bool) -> Bool {
-        guard main, Self.transport(url), ccWebMatches(callback, url as NSURL),
-              let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedHost
-        else { return false }
-        // The allow-list has literal ASCII hosts. Do not accept an escaped
-        // spelling which one parser normalizes and another might not.
-        return !host.isEmpty && !host.contains("%")
+        main && Self.transport(url) && ccWebMatches(callback, url as NSURL)
     }
 
     // A landing page may supply the result only after its first response.

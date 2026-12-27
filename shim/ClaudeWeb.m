@@ -47,22 +47,44 @@ static char fragmentConsumer;
 static CCWebRoute windowRoute(uintptr_t image) {
     // Window slot 32 rejects fields, otherwise *awaits slot 24*. In the
     // latter case +2e03e48 stores +2f271e0 as the continuation of slot 24.
-    // Require the frame for slot 24 and inspect its immediate caller. A
-    // truncated unwind must not turn an Apple request into SSO.
+    // +285d54 is a shared task-deallocation thunk, not a unique caller.
+    // Prefer the actual slot 32 -> slot 24 return or a known dispatch
+    // continuation. Async trace boundaries need not be adjacent.
     typedef size_t (*Trace)(void **, size_t, uint32_t *);
     Trace trace=(Trace)dlsym(RTLD_DEFAULT,"backtrace_async");
     if (!trace) return CCUnknown;
-    void *frames[32];
+    void *frames[48];
     uint32_t task=0;
-    size_t n=trace(frames,32,&task);
-    for (size_t i=0; i+1<n && i+1<32; ++i) {
+    size_t n=trace(frames,48,&task);
+    CCWebRoute route=CCUnknown;
+    BOOL window=NO, witness=NO;
+    unsigned shared=0;
+    for (size_t i=0; i<n && i<48; ++i) {
         // Async unwinders may add one to mark a synthetic return PC.
         uintptr_t pc=((uintptr_t)frames[i]-image)&~(uintptr_t)3;
-        if (pc!=0x285d54) continue;
-        uintptr_t parent=((uintptr_t)frames[i+1]-image)&~(uintptr_t)3;
-        return parent==0x2f271e0 ? CCWindowApple : CCWindowSSO;
+        if (pc==0x2f1d8a0) window=YES;
+        if (pc==0x285d54) {
+            ++shared;
+            if (window) witness=YES;
+            continue;
+        }
+        if (pc==0x2f271e0 || pc==0x2f2603c) { route=CCWindowApple; break; }
+        if (pc==0x2f1d1bc || pc==0x2f2316c) { route=CCWindowSSO; break; }
+        // Direct slot 24 invocation (including the isolated probe). Count
+        // only a caller outside the Window bridge. The inner thunk at
+        // +716ab8 also resumes at +285d54, before +2f1d8a0.
+        if (witness && frames[i]) { route=CCWindowSSO; break; }
     }
-    return CCUnknown;
+#if TARGET_OS_SIMULATOR
+    if (getenv("CC_CLAUDE_PROBE")) {
+        static int previous=-1;
+        if (previous!=route)
+            fprintf(stderr,"[GPTCompat16][pack] window trace shared=%u window=%d witness=%d route=%d\n",
+                    shared,window,witness,route);
+        previous=route;
+    }
+#endif
+    return route;
 }
 void ccWebRecordConsumer(id cb) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"]) return;

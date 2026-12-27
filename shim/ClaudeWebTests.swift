@@ -134,12 +134,12 @@ public func ccClaudeAuthHost() {
     let badNames = ["http://fixture.invalid/return","https://other.invalid/return","https://fixture.invalid:444/return",
         "https://fixture.invalid/return//","https://fixture.invalid/%72eturn","https://fixture.invalid/Return",
         "https://%66ixture.invalid/return","https://fixture.invalid./return","https://x@fixture.invalid/return"]
-    let rejects = badNames.allSatisfy { name in
-        guard let url = URL(string: name) else { return false }
-        return !sheet.returning(url, main: true)
+    let accepted = badNames.enumerated().compactMap { index, name -> Int? in
+        guard let url = URL(string: name) else { return index }
+        return sheet.returning(url, main: true) ? index : nil
     }
-    log.check(sheet.returning(web,main:true) && !sheet.returning(web,main:false) && rejects,
-              "web.boundary", "only exact top frame", "rejected=\(rejects)")
+    log.check(sheet.returning(web,main:true) && !sheet.returning(web,main:false) && accepted.isEmpty,
+              "web.boundary", "only exact top frame", "unexpected indices=\(accepted)")
     ccWebHostRoute(https, true)
     sheet.headers(["X-Claude-Apple-State": "fixture"])
     let set = sheet.initialRequest()?.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
