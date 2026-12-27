@@ -121,6 +121,17 @@ class IncidentTests(unittest.TestCase):
         self.assertIn("no crash report and no failure line", out)
         self.assertNotIn("log-only incident", out)
 
+    def test_bundle_and_library_return_site(self):
+        body = dict(bundleInfo=dict(CFBundleIdentifier="com.openai.chat"),
+                    faultingThread=0, threads=[dict(frames=[dict(imageIndex=1, imageOffset=0x31b1150)])])
+        raw = ips("2026-12-26 09:30:00.1000 +0900", "2026-12-26 09:30:05.1000 +0900", body)
+        result = self.run_on({"GPTCompat16.log": LOG_NOW, "one.ips": raw,
+                              "other.ips": raw.replace("com.openai.chat", "org.other")})
+        self.assertIn("crash reports: 1", result)
+        self.assertIn("Library candidate site CGF+0x31b114c", result)
+        self.assertNotIn("other.ips", result)
+        self.assertNotIn("Library candidate", self.run_on({"wrong.ips": raw.replace("1.2026.342", "1.2026.328")}))
+
     def test_version_mismatch_is_not_paired(self):
         other = LOG_NOW.replace("app=1.2026.342", "app=1.2026.328")
         text = self.run_on({"GPTCompat16.log": other, "ChatGPT-1.ips": ips(

@@ -203,6 +203,9 @@ cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
 python3 tools/sim_report.py "$R"
 )
 if [[ " ${EXTRA_ENV:-} " =~ " CC_APP_GROUPS="([a-z,]+)" " ]]; then
+  if [[ " $EXTRA_ENV " == *" CC_SIM_OFFLINE=1 "* ]]; then
+    export SIMCTL_CHILD_CC_SIM_OFFLINE=1
+  fi
   source tools/os16_apps.sh "${BASH_REMATCH[1]}"
 else
   run_app

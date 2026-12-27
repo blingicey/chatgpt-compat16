@@ -19,6 +19,8 @@ Idea for a launch/phase join and first failed site after px86-dev/Encore-Lite
 scripts/crash.py and launch_log.sh at af53e2a (GPL-3.0); written anew here.
 """
 import argparse
+import csv
+from functools import lru_cache
 import datetime as dt
 import json
 from pathlib import Path
@@ -82,6 +84,13 @@ def read_ips(path):
         header, data = json.loads(head), json.loads(body)
     except ValueError:
         return None
+    if not isinstance(header, dict) or not isinstance(data, dict):
+        return None
+    bundle = (data.get("bundleInfo") or {}).get("CFBundleIdentifier") or header.get("bundleID")
+    if bundle and bundle != "com.openai.chat":
+        return None
+    if not bundle and (data.get("procName") or header.get("app_name") or header.get("name")) != "ChatGPT":
+        return None
     return dict(file=path.name, header=header, data=data)
 
 
@@ -107,7 +116,31 @@ def image_label(image):
     return base
 
 
-def frames(data, frame_list, limit=12):
+@lru_cache(maxsize=2)
+def library_sites(version):
+    """Only exact recorded call sites or their arm64 return addresses."""
+    path = Path(__file__).resolve().parents[1] / "docs" / "library_targets.tsv"
+    sites = {}
+    if version not in ("1.2026.328", "1.2026.342") or not path.is_file():
+        return sites
+    suffix = version[-3:]
+    with path.open(encoding="utf8") as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            site = row["site_" + suffix]
+            if not site.startswith("0x") or row["kind"] != "F":
+                continue
+            sites[row["image"], int(site, 16)] = row["API"]
+    return sites
+
+
+def library_note(sites, label, offset):
+    for delta in (0, 4):
+        if (label, offset - delta) in sites:
+            return f" [Library candidate site {label}+{offset-delta:#x} {sites[label, offset-delta]}]"
+    return ""
+
+
+def frames(data, frame_list, limit=32):
     images = data.get("usedImages", [])
     out = []
     for fr in frame_list[:limit]:
@@ -287,18 +320,23 @@ def summarize(paths, compat=None, patched=None, out=sys.stdout):
         else:
             w("log launch: none paired by launch time and version. Uncertain: the log may have rotated, "
               "belong to another build, or the app never reached the compatibility constructor.")
-        thread = next((t for t in data.get("threads", []) if t.get("triggered")), None)
+        sites = library_sites(hdr.get("app_version") or (data.get("bundleInfo") or {}).get("CFBundleShortVersionString"))
+        threads = data.get("threads") or []
+        thread = next((t for t in threads if t.get("triggered")), None)
+        index = data.get("faultingThread")
+        if thread is None and isinstance(index, int) and 0 <= index < len(threads):
+            thread = threads[index]
         if thread:
             w("  faulting thread frames:")
             for label, off, loc in frames(data, thread.get("frames", [])):
                 if table and label == COMPAT[0] and not loc:
                     loc = name_at(table, off)
-                w(f"    {label:28s} +{off:#x} {loc}")
+                w(f"    {label:28s} +{off:#x} {loc}" + library_note(sites, label, off))
         last = data.get("lastExceptionBacktrace")
         if last:
             w("  last exception backtrace:")
             for label, off, loc in frames(data, last):
-                w(f"    {label:28s} +{off:#x} {loc}")
+                w(f"    {label:28s} +{off:#x} {loc}" + library_note(sites, label, off))
         found = uuids(data, {"MAIN", "CGF", "XPLAT", "EXP", "FIN", *COMPAT})
         if found:
             w("  image UUIDs: " + ", ".join(f"{k}={v}" + ("" if k not in expected or expected[k] is None else
