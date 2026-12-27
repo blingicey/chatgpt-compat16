@@ -24,6 +24,7 @@ private func box(_ r: CGRect) -> String {
     var editor: UITextView?
     var native = false
     var extended = false
+    var useParent = false
     var keyboard: CGRect = .zero
     let measurements = LongMeasurements()
     @objc func didShow(_ n: Notification) {
@@ -111,8 +112,8 @@ private struct LongPanel: UIViewRepresentable {
 }
 
 // Inspect the SwiftUI LayoutSubview boundary separately from the UIKit result.
-// The ideal-height request determines placement. The two other finite heights
-// are diagnostics only. They are never imposed on the displayed editor.
+// Compare ideal-height placement with a second run that returns the natural
+// parent answer. Explicit 0 and 600 pt probes never drive placement.
 private final class LongMeasurements {
     private let lock = NSLock()
     private var values = Set<String>()
@@ -132,6 +133,7 @@ private final class LongMeasurements {
 
 private struct LongHeightSweep: Layout {
     let measurements: LongMeasurements
+    let useParent: Bool
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let input = subviews[0]
         let width = proposal.width ?? 320
@@ -140,7 +142,7 @@ private struct LongHeightSweep: Layout {
         let ideal = input.sizeThatFits(ProposedViewSize(width: width, height: nil))
         let natural = input.sizeThatFits(proposal)
         measurements.add("\(points(proposal.height))>\(points(natural.height)),0>\(points(zero.height)),600>\(points(high.height)),nil>\(points(ideal.height))")
-        return ideal
+        return useParent ? natural : ideal
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
@@ -154,7 +156,7 @@ private struct LongScreen: View {
             Spacer(minLength: 0)
             VStack(spacing: 4) {
                 if draft.extended {
-                    LongHeightSweep(measurements: draft.measurements) { LongEditor(draft: draft, revision: draft.revision) }
+                    LongHeightSweep(measurements: draft.measurements, useParent: draft.useParent) { LongEditor(draft: draft, revision: draft.revision) }
                 } else {
                     LongEditor(draft: draft, revision: draft.revision)
                         .frame(minHeight: 44, maxHeight: editorLimit)
@@ -183,9 +185,11 @@ private struct LongScreen: View {
     var priorRevision = 0
     let cases = ["single", "grow", "wrap", "word", "paste", "delete"]
 
-    init(extended: Bool) {
-        log = CCRoundLog(extended ? "composerhit" : "composerlong", afterHost: true, timeout: 32)
+    init(extended: Bool, useParent: Bool = false) {
+        let name = useParent ? "composerparent" : extended ? "composerhit" : "composerlong"
+        log = CCRoundLog(name, afterHost: true, timeout: 32)
         draft.extended = extended
+        draft.useParent = useParent
     }
 
     func start() {
@@ -313,7 +317,7 @@ private struct LongScreen: View {
         let screenshot = UIGraphicsImageRenderer(bounds: w.bounds).pngData { _ in
             w.drawHierarchy(in: w.bounds, afterScreenUpdates: false)
         }
-        let prefix = draft.extended ? "hit" : "long"
+        let prefix = draft.useParent ? "parent" : draft.extended ? "hit" : "long"
         let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc_out/\(prefix)_\(name).png")
         do {
             try screenshot.write(to: url, options: .atomic)
@@ -346,13 +350,25 @@ private struct LongScreen: View {
         }
         let records = Set(samples.map { $0.detail }).sorted().joined(separator: "|")
         let wrapper = draft.extended ? h : max(44, h)
-        log.check(growth && fits && abs(frame.height - h) < 1 && abs(outer.height - wrapper - 48) < 1,
-                  "\(name).size", "text fit to cap plus row",
-                  "box=\(box(outer)) editor=\(box(frame)) fit=\(points(raw)) requests=\(records)")
+        let dimensions = "box=\(box(outer)) editor=\(box(frame)) fit=\(points(raw)) requests=\(records)"
+        if draft.useParent {
+            // A large touch area can be deliberate. Check actual downstream
+            // geometry and visibility separately from the ideal-height oracle.
+            let placed = samples.contains {
+                abs(($0.width ?? -1) - frame.width) < 1 && abs(($0.answer ?? -1) - frame.height) < 1
+            }
+            let effective = frame.height - inset.top - inset.bottom
+            log.check(placed && effective > 0 && abs(outer.height - frame.height - 48) < 1,
+                      "\(name).size", "placed answer plus row",
+                      "\(dimensions) effective=\(points(effective)) delta=\(points(frame.height - h))")
+        } else {
+            log.check(growth && fits && abs(frame.height - h) < 1 && abs(outer.height - wrapper - 48) < 1,
+                      "\(name).size", "text fit to cap plus row", dimensions)
+        }
         log.check(v.isFirstResponder && atEnd && caret.height > 0 && tail.height > 0 &&
                   clip.contains(caret) && clip.contains(tail) && onScreen,
                   "\(name).end", "caret and final glyph visible", "end=\(atEnd) caret=\(box(caret)) last=\(box(tail)) clip=\(box(v.bounds)) viewport=\(box(viewport))")
-        let canScroll = v.isScrollEnabled && content.height > frame.height + 1 && offset.y > 1
+        let canScroll = v.isScrollEnabled && content.height > frame.height - inset.top - inset.bottom + 1 && offset.y > 1
         log.check(overflow ? canScroll : abs(offset.y) < 1,
                   "\(name).scroll", "internal scrolling on overflow only",
                   "enabled=\(v.isScrollEnabled) insetB=\(points(inset.bottom)) offset=\(points(offset.x)),\(points(offset.y))")
@@ -381,5 +397,10 @@ public func ccSelftestComposerLong() {
 @MainActor @_cdecl("cc_selftest_composerhit")
 public func ccSelftestComposerHit() {
     LongRun(extended: true).start()
+}
+
+@MainActor @_cdecl("cc_selftest_composerparent")
+public func ccSelftestComposerParent() {
+    LongRun(extended: true, useParent: true).start()
 }
 #endif
