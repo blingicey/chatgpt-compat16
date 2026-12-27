@@ -33,6 +33,7 @@ func ccObservedFields(_ type: Any.Type) -> [(String, Int, Any.Type)] {
 }
 
 private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
+private var ccAdaptorRules = Set<UnsafeRawPointer>()
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil
 
 private var ccReportedLayout = false
@@ -98,9 +99,22 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     } else if ccIsSim && ccDynOffsets.count < 40 {
         fputs("[GPTCompat16][obs] rule \(name.prefix(150)) (not forced)\n", stderr)
     }
+    if representable && off == 0 { ccAdaptorRules.insert(metadata) }
     ccCheckDynLayout(dynamic, off)
     ccDynOffsets[metadata] = off
     return off
+}
+
+// Only a verified PlatformViewChild input is eligible for replacement of
+// registrations. A property read alone need not mean that a View.body ran.
+@_cdecl("cc_obs_adaptor_rule")
+public func ccObsAdaptorRule(_ metadata: UnsafeRawPointer) -> Int32 {
+    if ccDynOffsets[metadata] == nil {
+        let type = unsafeBitCast(metadata, to: Any.Type.self)
+        guard _typeName(type, qualified: true).hasPrefix("SwiftUI.PlatformViewChild<") else { return 0 }
+        _ = cc_dynbody_container_offset(metadata)
+    }
+    return ccAdaptorRules.contains(metadata) ? 1 : 0
 }
 
 // MARK: - pump: lets the bridge do its AttributeGraph work inside a SwiftUI action (main thread, SwiftUI's update

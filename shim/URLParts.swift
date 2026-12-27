@@ -46,7 +46,11 @@ extension URL {
 
     @_silgen_name("$s10Foundation3URLV5query14percentEncodedSSSgSb_tF")
     public func cc16Query(percentEncoded: Bool) -> String? {
-        ccCopyQuery(self as CFURL, !percentEncoded)?.takeRetainedValue() as String?
+        let result = ccCopyQuery(self as CFURL, !percentEncoded)?.takeRetainedValue() as String?
+        #if targetEnvironment(simulator) && arch(arm64)
+        CCSedimentProbe.observe(self, encoded: percentEncoded, missing: result == nil)
+        #endif
+        return result
     }
 
     @_silgen_name("$s10Foundation3URLV8fragment14percentEncodedSSSgSb_tF")
