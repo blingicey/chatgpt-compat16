@@ -174,3 +174,61 @@ public func withThrowingDiscardingTaskGroup<GroupResult>(
         return result
     }
 }
+
+// DiscardingTaskGroup's SDK addTask is emitted into the client. Keep the same
+// one-word group handle, and consume completed children even if the producer
+// is long-lived. The gate prevents the only consumer from exiting between
+// submissions or on early cancellation, as in the throwing variant above.
+@frozen public struct CCDiscardingTaskGroup {
+    @usableFromInline let _group: UnsafeRawPointer
+
+    public func cancelAll() {
+        unsafeBitCast(self, to: TaskGroup<Void>.self).cancelAll()
+    }
+}
+
+private struct CCDiscardingDrain: @unchecked Sendable {
+    let handle: CCDiscardingTaskGroup
+
+    // Client-emitted addTaskUnlessCancelled checks the runtime group's
+    // pending-task flag synchronously, before creating a child.
+    func cancelAll() {
+        unsafeBitCast(handle, to: TaskGroup<Void>.self).cancelAll()
+    }
+
+    func run() async {
+        var group = unsafeBitCast(handle, to: TaskGroup<Void>.self)
+        while await group.next() != nil {}
+    }
+}
+
+public func withDiscardingTaskGroup<GroupResult>(
+    returning returnType: GroupResult.Type,
+    isolation: isolated (any Actor)?,
+    body: (inout CCDiscardingTaskGroup) async -> GroupResult) async -> GroupResult {
+    await _unsafeInheritExecutor_withTaskGroup(of: Void.self, returning: returnType) { g in
+        var handle = unsafeBitCast(g, to: CCDiscardingTaskGroup.self)
+        let gate = CCGroupGate()
+        g.addTask { await gate.wait() }
+        let consumer = CCDiscardingDrain(handle: handle)
+        let drain = Task.detached { await consumer.run() }
+        // Older runtimes can enter this callback while cancelling the owner.
+        // Do not re-enter TaskGroup.cancelAll from that callback on 16.2/16.3.
+        // Let structured cancellation reach the children, then join the drain
+        // before the underlying group goes out of scope. A client using
+        // addTaskUnlessCancelled may see an already cancelled child instead
+        // of synchronous rejection on these runtimes.
+        guard #available(iOS 16.4, *) else {
+            let result = await body(&handle)
+            await gate.finish()
+            await drain.value
+            return result
+        }
+        return await _unsafeInheritExecutor_withTaskCancellationHandler(operation: {
+            let result = await body(&handle)
+            await gate.finish()
+            await drain.value
+            return result
+        }, onCancel: { consumer.cancelAll() })
+    }
+}

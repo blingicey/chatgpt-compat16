@@ -41,6 +41,15 @@ class InventoryTests(unittest.TestCase):
 
     def test_direct_exports(self):
         targets = {r['symbol']: r['plan'] for r in inventory()}
+        # The two default implementations retain their s14 *source* names
+        # explicitly. Check ownership against the actual SDK imports, and
+        # verify both sides of the linker aliases when a build is present.
+        layout = {
+            '_$s7SwiftUI19UIViewRepresentableP11GPTCompat16E18g16__layoutOptionsyAA013_PlatformViewd6LayoutH0V0C4TypeQzFZ':
+                '_$s7SwiftUI19UIViewRepresentablePAAE14_layoutOptionsyAA013_PlatformViewd6LayoutF0V0C4TypeQzFZ',
+            '_$s7SwiftUI29UIViewControllerRepresentableP11GPTCompat16E18g16__layoutOptionsyAA013_PlatformViewe6LayoutI0V0cD4TypeQzFZ':
+                '_$s7SwiftUI29UIViewControllerRepresentablePAAE14_layoutOptionsyAA013_PlatformViewe6LayoutG0V0cD4TypeQzFZ',
+        }
         direct = set()
         for src in (ROOT / 'shim').glob('G_*'):
             text = src.read_text(encoding='utf8')
@@ -52,13 +61,18 @@ class InventoryTests(unittest.TestCase):
                     if s.startswith('g16_'):
                         continue
                     target = '_' + s if s.startswith('$s') else s
-                    self.assertEqual(targets.get(target), src.stem, target)
+                    self.assertEqual(targets.get(layout.get(target, target)), src.stem, target)
                     self.assertNotIn(target, direct)
                     direct.add(target)
         # The Shape descriptor moved from a hand-written direct export to
         # the compiler-generated conformance in GPTCompat16Conf.
         self.assertNotIn(BORDER_IMPORT, direct)
-        self.assertEqual(len(direct), 16)
+        self.assertEqual(len(direct - layout.keys()), 16)
+        self.assertTrue(layout.keys() <= direct)
+        for path in (ROOT / 'build').glob('iphone*/aliases.txt'):
+            pairs = [line.split() for line in path.read_text(encoding='utf8').splitlines()]
+            for source, dest in layout.items():
+                self.assertEqual([a for a, b in pairs if b == dest], [source])
 
     def test_traps_are_not_coverage(self):
         files = {'exported.txt': '_test\n_$s7FailureSciTl\n', 'missing_data.txt': '',

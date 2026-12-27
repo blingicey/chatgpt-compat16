@@ -9,7 +9,7 @@
 NSString *const ccSpeechPriorityKey __asm__("_UIAccessibilitySpeechAttributeAnnouncementPriority")
     = @"GPTCompat16.AccessibilityAnnouncementPriority";
 NSString *const ccSpeechPriorityHigh __asm__("_UIAccessibilityPriorityHigh") = @"high";
-const uint64_t ccToggleButtonTrait __asm__("_UIAccessibilityTraitToggleButton") = 1ULL; // button
+extern UIAccessibilityTraits ccToggleButtonTrait __asm__("_UIAccessibilityTraitToggleButton"); // Data342.m
 NSString *const ccExternalDeviceType __asm__("_AVCaptureDeviceTypeExternal") = @"AVCaptureDeviceTypeExternal";
 
 // Identifier strings are lookup keys only. The existing quantity initializer

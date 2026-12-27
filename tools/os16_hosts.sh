@@ -11,9 +11,11 @@ for group in "${groups[@]}"; do
     d) wait_s=109; dump=103; tests='async,abi,map,diagnostics,webstore,obsswitch CC_TEST_OBS_SWITCH=1 CC_SAFETY_TEST=1' ;;
     g) wait_s=130; dump=120; tests=sectionmenu,listspacing,push,obspressure,logtag,tabdescriptor ;;
     h) wait_s=96;  dump=90;  tests=obsonce,onchange17,codexfocus ;;
-    os) wait_s=138; dump=132; tests=arc16,os16ui,os16intents ;;
-    url) wait_s=60; dump=50; tests=claudegap ;;
-    claude) wait_s=160; dump=154; tests=claudesystem,claude_runtime,claudekit,claudeui,claudeauth,claudepreview,claudegap,claudeocr ;;
+    os) wait_s=165; dump=159; tests=arc16,os16ui,os16intents,early16,activity16,sweep16,bounce16,library16 ;;
+    layout) wait_s=25; dump=20; tests=layout16 ;;
+    url) wait_s=25; dump=20; tests=arc16 ;;
+    profile) wait_s=100; dump=94; tests=objc342,std342,ui342,vision342 ;;
+    claude) wait_s=175; dump=169; tests=claudesystem,claude_runtime,claudekit,claudeui,claudeauth,claudepreview,claudegap,claudeocr,claudesummary ;;
     *) echo "Unknown fixture group: $group" >&2; exit 2 ;;
   esac
   [[ ! -e work/result/"$group" ]] || exit 2

@@ -1,0 +1,255 @@
+input	image	strength	library	target	disposition	symbol	implementation	evidence
+251	CGF	S	SwiftUI	D	reuse	_$s15_IdentifiedView7SwiftUI10TabContentPTl	_$s15_IdentifiedView11GPTCompat1612CCTabContentPTl	0x1439db8..0x1439f20; CCTabContent and CC_TupleTabContent
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels10AttachmentVA2A05ImageC7ContentVRszlE_11orientationACyAEGSo10CGImageRefa_So0G19PropertyOrientationVSgtcfC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels10AttachmentVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels10AttachmentVyxGAA19PromptRepresentableAAMc	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels12GenerationIDVACycfC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels12GenerationIDVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels12GenerationIDVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels12GenerationIDVSHAAMc	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels12InstructionsVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels12InstructionsVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GeneratedContentV10properties2id16uniquingKeysWithACx_AA12GenerationIDVSgq_AC_ACtKXEtKcSTRzAA013ConvertibleTocD0R_SS_AaJ_pt7ElementRtzr0_lufC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GeneratedContentV2idAA12GenerationIDVSgvg	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GeneratedContentV5value_11forPropertyxSgAFm_SStKAA015ConvertibleFromcD0RzlF	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels16GeneratedContentVAA013ConvertibleTocD0AAWP	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GeneratedContentVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GenerationSchemaV4type11description10propertiesAcA9Generable_pXp_SSSgSayAC8PropertyVGtcfC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GenerationSchemaV8PropertyV4name11description4type6guidesAESS_SSSgxSgmSayAA0C5GuideVyxGGtcAA9GenerableRzlufC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels16GenerationSchemaV8PropertyVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels16GenerationSchemaV8PropertyVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels17GenerationOptionsV12SamplingModeV6greedyAEvgZ	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels17GenerationOptionsV12SamplingModeVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels17GenerationOptionsV12SamplingModeVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels17GenerationOptionsV12samplingMode11temperature21maximumResponseTokensA2C08SamplingF0VSg_SdSgSiSgtcfC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels17GenerationOptionsV8sampling11temperature21maximumResponseTokensA2C12SamplingModeVSg_SdSgSiSgtcfC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels17GenerationOptionsVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels19PromptRepresentableMp	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels19PromptRepresentableP20promptRepresentationAA0C0VvgTq	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels19SystemLanguageModelC11isAvailableSbvg	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels19SystemLanguageModelC12capabilitiesAA0dE12CapabilitiesVvg	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels19SystemLanguageModelC14supportsLocaleySb0A00G0VF	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels19SystemLanguageModelC7defaultACvgZ	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels19SystemLanguageModelCMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels20LanguageModelSessionC5model5tools12instructionsAcA06SystemcD0C_SayAA4Tool_pGAA12InstructionsVSgtcfC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels20LanguageModelSessionC7respond10generating21includeSchemaInPrompt7options6promptAC8ResponseVy_xGxm_SbAA17GenerationOptionsVAA0K0VyKXEtYaKAA9GenerableRzlF	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels20LanguageModelSessionC7respond10generating21includeSchemaInPrompt7options6promptAC8ResponseVy_xGxm_SbAA17GenerationOptionsVAA0K0VyKXEtYaKAA9GenerableRzlFTu	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels20LanguageModelSessionC8ResponseV7contentxvg	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels20LanguageModelSessionC8ResponseVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels20LanguageModelSessionCMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels22ImageAttachmentContentVMn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels25InstructionsRepresentableMp	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels25InstructionsRepresentableP26instructionsRepresentationAA0C0VvgTq	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels25LanguageModelCapabilitiesV10CapabilityV16guidedGenerationAEvgZ	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels25LanguageModelCapabilitiesV10CapabilityV6visionAEvgZ	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels25LanguageModelCapabilitiesV10CapabilityVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels25LanguageModelCapabilitiesV8containsySbAC10CapabilityVF	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels25LanguageModelCapabilitiesVMa	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels29ConvertibleToGeneratedContentMp	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels29ConvertibleToGeneratedContentP09generatedF0AA0eF0VvgTq	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels29ConvertibleToGeneratedContentPAA19PromptRepresentableTb	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels29ConvertibleToGeneratedContentPAA25InstructionsRepresentableTb	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels31ConvertibleFromGeneratedContentMp	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels31ConvertibleFromGeneratedContentPyxAA0eF0VKcfCTq	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels6PromptVyACxxQpcRvzAA0C13RepresentableRzlufC	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels9GenerableMp	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels9GenerableP16generationSchemaAA010GenerationE0VvgZTq	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels9GenerableP18PartiallyGeneratedAC_AA015ConvertibleFromE7ContentTn	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels9GenerablePAA29ConvertibleToGeneratedContentTb	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s16FoundationModels9GenerablePAA31ConvertibleFromGeneratedContentTb	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels9GenerablePAAE20promptRepresentationAA6PromptVvg	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	weak	NULL	_$s16FoundationModels9GenerablePAAE26instructionsRepresentationAA12InstructionsVvg	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$s18PartiallyGenerated16FoundationModels9GenerablePTl	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	S	libswift_errno.dylib	Darwin	relocated	_$s6Darwin14POSIXErrorCodeO8rawValueACSgs5Int32V_tcfC	-	libswiftDarwin.tbd exports both rawValue entries
+251	CGF	S	libswift_errno.dylib	Darwin	relocated	_$s6Darwin14POSIXErrorCodeO8rawValues5Int32Vvg	-	libswiftDarwin.tbd exports both rawValue entries
+251	CGF	S	Vision	D	backfill	_$s6Vision0A5ErrorO16requestCancelledyACSScACmFWC	_$s11GPTCompat1613CCVisionErrorO16requestCancelledyACSScACmFWC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision0A5ErrorOMa	_$s11GPTCompat1613CCVisionErrorOMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectV010normalizedC0ACSo6CGRectV_tcfC	_$s11GPTCompat1616CCNormalizedRectV010normalizedC0ACSo6CGRectV_tcfC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectV02cgC0So6CGRectVvg	_$s11GPTCompat1616CCNormalizedRectV02cgC0So6CGRectVvg	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectV17verticallyFlippedACyF	_$s11GPTCompat1616CCNormalizedRectV17verticallyFlippedACyF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectV18toImageCoordinates_6originSo6CGRectVSo6CGSizeV_AA16CoordinateOriginOtF	_$s11GPTCompat1616CCNormalizedRectV18toImageCoordinates_6originSo6CGRectVSo6CGSizeV_AA18CCCoordinateOriginOtF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectV1x1y5width6heightAC12CoreGraphics7CGFloatV_A3JtcfC	_$s11GPTCompat1616CCNormalizedRectV1x1y5width6heightAC12CoreGraphics7CGFloatV_A3JtcfC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectV9fullImageACvgZ	_$s11GPTCompat1616CCNormalizedRectV9fullImageACvgZ	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision14NormalizedRectVMa	_$s11GPTCompat1616CCNormalizedRectVMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision15NormalizedPointV010normalizedC0ACSo7CGPointV_tcfC	_$s11GPTCompat1617CCNormalizedPointV010normalizedC0ACSo7CGPointV_tcfC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision15NormalizedPointV17verticallyFlippedACyF	_$s11GPTCompat1617CCNormalizedPointV17verticallyFlippedACyF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision15NormalizedPointV18toImageCoordinates_6originSo7CGPointVSo6CGSizeV_AA16CoordinateOriginOtF	_$s11GPTCompat1617CCNormalizedPointV18toImageCoordinates_6originSo7CGPointVSo6CGSizeV_AA18CCCoordinateOriginOtF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision15NormalizedPointV1x1yAC12CoreGraphics7CGFloatV_AHtcfC	_$s11GPTCompat1617CCNormalizedPointV1x1yAC12CoreGraphics7CGFloatV_AHtcfC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision15NormalizedPointV4zeroACvgZ	_$s11GPTCompat1617CCNormalizedPointV4zeroACvgZ	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision15NormalizedPointVMa	_$s11GPTCompat1617CCNormalizedPointVMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	D	backfill	_$s6Vision16CoordinateOriginO9lowerLeftyA2CmFWC	_$s11GPTCompat1618CCCoordinateOriginO9lowerLeftyA2CmFWC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision16CoordinateOriginOMa	_$s11GPTCompat1618CCCoordinateOriginOMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision19ImageRequestHandlerC7performy6ResultQzxYaKAA0aC0RzlF	_$s11GPTCompat1621CCImageRequestHandlerC7performy6ResultQzxYaKAA08CCVisionC0RzlF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	A	backfill	_$s6Vision19ImageRequestHandlerC7performy6ResultQzxYaKAA0aC0RzlFTu	_$s11GPTCompat1621CCImageRequestHandlerC7performy6ResultQzxYaKAA08CCVisionC0RzlFTu	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision19ImageRequestHandlerCMa	_$s11GPTCompat1621CCImageRequestHandlerCMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision19ImageRequestHandlerC_11orientationACSo7CIImageC_So26CGImagePropertyOrientationVSgtcfC	_$s11GPTCompat1621CCImageRequestHandlerC_11orientationACSo7CIImageC_So26CGImagePropertyOrientationVSgtcfC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	W	Vision	weak	NULL	_$s6Vision22PixelBufferObservationV05pixelC09CoreVideo010CVReadOnlybC0Cvg	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	S	Vision	F	backfill	_$s6Vision22PixelBufferObservationVMa	_$s11GPTCompat1624CCPixelBufferObservationVMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	D	backfill	_$s6Vision22PixelBufferObservationVMn	_$s11GPTCompat1624CCPixelBufferObservationVMn	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision23InstanceMaskObservationV014generateScaledC03for17scaledToImageFromSo11CVBufferRefa10Foundation8IndexSetV_AA0J14RequestHandlerCtKF	_$s11GPTCompat1625CCInstanceMaskObservationV014generateScaledC03for17scaledToImageFromSo11CVBufferRefa10Foundation8IndexSetV_AA21CCImageRequestHandlerCtKF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision23InstanceMaskObservationV12allInstances10Foundation8IndexSetVvg	_$s11GPTCompat1625CCInstanceMaskObservationV12allInstances10Foundation8IndexSetVvg	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision23InstanceMaskObservationV15instanceAtPointy10Foundation8IndexSetVAA010NormalizedG0VF	_$s11GPTCompat1625CCInstanceMaskObservationV15instanceAtPointy10Foundation8IndexSetVAA012CCNormalizedG0VF	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision23InstanceMaskObservationVMa	_$s11GPTCompat1625CCInstanceMaskObservationVMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	D	backfill	_$s6Vision23InstanceMaskObservationVMn	_$s11GPTCompat1625CCInstanceMaskObservationVMn	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	W	Vision	weak	NULL	_$s6Vision25DownloadableAssetsRequestPAAE08downloadC0yyYaKF	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision25DownloadableAssetsRequestPAAE08downloadC0yyYaKFTu	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	D	NULL	_$s6Vision31DownloadableAssetsRequestStatusO11downloadingyA2CmFWC	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision31DownloadableAssetsRequestStatusO2eeoiySbAC_ACtFZ	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	D	NULL	_$s6Vision31DownloadableAssetsRequestStatusO5readyyA2CmFWC	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision31DownloadableAssetsRequestStatusOMa	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	D	NULL	_$s6Vision31DownloadableAssetsRequestStatusOSQAAMc	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision36GenerateIterativeSegmentationRequestC11assetStatusAA018DownloadableAssetseG0Ovg	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision36GenerateIterativeSegmentationRequestC11assetStatusAA018DownloadableAssetseG0OvgTu	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision36GenerateIterativeSegmentationRequestC8RevisionOMa	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	D	NULL	_$s6Vision36GenerateIterativeSegmentationRequestC8RevisionOMn	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision36GenerateIterativeSegmentationRequestC9seedPoint_AcA010NormalizedG0V_AC8RevisionOSgtcfc	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	D	NULL	_$s6Vision36GenerateIterativeSegmentationRequestCAA018DownloadableAssetsE0AAWP	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	D	NULL	_$s6Vision36GenerateIterativeSegmentationRequestCAA0aE0AAMc	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	W	Vision	weak	NULL	_$s6Vision36GenerateIterativeSegmentationRequestCMa	-	0x512b254,0x512c910 iOS 27.0
+251	CGF	S	Vision	F	backfill	_$s6Vision37GenerateForegroundInstanceMaskRequestV8RevisionOMa	_$s11GPTCompat1639CCGenerateForegroundInstanceMaskRequestV8RevisionOMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	D	backfill	_$s6Vision37GenerateForegroundInstanceMaskRequestV8RevisionOMn	_$s11GPTCompat1639CCGenerateForegroundInstanceMaskRequestV8RevisionOMn	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	D	backfill	_$s6Vision37GenerateForegroundInstanceMaskRequestVAA0aF0AAMc	_$s11GPTCompat1639CCGenerateForegroundInstanceMaskRequestVAA08CCVisionF0AAMc	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision37GenerateForegroundInstanceMaskRequestVMa	_$s11GPTCompat1639CCGenerateForegroundInstanceMaskRequestVMa	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	Vision	F	backfill	_$s6Vision37GenerateForegroundInstanceMaskRequestVyA2C8RevisionOSgcfC	_$s11GPTCompat1639CCGenerateForegroundInstanceMaskRequestVyA2C8RevisionOSgcfC	0x512c914 false -> 0x512c978 -> 0x512c9a4 -> 0x512bd70 inside 16 fallback
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI10TabContentP0C5ValueAC_SHTn	_$s11GPTCompat1612CCTabContentP8TabValueAC_SHTn	0x1439db8..0x1439f20; CCTabContent and CC_TupleTabContent
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI10TabContentTL	_$s11GPTCompat1612CCTabContentTL	0x1439db8..0x1439f20; CCTabContent and CC_TupleTabContent
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI13TextSelectionV11isInsertionSbvg	_$s11GPTCompat1615CCTextSelectionV11isInsertionSbvg	CCTextSelection checks empty range
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI15GraphicsContextV4draw_7optionsyAA4TextV6LayoutV8RunSliceV_AI14DrawingOptionsVtF	_$s7SwiftUI15GraphicsContextV11GPTCompat16E4draw_7optionsyAD12CCTextLayoutV8RunSliceV_AH14DrawingOptionsVtF	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI15ModifiedContentVA2A31AccessibilityAttachmentModifierVRs_rlE17accessibilityHint_9isEnabledACyxAEGqd___SbtSyRd__lF	_$s7SwiftUI15ModifiedContentV11GPTCompat16AA31AccessibilityAttachmentModifierVRs_rlE17accessibilityHint_9isEnabledACyxAFGqd___SbtSyRd__lF	conditional native hint on existing accessibility modifier
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI16AnimationContextV19isLogicallyCompleteSbvs	_$s11GPTCompat1618CCAnimationContextV19isLogicallyCompleteSbvs	CCAnimationContext and CCSpring
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI16AnimationContextVMa	_$s11GPTCompat1618CCAnimationContextVMa	CCAnimationContext and CCSpring
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI16_TupleTabContentVMa	_$s11GPTCompat1618CC_TupleTabContentVMa	0x1439db8..0x1439f20; CCTabContent and CC_TupleTabContent
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI16_TupleTabContentVyACyxq_Gq_cfC	_$s11GPTCompat1618CC_TupleTabContentVyACyxq_Gq_cfC	0x1439db8..0x1439f20; CCTabContent and CC_TupleTabContent
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI17SectionCollectionVMa	_$s11GPTCompat1619CCSectionCollectionVMa	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI17SectionCollectionVMn	_$s11GPTCompat1619CCSectionCollectionVMn	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI17SectionCollectionVSTAAMc	_$s11GPTCompat1619CCSectionCollectionVSTAAMc	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI17SectionCollectionVSlAAMc	_$s11GPTCompat1619CCSectionCollectionVSlAAMc	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI20SectionConfigurationV2IDVMa	_$s11GPTCompat1622CCSectionConfigurationV2IDVMa	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI20SectionConfigurationVs12IdentifiableAAMc	_$s11GPTCompat1622CCSectionConfigurationVs12IdentifiableAAMc	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI22GroupSectionsOfContentVMa	_$s11GPTCompat1624CCGroupSectionsOfContentVMa	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI22GroupSectionsOfContentVMn	_$s11GPTCompat1624CCGroupSectionsOfContentVMn	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI32UIGestureRecognizerRepresentablePAAE06updatecD0_7contexty0cD4TypeQz_AA0cdE7ContextVyxGtF	_$s11GPTCompat1634CCUIGestureRecognizerRepresentablePAAE015updateUIGestureC0_7contexty0fC4TypeQz_AA0bcD7ContextVyxGtF	CCUIGestureRecognizerRepresentable and coordinate converter
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI4TextV19typesettingLanguage_9isEnabledAC10Foundation6LocaleV0E0V_SbtF	_$s7SwiftUI4TextV11GPTCompat16E19typesettingLanguage_9isEnabledAC10Foundation6LocaleV0F0V_SbtF	keep Text unchanged on iOS 16
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI4TextV6LayoutV11isTruncatedSbvg	_$s11GPTCompat1612CCTextLayoutV11isTruncatedSbvg	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI4TextV6LayoutV3RunVMa	_$s11GPTCompat1612CCTextLayoutV3RunVMa	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI4TextV6LayoutV3RunVMn	_$s11GPTCompat1612CCTextLayoutV3RunVMn	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI4TextV6LayoutV3RunVSlAAMc	_$s11GPTCompat1612CCTextLayoutV3RunVSlAAMc	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI4TextV6LayoutV4LineVMn	_$s11GPTCompat1612CCTextLayoutV4LineVMn	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI4TextV6LayoutV4LineVSTAAMc	_$s11GPTCompat1612CCTextLayoutV4LineVSTAAMc	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI4TextV6LayoutV4LineVSlAAMc	_$s11GPTCompat1612CCTextLayoutV4LineVSlAAMc	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI4TextV6LayoutV8RunSliceVMa	_$s11GPTCompat1612CCTextLayoutV8RunSliceVMa	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	D	reuse	_$s7SwiftUI4TextV6LayoutVSTAAMc	_$s11GPTCompat1612CCTextLayoutVSTAAMc	0x4a0e93c; iOS 16 draws text, no custom glyph runs
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI4TextV9LayoutKeyV08AnchoredD0V6layoutAC0D0Vvg	_$s11GPTCompat1615CCTextLayoutKeyV08AnchoredC0V6layoutAA0bC0Vvg	0x49f0a34, 0x49f0da0; typed empty preference
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI4TextV9LayoutKeyV08AnchoredD0VMa	_$s11GPTCompat1615CCTextLayoutKeyV08AnchoredC0VMa	0x49f0a34, 0x49f0da0; typed empty preference
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI4TextV9LayoutKeyV08AnchoredD0VMn	_$s11GPTCompat1615CCTextLayoutKeyV08AnchoredC0VMn	0x49f0a34, 0x49f0da0; typed empty preference
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI4TextV9LayoutKeyVMn	_$s11GPTCompat1615CCTextLayoutKeyVMn	0x49f0a34, 0x49f0da0; typed empty preference
+251	CGF	W	SwiftUI	weak	NULL	_$s7SwiftUI4ViewPAAE13listRowInsetsyQrAA4EdgeO3SetV_12CoreGraphics7CGFloatVSgtF	-	0x92fa138, 0x92fa294 iOS 26.0; CBZ skips calls
+251	CGF	W	SwiftUI	D	NULL	_$s7SwiftUI4ViewPAAE13listRowInsetsyQrAA4EdgeO3SetV_12CoreGraphics7CGFloatVSgtFQOMQ	-	0x92fa138, 0x92fa294 iOS 26.0; CBZ skips calls
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI56UIGestureRecognizerRepresentableCoordinateSpaceConverterV7convert11globalPoint2toSo7CGPointVAH_xtAA0fG8ProtocolRzlF	_$s11GPTCompat1658CCUIGestureRecognizerRepresentableCoordinateSpaceConverterV7convert11globalPoint2toSo7CGPointVAH_xtAA012CCCoordinateF8ProtocolRzlF	CCUIGestureRecognizerRepresentable and coordinate converter
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI5GroupV8sections9transformACyAA0C17SectionsOfContentVyqd__qd_0_GGqd___qd_0_AA17SectionCollectionVctcAHRszAA4ViewRd__AaLRd_0_r0_lufC	_$s7SwiftUI5GroupV11GPTCompat16E8sections9transformACyAD24CCGroupSectionsOfContentVyqd__qd_0_GGqd___qd_0_AD19CCSectionCollectionVctcAIRszAA4ViewRd__AaMRd_0_r0_lufC	CCSectionConfiguration, CCSectionCollection and group transform
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI5ShapePAAE4size5width6height6anchorQr12CoreGraphics7CGFloatV_AjA9UnitPointVtF	_$s7SwiftUI5ShapeP11GPTCompat16E4size5width6height6anchorQr12CoreGraphics7CGFloatV_AkA9UnitPointVtF	fixed-size path with anchor; matched opaque type descriptor
+251	CGF	S	SwiftUI	D	backfill	_$s7SwiftUI5ShapePAAE4size5width6height6anchorQr12CoreGraphics7CGFloatV_AjA9UnitPointVtFQOMQ	_$s7SwiftUI5ShapeP11GPTCompat16E4size5width6height6anchorQr12CoreGraphics7CGFloatV_AkA9UnitPointVtFQOMQ	fixed-size path with anchor; matched opaque type descriptor
+251	CGF	S	SwiftUI	F	reuse	_$s7SwiftUI6SpringV4mass9stiffness7damping16allowOverDampingACSd_S2dSbtcfC	_$s11GPTCompat168CCSpringV4mass9stiffness7damping16allowOverDampingACSd_S2dSbtcfC	CCAnimationContext and CCSpring
+251	CGF	S	SwiftUI	F	backfill	_$s7SwiftUI9UnitCurveV8velocity2atS2d_tF	_$s11GPTCompat1611CCUnitCurveV8velocity2atS2d_tF	slope of cubic Bezier curve
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC07contentD0So6UIViewCSgvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC15directTouchModeAC0gH0OvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC19contentVisibleFrameSo6CGRectVvgTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC19contentVisibleFrameSo6CGRectVvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC19supportedFeatureSetAA0gH0VvgTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC22setContentVisibleFrame_8animatedySo6CGRectV_SbtFTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC29directTouchAutomaticallyDrawsSbvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC6markup19supportedFeatureSetAcA0aC0VSg_AA0hI0Vtcfc	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC6markupAA0aC0VSgvgTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateMp	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercdE0_21didTapAdornmentWithIDyAC_10Foundation4UUIDVtFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercdE0_24didUpdateAdornmentWithID8toAnchoryAC_10Foundation4UUIDVAA0cJ0V0N0VtFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercdE0_25willUpdateAdornmentWithID16toProposedAnchorAA0cJ0V0O0VSgAC_10Foundation4UUIDVALtFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercdE15DidBeginDrawingyyACFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercdE18DidChangeSelectionyyACFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercdE28DidChangeContentVisibleFrameyyACFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegateP05papercde9DidChangeC0yyACFTq	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegatePAAE05papercdE0_21didTapAdornmentWithIDyAC_10Foundation4UUIDVtF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegatePAAE05papercdE0_24didUpdateAdornmentWithID8toAnchoryAC_10Foundation4UUIDVAA0cJ0V0N0VtF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegatePAAE05papercdE0_25willUpdateAdornmentWithID16toProposedAnchorAA0cJ0V0O0VSgAC_10Foundation4UUIDVALtF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegatePAAE05papercdE15DidBeginDrawingyyACF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegatePAAE05papercdE18DidChangeSelectionyyACF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8DelegatePAAE05papercde9DidChangeC0yyACF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC8delegateAC8Delegate_pSgvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerC9TouchModeO7drawingyA2EmFWC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC9TouchModeOMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerC9zoomRangeSNy12CoreGraphics7CGFloatVGvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerCAA0c4EditdE0C8DelegateAAWP	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A20MarkupViewControllerCMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A20MarkupViewControllerCMn	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupV16transformContentyySo17CGAffineTransformVF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupV4draw2in5frame7optionsySo12CGContextRefa_So6CGRectVAA16RenderingOptionsVtYaF	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupV4draw2in5frame7optionsySo12CGContextRefa_So6CGRectVAA16RenderingOptionsVtYaFTu	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupV6boundsACSo6CGRectV_tcfC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupV6boundsSo6CGRectVvg	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupV6boundsSo6CGRectVvs	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit0A6MarkupVMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A6MarkupVMn	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit0A6MarkupVSQAAMc	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0O10shapeFillsyA2EmFWC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0O12shapeOpacityyA2EmFWC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0O12shapeStrokesyA2EmFWC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0O4textyA2EmFWC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0O7drawingyA2EmFWC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit10FeatureSetV0C0OMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0OMn	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0OSHAAMc	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	D	NULL	_$s8PaperKit10FeatureSetV0C0OSQAAMc	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit10FeatureSetV8featuresShyAC0C0OGvs	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit10FeatureSetV8version1ACvgZ	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit10FeatureSetVMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit16RenderingOptionsV15traitCollectionACSo07UITraitF0C_tcfC	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit16RenderingOptionsVMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit24MarkupEditViewControllerC19supportedFeatureSet17additionalActionsAcA0hI0V_SaySo13UIMenuElementCGtcfc	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit24MarkupEditViewControllerC8delegateAC8Delegate_pSgvsTj	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	PaperKit	weak	NULL	_$s8PaperKit24MarkupEditViewControllerCMa	-	0x6fcea0 iOS 26.0; metadata and delegate roots not globally proven
+251	CGF	W	libswiftCoreMedia.dylib	D	NULL	_$s9CoreMedia19CMReadySampleBufferVMn	-	0x45efa90 iOS 26.0; indirect symbolic typerefs
+251	CGF	W	CoreVideo	weak	NULL	_$s9CoreVideo21CVReadOnlyPixelBufferC010withUnsafeF0yxxSo11CVBufferRefaKYTXEKRi_zlF	-	0x512c910 iOS 27.0; follows 0x512cc50
+251	CGF	W	MetricKit	D	NULL	_$s9MetricKit15CrashDiagnosticV17TerminationReasonVSQAAMc	-	0x468b9d8 iOS 27.0, CBZ 0x468bb9c skips diagnostic task
+251	CGF	W	MetricKit	weak	NULL	_$s9MetricKit15CrashDiagnosticV19TerminationCategoryV8rawValueSSvg	-	0x468b9d8 iOS 27.0, CBZ 0x468bb9c skips diagnostic task
+251	CGF	S	WidgetKit	A	backfill	_$s9WidgetKit0A6CenterC21currentConfigurationsSayAA0A4InfoVGyYaKFTjTu	direct	WidgetCenter.getCurrentConfigurations
+251	CGF	S	WidgetKit	A	backfill	_$s9WidgetKit13ControlCenterC15currentControlsSayAA0C4InfoVGyYaKFTjTu	_$s11GPTCompat1615CCControlCenterC15currentControlsSayAA0B4InfoVGyYaKFTjTu	no Control Center controls on iOS 16
+251	CGF	W	FoundationModels	D	NULL	_$sSS16FoundationModels19PromptRepresentableAAWP	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$sSS16FoundationModels29ConvertibleToGeneratedContentAAWP	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$sSS16FoundationModels31ConvertibleFromGeneratedContentAAWP	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	W	FoundationModels	D	NULL	_$sSS16FoundationModels9GenerableAAWP	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	S	libswiftCore.dylib	F	backfill	_$sSlsE17removingSubrangesys18DiscontiguousSliceVyxGs8RangeSetVy5IndexQzGF	_$sSl11GPTCompat16E17removingSubrangesyAA20CCDiscontiguousSliceVyxGAA10CCRangeSetVy5IndexQzGF	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo13AVAssetReaderC12AVFoundationE14outputProvider3forSo0aB6OutputCACE0E0Cy_9CoreMedia19CMReadySampleBufferVySo08CMSampleL3RefaAJE14DynamicContentOGGAG_tF	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo13AVAssetReaderC12AVFoundationE5startyyKF	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo13AVAssetWriterC12AVFoundationE13inputReceiver3forSo0aB5InputCACE012SampleBufferE0CAG_tF	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo13AVAssetWriterC12AVFoundationE5startyyKF	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	PencilKit	weak	NULL	_$sSo16PKResponderStateC9PencilKitE20toolPickerVisibilitySo06PKToolfG0VSgvs	-	0x6fcea0 iOS 26.0; viewDidLoad indirect
+251	CGF	W	libswiftCoreMedia.dylib	D	NULL	_$sSo17CMSampleBufferRefa9CoreMediaE14DynamicContentOMn	-	0x45efa90 iOS 26.0; indirect symbolic typerefs
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo18AVAssetWriterInputC12AVFoundationE20SampleBufferReceiverC6appendyy9CoreMedia07CMReadyeF0VySo08CMSampleF3RefaAGE14DynamicContentOGYaKFTjTu	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo18AVAssetWriterInputC12AVFoundationE20SampleBufferReceiverC6finishyyFTj	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	D	NULL	_$sSo18AVAssetWriterInputC12AVFoundationE20SampleBufferReceiverCMn	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	weak	NULL	_$sSo19AVAssetReaderOutputC12AVFoundationE8ProviderC4nextxSgyYaKFTjTu	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	W	libswiftAVFoundation.dylib	D	NULL	_$sSo19AVAssetReaderOutputC12AVFoundationE8ProviderCMn	-	0x45efa90 iOS 26.0; async paths indirect
+251	CGF	S	PencilKit	F	backfill	_$sSo22PKToolPickerEraserItemC9PencilKitE4typeAbC12PKEraserToolV0C4TypeO_tcfC	direct	0x6fcea0 iOS 26.0; initWithCoder: is indirect
+251	CGF	S	PencilKit	F	backfill	_$sSo22PKToolPickerInkingItemC9PencilKitE4type5color5width10identifierAbC12PKInkingToolV7InkTypeO_So7UIColorCSg12CoreGraphics7CGFloatVSgSSSgtcfC	direct	0x6fcea0 iOS 26.0; initWithCoder: is indirect
+251	CGF	S	libswiftCore.dylib	F	backfill	_$ss15ContiguousArrayV20_reserveCapacityImpl07minimumD013growForAppendySi_SbtFyXl_Ts5	direct	0x5a2e7bc; AnyObject capacity and COW
+251	CGF	S	libswiftCore.dylib	D	backfill	_$ss18DiscontiguousSliceV5IndexVMn	_$s11GPTCompat1620CCDiscontiguousSliceV5IndexVMn	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswiftCore.dylib	D	backfill	_$ss18DiscontiguousSliceV5IndexVyx_GSQsMc	_$s11GPTCompat1620CCDiscontiguousSliceV5IndexVyx_GSQAAMc	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswiftCore.dylib	D	backfill	_$ss18DiscontiguousSliceVMn	_$s11GPTCompat1620CCDiscontiguousSliceVMn	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswiftCore.dylib	D	backfill	_$ss18DiscontiguousSliceVyxGSTsMc	_$s11GPTCompat1620CCDiscontiguousSliceVyxGSTAAMc	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswiftCore.dylib	D	backfill	_$ss18DiscontiguousSliceVyxGSlsMc	_$s11GPTCompat1620CCDiscontiguousSliceVyxGSlAAMc	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswift_Concurrency.dylib	F	backfill	_$ss23withDiscardingTaskGroup9returning9isolation4bodyxxm_ScA_pSgYixs0bcD0VzYaXEtYalF	_$s11GPTCompat1623withDiscardingTaskGroup9returning9isolation4bodyxxm_ScA_pSgYixAA012CCDiscardingdE0VzYaXEtYalF	0x14caf94; TaskGroup<Void> with joined consumer
+251	CGF	S	libswift_Concurrency.dylib	A	backfill	_$ss23withDiscardingTaskGroup9returning9isolation4bodyxxm_ScA_pSgYixs0bcD0VzYaXEtYalFTu	_$s11GPTCompat1623withDiscardingTaskGroup9returning9isolation4bodyxxm_ScA_pSgYixAA012CCDiscardingdE0VzYaXEtYalFTu	0x14caf94; TaskGroup<Void> with joined consumer
+251	CGF	S	libswiftCore.dylib	F	backfill	_$ss8RangeSetV6insert_6withinSbx_qd__t5IndexQyd__RszSlRd__lF	_$s11GPTCompat1610CCRangeSetV6insert_6withinSbx_qd__t5IndexQyd__RszSlRd__lF	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswiftCore.dylib	F	backfill	_$ss8RangeSetV8isSubset2ofSbAByxG_tF	_$s11GPTCompat1610CCRangeSetV8isSubset2ofSbACyxG_tF	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	S	libswiftCore.dylib	F	backfill	_$ss8RangeSetVyAByxGqd__cSTRd__SnyxG7ElementRtd__lufC	_$s11GPTCompat1610CCRangeSetVyACyxGqd__cSTRd__SnyxG7ElementRtd__lufC	0x3ea709c, 0x3ea7788, 0x6a19a74; indexed discontiguous slice
+251	CGF	W	FoundationModels	D	NULL	_$sxSg16FoundationModels29ConvertibleToGeneratedContentA2bCRzlMc	-	0x219d534,0x219d7d4 iOS 27.0; metadata roots not globally proven
+251	CGF	S	AVFoundation	D	backfill	_AVURLAssetOverrideMIMETypeKey	direct	0x60c7964 and 0x60c7cb4 -> 0x1f38d8 dereference
+251	CGF	S	PencilKit	D	backfill	_OBJC_CLASS_$_PKToolPickerEraserItem	direct	0x6fcea0 iOS 26.0; initWithCoder: is indirect
+251	CGF	S	PencilKit	D	backfill	_OBJC_CLASS_$_PKToolPickerInkingItem	direct	0x6fcea0 iOS 26.0; initWithCoder: is indirect
+251	CGF	S	PencilKit	D	backfill	_OBJC_CLASS_$_PKToolPickerItem	direct	0x6fcea0 iOS 26.0; initWithCoder: is indirect
+251	CGF	S	PencilKit	D	backfill	_OBJC_CLASS_$_PKToolPickerLassoItem	direct	0x6fcea0 iOS 26.0; initWithCoder: is indirect
+251	CGF	S	ImageIO	D	backfill	_kCGImageAuxiliaryDataInfoColorSpace	direct	0x461de44 + 0x461e00c + 0x461e07c unconditional pointer loads
+251	CGF	S	ImageIO	D	backfill	_kCGImageAuxiliaryDataTypeISOGainMap	direct	0x461de44 + 0x461e00c + 0x461e07c unconditional pointer loads
+extra	XPLAT	S	UIKit	D	backfill	_UIAccessibilityTraitToggleButton	direct	XPLAT 0x267b60, 0x267c70; UIAccessibilityTraitButton
+extra	CGF	W	libswiftCore.dylib	D	NULL	_$ss8IterableTL	-	0x96197f4 iOS 27.0, CBZ 0x961986c
+extra	CGF	W	libswiftCore.dylib	D	NULL	_$ss25BorrowingIteratorProtocolTL	-	0x96197f4 iOS 27.0, CBZ 0x961986c

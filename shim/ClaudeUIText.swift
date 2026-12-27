@@ -92,7 +92,7 @@ extension CCTextLayout {
 }
 
 public struct CCTextLayoutKey: PreferenceKey {
-    public struct AnchoredLayout {
+    public struct AnchoredLayout: Equatable {
         public var origin: Anchor<CGPoint>
         public var layout: CCTextLayout
     }

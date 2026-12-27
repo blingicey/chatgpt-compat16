@@ -1,12 +1,15 @@
 #__DATA_CONST: cleared SG_READ_ONLY
 #minos -> 16.0
+#LC /System/Library/Frameworks/ActivityKit.framework/ActivityKit -> @rpath/ActivityKit.framework/ActivityKit
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
+#+LC_RPATH /System/Library/Frameworks
+#+LC_RPATH /System/Library/PrivateFrameworks
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
-#MH_EXECUTE: 81 commands / 8144 bytes -> 82 commands / 8200 bytes
+#MH_EXECUTE: 81 commands / 8144 bytes -> 84 commands / 8288 bytes
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 0, 'func': 63, 'asyncfp': 3, 'data': 56, 'null': 0, 'weakfunc': 35}
+#imports retargeted: {'reloc': 0, 'func': 66, 'asyncfp': 3, 'data': 56, 'null': 0, 'weakfunc': 35}
 #executor witnesses patched: 0
-#compat targets: F=63 A=3 D=56
+#compat targets: F=66 A=3 D=56
 D	_$s10AppIntents0A10UnionValueMp
 D	_$s10AppIntents0A10UnionValueP26caseDisplayRepresentationsSDy5CasesQzAA0F14RepresentationVGvgZTq
 D	_$s10AppIntents0A10UnionValueP5CasesAC_AA0acdE9ProvidingTn
@@ -85,6 +88,9 @@ D	_$s10AppIntents28ResolverSpecificationBuilderO0D0VMn
 D	_$s10AppIntents28ResolverSpecificationBuilderO0D0Vyx_qd__qd_0_qd_0_Qp_QPGAA0cD0AAMc
 F	_$s10AppIntents28ResolverSpecificationBuilderO15buildExpressionyqd__qd__6OutputQyd__RszAA0C0Rd__lFZ
 F	_$s10AppIntents28ResolverSpecificationBuilderO17buildPartialBlock5firstAC0D0Vyx_xqd___QPGqd___tAA0C0Rd__lFZ
+F	_$s10Foundation3URLV4host14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV4user14percentEncodedSSSgSb_tF
+F	_$s10Foundation3URLV8password14percentEncodedSSSgSb_tF
 D	_$s10UnionValue10AppIntents0caB14CasesProvidingPTl
 D	_$s11NeverResult10AppIntents26ControlConfigurationIntentPTl
 D	_$s5Cases10AppIntents0B10UnionValuePTl

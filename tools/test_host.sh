@@ -64,7 +64,7 @@ UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
-if [[ "${HOST_GROUP:-}" == url ]]; then
+if [[ "$APP" == claude && "${HOST_GROUP:-}" == url ]]; then
   bash tools/claude_url_probe.sh "$UDID" "$FIXTURE" "$R"
   exit 0
 fi
@@ -138,4 +138,17 @@ fi
 cat "$R/running.txt" "$R/test_host.txt" "$R/crash_summary.txt" 2>/dev/null || true
 grep -E 'DONE |FAIL |\[test-host\]|not found|Library not loaded|Symbol not found' "$R/stderr.txt" | tail -60 || true
 # Use the same assertion and diagnostic checks for both simulator processes.
-python3 tools/sim_report.py "$R" --fixture
+fixture_status=0
+python3 tools/sim_report.py "$R" --fixture || fixture_status=$?
+if [[ " ${EXTRA_ENV:-} " == *sweep16* ]]; then
+  bash tools/library_abort.sh "$UDID" "$FIXTURE" "$R"
+fi
+# Separate processes: a Foundation getter that traps must not end the fixture.
+if [[ "${HOST_GROUP:-}" == os || "${HOST_GROUP:-}" == url ]]; then
+  # The Claude URL group runs the native matrix separately. Its OS group
+  # checks the shared sample set in a single compatibility process.
+  mode=paired
+  if [[ "$APP" == claude ]]; then mode=compat; fi
+  bash tools/url_parts.sh "$UDID" "$FIXTURE" "$R" "$mode" || fixture_status=1
+fi
+exit "$fixture_status"

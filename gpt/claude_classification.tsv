@@ -1223,7 +1223,7 @@ MAIN	S	SwiftUI	_$s7SwiftUI9LazyStateV7StorageOMa	SwiftUI.LazyState.Storage	missi
 MAIN	S	SwiftUI	_$s7SwiftUI9LazyStateVMa	SwiftUI.LazyState	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	SwiftUI	_$s7SwiftUI9ShapeViewP5shape7ContentQzvgTj	SwiftUI.ShapeView.shape.getter	missing	NEW	P1	F	pair?	ClaudeUIGraphics.swift，CCShapeView 协议与系统 _ShapeView 一致性	-
 MAIN	S	SwiftUI	_$s7SwiftUI9ShapeViewP7ContentAC_AA0C0Tn	SwiftUI.ShapeView.SwiftUI.ShapeView	missing	NEW	P1	D	pair?	ClaudeUIGraphics.swift，CCShapeView 协议与系统 _ShapeView 一致性	-
-MAIN	S	SwiftUI	_$s7SwiftUI9ShapeViewTL	SwiftUI.ShapeView	missing	NEW	P1	F	pair?	ClaudeUIGraphics.swift，CCShapeView 协议与系统 _ShapeView 一致性	-
+MAIN	S	SwiftUI	_$s7SwiftUI9ShapeViewTL	SwiftUI.ShapeView	missing	NEW	P1	D	pair?	ClaudeUIGraphics.swift，CCShapeView 协议与系统 _ShapeView 一致性	-
 MAIN	S	SwiftUI	_$s7SwiftUI9TextFieldV4text9selection6prompt4axis5labelACyxGAA7BindingVySSG_AKyAA0C9SelectionVSgGAA0C0VSgAA4AxisOSgxyXEtcfC	SwiftUI.TextField.init	missing	NEW	P1	F	pair?	ClaudeUIText.swift，保留文本、轴和提示；选区由系统控制	-
 MAIN	S	SwiftUI	_$s7SwiftUI9TextFieldVA2A0C0VRszrlE_4text9selection6prompt4axisACyAEGqd___AA7BindingVySSGALyAA0C9SelectionVSgGAESgAA4AxisOSgtcSyRd__lufC	SwiftUI.TextField.init	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	SwiftUI	_$s7SwiftUI9TextProxyV12sizeThatFitsySo6CGSizeVAA16ProposedViewSizeVF	SwiftUI.TextProxy.sizeThatFits	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
@@ -1302,7 +1302,7 @@ MAIN	S	UIKit	_OBJC_CLASS_$_UIUpdateInfo	UIKit.UIUpdateInfo	missing	PROVIDED	-	D	
 MAIN	S	UIKit	_OBJC_CLASS_$_UIUpdateLink	UIKit.UIUpdateLink	missing	PROVIDED	-	D	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	UIKit	_UIAccessibilityPriorityHigh	UIKit.UIAccessibilityPriorityHigh	missing	NEW	P1	F	direct	ClaudeKit.m，导出强绑定数据；按钮语义、无优先级调度、外设无等价硬件承诺	-
 MAIN	S	UIKit	_UIAccessibilitySpeechAttributeAnnouncementPriority	UIKit.UIAccessibilitySpeechAttributeAnnouncementPriority	missing	NEW	P1	F	direct	ClaudeKit.m，导出强绑定数据；按钮语义、无优先级调度、外设无等价硬件承诺	-
-MAIN	S	UIKit	_UIAccessibilityTraitToggleButton	UIKit.UIAccessibilityTraitToggleButton	missing	NEW	P1	F	direct	ClaudeKit.m，导出强绑定数据；按钮语义、无优先级调度、外设无等价硬件承诺	-
+MAIN	S	UIKit	_UIAccessibilityTraitToggleButton	UIKit.UIAccessibilityTraitToggleButton	missing	NEW	P1	D	direct	ClaudeKit.m，导出强绑定数据；按钮语义、无优先级调度、外设无等价硬件承诺	-
 MAIN	S	Foundation	_$s10Foundation11JSONDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithH0RzlFTj	Foundation.JSONDecoder.decode	missing	NEW	P0	F	direct	ClaudeKit.swift，配置盒和新建同设置 JSONDecoder 适配；子类 override 不保留	-
 MAIN	S	Foundation	_$s10Foundation13URLComponentsV6string25encodingInvalidCharactersACSgSSh_SbtcfC	Foundation.URLComponents.init	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
 MAIN	S	Foundation	_$s10Foundation16AttributedStringV13CharacterViewV6_countSivg	Foundation.AttributedString.CharacterView._count	missing	PROVIDED	-	F	s13	s13 libGPTCompat16 同名导出	-
@@ -1553,7 +1553,7 @@ MAIN	S	libswiftObservation.dylib	_$s11Observation0A9RegistrarVMn	Observation.Obs
 MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization19AtomicLazyReferenceV10storeIfNilyxxnF	Synchronization.AtomicLazyReference.storeIfNil	missing	NEW	P0	F	direct	ClaudeRuntime.swift/.s/.c，Bool 元数据、AtomicRepresentable、单指针 CAS 与取得对象所有权；+0x858c4 / +0x3abbcc	-
 MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization19AtomicLazyReferenceV4loadxSgyF	Synchronization.AtomicLazyReference.load	missing	NEW	P0	F	direct	ClaudeRuntime.swift/.s/.c，Bool 元数据、AtomicRepresentable、单指针 CAS 与取得对象所有权；+0x858c4 / +0x3abbcc	-
 MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization19AtomicRepresentableP06decodeB14Representationyx0bE0QznFZTj	Synchronization.AtomicRepresentable.decodeAtomicRepresentation	missing	NEW	P0	F	pair?	ClaudeRuntime.swift/.s/.c，Bool 元数据、AtomicRepresentable、单指针 CAS 与取得对象所有权；+0x858c4 / +0x3abbcc	-
-MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization19AtomicRepresentableTL	Synchronization.AtomicRepresentable	missing	NEW	P0	F	pair?	ClaudeRuntime.swift/.s/.c，Bool 元数据、AtomicRepresentable、单指针 CAS 与取得对象所有权；+0x858c4 / +0x3abbcc	-
+MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization19AtomicRepresentableTL	Synchronization.AtomicRepresentable	missing	NEW	P0	D	pair?	ClaudeRuntime.swift/.s/.c，Bool 元数据、AtomicRepresentable、单指针 CAS 与取得对象所有权；+0x858c4 / +0x3abbcc	-
 MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization5MutexVMa	Synchronization.Mutex	missing	PROVIDED	-	-	bundled	s13 libswiftSynchronization.dylib 同名导出	-
 MAIN	S	libswiftSynchronization.dylib	_$s15Synchronization5_CellVMa	Synchronization._Cell	missing	PROVIDED	-	-	bundled	s13 libswiftSynchronization.dylib 同名导出	-
 MAIN	S	libswiftSynchronization.dylib	_$s20AtomicRepresentation15Synchronization0A13RepresentablePTl	Synchronization.AtomicRepresentable.AtomicRepresentation	missing	NEW	P0	D	pair?	ClaudeRuntime.swift/.s/.c，Bool 元数据、AtomicRepresentable、单指针 CAS 与取得对象所有权；+0x858c4 / +0x3abbcc	-
@@ -1883,9 +1883,25 @@ BRIDGE	S	libswiftCore.dylib	_swift_retain_x28	swift_retain_x28	floor16.2	PROVIDE
 BRIDGE	S	libswiftCore.dylib	_swift_retain_x8	swift_retain_x8	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
 BRIDGE	S	libswiftCore.dylib	_swift_retain_x9	swift_retain_x9	floor16.2	PROVIDED	P0	F	os016	16.4 可解析，16.2 缺失。沿用 JOB C 逐寄存器 ARC 转发	20E247/20C52
 MAIN	S	libswiftCore.dylib	_swift_getWitnessTable	Swift.getWitnessTable	forced	NEW	P0	F	direct	ExactlyOne 两个条件一致性的 Hashable 见证向量按内容驻留，其他调用交给系统	+0xcb7dc8、+0x123ff58
-MAIN	S	Foundation	_$s10Foundation3URLV4host14percentEncodedSSSgSb_tF	Foundation.URL.host(percentEncoded:)	forced	PROVIDED	P1	F	direct	Encore-Lite 记录 iOS 16 的系统实现在缺少该部分时终止进程（本项目未能观察）；shim/URLParts16.swift 同名导出，经 CoreFoundation 返回 nil 或空路径	claudegap url.*
-MAIN	S	Foundation	_$s10Foundation3URLV4path14percentEncodedSSSb_tF	Foundation.URL.path(percentEncoded:)	forced	PROVIDED	P1	F	direct	Encore-Lite 记录 iOS 16 的系统实现在缺少该部分时终止进程（本项目未能观察）；shim/URLParts16.swift 同名导出，经 CoreFoundation 返回 nil 或空路径	claudegap url.*
-MAIN	S	Foundation	_$s10Foundation3URLV4user14percentEncodedSSSgSb_tF	Foundation.URL.user(percentEncoded:)	forced	PROVIDED	P1	F	direct	Encore-Lite 记录 iOS 16 的系统实现在缺少该部分时终止进程（本项目未能观察）；shim/URLParts16.swift 同名导出，经 CoreFoundation 返回 nil 或空路径	claudegap url.*
-MAIN	S	Foundation	_$s10Foundation3URLV8password14percentEncodedSSSgSb_tF	Foundation.URL.password(percentEncoded:)	forced	PROVIDED	P1	F	direct	Encore-Lite 记录 iOS 16 的系统实现在缺少该部分时终止进程（本项目未能观察）；shim/URLParts16.swift 同名导出，经 CoreFoundation 返回 nil 或空路径	claudegap url.*
-MAIN	S	Foundation	_$s10Foundation3URLV5query14percentEncodedSSSgSb_tF	Foundation.URL.query(percentEncoded:)	forced	PROVIDED	P1	F	direct	Encore-Lite 记录 iOS 16 的系统实现在缺少该部分时终止进程（本项目未能观察）；shim/URLParts16.swift 同名导出，经 CoreFoundation 返回 nil 或空路径	claudegap url.*
-MAIN	S	Foundation	_$s10Foundation3URLV8fragment14percentEncodedSSSgSb_tF	Foundation.URL.fragment(percentEncoded:)	forced	PROVIDED	P1	F	direct	Encore-Lite 记录 iOS 16 的系统实现在缺少该部分时终止进程（本项目未能观察）；shim/URLParts16.swift 同名导出，经 CoreFoundation 返回 nil 或空路径	claudegap url.*
+MAIN	S	Foundation	_$s10Foundation3URLV4host14percentEncodedSSSgSb_tF	Foundation.URL.host(percentEncoded:)	forced	PROVIDED	P1	F	direct	ck007 独立进程对照，每个取值方法均有原生 SIGTRAP；shim/URLParts16.swift 对可返回的样本逐项核对，缺失时按组件语义回退	claudegap url.*
+MAIN	S	Foundation	_$s10Foundation3URLV4path14percentEncodedSSSb_tF	Foundation.URL.path(percentEncoded:)	forced	PROVIDED	P1	F	direct	ck007 独立进程对照，每个取值方法均有原生 SIGTRAP；shim/URLParts16.swift 对可返回的样本逐项核对，缺失时按组件语义回退	claudegap url.*
+MAIN	S	Foundation	_$s10Foundation3URLV4user14percentEncodedSSSgSb_tF	Foundation.URL.user(percentEncoded:)	forced	PROVIDED	P1	F	direct	ck007 独立进程对照，每个取值方法均有原生 SIGTRAP；shim/URLParts16.swift 对可返回的样本逐项核对，缺失时按组件语义回退	claudegap url.*
+MAIN	S	Foundation	_$s10Foundation3URLV8password14percentEncodedSSSgSb_tF	Foundation.URL.password(percentEncoded:)	forced	PROVIDED	P1	F	direct	ck007 独立进程对照，每个取值方法均有原生 SIGTRAP；shim/URLParts16.swift 对可返回的样本逐项核对，缺失时按组件语义回退	claudegap url.*
+MAIN	S	Foundation	_$s10Foundation3URLV5query14percentEncodedSSSgSb_tF	Foundation.URL.query(percentEncoded:)	forced	PROVIDED	P1	F	direct	ck007 独立进程对照，每个取值方法均有原生 SIGTRAP；shim/URLParts16.swift 对可返回的样本逐项核对，缺失时按组件语义回退	claudegap url.*
+MAIN	S	Foundation	_$s10Foundation3URLV8fragment14percentEncodedSSSgSb_tF	Foundation.URL.fragment(percentEncoded:)	forced	PROVIDED	P1	F	direct	ck007 独立进程对照，每个取值方法均有原生 SIGTRAP；shim/URLParts16.swift 对可返回的样本逐项核对，缺失时按组件语义回退	claudegap url.*
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C3end_15dismissalPolicyyAA0A7ContentVy0F5StateQzGSg_AA0a11UIDismissalE0VtYaFTjTu	ActivityKit.ActivityContent	missing	PROVIDED	P1	A	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C6updateyyAA0A7ContentVy0D5StateQzGYaFTjTu	ActivityKit.ActivityContent	missing	PROVIDED	P1	A	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvgTj	ActivityKit.ActivityContent	missing	PROVIDED	P1	F	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvgTq	ActivityKit.ActivityContent	missing	PROVIDED	P1	D	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvpMV	ActivityKit.ActivityContent	missing	PROVIDED	P1	D	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A0C7request10attributes7content8pushTypeACyxGx_AA0A7ContentVy0H5StateQzGAA04PushG0VSgtKFZ	ActivityKit.ActivityContent	missing	PROVIDED	P1	F	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A5StateO5staleyA2CmFWC	ActivityKit.ActivityContent	missing	PROVIDED	P1	D	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A7ContentV5state9staleDate14relevanceScoreACyxGx_10Foundation0F0VSgSdtcfC	ActivityKit.ActivityContent	missing	PROVIDED	P1	F	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A7ContentV5statexvg	ActivityKit.ActivityContent	missing	PROVIDED	P1	F	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A7ContentV5statexvpMV	ActivityKit.ActivityContent	missing	PROVIDED	P1	D	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A7ContentVMa	ActivityKit.ActivityContent	missing	PROVIDED	P1	F	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	ActivityKit	_$s11ActivityKit0A7ContentVMn	ActivityKit.ActivityContent	missing	PROVIDED	P1	D	direct	16.0/16.1 按旧框架状态桥接，16.2+ 走系统。Tq 仅用作键路径身份	activity16 + views.activity-path
+MAIN	S	AppIntents	_$s10AppIntents29ParameterSummaryWhenConditionV_10identifier__9otherwiseACyxq_q0_Gs7KeyPathCyxqd__G_AA24StringComparisonOperatorOSSq_yXEq0_yXEtcAA14AnyIntentValueRd__AA0A6Entity0P0_0P4TypeRPd__lufC	AppIntents.ParameterSummaryWhenCondition	missing	PROVIDED	P1	F	direct	使用 16.0 独立 Root 泛型重载保留相同 identifier 比较与分支	claudesummary
+MAIN	S	SwiftUI	_$s7SwiftUI4TextV10fontDesignyAcA4FontV0E0OSgF	SwiftUI.fontDesign	missing	PROVIDED	P1	F	direct	16.0 保留原字体，16.1+ 转发原生设计	early16
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE10fontDesignyQrAA4FontV0E0OSgF	SwiftUI.fontDesign	missing	PROVIDED	P1	F	direct	16.0 保留原字体，16.1+ 转发原生设计	early16
+MAIN	S	SwiftUI	_$s7SwiftUI4ViewPAAE10fontDesignyQrAA4FontV0E0OSgFQOMQ	SwiftUI.fontDesign	missing	PROVIDED	P1	D	direct	16.0 保留原字体，16.1+ 转发原生设计	early16

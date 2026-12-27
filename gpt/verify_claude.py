@@ -214,7 +214,7 @@ def check_link(folder, targets, exports, stubs):
                                 "_cc_probe_query_rows", "_cc_probe_query_cursor", "_cc_query_owned_string",
                                 "_cc_query_fixture", "_cc_pack_equal",
                                 "_cc_pack_some", "_cc_pack_none", "_cc_local_review", "_cc_web_app_probe",
-                                "_cc_selftest_claudegap", "_cc_selftest_claudeocr", "_cc_gap_", "_cc_la_test_",
+                                "_cc_selftest_claudegap", "_cc_selftest_claudesummary", "_cc_selftest_claudeocr", "_cc_gap_", "_cc_la_test_",
                                 "_cc_names_original", "_cc_names_nameable", "_cc16_url_part"))
                   for s in final), "Incomplete web bridge or simulator code in device library")
     check("_cc_la_unknown_policy_exception" in final, "LocalAuthentication policy guard missing")

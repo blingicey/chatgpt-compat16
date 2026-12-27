@@ -8,7 +8,7 @@ import SwiftUI
 private func ccMediaProbeUnit() -> Int32
 
 @available(iOS 16.1, *)
-private struct CCActivityFixture: ActivityAttributes {
+private struct CCPushUpdateFixture: ActivityAttributes {
     typealias ContentState = Int
 }
 
@@ -38,7 +38,7 @@ private func ccProbeUnsupported(_ body: () async throws -> Void) async -> Bool {
 @MainActor
 func ccTestClaudeMedia(_ log: CCRoundLog) async {
     if #available(iOS 16.1, *) {
-        let producers = [Activity<CCActivityFixture>.ccRemoteStartUpdates]
+        let producers = [Activity<CCPushUpdateFixture>.ccRemoteStartUpdates]
         var ended = 0
         for produce in producers where !Task.isCancelled {
             if await ccMediaEnded(produce()) { ended += 1 }

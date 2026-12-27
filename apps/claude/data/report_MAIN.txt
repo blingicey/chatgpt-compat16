@@ -1,5 +1,6 @@
 #__DATA_CONST: cleared SG_READ_ONLY
 #minos -> 16.0
+#LC /System/Library/Frameworks/ActivityKit.framework/ActivityKit -> @rpath/ActivityKit.framework/ActivityKit
 #LC weak /System/Library/Frameworks/Symbols.framework/Symbols
 #LC /usr/lib/swift/libswiftObservation.dylib -> @rpath/libswiftObservation.dylib
 #LC /usr/lib/swift/libswiftSynchronization.dylib -> @rpath/libswiftSynchronization.dylib
@@ -8,6 +9,8 @@
 #LC weak /usr/lib/swift/libswift_errno.dylib
 #LC weak /usr/lib/swift/libswift_stdio.dylib
 #LC weak /usr/lib/swift/libswift_signal.dylib
+#+LC_RPATH /System/Library/Frameworks
+#+LC_RPATH /System/Library/PrivateFrameworks
 #pack ChatFeatures +0x425eed8: keep 5 keys, skip shape in type checks
 #pack Item +0x425ef50: keep 5 keys, skip shape in type checks
 #pack ExactlyOne +0x4233dfc: keep 2 keys, skip shape in type checks
@@ -19,14 +22,14 @@
 #LC #122 /usr/lib/swift/libswift_errno.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotosUI.dylib (64 bytes)
 #LC #123 /usr/lib/swift/libswift_stdio.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib (64 bytes)
 #LC #124 /usr/lib/swift/libswift_signal.dylib (0 binds) -> LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib (64 bytes)
-#MH_EXECUTE: 143 commands / 16256 bytes -> 143 commands / 16256 bytes
+#MH_EXECUTE: 143 commands / 16256 bytes -> 145 commands / 16344 bytes
 #static array storage -> __EmptyArrayStorage
-#imports retargeted: {'reloc': 297, 'func': 817, 'asyncfp': 31, 'data': 579, 'null': 2, 'weakfunc': 276}
+#imports retargeted: {'reloc': 297, 'func': 822, 'asyncfp': 33, 'data': 588, 'null': 2, 'weakfunc': 276}
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #Claude: 2+4 empty packs, 1+25 chart tuples, 8 query names
 #ClaudeAskCard: hide the intent button or emit Optional.none at two sites
 #executor witnesses patched: 5
-#compat targets: F=817 A=31 D=578
+#compat targets: F=822 A=33 D=587
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -87,6 +90,7 @@ D	_$s10AppIntents27ForegroundContinuableIntentPAA0aE0Tb
 F	_$s10AppIntents27ForegroundContinuableIntentPAAE017needsToContinueInC5Error_12continuationAA0aeJ0VAA0E6DialogVSg_yyYaKScMYccSgtF
 F	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12continuationqd__AA0E6DialogVSg_qd__yYaKScMYcXEtYaKs8SendableRd__lF
 A	_$s10AppIntents27ForegroundContinuableIntentPAAE019requestToContinueInC0_12continuationqd__AA0E6DialogVSg_qd__yYaKScMYcXEtYaKs8SendableRd__lFTu
+F	_$s10AppIntents29ParameterSummaryWhenConditionV_10identifier__9otherwiseACyxq_q0_Gs7KeyPathCyxqd__G_AA24StringComparisonOperatorOSSq_yXEq0_yXEtcAA14AnyIntentValueRd__AA0A6Entity0P0_0P4TypeRPd__lufC
 D	_$s10AppIntents43CustomURLRepresentationParameterConvertibleMp
 D	_$s10AppIntents43CustomURLRepresentationParameterConvertibleP017urlRepresentationE0SSSgvgTq
 F	_$s10Foundation11JSONDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithH0RzlFTj
@@ -135,6 +139,18 @@ D	_$s11ActivityKit0A0C16PushTokenUpdatesVyx_GSciAAMc
 F	_$s11ActivityKit0A0C16pushToStartToken10Foundation4DataVSgvgZ
 F	_$s11ActivityKit0A0C16pushTokenUpdatesAC04PushdE0Vyx_GvgTj
 F	_$s11ActivityKit0A0C23pushToStartTokenUpdatesAC04PushfG0Vyx_GvgZ
+A	_$s11ActivityKit0A0C3end_15dismissalPolicyyAA0A7ContentVy0F5StateQzGSg_AA0a11UIDismissalE0VtYaFTjTu
+A	_$s11ActivityKit0A0C6updateyyAA0A7ContentVy0D5StateQzGYaFTjTu
+F	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvgTj
+D	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvgTq
+D	_$s11ActivityKit0A0C7contentAA0A7ContentVy0D5StateQzGvpMV
+F	_$s11ActivityKit0A0C7request10attributes7content8pushTypeACyxGx_AA0A7ContentVy0H5StateQzGAA04PushG0VSgtKFZ
+D	_$s11ActivityKit0A5StateO5staleyA2CmFWC
+F	_$s11ActivityKit0A7ContentV5state9staleDate14relevanceScoreACyxGx_10Foundation0F0VSgSdtcfC
+F	_$s11ActivityKit0A7ContentV5statexvg
+D	_$s11ActivityKit0A7ContentV5statexvpMV
+F	_$s11ActivityKit0A7ContentVMa
+D	_$s11ActivityKit0A7ContentVMn
 D	_$s11Coordinator7SwiftUI32UIGestureRecognizerRepresentablePTl
 D	_$s11NeverResult10AppIntents25WidgetConfigurationIntentPTl
 D	_$s11NeverResult10AppIntents26ControlConfigurationIntentPTl
@@ -150,7 +166,7 @@ F	_$s15Synchronization19AtomicLazyReferenceV10storeIfNilyxxnF
 F	_$s15Synchronization19AtomicLazyReferenceV4loadxSgyF
 D	_$s15Synchronization19AtomicLazyReferenceVMn
 F	_$s15Synchronization19AtomicRepresentableP06decodeB14Representationyx0bE0QznFZTj
-F	_$s15Synchronization19AtomicRepresentableTL
+D	_$s15Synchronization19AtomicRepresentableTL
 D	_$s15Synchronization6AtomicVMn
 D	_$s16DeclaredAgeRange0abC6ActionVMn
 D	_$s16DeclaredAgeRange0bC7ServiceV0bC11DeclarationOMn
@@ -774,6 +790,7 @@ F	_$s7SwiftUI4PathV10normalized6eoFillACSb_tF
 F	_$s7SwiftUI4PathV11subtracting_6eoFillA2C_SbtF
 F	_$s7SwiftUI4PathV12intersection_6eoFillA2C_SbtF
 F	_$s7SwiftUI4PathV5union_6eoFillA2C_SbtF
+F	_$s7SwiftUI4TextV10fontDesignyAcA4FontV0E0OSgF
 F	_$s7SwiftUI4TextV10monospacedyACSbF
 F	_$s7SwiftUI4TextV15customAttributeyACxAA0cE0RzlF
 F	_$s7SwiftUI4TextV15foregroundStyleyACxAA05ShapeE0RzlF
@@ -811,6 +828,8 @@ F	_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled6actionQrSb_ySo0
 D	_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled6actionQrSb_ySo09AVCaptureH0CctFQOMQ
 F	_$s7SwiftUI4ViewP6ChartsE12chartGestureyQrqd__AD10ChartProxyVcAA0F0Rd__lF
 D	_$s7SwiftUI4ViewP6ChartsE12chartGestureyQrqd__AD10ChartProxyVcAA0F0Rd__lFQOMQ
+F	_$s7SwiftUI4ViewPAAE10fontDesignyQrAA4FontV0E0OSgF
+D	_$s7SwiftUI4ViewPAAE10fontDesignyQrAA4FontV0E0OSgFQOMQ
 F	_$s7SwiftUI4ViewPAAE10onKeyPress_6actionQrAA0E10EquivalentV_AA0eF0V6ResultOyctF
 D	_$s7SwiftUI4ViewPAAE10onKeyPress_6actionQrAA0E10EquivalentV_AA0eF0V6ResultOyctFQOMQ
 F	_$s7SwiftUI4ViewPAAE10onKeyPress_6phases6actionQrAA0E10EquivalentV_AA0eF0V6PhasesVAJ6ResultOAJctF
@@ -1057,7 +1076,7 @@ F	_$s7SwiftUI9LazyStateVMa
 D	_$s7SwiftUI9LazyStateVMn
 F	_$s7SwiftUI9ShapeViewP5shape7ContentQzvgTj
 D	_$s7SwiftUI9ShapeViewP7ContentAC_AA0C0Tn
-F	_$s7SwiftUI9ShapeViewTL
+D	_$s7SwiftUI9ShapeViewTL
 F	_$s7SwiftUI9TextFieldV4text9selection6prompt4axis5labelACyxGAA7BindingVySSG_AKyAA0C9SelectionVSgGAA0C0VSgAA4AxisOSgxyXEtcfC
 F	_$s7SwiftUI9TextFieldVA2A0C0VRszrlE_4text9selection6prompt4axisACyAEGqd___AA7BindingVySSGALyAA0C9SelectionVSgGAESgAA4AxisOSgtcSyRd__lufC
 F	_$s7SwiftUI9TextProxyV12sizeThatFitsySo6CGSizeVAA16ProposedViewSizeVF
@@ -1388,7 +1407,7 @@ D	_OBJC_CLASS_$_UIUpdateInfo
 D	_OBJC_CLASS_$_UIUpdateLink
 F	_UIAccessibilityPriorityHigh
 F	_UIAccessibilitySpeechAttributeAnnouncementPriority
-F	_UIAccessibilityTraitToggleButton
+D	_UIAccessibilityTraitToggleButton
 F	__ZNSt3__122__libcpp_verbose_abortEPKcz
 D	__swiftImmortalRefCount
 F	_os_sync_wait_on_address

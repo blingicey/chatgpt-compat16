@@ -54,6 +54,10 @@ extension CCAppIntentTimelineProvider {
 @objc(PKToolPickerItem)
 public class CCPickerItem: NSObject, NSCopying {
     @objc public let identifier: String
+    public override init() {
+        identifier = NSStringFromClass(Self.self)
+        super.init()
+    }
     init(_ identifier: String) {
         self.identifier = identifier
         super.init()
@@ -64,6 +68,12 @@ public class CCPickerItem: NSObject, NSCopying {
 @objc(PKToolPickerInkingItem)
 public final class CCPickerInkingItem: CCPickerItem {
     let pen: PKInkingTool
+    @objc var inkingTool: AnyObject { pen as AnyObject }
+    @objc var tool: AnyObject { inkingTool }
+    init(pen: PKInkingTool, identifier: String?) {
+        self.pen = pen
+        super.init(identifier ?? pen.inkType.rawValue)
+    }
     public init(type: PKInkingTool.InkType, color: UIColor?, width: CGFloat?, identifier: String?) {
         pen = PKInkingTool(type, color: color ?? .black, width: width ?? 3)
         super.init(identifier ?? type.rawValue)

@@ -16,6 +16,7 @@ Some files come from other projects under their own terms:
 | --- | --- | --- |
 | `vendor/Observation/` | [Swift](https://github.com/swiftlang/swift), modified | Apache 2.0 with Runtime Library Exception, <https://swift.org/LICENSE.txt> |
 | `vendor/Synchronization/` | [Swift](https://github.com/swiftlang/swift) (Synchronization, from Swift Atomics), modified | same |
+| `tools/url_parts.swift` (offline URL cases) | [Encore-Lite tests/mobile/URLParts.swift](https://github.com/px86-dev/Encore-Lite/blob/af53e2a/tests/mobile/URLParts.swift), modified | GPL-3.0 |
 | Files whose header says "Adapted from px86-dev/Encore-Lite" | [Encore-Lite](https://github.com/px86-dev/Encore-Lite), modified | GPL-3.0 |
 
 Each file adapted from another project names its source, the commit it was taken from and what was changed

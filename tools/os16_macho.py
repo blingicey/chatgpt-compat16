@@ -152,6 +152,8 @@ def read_image(b, base, system):
                 if cmd == 0x8000001F:
                     rec["reexports"].append(name)
         elif cmd in (0x32, 0x25):
+            if cmd == 0x32 and not system:  # LC_BUILD_VERSION distinguishes devices from arm64 simulators.
+                rec["build_platform"] = struct.unpack_from("<I", b, p + 8)[0]
             v = struct.unpack_from("<I", b, p + (12 if cmd == 0x32 else 8))[0]
             rec["minos"] = f"{v >> 16}.{(v >> 8) & 255}.{v & 255}"
         elif cmd in (0x22, 0x80000022):

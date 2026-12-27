@@ -94,3 +94,19 @@ public func ccFloorMonospace(_ text: Text, _ active: Bool) -> Text {
     if #available(iOS 16.4, *) { return text.monospaced(active) }
     return active ? text.font(.system(.body, design: .monospaced)) : text
 }
+
+// Do not call the original in GPTCompat16: its public symbol aliases
+// g16_fontDesign in that image. Preserve the inherited font on 16.0.
+@_silgen_name("cc16_font_design")
+public func cc16FontDesign<V: View>(_ view: V, _ design: Font.Design?) -> AnyView {
+    if #available(iOS 16.1, *) { return AnyView(view.fontDesign(design)) }
+    return AnyView(view)
+}
+
+// Like the generic overload, preserve the caller's font on 16.0. A body
+// font replacement could silently discard its explicit size and weight.
+@_silgen_name("cc16_text_font_design")
+public func cc16TextFontDesign(_ text: Text, _ design: Font.Design?) -> Text {
+    if #available(iOS 16.1, *) { return text.fontDesign(design) }
+    return text
+}

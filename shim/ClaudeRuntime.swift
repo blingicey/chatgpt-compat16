@@ -38,59 +38,6 @@ extension CCRangeSet {
     }
 }
 
-// lib__Concurrency.swiftinterface 4089. A single word used by the
-// client's inlined DiscardingTaskGroup.addTask. iOS 16 accepts the
-// submission but queues completed children until somebody takes them.
-@frozen public struct CCDiscardingTaskGroup {
-    @usableFromInline let handle: UnsafeRawPointer
-
-    public func cancelAll() {
-        unsafeBitCast(self, to: TaskGroup<Void>.self).cancelAll()
-    }
-}
-
-// Keep one child pending while submissions are still possible. Otherwise
-// the drainer could observe an empty group, even before the first addTask.
-// A checked continuation remains pending when the parent is cancelled.
-private actor CCDiscardGate {
-    private var open = false
-    private var continuation: CheckedContinuation<Void, Never>?
-    func wait() async {
-        guard !open else { return }
-        await withCheckedContinuation { continuation = $0 }
-    }
-    func finish() {
-        open = true
-        continuation?.resume()
-        continuation = nil
-    }
-}
-
-private struct CCDiscardDrain: @unchecked Sendable {
-    let handle: CCDiscardingTaskGroup
-    func run() async {
-        var group = unsafeBitCast(handle, to: TaskGroup<Void>.self)
-        while await group.next() != nil {}
-    }
-}
-
-public func withDiscardingTaskGroup<Result>(
-    returning returnType: Result.Type, isolation: isolated (any Actor)?,
-    body: (inout CCDiscardingTaskGroup) async -> Result
-) async -> Result {
-    await _unsafeInheritExecutor_withTaskGroup(of: Void.self, returning: returnType) { group in
-        let gate = CCDiscardGate()
-        group.addTask { await gate.wait() }
-        var handle = unsafeBitCast(group, to: CCDiscardingTaskGroup.self)
-        let consumer = CCDiscardDrain(handle: handle)
-        let drain = Task.detached { await consumer.run() }
-        let result = await body(&handle)
-        await gate.finish()
-        await drain.value
-        return result
-    }
-}
-
 @available(iOS 18, *)
 extension AsyncDropFirstSequence.Iterator {
     public mutating func g16_next(isolation actor: isolated (any Actor)?) async throws(Base.Failure) -> Base.Element? {

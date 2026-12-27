@@ -30,10 +30,19 @@ xcrun clang -target $T -isysroot "$SDK" -O2 "$BID" -c vendor/Observation/obs_sup
   -Xlinker -install_name -Xlinker @rpath/libswiftObservation.dylib
 
 echo '== Synchronization'
+# See patch_bin.py. Keep the ActivityKit ordinal, including weak references
+# guarded by 16.2 availability checks, and let dyld choose the installed image.
+activity_paths() {
+  install_name_tool -change /System/Library/Frameworks/ActivityKit.framework/ActivityKit \
+    @rpath/ActivityKit.framework/ActivityKit -add_rpath /System/Library/Frameworks \
+    -add_rpath /System/Library/PrivateFrameworks "$1"
+}
 "${SW[@]}" -module-name Synchronization -enable-library-evolution \
   -emit-library -o $B/libswiftSynchronization.dylib vendor/Synchronization/Synchronization.swift \
   vendor/Synchronization/SystemSection.swift vendor/Synchronization/SystemPresentation.swift \
+  vendor/Synchronization/SystemActivity.swift -Xlinker -headerpad -Xlinker 1000 \
   -Xlinker -install_name -Xlinker @rpath/libswiftSynchronization.dylib
+activity_paths $B/libswiftSynchronization.dylib
 
 echo '== GPTCompat16 objects'
 # Simulator A/B only. Keep device builds independent of the workflow input.
@@ -42,14 +51,37 @@ if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_LEGACY_LAZY=
 fi
 # every shim/*.m, *.mm, *.c, *.cpp, *.s is compiled: a new source file needs no change here
 shopt -s nullglob
+# Select simulator diagnostics independently of the shared device library.
+# Profiles without inventory data must not silently use the 328 table.
+INV_HEADER="../$APP_DATA/ObjCInventoryData.inc"
+INV_CANDIDATES=${CC_INV_CANDIDATES:-"$APP_DATA/objc_candidates.tsv"}
+if [[ "$PLATFORM" == iphonesimulator && -f "$INV_CANDIDATES" ]]; then
+  python3 tools/objc_gap.py inc "$INV_CANDIDATES" "$APP_DATA/objc_app_objc.tsv" "$B/ObjCInventoryData.inc"
+  INV_HEADER="../$B/ObjCInventoryData.inc"
+fi
+# Independent fixture only. Rebuild without the new AX and picker shims for
+# the objc342 negative control, retaining the identical test and profile.
+BEFORE=0
+if [[ "$PLATFORM" == iphonesimulator && " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* &&
+      " ${EXTRA_ENV:-} " == *" CC_OBJC342_BEFORE=1 "* ]]; then
+  BEFORE=1
+  echo '== objc342 control: no picker or accessibility block backfills'
+fi
 COBJS=()
-for f in shim/*.m;   do o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" -c "$f" -o "$o"; COBJS+=("$o"); done
+for f in shim/*.m; do
+  if [[ $BEFORE == 1 && ( $f == shim/Picker16.m || $f == shim/AccessibilityBlocks.m ) ]]; then continue; fi
+  o=$B/m_$(basename "$f" .m).o;     xcrun clang -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -O2 "$BID" "-DCC_INV_HEADER=\"$INV_HEADER\"" -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.mm;  do o=$B/mm_$(basename "$f" .mm).o;   xcrun clang++ -target $T -isysroot "$SDK" -fno-objc-arc -fmodules -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.c;   do o=$B/c_$(basename "$f" .c).o;     xcrun clang -target $T -isysroot "$SDK" -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.cpp; do o=$B/cpp_$(basename "$f" .cpp).o; xcrun clang++ -target $T -isysroot "$SDK" -std=c++20 -O2 -c "$f" -o "$o"; COBJS+=("$o"); done
 for f in shim/*.s;   do o=$B/s_$(basename "$f" .s).o;     xcrun clang -target $T -isysroot "$SDK" -c "$f" -o "$o"; COBJS+=("$o"); done
 shopt -u nullglob
-"${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c shim/*.swift -o $B/compat.o
+SWIFT_FILES=()
+for f in shim/*.swift; do
+  if [[ $BEFORE == 1 && $f == shim/Picker16.swift ]]; then continue; fi
+  SWIFT_FILES+=("$f")
+done
+"${SW[@]}" -module-name GPTCompat16 -enable-library-evolution -wmo "${AVAIL[@]}" -c "${SWIFT_FILES[@]}" -o $B/compat.o
 # iOS 17 conformances of iOS 16 types: compiled against a minimal fake SwiftUI interface (see shim/fake)
 TRIPLE=arm64-apple-ios; [ $PLATFORM = iphonesimulator ] && TRIPLE=arm64-apple-ios-simulator
 rm -rf $B/fake; mkdir -p $B/fake/SwiftUI.swiftmodule $B/mcache
@@ -63,14 +95,16 @@ LINK=(-Xlinker -install_name -Xlinker @rpath/libGPTCompat16.dylib -framework UIK
 echo '== pass 0 (no stubs, no aliases)'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/pass0.dylib "${OBJS[@]}" "${LINK[@]}"
 # A system name this library both uses and exports as an alias would bind to the alias (the stand-in).
-if nm -uj $B/pass0.dylib | grep -q '7SwiftUI7SectionV'; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
+nm -uj $B/pass0.dylib > "$B/pass0_imports.txt"
+if grep -q '7SwiftUI7SectionV' "$B/pass0_imports.txt"; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
 python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt "${REPORTS[@]}"
 python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt "${REPORTS[@]}"
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
 xcrun clang -target $T -isysroot "$SDK" -c $B/wp.s -o $B/wp.o
 echo '== link'
 "${SW[@]}" -module-name GPTCompat16 -emit-library -o $B/libGPTCompat16.dylib "${OBJS[@]}" $B/stubs.o $B/wp.o "${LINK[@]}" \
-  -Xlinker -alias_list -Xlinker $B/aliases.txt
+  -Xlinker -alias_list -Xlinker $B/aliases.txt -Xlinker -headerpad -Xlinker 1000
+activity_paths $B/libGPTCompat16.dylib
 install_name_tool -change /usr/lib/swift/libswiftObservation.dylib @rpath/libswiftObservation.dylib $B/libGPTCompat16.dylib
 echo '== check: every F/A target exported'
 nm -gUj $B/libGPTCompat16.dylib | sort -u > $B/exported.txt

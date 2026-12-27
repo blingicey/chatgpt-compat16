@@ -69,14 +69,6 @@ extension CCControlCenter {
     @_silgen_name("$s9WidgetKit13ControlCenterC15currentControlsSayAA0C4InfoVGyYaKFTj")
     public func ccCurrentControls() async throws -> [CCControlInfo] { [] }
 }
-extension WidgetCenter {
-    @_silgen_name("$s9WidgetKit0A6CenterC21currentConfigurationsSayAA0A4InfoVGyYaKFTj")
-    public func ccCurrentConfigurations() async throws -> [WidgetInfo] {
-        try await withCheckedThrowingContinuation { continuation in
-            getCurrentConfigurations { result in continuation.resume(with: result.mapError { $0 as Error }) }
-        }
-    }
-}
 extension WidgetInfo {
     public func widgetConfigurationIntent<Intent: CCWidgetConfigurationIntent>(of intentType: Intent.Type) -> Intent? { nil }
 }

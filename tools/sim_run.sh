@@ -16,7 +16,10 @@ source tools/sim_runtime.sh || exit 1
 require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
 source tools/sim_bundle.sh || exit 1
-rm -rf "$APP_DIR/PlugIns" "$APP_DIR/Extensions"
+rm -rf "$APP_DIR/PlugIns" "$APP_DIR/Extensions" "$APP_DIR/Watch"
+if [[ -n "$cgf" && ( " ${EXTRA_ENV:-} " == *" CC_BARE=1 "* || " ${EXTRA_ENV:-} " == *" CC_APP_GROUPS="* ) ]]; then
+  python3 tools/library_title.py "${cgf%/*}/Assets_Assets.bundle/CompressedStrings" > "$R/library_title.txt" || echo "Library label check unavailable"
+fi
 if [[ -n "$cgf" && " ${EXTRA_ENV:-} " == *" CC_ROUTE=1 "* ]]; then
   python3 tools/abi_context.py "$cgf" > "$R/abi_context.txt"
   python3 tools/route_preview.py "$APP_DIR/$EXE" "$cgf" > "$R/ui_entrypoints.txt"
@@ -69,6 +72,10 @@ cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObse
    build/iphonesimulator/libswiftSynchronization.dylib "$APP_DIR/Frameworks/"
 plists=("$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist)
 python3 tools/compat_plist.py --app "$APP" --simulator "${plists[@]}" || exit 1
+# Test the lower floor on disposable simulator copies before lowering the device minimum.
+if [[ "$APP" == claude ]]; then
+  plutil -replace MinimumOSVersion -string 16.0 "$APP_DIR/Info.plist" || exit 1
+fi
 for p in "${plists[@]}"; do
   plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$p" 2>/dev/null
   plutil -replace DTPlatformName -string iphonesimulator "$p" 2>/dev/null
@@ -113,13 +120,13 @@ fi
 
 # Run the already signed bundle. Keep exported SIMCTL_CHILD flags local to
 # each installation, even when one job tests several fresh devices.
-run_prepared_app() (
+run_app() (
 if [[ "$APP" == claude ]]; then
   export SIMCTL_CHILD_CC_CLAUDE_OFFLINE=1
 fi
 UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
+trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 if [[ -n "${CLAUDE_CASE:-}" ]]; then
-  trap 'xcrun simctl shutdown "$UDID" || true' EXIT
   W="work/$CLAUDE_CASE"; R="work/result/$CLAUDE_CASE"
   mkdir -p "$R" || exit 1
   cp work/result/runtime.txt "$R/" || exit 1
@@ -185,11 +192,16 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web)$ 
   fi
   exit "$failed"
 fi
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBRARY_META=1 "* ]]; then
+  bash tools/library_metadata.sh "$UDID" "$R"
+  exit $?
+fi
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done   # extra switches for the app (sim.yml input "extra")
 if [ "${SIMCTL_CHILD_CC_SURVEY:-0}" = 1 ]; then
   exec bash tools/survey_run.sh "$UDID" "$R"
 fi
 mkdir -p "$W/raw"
+touch "$W/raw/launch-start"
 START=$(date +%s)
 # extra "CC_BARE=1": start the app the way a device does. No SwiftUI view-debug mode, no accessibility
 # automation, no scripted tap, no UI dump.
@@ -281,7 +293,7 @@ fi
 python3 tools/sim_evidence.py "$W/raw" "$R" || exit 1
 grep -E 'GPTCompat16|dyld|Symbol not found|Library not loaded|Termination|fault|crash' $R/log.txt | head -80 > $R/log_key.txt
 
-for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do [ -f "$f" ] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
+for f in ~/Library/Logs/DiagnosticReports/"$EXE"*.ips; do [[ -f "$f" && "$f" -nt "$W/raw/launch-start" ]] && python3 tools/ips_summary.py "$f" >> $R/crash_summary.txt; done
 if [ -f "$R/crash_summary.txt" ]; then
   nm -an build/iphonesimulator/libGPTCompat16.dylib > "$W/raw/shim_nm.txt"
   python3 - "$R/crash_summary.txt" "$W/raw/shim_nm.txt" > "$R/shim_frames.txt" <<'PY'
@@ -309,10 +321,12 @@ exit "$cycle_status"
 if [[ "$APP" == claude && "${EXTRA_ENV:-}" == CC_CLAUDE_RUNS=1 ]]; then
   # Stop on the first failure so a prior crash cannot pollute another case.
   CC_TAPS=none
-  CLAUDE_CASE=welcome WAIT=63 CC_DUMP_AT=51 EXTRA_ENV="CC_BARE=1 CC_QUICK=1 CC_LAUNCH_ONLY=1" run_prepared_app || exit 1
-  CLAUDE_CASE=cycle WAIT=79 CC_DUMP_AT=62 EXTRA_ENV="CC_QUICK=1 CC_SCENE_CYCLE=1 CC_SELFTEST=scene" run_prepared_app || exit 1
+  CLAUDE_CASE=welcome WAIT=63 CC_DUMP_AT=51 EXTRA_ENV="CC_BARE=1 CC_QUICK=1 CC_LAUNCH_ONLY=1" run_app || exit 1
+  CLAUDE_CASE=cycle WAIT=79 CC_DUMP_AT=62 EXTRA_ENV="CC_QUICK=1 CC_SCENE_CYCLE=1 CC_SELFTEST=scene" run_app || exit 1
   grep -Eq 'DONE claudechat pass=[1-9][0-9]* fail=0$' work/result/cycle/selftest_claudechat.txt || exit 1
-  CLAUDE_CASE=bare WAIT=60 CC_DUMP_AT=54 EXTRA_ENV="CC_BARE=1 CC_QUICK=1" run_prepared_app
+  CLAUDE_CASE=bare WAIT=60 CC_DUMP_AT=54 EXTRA_ENV="CC_BARE=1 CC_QUICK=1" run_app
+elif [[ " ${EXTRA_ENV:-} " =~ " CC_APP_GROUPS="([a-z,]+)" " ]]; then
+  source tools/os16_apps.sh "${BASH_REMATCH[1]}"
 else
-  run_prepared_app
+  run_app
 fi

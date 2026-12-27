@@ -6,6 +6,7 @@
 # launch timeline, RootViewModel state changes, thrown errors, URL tasks, screenshots.
 #   REF_IOS=18            runtime version prefix (newest installed match wins)
 #   REF_SCRIPT=...        CC_ROUTE_SCRIPT for the app      REF_TL=0.5,40   in-app timeline screenshots
+#   REF_SCRIPT=bare       screenshot comparison only, without the automation library or scripts
 #   REF_WAIT=70           seconds to let the app run       EXTRA_ENV='K=V K2=V2'  extra env for the app
 # Needs GH_TOKEN/ASSETS_TOKEN (read access to the assets repo). Collects text + PNG only into work/result.
 set -uo pipefail
@@ -14,6 +15,7 @@ source tools/app_profile.sh || exit 1
 W=work; R=$W/result; rm -rf $W; mkdir -p $R
 B=build/ref; mkdir -p $B
 
+if [[ "${REF_SCRIPT:-}" != bare ]]; then
 echo '== automation dylib'
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 T=arm64-apple-ios17.0-simulator
@@ -27,6 +29,7 @@ xcrun swiftc -target $T -sdk "$SDK" -parse-as-library -O -swift-version 5 -modul
   -Xlinker -install_name -Xlinker @rpath/libRefAuto.dylib 2>&1 | grep -v 'warning:' | head -40
 [ -f $B/libRefAuto.dylib ] || { echo 'automation dylib did not build'; exit 1; }
 [ "${REF_BUILD_ONLY:-0}" = 1 ] && exit 0
+fi
 
 echo '== simulator runtime'
 xcrun simctl list runtimes | tee $R/runtimes.txt
@@ -51,9 +54,9 @@ for p in "$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist; do
   plutil -replace DTPlatformName -string iphonesimulator "$p" 2>/dev/null
 done
 find "$APP_DIR" -type f | while read -r f; do python3 tools/replatform.py "$f"; done > $R/replatform.txt
-[[ -z "$cgf" ]] || python3 tools/route_preview.py "$APP_DIR/$EXE" "$cgf" > "$R/ui_entrypoints.txt"
+[[ "${REF_SCRIPT:-}" == bare || -z "$cgf" ]] || python3 tools/route_preview.py "$APP_DIR/$EXE" "$cgf" > "$R/ui_entrypoints.txt"
 python3 tools/route_refprep.py "$APP_DIR" "$RT_ROOT" | tee $R/refprep.txt
-cp $B/libRefAuto.dylib "$APP_DIR/Frameworks/"
+[[ "${REF_SCRIPT:-}" == bare ]] || cp $B/libRefAuto.dylib "$APP_DIR/Frameworks/"
 find "$APP_DIR/Frameworks" -name '*.dylib' -exec codesign -f -s - {} \; 2>&1 | tail -3
 for fw in "$APP_DIR"/Frameworks/*.framework; do codesign -f -s - "$fw" 2>&1 | tail -1; done
 codesign -f -s - --entitlements $W/sim_ent.plist "$APP_DIR" 2>&1 | tail -2
@@ -62,10 +65,12 @@ echo '== run'
 UDID=$(xcrun simctl create ref18 "$DEVTYPE" "$RT_ID") || exit 1
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID "$APP_DIR" 2>&1 | tee $R/install.txt
+if [[ "${REF_SCRIPT:-}" != bare ]]; then
 APPDIR=$(xcrun simctl get_app_container $UDID "$BUNDLE_ID" app)
 for kv in ${EXTRA_ENV:-}; do export "SIMCTL_CHILD_$kv"; done
 export SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$APPDIR/Frameworks/libRefAuto.dylib"
 export SIMCTL_CHILD_CC_ROUTE=1 SIMCTL_CHILD_CC_ROUTE_SCRIPT="${REF_SCRIPT:-}" SIMCTL_CHILD_CC_ROUTE_TL="${REF_TL:-}"
+fi
 mkdir -p "$W/raw"
 START=$(date +%s)
 xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID "$BUNDLE_ID" 2>&1 | tee $R/launch.txt
@@ -79,7 +84,7 @@ if [ -n "$APID" ]; then
   vmmap $APID 2>/dev/null | grep '^__TEXT ' | grep -F -e libRefAuto "${image_names[@]}" > $W/raw/images.txt
 fi
 DATA=$(xcrun simctl get_app_container $UDID "$BUNDLE_ID" data 2>/dev/null)
-cp -R "$DATA"/tmp/cc_out/. $R/ 2>/dev/null
+[[ "${REF_SCRIPT:-}" == bare ]] || cp -R "$DATA"/tmp/cc_out/. $R/ 2>/dev/null
 xcrun simctl spawn $UDID launchctl list 2>/dev/null | grep -Fi "$BUNDLE_ID" > $R/running.txt
 xcrun simctl spawn $UDID log show --start "$(date -r $((START-5)) '+%Y-%m-%d %H:%M:%S')" --style compact \
   --predicate "process == \"$EXE\"" > $W/raw/log.txt 2>&1

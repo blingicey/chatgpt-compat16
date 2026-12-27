@@ -1,16 +1,22 @@
 import SwiftUI
 
-// Use 16.1's real OptionSet, including its indirect result convention.
-// 16.6.1 has no matching new protocol requirements.
-@available(iOS 16.1, *)
-extension UIViewRepresentable {
-    @MainActor @preconcurrency public static func g16__layoutOptions(_ provider: UIViewType)
-        -> _PlatformViewRepresentableLayoutOptions { .init(rawValue: 0) }
+// The original defaults return an unfrozen OptionSet indirectly (x8).
+// Its type and initializer do not exist on 16.0. Only an empty value
+// crosses this boundary; use one resilient Int, and keep the previous
+// two implementation names as well as their public SDK aliases.
+public struct CCEmptyLayoutOptions {
+    public let rawValue: Int
 }
-@available(iOS 16.1, *)
+
+extension UIViewRepresentable {
+    @_silgen_name("$s7SwiftUI19UIViewRepresentableP11GPTCompat16E18g16__layoutOptionsyAA013_PlatformViewd6LayoutH0V0C4TypeQzFZ")
+    @MainActor @preconcurrency public static func g16__layoutOptions(_ provider: UIViewType)
+        -> CCEmptyLayoutOptions { CCEmptyLayoutOptions(rawValue: 0) }
+}
 extension UIViewControllerRepresentable {
+    @_silgen_name("$s7SwiftUI29UIViewControllerRepresentableP11GPTCompat16E18g16__layoutOptionsyAA013_PlatformViewe6LayoutI0V0cD4TypeQzFZ")
     @MainActor @preconcurrency public static func g16__layoutOptions(_ provider: UIViewControllerType)
-        -> _PlatformViewRepresentableLayoutOptions { .init(rawValue: 0) }
+        -> CCEmptyLayoutOptions { CCEmptyLayoutOptions(rawValue: 0) }
 }
 
 public struct CCIsSelectionEnabledTraitKey: _ViewTraitKey {

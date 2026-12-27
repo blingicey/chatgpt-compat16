@@ -78,7 +78,7 @@ extension AppShortcutsBuilder {
 @dynamicMemberLookup
 public final class CCIntentProjection<Intent: AppIntent> {
     public subscript<V: _IntentValue>(dynamicMember keyPath: KeyPath<Intent, V>) -> V.UnwrappedType {
-        fatalError("GPTCompat16: IntentProjection unavailable on iOS 16")
+        ccFatalAPI("AppIntents.IntentProjection.subscript(dynamicMember:)")
     }
 }
 

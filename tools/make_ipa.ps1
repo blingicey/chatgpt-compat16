@@ -11,7 +11,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($App -ne 'chatgpt328' -and (!$PSBoundParameters.ContainsKey('Src') -or !$PSBoundParameters.ContainsKey('Patched'))) {
-  throw 'Specify -Src <Payload> and -Patched <directory> for this app'
+  throw 'Specify -Src <Payload>, -Patched <directory> and -Dl <iphoneos directory> for this app'
+}
+if (($PSBoundParameters.ContainsKey('Src') -or $PSBoundParameters.ContainsKey('Patched')) -and !$PSBoundParameters.ContainsKey('Dl')) {
+  throw 'Specify -Dl <iphoneos directory> with explicit -Src or -Patched'
 }
 $config = python -I (Join-Path $PSScriptRoot 'app_profile.py') --app $App --json | ConvertFrom-Json
 if ($LASTEXITCODE -or !$config) { throw "Cannot read app profile $App" }
@@ -37,6 +40,8 @@ foreach ($pair in $config.BINARIES -split '\s+') {
 }
 $libs = 'libGPTCompat16.dylib', 'libswiftObservation.dylib', 'libswiftSynchronization.dylib'
 foreach ($lib in $libs) { Get-Item -LiteralPath (Join-Path $Dl $lib) | Out-Null }
+python -I (Join-Path $PSScriptRoot 'verify_package.py') --app $App --bundle $bundle --patched $Patched --compat $Dl
+if ($LASTEXITCODE) { throw 'Package input verification failed before staging' }
 
 $work = Join-Path $OutDir "build_$Tag"
 if (Test-Path -LiteralPath $work) { $work = Join-Path $OutDir "build_${Tag}_$App" }

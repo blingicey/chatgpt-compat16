@@ -1,0 +1,296 @@
+"""Join one device export into a single incident summary.
+
+usage: incident.py <export dir or files...> [--compat DIR] [--patched DIR]
+
+Reads GPTCompat16.log, GPTCompat16.prev.log and the system's .ips crash
+reports for the same app. Splits the logs into launches at each
+"launch build=" line, pairs every crash report with the launch that started
+at the report's process-launch time and app version, and prints for each
+incident: launch identity, first failed site in our log, crash reason
+(including loader reason and missing symbol), faulting and last-exception
+frames attributed to MAIN/CGF/compat images, image UUIDs, and the explicit
+uncertainty when nothing pairs. --compat / --patched give the device build's
+files so that UUIDs can be compared and libGPTCompat16 frames named.
+
+Only fixed fields are printed: image base names, offsets, symbol names,
+exception codes and our own log lines (which never contain typed text or
+tokens). Paths, container identifiers and register values are dropped.
+Idea for a launch/phase join and first failed site after px86-dev/Encore-Lite
+scripts/crash.py and launch_log.sh at af53e2a (GPL-3.0); written anew here.
+"""
+import argparse
+import datetime as dt
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+
+FAIL = re.compile(r"\b(fatal API|missing API|missing selector|uncaught|fatal signal|fatal frames|fatal compat|fatal type)\b")
+LAUNCH = re.compile(r"^(\d\d):(\d\d):(\d\d)\.(\d{3}) \+[\d.]+ \S+ launch build=(\S+)(.*)$")
+FIELD = re.compile(r"\b(app|os|lib|obs)=(\S+)")
+APP_IMAGES = {"ChatGPT.framework": "CGF", "OpenAIXPlat.framework": "XPLAT",
+              "ExperianIDVerifySDK.framework": "EXP",
+              "ChatGPTFinanceExperianImplementation.framework": "FIN"}
+COMPAT = ("libGPTCompat16.dylib", "libswiftObservation.dylib", "libswiftSynchronization.dylib")
+CONTAINER = re.compile(r"(/private)?/var/containers/\S+?/([^/ ]+\.app)")
+HANG = {0x8BADF00D: "watchdog (main thread did not respond)", 0xC00010FF: "thermal",
+        0xDEAD10CC: "held a file lock or database in the background"}
+
+
+def seconds(h, m, s, ms):
+    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+
+
+def read_logs(paths):
+    """Launch records in time order of their files: prev log first."""
+    launches = []
+    for path in sorted(paths, key=lambda p: (".prev." not in p.name, p.name)):
+        current = None
+        for raw in path.read_text(encoding="utf8", errors="replace").splitlines():
+            m = LAUNCH.match(raw)
+            if m:
+                fields = dict(FIELD.findall(m.group(6)))
+                current = dict(file=path.name, start=seconds(*m.group(1, 2, 3, 4)), clock=raw[:12],
+                               build=m.group(5), fields=fields, fails=[], tail=[])
+                launches.append(current)
+                continue
+            if current is None:
+                continue
+            if FAIL.search(raw) and len(current["fails"]) < 8:
+                current["fails"].append(raw)
+            current["tail"] = (current["tail"] + [raw])[-6:]
+    return launches
+
+
+def read_ips(path):
+    text = path.read_text(encoding="utf8", errors="replace")
+    head, _, body = text.partition("\n")
+    try:
+        header, data = json.loads(head), json.loads(body)
+    except ValueError:
+        return None
+    return dict(file=path.name, header=header, data=data)
+
+
+def clock(stamp):
+    """Local time of day from an .ips time string, e.g. '2026-12-26 20:07:17.1470 +0900'."""
+    m = re.search(r"(\d\d):(\d\d):(\d\d)(?:\.(\d+))?", stamp or "")
+    if not m:
+        return None
+    frac = (m.group(4) or "0")[:3].ljust(3, "0")
+    return seconds(m.group(1), m.group(2), m.group(3), frac)
+
+
+def image_label(image):
+    name = (image.get("path") or image.get("name") or "?").rstrip("/")
+    base = name.split("/")[-1]
+    for folder, key in APP_IMAGES.items():
+        if "/" + folder + "/" in name or (base == folder.split(".")[0] and "/Frameworks/" in name):
+            return key
+    if base in COMPAT:
+        return base
+    if name.endswith(".app/" + base):
+        return "MAIN"
+    return base
+
+
+def frames(data, frame_list, limit=12):
+    images = data.get("usedImages", [])
+    out = []
+    for fr in frame_list[:limit]:
+        idx = fr.get("imageIndex")
+        image = images[idx] if isinstance(idx, int) and 0 <= idx < len(images) else {}
+        sym = fr.get("symbol")
+        loc = f"{sym}+{fr.get('symbolLocation', 0)}" if sym else ""
+        out.append((image_label(image), fr.get("imageOffset", 0), loc))
+    return out
+
+
+def reason(data):
+    exc, term = data.get("exception") or {}, data.get("termination") or {}
+    parts = []
+    if exc:
+        parts.append(f"exception {exc.get('type', '?')} {exc.get('signal', '')} {exc.get('subtype', '')}".strip())
+    if term:
+        code = term.get("code")
+        parts.append(f"termination {term.get('namespace', '?')} code={code:#x}" if isinstance(code, int)
+                     else f"termination {term.get('namespace', '?')} code={code}")
+        if term.get("namespace") == "FRONTBOARD" and isinstance(code, int) and code in HANG:
+            parts.append("hang: " + HANG[code])
+        for key in ("indicator", "details", "reasons"):
+            val = term.get(key)
+            if val:
+                vals = val if isinstance(val, list) else [val]
+                parts.extend(key + ": " + CONTAINER.sub(r"\2", str(v)) for v in vals[:4])
+    return parts
+
+
+def uuids(data, keys):
+    seen = {}
+    for image in data.get("usedImages", []):
+        label = image_label(image)
+        if label in keys and image.get("uuid"):
+            seen.setdefault(label, image["uuid"].upper())
+    return seen
+
+
+def macho_uuid(path):
+    try:
+        b = path.read_bytes()
+    except OSError:
+        return None
+    if b[:4] != b"\xcf\xfa\xed\xfe":
+        return None
+    ncmds = struct.unpack_from("<I", b, 16)[0]
+    p = 32
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", b, p)
+        if cmd == 0x1B:
+            u = b[p + 8:p + 24].hex().upper()
+            return f"{u[:8]}-{u[8:12]}-{u[12:16]}-{u[16:20]}-{u[20:]}"
+        p += size
+    return None
+
+
+def symbols(path):
+    """Sorted (offset, name) of defined symbols in a thin arm64 dylib, from LC_SYMTAB."""
+    b = path.read_bytes()
+    ncmds = struct.unpack_from("<I", b, 16)[0]
+    p, text, table = 32, 0, None
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", b, p)
+        if cmd == 0x19 and b[p + 8:p + 24].rstrip(b"\0") == b"__TEXT":
+            text = struct.unpack_from("<Q", b, p + 24)[0]
+        if cmd == 2:
+            table = struct.unpack_from("<4I", b, p + 8)
+        p += size
+    out = []
+    if table:
+        sym, count, strs, length = table
+        for i in range(count):
+            strx, typ, sect, _, value = struct.unpack_from("<IBBHQ", b, sym + i * 16)
+            if typ & 0xE0 or not sect or typ & 0x0E != 0x0E:
+                continue
+            end = b.index(b"\0", strs + strx)
+            out.append((value - text, b[strs + strx:end].decode("utf8", "replace")))
+    return sorted(out)
+
+
+def name_at(table, offset):
+    lo, hi = 0, len(table)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if table[mid][0] <= offset:
+            lo = mid + 1
+        else:
+            hi = mid
+    return f"{table[lo - 1][1]}+{offset - table[lo - 1][0]:#x}" if lo else ""
+
+
+def pair(report, launches):
+    hdr, data = report["header"], report["data"]
+    when = clock(data.get("procLaunch")) if data.get("procLaunch") else None
+    version = hdr.get("app_version") or (data.get("bundleInfo") or {}).get("CFBundleShortVersionString")
+    best = None
+    for item in launches:
+        if version and item["fields"].get("app") not in (None, version):
+            continue
+        if when is None:
+            continue
+        gap = abs(item["start"] - when)
+        gap = min(gap, 86400 - gap)
+        if gap <= 10 and (best is None or gap < best[0]):
+            best = (gap, item)
+    return best
+
+
+def summarize(paths, compat=None, patched=None, out=sys.stdout):
+    logs = [p for p in paths if re.fullmatch(r"GPTCompat16(\.prev)?\.log", p.name)]
+    reports = [r for r in (read_ips(p) for p in paths if p.suffix == ".ips") if r]
+    launches = read_logs(logs)
+    table = symbols(compat / COMPAT[0]) if compat and (compat / COMPAT[0]).is_file() else None
+    expected = {}
+    if compat:
+        expected.update({n: macho_uuid(compat / n) for n in COMPAT})
+    if patched:
+        for key in ("MAIN", "CGF", "XPLAT", "EXP", "FIN"):
+            expected[key] = macho_uuid(patched / f"{key}.patched")
+    w = lambda s="": print(s, file=out)
+    w(f"logs: {', '.join(p.name for p in logs) or 'none'}; launches: {len(launches)}; crash reports: {len(reports)}")
+    used = set()
+    for report in sorted(reports, key=lambda r: r["data"].get("captureTime", "")):
+        hdr, data = report["header"], report["data"]
+        w()
+        w(f"== incident {report['file']}")
+        w(f"app {hdr.get('app_name', '?')} {hdr.get('app_version', '?')} ({hdr.get('build_version', '?')}) "
+          f"os {hdr.get('os_version', '?')} launched {data.get('procLaunch', '?')} captured {data.get('captureTime', '?')}")
+        for line in reason(data):
+            w("  " + line)
+        match = pair(report, launches)
+        loader = (data.get("termination") or {}).get("namespace") == "DYLD"
+        if match:
+            used.add(id(match[1]))
+            item = match[1]
+            w(f"log launch {item['clock']} in {item['file']} (gap {match[0]:.1f} s): build={item['build']} "
+              + " ".join(f"{k}={v}" for k, v in item["fields"].items()))
+            w("  first failed site: " + (item["fails"][0] if item["fails"] else "none logged"))
+            for extra in item["fails"][1:4]:
+                w("  then: " + extra)
+            if not item["fails"]:
+                w("  last log lines:")
+                for line in item["tail"][-3:]:
+                    w("    " + line)
+        elif loader:
+            w("log launch: none. The loader stopped the process before libGPTCompat16 could write; "
+              "the termination reason above is the whole record.")
+        else:
+            w("log launch: none paired by launch time and version. Uncertain: the log may have rotated, "
+              "belong to another build, or the app never reached the compatibility constructor.")
+        thread = next((t for t in data.get("threads", []) if t.get("triggered")), None)
+        if thread:
+            w("  faulting thread frames:")
+            for label, off, loc in frames(data, thread.get("frames", [])):
+                if table and label == COMPAT[0] and not loc:
+                    loc = name_at(table, off)
+                w(f"    {label:28s} +{off:#x} {loc}")
+        last = data.get("lastExceptionBacktrace")
+        if last:
+            w("  last exception backtrace:")
+            for label, off, loc in frames(data, last):
+                w(f"    {label:28s} +{off:#x} {loc}")
+        found = uuids(data, {"MAIN", "CGF", "XPLAT", "EXP", "FIN", *COMPAT})
+        if found:
+            w("  image UUIDs: " + ", ".join(f"{k}={v}" + ("" if k not in expected or expected[k] is None else
+                                                          (" (matches build)" if expected[k] == v else
+                                                           f" (build has {expected[k]})"))
+                                             for k, v in sorted(found.items())))
+    for item in launches:
+        if id(item) in used:
+            continue
+        if item["fails"]:
+            w()
+            w(f"== log-only incident {item['clock']} in {item['file']} build={item['build']} "
+              + " ".join(f"{k}={v}" for k, v in item["fields"].items()))
+            w("  first failed site: " + item["fails"][0])
+            for extra in item["fails"][1:4]:
+                w("  then: " + extra)
+            w("  no crash report paired: export the .ips with the same time, or the process was not ended by it.")
+    if not reports and not any(i["fails"] for i in launches):
+        w("no crash report and no failure line: a hang, a kill or a normal exit leaves no record here.")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("inputs", nargs="+", type=Path)
+    ap.add_argument("--compat", type=Path)
+    ap.add_argument("--patched", type=Path)
+    a = ap.parse_args(argv)
+    files = []
+    for p in a.inputs:
+        files.extend(sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else [p])
+    summarize(files, a.compat, a.patched)
+
+
+if __name__ == "__main__":
+    main()

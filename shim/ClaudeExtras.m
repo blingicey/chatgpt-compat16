@@ -12,7 +12,13 @@
 static char itemsKey;
 static id ccPickerInit(id picker, SEL sel, NSArray *items) {
     picker = [picker init];
-    if (picker) objc_setAssociatedObject(picker, &itemsKey, items, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    if (!picker) return nil;
+    objc_setAssociatedObject(picker, &itemsKey, items, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    for (id item in items) {
+        if (![item respondsToSelector:@selector(ccSelectOnPicker:)]) continue;
+        [(id<CCSelectableItem>)item ccSelectOnPicker:picker];
+        break;
+    }
     return picker;
 }
 static NSArray *ccPickerItems(id picker, SEL sel) {
