@@ -38,6 +38,14 @@ private let ccPaper16 = Color(red: 1, green: 0, blue: 1)
     return (ccSwatch16(CCBefore16(style: style), scheme), ccSwatch16(style, scheme))
 }
 
+private func ccStyleSize16<S: ShapeStyle>(_: S.Type) -> Int { MemoryLayout<S>.size }
+
+private func ccNear16(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+    guard a.count == 4, b.count == 4 else { return false }
+    for i in 0..<4 where abs(Int(a[i]) - Int(b[i])) > 12 { return false }
+    return true
+}
+
 @MainActor @_cdecl("cc_selftest_styleresolve")
 public func cc_selftest_styleresolve() {
     let log = CCRoundLog("styleresolve", timeout: 25)
@@ -52,8 +60,7 @@ public func cc_selftest_styleresolve() {
         let any = unsafeBitCast(raw, to: Any.Type.self)
         let name = String(describing: any)
         guard let type = any as? any ShapeStyle.Type else { log.check(false, name, "a ShapeStyle", "not one"); continue }
-        func size<S>(_: S.Type) -> Int { MemoryLayout<S>.size }
-        let bytes = size(type), card = name == "CalpicoCardBackground"
+        let bytes = ccStyleSize16(type), card = name == "CalpicoCardBackground"
         guard bytes == (card ? 9 : name == "GlobalSearchBackground" ? 1 : 0) else {
             log.check(false, name, "the known layout", "size=\(bytes)")
             continue
@@ -87,9 +94,14 @@ public func cc_selftest_styleresolve() {
                 root.drawHierarchy(in: root.bounds, afterScreenUpdates: true)
             }.cgImage
             let want = ccSwatch16(style == .dark ? Color.yellow : Color.blue, style == .dark ? .dark : .light)
-            let got = [1.0 / 6, 0.5, 5.0 / 6].map { ccRead16(image, $0) }
-            let near = got.map { g in g.count == 4 && zip(g, want).allSatisfy { abs(Int($0) - Int($1)) <= 12 } }
-            log.check(near == [true, true, true], tag, "fill, text and background in \(want)", "got=\(got)")
+            let places: [CGFloat] = [1 / 6, 1 / 2, 5 / 6]
+            var got: [[UInt8]] = [], near = true
+            for x in places {
+                let sample = ccRead16(image, x)
+                got.append(sample)
+                near = near && ccNear16(sample, want)
+            }
+            log.check(near, tag, "fill, text and background in \(want)", "got=\(got)")
         }
         w.overrideUserInterfaceStyle = .light
         ccReadSteps([
