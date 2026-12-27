@@ -41,6 +41,12 @@ cat > "$FIXTURE/Info.plist" <<'EOF'
 </dict>
 </dict></plist>
 EOF
+host_main=tools/test_host.m
+if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=coverwindow"* ]]; then
+  host_main=tools/cover_window.m
+  # Let SwiftUI supply the scene delegate for the WindowGroup fixture.
+  plutil -remove UIApplicationSceneManifest.UISceneConfigurations "$FIXTURE/Info.plist"
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_OBS_SWITCH=1 "* ]]; then
   plutil -insert GPTCompat16ObsDyn -integer 0 "$FIXTURE/Info.plist"
   plutil -insert GPTCompat16ObsUnmask -bool NO "$FIXTURE/Info.plist"
@@ -53,7 +59,7 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=codexlocaltap "* ]]; then
   tap_args=(tools/FixtureCodexTap.m -DCC_FIXTURE_LOCAL_TOUCH=1 -Wl,-export_dynamic)
 fi
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
-  tools/test_host.m ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
+  "$host_main" ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
   "$FIXTURE/Frameworks/libswiftObservation.dylib" "$FIXTURE/Frameworks/libswiftSynchronization.dylib" \
   "$FIXTURE/Frameworks/libGPTCompat16.dylib" -o "$FIXTURE/CompatFixture"

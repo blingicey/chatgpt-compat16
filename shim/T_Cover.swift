@@ -97,4 +97,64 @@ private struct CoverRoot: View {
         next(0)
     }
 }
+
+// A standalone SwiftUI scene, selected only by the fixture before UIApplicationMain.
+// Exercise WindowGroup.init(lazyContent:) itself, not a synthetic root box.
+@MainActor private enum CoverWindow {
+    static let input = CoverInput()
+    static var ready: (@convention(c) () -> Void)?
+}
+private struct CoverWindowContent: View {
+    @ObservedObject var input: CoverInput
+    var body: some View {
+        VStack {
+            Text("A")
+            if let n = input.revision {
+                Text(verbatim: "\(n)").background(CoverStamp(input: input, revision: n))
+            }
+        }
+        .onAppear {
+            CoverWindow.ready?()
+        }
+    }
+}
+private struct CoverApp: App {
+    var body: some Scene {
+        WindowGroup(id: nil, title: nil, lazyContent: {
+            CoverWindowContent(input: CoverWindow.input)
+        })
+    }
+}
+
+@MainActor @_cdecl("cc_cover_app_main")
+public func ccCoverAppMain(_ ready: @escaping @convention(c) () -> Void) {
+    CoverWindow.ready = ready
+    CoverApp.main()
+}
+
+@MainActor @_cdecl("cc_selftest_coverwindow")
+public func cc_selftest_coverwindow() {
+    let log = CCRoundLog("coverwindow", timeout: 20)
+    let input = CoverWindow.input
+    let values: [Int?] = [0, 1, nil, 2, nil]
+    @MainActor func step(_ i: Int) {
+        guard i < values.count else { log.done(); return }
+        input.revision = values[i]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let view = input.attached
+            let ok: Bool
+            if let n = values[i] {
+                ok = view?.window != nil && view?.bounds.isEmpty == false && view?.tag == n+1 &&
+                     input.creates == (n == 2 ? 2 : 1)
+            } else {
+                ok = view?.window == nil && input.removes == (i == 2 ? 1 : 2)
+            }
+            let called = CCLazyWindowContent.all.values.contains { $0.inits > 0 && $0.typeName.contains("CoverWindowContent") }
+            log.check(called && ok, "window.\(i)", "lazy scene and expected attachment",
+                      "called=\(called) made=\(input.creates) removed=\(input.removes)")
+            step(i + 1)
+        }
+    }
+    step(0)
+}
 #endif
