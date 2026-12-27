@@ -181,7 +181,8 @@ static void finish(void) {
            count(log, @" write=chatFieldIsFocused source=onChange readers=1") == 1 &&
            count(log, @" write=chatFieldIsFocused source=other readers=0") == 1 &&
            count(log, @" write=composerBoolUnknown ") == 36, @"writeScopesAndCap", nil);
-    expect(notices == 7 && total == 400 + notices + 1, @"capTotal",
+    NSUInteger origins = count(log, @" from=");                // who asked, for the first requests only
+    expect(origins <= 20 && notices == 7 && total == 400 + origins + notices + 1, @"capTotal",
           [NSString stringWithFormat:@"lines=%lu of which cap notices=%lu and 1 hooks line", (unsigned long)total, (unsigned long)notices]);
     expect(usedLines && usedLines("responder") > 140 && usedLines("tap") == 20, @"capCounters",
           [NSString stringWithFormat:@"responder=%u tap=%u", usedLines ? usedLines("responder") : 0, usedLines ? usedLines("tap") : 0]);
