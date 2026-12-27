@@ -7,6 +7,7 @@ private final class CCSearchReport: ObservableObject {
     @Published var open = false
     var writes: [Bool] = []
     var observer: NSKeyValueObservation?
+    var transitions: [Bool] = []
 }
 private struct CCSearchScreen: View {
     @ObservedObject var model: CCSearchReport
@@ -40,6 +41,7 @@ public func cc_selftest_searchpresentation() {
                     return
                 }
                 model.observer = sc.observe(\.isActive) { [weak model, weak log] c, _ in
+                    if let model, (model.transitions.last ?? false) != c.isActive { model.transitions.append(c.isActive) }
                     log?.trace("change active=\(c.isActive) presenting=\(c.isBeingPresented) dismissing=\(c.isBeingDismissed) binding=\(String(describing: model?.open))")
                 }
                 @MainActor func check(_ name: String, _ expected: Bool, _ writes: [Bool]) {
@@ -63,6 +65,8 @@ public func cc_selftest_searchpresentation() {
                         model.open = false
                     }, {
                         check("dismiss", false, [false, true])
+                        log.check(model.transitions == [true, false, true, false], "transitions",
+                                  "single open and close per cycle", "states=\(model.transitions)")
                         model.observer = nil
                         sc.isActive = false
                         log.done()
