@@ -1,3 +1,112 @@
+# s18 · ChatGPT 1.2026.342
+
+**设备库 `build.yml` 52140054041，提交 `a5d0dc2a0d095bda163adac89d66713dbf5f2878`，包标签 `s18`。** 保留 s17 输入框限高。修复搜索抢焦点、延迟挂载时请求丢失和旧模型触发额外更新。增加 Library 绑定预检。Codex 未改设备逻辑。以下均为本地检查或离线模拟器结果，未登录、未制包。
+
+### Codex 紧凑输入框
+
+`localtap/selftest_codexlocaltap.txt` 每系统 40/40。独立宿主复刻紧凑入口、Observable 模型、SwiftUI 手势与绑定、异步获取焦点和 UIKit 编辑器。首次进入、退出后保留同一模型重进、经模拟主页进入新页面，各自等待窗口处于前台、成为 key、底行首次可命中，在 (39, 788) 送入一对 UIKit 按下和抬起事件。未直接调用手势回调，未切后台或补点。每次 down/up/action 各 1，首次写入 `true:notified`，响应者申请成功 1 次，编辑开始 1 次，键盘 willShow/didShow 各 1 次，高度 336 pt。保持期内 resign 为 0，离开后编辑结束一次，焦点已清空。
+
+|系统和 run|自首次可命中至按下，ms|自首次可命中至手势，ms|自写入至 updateUIView，ms|自写入至 become 成功，ms|自写入至观察到第一响应者，ms|
+|---|---|---|---|---|---|
+|16.1 · 33 / 52133323757|89.4 / 82.1 / 81.6|161.8 / 128.8 / 128.8|10.4 / 1.2 / 1.3|250.0 / 30.6 / 25.1|373.9 / 40.6 / 33.1|
+|16.2 · 28 / 52128920394|90.1 / 82.8 / 82.1|152.3 / 129.9 / 130.3|20.5 / 3.0 / 1.2|478.2 / 36.3 / 16.3|750.8 / 49.3 / 21.8|
+|16.4 · 32 / 52132487074|92.3 / 82.9 / 86.7|150.2 / 130.0 / 138.1|28.0 / 1.9 / 2.6|810.3 / 25.8 / 26.3|1260.7 / 37.8 / 36.3|
+
+各列按上述三次进入顺序排列。首次取得焦点明显较慢。未复现必须切后台才弹键盘。触摸由仅编入独立模拟器宿主的 `FixtureCodexTap.m` 生成，经窗口事件分发，不能证明外部手指事件、真实主页转场或登录后的 Codex 层级正常。04–10 的早期夹具两次编译问题已修正。11、16、18、21 的外部 XCTest 在签名后超时，20 无法启动测试运行器，24 经 26 取回，预装注册成功后仍超时。均无点击证据，未计通过。最终保留既有 `codextouch` 流程，新增 `localtap` 独立运行。
+
+### 修复与对照
+
+- **搜索。** 16.2 单独运行 `searchpresentation`，12 / 52112877526 为 9/13，11 / 52112844298 为 13/13。两次源码仅 `Search16.swift` 不同。修复前非 key 窗口可取得搜索焦点，控制器在请求后 1.3 秒才安装则未激活。显式请求和原生激活都能抢走刚开始编辑的文本框。现在按可见导航项、当前场景、key 窗口、控制器及输入框归属复核，较新的编辑会取消旧意图。绑定仍有效时，12 次 50 ms 快速重试后仍保留挂载观察和低频复查。四项失败均转为通过。覆盖了窗口重新成为 key，未实际挂起和恢复进程。
+- **ObsDyn。** 16.2 的 01 / 52106761862 中 `repr16` 26/27，`old.page.calls` 在模型替换和写旧模型后为 3→4。03 / 52107062020 为 27/27，3→3。现在仅对核实过输入布局的 `SwiftUI.PlatformViewChild`，按完整弱身份和属性更新读依赖，保留同批多个模型及其他读者。一次主队列让出前的多次读取保守合并。三个系统均复核控制器复用、当前模型更新、合并写入与回收。
+- **Library。** `verify_package.py` 对每个导入方检查六种 `percentEncoded` getter 必须强绑定至 `libGPTCompat16`，CGF 必须集齐六种。独立单测 9/9。将 342 重打结果的内存副本中 MAIN 三处和 CGF 六处逐个改回 Foundation，旧预检放行 9/9，新预检拒绝 9/9。16.2 应用进程 02 / 52107042366 和 23 / 52124254257 的 `sediment` 均 4/4。真实 `SedimentProtocol.canInit` 接受无 query 的合成 URL，调用加载器同步解析入口 +0x65d6fa8，经 +0x65ddd84、+0x65dddfc、+0x65e14ac 调到重绑定 getter 一次，返回 nil，无 trap。此前只见 host/path 的结论限于直接调用，URLProtocol 还有动态路径。未启动异步取文件，未证明机主退出原因。
+- 按要求跳过 m3、m4、m5–m9、相邻 API 调查及其余 S17 矩阵。S18 仅跑 342 和下列三个系统。未接触真实会话。
+
+### 最终证据
+
+三库按 GPTCompat16 / Observation / Synchronization 顺序导出 5125 / 65 / 38。对比 s16 52053159241 无删除，1,270 条旧别名不变，缺失导出 0、trap stub 0。342 的 915 个函数目标全部实装。取本轮三个 os 组的 `libsystem.tsv` 和 51923721241 的清单，用实际补丁和三库核对 12 个映像、26,421 条导入。相对 16.4，三系统的 `unanswered / missing_loads` 均为 **0/0**，`lost_strong`、`unexpected_null` 均为 0。按下表系统顺序，`lost_weak` 为 59、42、0，`weak_missing_loads` 各 21。明细在 `.ci/local/s18/s18_37_build/chatgpt342/`。
+
+以下为 `.ci/results/s18_*` 对应的中继编号和 run。每个独立组只计一次，超时后取回原 run 的列出实际保存结果的编号。对照、重试和签名阶段的失败不计入成功数。逐组核对 runtime、进程、库提交、离线策略、`sim_report.verify`、各测试完成记录和首屏。三系统均为全新 iPhone 14 模拟器。应用只跑 342、`CC_SIM_OFFLINE=1`、`taps=none`。首屏是未登录欢迎页。组合检查数 **52 组、4,198 项**。测试所用 `b0ec37d`、`477084a`、`dcf5f53`、`039caaa`、`1ddc216` 与最终 `a5d0dc2` 的差异仅在测试夹具、调度脚本和状态记录。正式设备逻辑一致。
+
+|iOS|宿主 os、layout、c/d/g/h|宿主 offline、text、focus、profile|宿主 views、search|342 bare、a|342 b、f|
+|---|---|---|---|---|---|
+|16.1 20B72|15 / 52114234768|33 / 52133323757|21 / 52120545225|29 / 52131167576|31 / 52131647214|
+|16.2 20C52|19 / 52112995524|13 / 52112907933|20 / 52119696226、11 / 52112844298|23 / 52124254257 含 sediment，a 用 36 / 52136911611|27 / 52127099238|
+|16.4 20E247|22 / 52116601335，os 用 32 / 52132487074|30 / 52124688039|18 / 52119044687|35 / 52136402003|34 / 52135056847|
+
+每系统宿主含前述 localtap 共 820 项。text 116、focusdiag 55、style16 11、repr16 27、search16 27、searchpresentation 13。应用 a/b/f 各 183、256、139 项，bare 仅检查进程和截图，16.2 另有 sediment 4 项。01、03 中两个搜索夹具先后占用 key 窗口，03 的 search16 为 23/27。13 的 style16 和 searchpresentation 分别在 40.714、50.689 秒超时，search16 首次 medium 展开、背景和圆角三项不符。后续将搜索夹具分进程，原时限及断言不变。22 的 bounce16 在 52.836 秒超过 40 秒，32 原组复验通过。23 的 rowidentity 在 14.477 秒超过 7.7 秒，36 的 a 组复验 183/183，其中 rowidentity 9/9。表中取的是单项核实过的组，11、13、18、20、21、22、23 并非整次工作流成功。不能据复验推断原有时序波动已消失。
+
+### 制作设备包 · 仅 342
+
+在 `wip/int` 使用 **52140054041** 的 `gptcompat16/iphoneos`。已由 `D:\AI\chatgpt\v342\x\Payload` 原始五件重打，CGF +0xe81fa4 为 `1e681d49 → 4ea81d09`，报告与受控文件逐行一致。使用 `tools/compat_plist.py` 在内存核对主 plist 的 `MinimumOSVersion` 从 18.0 改为 **16.0**，`GPTCompat16Build` 为 **s18**。补丁、报告和设备库 SHA-256 如下，报告按本次 Windows 原始字节计算。
+
+|文件|SHA-256|
+|---|---|
+|libGPTCompat16.dylib|`83b3d5629361b593654a1bb6d83a40268e9e9705899d599168397818b78a6edb`|
+|libswiftObservation.dylib|`593c446cba66ee43cd51e71cf1a0d5efbc074edca164bc916091ce13239493e7`|
+|libswiftSynchronization.dylib|`408651362b38a02cb8eb40ddcbc692b3e292c3468d37e00a64471a4488ba0431`|
+|MAIN.patched|`8b502fbd577856cebcfd3b8e6fcd6da2b5a56558b3947f5c540a597ba80546da`|
+|report_MAIN.txt|`56d7a472ad39431ff3badeb36dcffae9785b0d04c3750e2d1355b8d503c92aa6`|
+|CGF.patched|`f0b3894b029051c72b41dc4cc2c006af412586988d08bc4c9ded9963863b1ffe`|
+|report_CGF.txt|`5aec6d973c5a0402228cb9ec14286640762ad194ab71fd2908caf01f6eebe8ca`|
+|XPLAT.patched|`319c8af83ecfd0b1944ef3d26a14cbcb59378bfe8a2b11e4669f6e0ae852aa03`|
+|report_XPLAT.txt|`2a1b1a703dd6982d5f5ef72de3af6a013a12862f8ec0ea3b0c7c26c4999d257f`|
+|EXP.patched|`5e5475eadd2d5ce8f0534a4ce193564d9104f27bbedd69a0769a4dbb38d92e85`|
+|report_EXP.txt|`205009b6cb327fc338624aaecc3c724fcaaec436321461c3a07ba8e39254be55`|
+|FIN.patched|`354539b3838c2755bf886c291dddfffaf13986437cf38a548632a185f9b9aefa`|
+|report_FIN.txt|`e7ad4d77822f6a9c70a3ae05099b7e0b8e1d3bea83efe3e78e9239fec822f12c`|
+
+请 lead 在 PowerShell 7 运行下列预检。只接受上表 SHA-256 和 **1,654** 项必需绑定。MAIN、CGF、XPLAT、EXP、FIN 的 F/A/D 分别为 66/3/56、851/26/749、89/0/42、9/0/4、22/0/1。
+
+```powershell
+#requires -Version 7.0
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath 'D:\AI\chatgpt\wt_int'
+$env:PATH = "$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python;$env:PATH"
+$app = 'chatgpt342'
+$tag = 's18'
+$src = 'D:\AI\chatgpt\v342\x\Payload'
+$bundle = Join-Path $src 'ChatGPT.app'
+$dl = (Resolve-Path '.ci/results/s18_37_build/gptcompat16/iphoneos').Path
+$out = Join-Path $PWD '.ci/local/package-s18-342'
+if (Test-Path -LiteralPath $out) { throw "Use a fresh stage $out" }
+$cfg = python -BI tools/app_profile.py --app $app --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$cfg) { throw 'Profile' }
+python -BI tools/compat_plist.py --app $app --check "$bundle/Info.plist"
+if ($LASTEXITCODE) { throw 'Original payload' }
+New-Item -ItemType Directory -Path $out | Out-Null
+foreach ($pair in $cfg.BINARIES -split '\s+') {
+    $k, $relative = $pair -split '=', 2
+    $data = "apps/$app/data"
+    $params = @("$bundle/$relative", "$out/$k.patched", "$data/genuine_$k.tsv",
+                "$data/relocated_$k.tsv", '--report', "$out/report_$k.txt")
+    python -B tools/patch_bin.py @params
+    if ($LASTEXITCODE) { throw "Patch $k" }
+    if (Compare-Object (Get-Content "$data/report_$k.txt") (Get-Content "$out/report_$k.txt") -SyncWindow 0) {
+        throw "Report $k"
+    }
+}
+$files = @(Get-ChildItem $out -File)
+foreach ($lib in 'libGPTCompat16.dylib','libswiftObservation.dylib','libswiftSynchronization.dylib') {
+    $files += Get-Item -LiteralPath "$dl/$lib"
+}
+$rows = Get-Content -LiteralPath HANDOFF_int.md -Raw
+$rows = ($rows -split '(?m)^# s17 ', 2)[0]
+if ($files.Count -ne 13) { throw 'File count' }
+foreach ($f in $files) {
+    $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower()
+    if (!$rows.Contains(('|{0}|`{1}`|' -f $f.Name, $hash))) { throw "SHA-256 $($f.Name)" }
+}
+$checked = python -BI tools/verify_package.py --app $app --bundle $bundle --patched $out --compat $dl
+$checked
+if ($LASTEXITCODE -or ($checked -join ' ') -notmatch '1654 required compatibility binds resolved') { throw 'Preflight' }
+```
+
+预检通过后，lead 在同一会话执行制包。输出目录中若有同名文件，另用空目录，保留原包。
+
+```powershell
+./tools/make_ipa.ps1 -App $app -Tag $tag -Src $src -Patched $out -Dl $dl -OutDir 'D:\AI\chatgpt'
+```
+
 # s17 · 已交付，后续改做 342
 在未登录的模拟器测试窗口和独立宿主测了软折行、连续长串、粘贴和删短。编辑器为原生类，外层和按钮由测试提供。
 342 在 16.2、16.4 实测 1/3/9/18/32/1 行，正常上限 200 pt，纵向滚动 160/419 pt，底栏命中，末行文字可见。粘贴后插入符下缘少 1 pt。
