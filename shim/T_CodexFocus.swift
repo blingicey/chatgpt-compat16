@@ -640,9 +640,9 @@ private struct CFRoot: View {
         // Let the XCTest runner finish launching BEFORE mounting any compact
         // field. The simulator notifications only select screens. No model or
         // responder changes are made by this navigation handshake.
-        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let routes = CFNotificationCenterGetDarwinNotifyCenter()
         let observer = Unmanaged.passUnretained(self).toOpaque()
-        CFNotificationCenterAddObserver(center, observer, { _, ref, _, _, _ in
+        CFNotificationCenterAddObserver(routes, observer, { _, ref, _, _, _ in
             guard let ref else { return }
             let runner = Unmanaged<CFRunner>.fromOpaque(ref).takeUnretainedValue()
             DispatchQueue.main.async {
@@ -651,7 +651,7 @@ private struct CFRoot: View {
                 runner.run(runner.index)
             }
         }, "org.compat16.fixture.enter" as CFString, nil, .deliverImmediately)
-        CFNotificationCenterAddObserver(center, observer, { _, ref, _, _, _ in
+        CFNotificationCenterAddObserver(routes, observer, { _, ref, _, _, _ in
             guard let ref else { return }
             let runner = Unmanaged<CFRunner>.fromOpaque(ref).takeUnretainedValue()
             DispatchQueue.main.async {
