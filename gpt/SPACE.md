@@ -6,7 +6,7 @@
 
 | 使用点 | 实现 | 检验 | 风险及依据 |
 |---|---|---|---|
-| 0xaea1fc2、0x343aef0 ForEach<Array<Page>, Tab, Tab<Tab, V, EmptyView>> | Tabs18.swift:65,66–89 | tabstyle、space16 | 走 body 会 ccFatalAPI，预期走 _identifiedView。Mirror 未找到 ID 或重复时用位置，重排可能串页。 |
+| `0xaea1fc2、0x343aef0 ForEach<Array<Page>, Tab, Tab<Tab, V, EmptyView>>` | Tabs18.swift:65,66–89 | tabstyle、space16 | 走 body 会 ccFatalAPI，预期走 _identifiedView。Mirror 未找到 ID 或重复时用位置，重排可能串页。 |
 | 0x343aedc、0x343c2a4 Tab 的叶节点与 Never | Tabs18.swift:29,111–114,122 | tabstyle、space16 | 误派发至 Never._identifiedView 会 ccFatalAPI。标签为 EmptyView，不能用普通 View 行替代。 |
 | 0x343b960 .tabBarOnly | Tabs18.swift:158–173 | tabstyle、tabstylesys、space16 | 旧实现首次布局已发生 AttributeGraph abort。基线用 key path，值级 unsafeBitCast 仍要求空 style 下布局一致。 |
 | 0xaea1fc2 测试行构造 | T_TabStyle.swift:42–50 | tabstyle、space16 | 模拟器从单字段 wrapper 转 ForEach，依赖闭包间接返回及相同布局，非设备实现。 |
@@ -34,23 +34,38 @@
 
 * **主页面** 0xba1d9ec Space.Tab 为 suggested、favorites、images、all。SpaceNavigation 的字典为 0xae5ba72，Storage 为 0xae5ba5a。0xba1dee0 是不同的 Space.Collection.DetailScreen.ViewModel.Tab，含六项，字典为 0xae517ac，Storage 才是 0xae51794。两者分别在 0x2ff9614、0x2fb7610 投影，0x3090b6c 取 Never，0x3090744 传入 edge 的零值，0x954e4b4 调用 Binding.init(get:set:)。space16 检验同形字典和完整导航，spaceapp 检验两个真实包装类型并用主枚举切换。
 * **列表和图片** 0xae53ef8 组合了 ScrollView、VStack、TabContainerHeader、条件内容、Results、EnvironmentReader 和 ImageCreationsGrid。0xae545ac 是 Results 特化。网格自身的 Body 为 0xae57c32，含 SectionHeader 与 LazyMosaicGrid<Array<Item>,Entry>，并非普通 LazyVGrid。0xae578be 遍历 Collection.Section，具体行类型、卡片及动态预览状态分别见下表。
+* **卡片与预览** 0xae5c44e 对应 CollectionItemCard 的 Body，失败集合为 LazyState<Set<ImageRepresentation>>。0xae62a12 对应 PageCardPreview 的 Body，存 LazyState<Bool> 和 LazyState<Int>，关注可见性与像素宽度。FolderCardCover 是 0xae62c4c，存 LazyState<Entry?>，依赖可选 FolderPreviews。0xae66944 是 LibraryGridVideoThumbnail，依赖 VideoThumbnailSource。0xaea2af2 的 ImageCardMedia 使用 NaturalMediaLayout 和 LazyState<ImageRepresentation?>。这五条路径不能相互代替。
 * **搜索** 0xaea1fc2 组合了可选 SpaceTabControls 和 CompanionSearch。前者 0xaea1f50 包住 FloatingSearchBar，0xaa5f32e 再到 FloatingAccessorySearchBar<EmptyView,EmptyView,EmptyView>，后者有 FocusState、多个 Binding 和十个 LazyState 字段。CompanionSearch 0xba2d4a8 存 SpaceTabViewModel 协议对象，没有单独的 View.Body。space16 用系统导航搜索栏测试进出，spacefield 仿照浮动栏的 Binding 和 FocusState 结构，不装载听写或账户模型。search16 是独立回归。
 * **离线边界** SpaceScreen、SpaceNavigation、DetailScreen、SpaceTabControls 需要真实模型和注入依赖。文件行依赖 ImageRepresentation 及选择环境，非空网格依赖真实 Item，视频缩略图需要源和加载器。未调用账户模型构造器、未注入账户或资源。space16 的文件行使用本地 Set、元组、系统图标和可见性回调，菜单和筛选为同形控件，文件夹按钮返回由 UINavigationController.popViewController 驱动，不是物理触屏。
+
+## 测试和证据边界
+
+| 测试 | 入口 | 能判定的行为 |
+|---|---|---|
+| space16 | T_Space.swift:235 | 四页选择、命令写入及实际偏移、开始拖动的回写、滚出与再进入、列表和网格互换、选择和空态、导航搜索、两次进出文件夹、重排、删除页、重挂页和所有者、旧绑定隔离。缩略图为本地系统图标，网格用 LazyVGrid，未重建 LazyMosaicGrid 的排版。 |
+| spacegraph | T_Space.swift:379 | 直接进入 Layout 和 VisualEffect 两个默认方法，检查子视图挂载和原位更新。三种选择值比较 style 值的大小、步长和对齐。T_Space.swift:362 的 preconditionFailure 限于模拟器，空布局意外请求子列表才会触发。 |
+| spacemenu | T_Space.swift:449 | 从 UIContextMenuInteraction 取得 SwiftUI 配置，装载预览，执行 UIAction，核对顺序和过滤后的行。不模拟长按。 |
+| spaceshelf | T_Space.swift:600 | Group(subviews:) 经过按二分组、Subview.ID 和双层 ForEach，测 4→3→0→1→4 项变化和三组筛选。 |
+| spacefield | T_Space.swift:686 | 浮动 TextField、可选焦点请求和 FocusState、四个 LazyState、显示及销毁。只查焦点和视图标记。 |
+| spaceapp | T_SpaceApp.swift:184、T_SpaceTypes.c:11 | 仅限 342 模拟器离线进程。按固定白名单解析完整 typeref。用真实主枚举构造 Page 和 ForEach，以 Binding 读写四项位置，换页及重挂后核对 UIScrollView。详情枚举没有 CaseIterable，只验证泛型类型，不猜枚举值。 |
+| spacenative、tabstyle、tabstylesys | T_TabStyle.swift:118–169、199、232–254 | 原生组直接用系统 ForEach、tag、tabItem 和默认样式，另两组用兼容行配两种样式。检查选中控制器和重挂后的当前页头。正常回退等待转场，early.back 在推入后 0.2 秒发出。三组同跑时，先由原生组记录栈深、路径和文件夹可见性，其他组逐项比对。一致不代表提前回退成功。 |
+
+spaceapp 对每个离线叶节点先核对全部字段名、偏移、类型及值的大小、步长和对齐，再按实际 View 或 Layout 见证挂载。LoadingItems 使用布局枚举的两个 case，FolderCardCover 不提供预览，ImageCreationsGrid 传空数组，UploadFileIcon 使用合成文件名。扩展检查另有 SpaceTabFilterControl 两种计数和 NaturalMediaLayout 两种配置。叶节点进入视图树不能证明内部每条分支都运行。各轮实际执行版本详见 [状态记录](STATUS_space.md)。
 
 ## 兼容导入清单
 
 | 应用 API | CGF | 实现 | 测试或缺口 | 风险 |
 |---|---|---|---|---|
 | TabBarOnlyTabViewStyle、init、TabViewStyle 见证 | 343acb8, 343b960, 343b964, aea1fc2 | Tabs18.swift:164 | tabstyle、spacegraph、spaceapp | 图属性类型错会中止 |
-| Tab<Tab,V,EmptyView>、TabContent 见证 | 343ae3c, 343aed8, aea1fc2 | Tabs18.swift:105 | tabstyle、space16、spaceapp | 布局或见证错会中止 |
+| `Tab<Tab,V,EmptyView>、TabContent 见证` | 343ae3c, 343aed8, aea1fc2 | Tabs18.swift:105 | tabstyle、space16、spaceapp | 布局或见证错会中止 |
 | Tab.init(value:content:) | 343c2a4 | Tabs18.swift:122 | space16、spaceapp | 标签隐藏时仍要正确 tag |
 | ForEach: TabContent | 343aeec | Tabs18.swift:63 | space16、spaceapp | 错入 body 会中止 |
 | TabContentBuilder.Content、View 见证 | 343af18, 343af20, aea1fc2 | Tabs18.swift:33 | tabstyle、spaceapp | _identifiedView 分派错误 |
-| TabView.init(selection:content:) | 343b954 | Tabs18.swift:148 | space16、spaceapp 用同构 Content | 未直接调用 18 的 builder 入口 |
+| TabView.init(selection:content:) | 343b954 | Tabs18.swift:148 | space16 用同构 Content，spaceapp 向构造器传闭包 | 错误重载会跳过 TabContent 路径 |
 | toolbarVisibility(_:for:) | aea1fc2, 343c44c | SwiftUIView.swift:224 | tabstyle、space16 | 隐藏栏或页身份错误 |
-| Layout._makeLayoutView 默认实现，NaturalMediaLayout 的 witness | b09760, 7c76ea4 | G_Layout.swift:31 | spacegraph 直接调用 | 旧图属性转换风险，系统实际分派未证 |
-| LazyState<Value>、DynamicProperty 注册 | ae515a6, 7c770a8 | SwiftUIObs.swift:227 | space16、spaceapp | 位置字偏移错误，状态丢失 |
-| LazyState.Storage、.value case | ae51794, ae5ba5a, 7c770a4, 1f3535c | SwiftUIObs.swift:228 | space16 用普通初始化，spaceapp 查真实类型 | 内联枚举布局不符会 trap |
+| Layout._makeLayoutView 默认实现，NaturalMediaLayout 的 witness | b09760, 7c76ea4 | G_Layout.swift:31 | spacegraph 直接调用，spaceapp 挂载实际布局 | 旧图属性转换风险，系统实际分派未证 |
+| `LazyState<Value>、DynamicProperty 注册` | ae515a6, 7c770a8 | SwiftUIObs.swift:227 | space16、spaceapp | 位置字偏移错误，状态丢失 |
+| LazyState.Storage、.value case | ae51794, ae5ba5a, 7c770a4, 1f3535c | SwiftUIObs.swift:228 | space16 走 initially，spaceapp 核对两种 Storage 并用 value | 内联枚举布局不符会 trap |
 | LazyState.init(wrappedValue:) | 2ff785c | SwiftUIObs.swift:235 | space16 | 重复初始化 |
 | LazyState.wrappedValue.get | 2fed67c | SwiftUIObs.swift:269 | space16 | 行刷新错误 |
 | LazyState.wrappedValue.set | 307cd00 | SwiftUIObs.swift:273 | space16 | 值更新后未失效 |
@@ -71,14 +86,14 @@
 | onChange(of:initial:_:) 无参数 | 2f8fc24, ae57a5c | SwiftUIView.swift:79 | spaceshelf | 重复首发或漏发 |
 | onChange(of:initial:_:) 旧值和新值 | ae5239c, 2ff77ac | SwiftUIView.swift:75 | tabstyle、space16 | 缩略图加载、标签更新次序 |
 | navigationDestination(item:destination:) | ae51e36, 2ff8f08 | SwiftUIView.swift:252 | library16，space16 另测 path | 目的项清空时机错误 |
-| Bindable<Model> | ae51850, aa0d68 | SwiftUIObs.swift:13 | library16 | 模型引用或绑定丢失 |
+| `Bindable<Model>` | ae51850, aa0d68 | SwiftUIObs.swift:13 | library16 | 模型引用或绑定丢失 |
 | Bindable.init(wrappedValue:) | 2fe4688 | SwiftUIObs.swift:28 | library16 覆盖同类型 | 字段布局 |
 | Bindable.init(_:) | 2ff8dcc | SwiftUIObs.swift:29 | library16 | 模型身份 |
 | Bindable.wrappedValue.get | 2ffe7a0 | SwiftUIObs.swift:14 | library16 | 旧模型 |
 | Bindable.projectedValue.get | 2fff4a0 | SwiftUIObs.swift:15 | library16 仅动态成员 | 投影错绑 |
 | Bindable[dynamicMember:] | 2f8fc80 | SwiftUIObs.swift:20 | library16 | 切换布局不刷新 |
-| Section<Header,Rows,EmptyView>、View 见证 | 2fbc398, 2fbc450, ae628f0 | Section17.swift:11 | spaceshelf、space16 | 元组大小不符会 trap |
-| _ContainerValueWritingModifier<Bool?> | 30831c4, 929ae3c, ae628f0 | Containers17.swift:40 | spaceshelf | 列宽标记丢失 |
+| `Section<Header,Rows,EmptyView>、View 见证` | 2fbc398, 2fbc450, ae628f0 | Section17.swift:11 | spaceshelf、space16 | 元组大小不符会 trap |
+| `_ContainerValueWritingModifier<Bool?>` | 30831c4, 929ae3c, ae628f0 | Containers17.swift:40 | spaceshelf | 列宽标记丢失 |
 | GroupElementsOfContent、View 见证 | 2f8db6c, 2f8db78, ae62aba | Containers17.swift:156 | spaceshelf | 动态子视图缺失 |
 | Group.init(subviews:transform:) | 2f8dfb4 | Containers17.swift:165 | spaceshelf | 空集合变换 |
 | SubviewsCollection、Collection 和 RandomAccessCollection 见证 | 2f8e060, 2f8e08c, 307c818, ae62aba | Containers17.swift:115 | spaceshelf | 下标越界会 trap |
@@ -141,16 +156,16 @@
 | swift_getAssociatedTypeWitness | 343ad48 | mangled.c:324 | spaceapp 间接 | TabContainer 泛型元数据 |
 | swift_getAssociatedConformanceWitness | 343ae6c | mangled.c:331 | spaceapp 间接 | TabContent 见证 |
 | swift_willThrowTypedImpl | 2fbb210 | runtime2.s:12 | 未单测 | 调试钩子为空 |
-| _ArrayBuffer<AnyObject>._getElementSlowPath | 3058b98 | Compat.swift:26 | 未单测此特化 | 索引非法会 trap |
-| _ArrayBuffer<AnyObject>._consumeAndCreateNew | 7c77a5c | Compat.swift:31 | 未单测此特化 | 单字布局、所有权 |
-| Array<AnyObject>._makeUniqueAndReserveCapacityIfNotUnique | 2fef8c0 | Compat.swift:10 | 未单测此特化 | 写时复制 |
-| Array<AnyObject>._createNewBuffer | 7c77530 | Compat.swift:15 | 未单测此特化 | 扩容 |
-| Array<AnyObject>._appendElementAssumeUniqueAndCapacity | 2fef8f0 | Compat.swift:20 | 未单测此特化 | 元素所有权 |
-| ContiguousArray<AnyObject>._makeUniqueAndReserveCapacityIfNotUnique | 2fee174 | Compat.swift:41 | 未单测此特化 | 写时复制 |
-| ContiguousArray<AnyObject>._appendElementAssumeUniqueAndCapacity | 2fedba0 | Compat.swift:66 | 未单测此特化 | 所有权 |
-| ContiguousArray<AnyObject>._endMutation | 2fedba4 | Compat.swift:46 | 未单测此特化 | 空实现 |
-| ContiguousArray<AnyObject>.reserveCapacity | 2fedf10 | Compat.swift:49 | 未单测此特化 | 扩容 |
-| ContiguousArray<AnyObject>._reserveCapacityAssumingUniqueBuffer | 2fc9b74 | Compat.swift:61 | 未单测此特化 | 预留容量 |
+| `_ArrayBuffer<AnyObject>._getElementSlowPath` | 3058b98 | Compat.swift:26 | 未单测此特化 | 索引非法会 trap |
+| `_ArrayBuffer<AnyObject>._consumeAndCreateNew` | 7c77a5c | Compat.swift:31 | 未单测此特化 | 单字布局、所有权 |
+| `Array<AnyObject>._makeUniqueAndReserveCapacityIfNotUnique` | 2fef8c0 | Compat.swift:10 | 未单测此特化 | 写时复制 |
+| `Array<AnyObject>._createNewBuffer` | 7c77530 | Compat.swift:15 | 未单测此特化 | 扩容 |
+| `Array<AnyObject>._appendElementAssumeUniqueAndCapacity` | 2fef8f0 | Compat.swift:20 | 未单测此特化 | 元素所有权 |
+| `ContiguousArray<AnyObject>._makeUniqueAndReserveCapacityIfNotUnique` | 2fee174 | Compat.swift:41 | 未单测此特化 | 写时复制 |
+| `ContiguousArray<AnyObject>._appendElementAssumeUniqueAndCapacity` | 2fedba0 | Compat.swift:66 | 未单测此特化 | 所有权 |
+| `ContiguousArray<AnyObject>._endMutation` | 2fedba4 | Compat.swift:46 | 未单测此特化 | 空实现 |
+| `ContiguousArray<AnyObject>.reserveCapacity` | 2fedf10 | Compat.swift:49 | 未单测此特化 | 扩容 |
+| `ContiguousArray<AnyObject>._reserveCapacityAssumingUniqueBuffer` | 2fc9b74 | Compat.swift:61 | 未单测此特化 | 预留容量 |
 | __StaticArrayStorage，重命名至系统 __EmptyArrayStorage | 2fe8bfc | tools/patch_bin.py:170 | spaceapp 间接 | 静态数组 ABI |
 | CGContext.textPosition.set | 2fb50fc | apps/chatgpt342/data/relocated_CGF.tsv:218 | 系统 CoreGraphics overlay | 文字定位 |
 | UIAction.init(title:…handler:) | 2fdef90 | apps/chatgpt342/data/relocated_CGF.tsv:172 | spacemenu 只测系统动作 | UIKit overlay |
@@ -194,7 +209,7 @@
 | withTaskGroup(of:returning:isolation:body:) 及异步入口 | 9658d38, 9658d8c | Concurrency6.swift:19 | async，非 Space 专测 | 窗口扩展候选，隔离近似 |
 | withThrowingTaskGroup(of:returning:isolation:body:) 及异步入口 | 96527c8, 9652820 | Concurrency6.swift:25 | async，非 Space 专测 | 窗口扩展候选，隔离近似 |
 | ThrowingTaskGroup.next(isolation:) 及异步入口 | 9652a04, 9652a44 | Concurrency6.swift:66 | async，非 Space 专测 | 窗口扩展候选，取消与错误 |
-| Mutex<Value> 元数据 | 96f1af4 | vendor/Synchronization/Mutex.swift:37 | 非 Space 专测 | 窗口扩展候选，非可复制值布局 |
+| `Mutex<Value> 元数据` | 96f1af4 | vendor/Synchronization/Mutex.swift:37 | 非 Space 专测 | 窗口扩展候选，非可复制值布局 |
 | URL.path(percentEncoded:) | 8c113cc | URLParts.swift:32 | 非 Space 专测 | 窗口扩展候选，转义语义 |
 
 ## Body 索引

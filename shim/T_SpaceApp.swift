@@ -31,6 +31,12 @@ private extension EnvironmentValues {
 
 private struct Loading<L> { let _contentLayout: Environment<L> }
 private struct UploadIcon { let name: String }
+private struct FilterControl { let count: Int; let onOpen: () -> Void }
+private struct CardLayout {
+    let minimumHeight: CGFloat
+    let aspectRatio: CGFloat?
+    let isPhotoGrid: Bool
+}
 private struct Cover<ID, Provider, Entry> {
     let id: ID
     let _previews: Environment<Provider?>
@@ -85,6 +91,13 @@ private struct GridFields<Item, H> {
         return _openExistential(handler, do: withHandler)
     }
 
+    // ImageCardMedia uses a _LayoutRoot<NaturalMediaLayout> with one
+    // media child. Exercise the real layout witness with a local child.
+    func media<L: Layout>(_ type: L.Type, grid: Bool) -> AnyView? {
+        let fields = CardLayout(minimumHeight: 56, aspectRatio: grid ? 1 : nil, isPhotoGrid: grid)
+        guard let layout = spaceCopy(fields, as: type) else { return nil }
+        return AnyView(layout { Color.gray.frame(minHeight: 56, maxHeight: 120) })
+    }
     var leaves = [AnyView]()
     if let layout = spaceType(0xae5114e) as? any (CaseIterable & Hashable).Type { leaves = loading(layout) }
     log.check(leaves.count == 2, "loading", "both real layout cases", "count=\(leaves.count)")
@@ -98,10 +111,18 @@ private struct GridFields<Item, H> {
     else { add(nil, "grid") }
     if let type = spaceType(0xae64800) as? any View.Type { add(checked(UploadIcon(name: "fixture.pdf"), type), "icon") }
     else { add(nil, "icon") }
+    if let type = spaceType(0xaea1f90) as? any View.Type {
+        add(checked(FilterControl(count: 0, onOpen: {}), type), "filter.empty")
+        add(checked(FilterControl(count: 2, onOpen: {}), type), "filter.active")
+    } else { add(nil, "filter") }
+    if let type = spaceType(0xaea4828) as? any Layout.Type {
+        add(media(type, grid: false), "layout.card")
+        add(media(type, grid: true), "layout.photo")
+    } else { add(nil, "layout") }
     return leaves
 }
 
-private struct NativePage<K: Hashable>: Identifiable { let id: K }
+private struct NativePage<K: Hashable, V: View>: Identifiable { let id: K; let content: V }
 private final class NativeProbe<K: Hashable>: ObservableObject {
     @Published var tab: K
     @Published var generation = 0
@@ -116,30 +137,43 @@ private struct NativeSpace<K: Hashable>: View {
     @ObservedObject var probe: NativeProbe<K>
     let leaves: [AnyView]
     @CCLazyState private var positions: [K: CCScrollPosition] = [:]
+    init(probe: NativeProbe<K>, leaves: [AnyView]) {
+        self.probe = probe
+        self.leaves = leaves
+        // Cover the inline Storage.value path as well as the ordinary
+        // .initially constructor exercised by the standalone space16 host.
+        _positions.storage = .value([:])
+    }
     var body: some View {
         let map = $positions
-        let rows = ccSpaceRows(probe.keys.map { NativePage(id: $0) }) { page in
-            let key = page.id
+        let pages = probe.keys.map { key in
             let initial = CCScrollPosition(idType: Never.self, edge: .top)
             let position = Binding(get: { map.wrappedValue[key] ?? initial },
                                    set: { map.wrappedValue[key] = $0 })
-            return CCTab(value: key) {
-                ScrollView {
-                    VStack {
-                        ForEach(leaves.indices, id: \.self) { index in
-                            leaves[index].frame(height: 140).clipped().onAppear { probe.mounted.insert(index) }
-                        }
-                        Color.clear.frame(height: 980)
+            let content = ScrollView {
+                VStack {
+                    ForEach(leaves.indices, id: \.self) { index in
+                        leaves[index].frame(height: 140).clipped().onAppear { probe.mounted.insert(index) }
                     }
+                    Color.clear.frame(height: 980)
                 }
-                .scrollPosition(position, anchor: .top)
-                .onAppear { probe.shown = key }
-                .toolbarVisibility(.hidden, for: .tabBar)
+            }
+            .scrollPosition(position, anchor: .top)
+            .onAppear { probe.shown = key }
+            return NativePage(id: key, content: content)
+        }
+        let back: AnyView? = AnyView(Color.white)
+        let rows = ccSpaceRows(pages) { page in
+            CCTab(value: page.id) {
+                page.content.background(Color.white)
+                    .toolbarVisibility(.hidden, for: .tabBar)
+                    .background { back }
             }
         }
-        return TabView(selection: $probe.tab) {
-            CCTabContentBuilder<K>.Content(content: rows)
-        }
+        // A prebuilt closure calls the shim's TabContent overload and
+        // preserves the concrete ForEach type through the result builder.
+        let content = { rows }
+        return TabView(selection: $probe.tab, content: content)
         .tabViewStyle(CCTabBarOnlyTabViewStyle())
         .id(probe.generation)
         .onAppear { probe.map = map }
@@ -156,47 +190,73 @@ public func cc_selftest_spaceapp() {
         log.done()
         return
     }
-    func verify<K: Hashable>(_ type: K.Type, _ address: UInt32, _ name: String) {
+    func verify<K: Hashable>(_ type: K.Type, _ address: UInt32, _ storage: UInt32, _ name: String) {
+        let nested = spaceType(storage) == CCLazyState<[K: CCScrollPosition]>.Storage.self
+        log.check(nested, name + ".storage", "resolved storage", "matches=\(nested)")
         let ok = spaceType(address) == CCLazyState<[K: CCScrollPosition]>.self
         log.check(ok && MemoryLayout<K>.size == 1, name, "resolved dictionary wrapper", "matches=\(ok) size=\(MemoryLayout<K>.size)")
     }
-    verify(tab, 0xae5ba72, "space.map")
-    verify(detail, 0xae517ac, "detail.map")
-    func exercise<K: Hashable & CaseIterable>(_ type: K.Type) {
-        let keys = Array(K.allCases)
-        guard keys.count == 4, Set(keys).count == 4, let first = keys.first else {
-            log.check(false, "keys", "four distinct cases", "count=\(keys.count)")
-            log.done()
-            return
-        }
-        let p = NativeProbe(keys, first), views = appLeaves(log)
-        _ = log.host(NavigationStack { NativeSpace(probe: p, leaves: views) }, staged: true) { w in
-            @MainActor func drive(_ i: Int) {
-                guard i <= keys.count else {
-                    log.check(p.mounted.count == 5 && p.map?.wrappedValue.count == 4, "mount", "five leaves, four keys",
-                              "mounted=\(p.mounted.count) keys=\(p.map?.wrappedValue.count ?? -1)")
-                    p.map = nil
-                    log.done()
-                    return
-                }
-                let key = keys[i % keys.count], y = CGFloat(90 + 30 * (i % keys.count))
-                if i < keys.count { p.map?.wrappedValue[key] = CCScrollPosition(idType: Never.self, x: 0, y: y) }
-                else { p.generation += 1; p.shown = nil }
-                p.tab = key
-                @MainActor func poll(_ n: Int) {
-                    guard !w.isHidden else { return }
-                    let actual = CCRoundLog.find(CCScrollProbeView.self, in: w)?.hook.scrollView?.contentOffset.y ?? -1
-                    let ok = p.shown == key && p.map?.wrappedValue[key]?.point?.y == y && abs(actual - y) < 3
-                    if ok || n == 0 {
-                        log.check(ok, "real.tab\(i)", "key and offset", "shown=\(p.shown == key) y=\(actual)")
-                        drive(i + 1)
-                    } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { poll(n - 1) } }
-                }
-                log.afterInitialLayout(in: w) { poll(40) }
-            }
-            log.afterInitialLayout(in: w) { drive(0) }
-        }
+    verify(tab, 0xae5ba72, 0xae5ba5a, "space.map")
+    verify(detail, 0xae517ac, 0xae51794, "detail.map")
+    exerciseSpaceTabs(tab, appLeaves(log), log)
+}
+
+private enum HostTab: Hashable, CaseIterable { case suggested, favorites, images, all }
+
+@MainActor @_cdecl("cc_selftest_spaceremount")
+public func cc_selftest_spaceremount() {
+    let log = CCRoundLog("spaceremount", afterHost: true, timeout: 40)
+    exerciseSpaceTabs(HostTab.self, Array(repeating: AnyView(Color.gray), count: 9), log)
+}
+
+@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog) {
+    let keys = Array(K.allCases)
+    guard keys.count == 4, Set(keys).count == 4, let first = keys.first else {
+        log.check(false, "keys", "four distinct cases", "count=\(keys.count)")
+        log.done()
+        return
     }
-    exercise(tab)
+    let p = NativeProbe(keys, first)
+    _ = log.host(NavigationStack { NativeSpace(probe: p, leaves: views) }, staged: true) { w in
+        @MainActor func drive(_ i: Int) {
+            guard i <= keys.count else {
+                log.check(p.mounted.count == 9 && p.map?.wrappedValue.count == 4, "mount", "nine leaves, four keys",
+                          "mounted=\(p.mounted.count) keys=\(p.map?.wrappedValue.count ?? -1)")
+                p.map = nil
+                log.done()
+                return
+            }
+            let key = keys[i % keys.count], y = CGFloat(90 + 30 * (i % keys.count))
+            if i < keys.count { p.map?.wrappedValue[key] = CCScrollPosition(idType: Never.self, x: 0, y: y) }
+            else { p.generation += 1; p.shown = nil }
+            p.tab = key
+            var firstY: CGFloat?
+            @MainActor func poll(_ n: Int) {
+                guard !w.isHidden else { return }
+                @MainActor func tabs(_ vc: UIViewController?) -> UITabBarController? {
+                    if let t = vc as? UITabBarController { return t }
+                    for child in vc?.children ?? [] { if let t = tabs(child) { return t } }
+                    return nil
+                }
+                let bar = tabs(w.rootViewController)
+                let selected = bar?.selectedIndex ?? -1
+                let s = CCRoundLog.find(CCScrollProbeView.self, in: w)?.hook.scrollView
+                let current = (bar?.selectedViewController?.viewIfLoaded).flatMap {
+                    CCRoundLog.find(CCScrollProbeView.self, in: $0)?.hook.scrollView
+                }
+                let actual = s?.contentOffset.y ?? -1
+                if firstY == nil { firstY = actual }
+                let stored = p.map?.wrappedValue[key]?.point?.y ?? -1
+                let ok = p.shown == key && stored == y && abs(actual - y) < 3 && selected == (i % keys.count)
+                if ok || n == 0 {
+                    let details = "shown=\(p.shown == key) selected=\(selected) stored=\(stored) y=\(actual) first=\(firstY ?? -1) active=\(current?.contentOffset.y ?? -1) inset=\(s?.adjustedContentInset.top ?? -1) height=\(s?.contentSize.height ?? -1)"
+                    log.check(ok, "real.tab\(i)", "key and offset", details)
+                    drive(i + 1)
+                } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { poll(n - 1) } }
+            }
+            log.afterInitialLayout(in: w) { poll(40) }
+        }
+        log.afterInitialLayout(in: w) { drive(0) }
+    }
 }
 #endif

@@ -14,7 +14,9 @@ const void *cc_space_type(unsigned offset) {
     switch (offset) {
         case 0xae5144a: case 0xae50f12: case 0xae5114e: case 0xae5be30:
         case 0xae62868: case 0xae50f40: case 0xae50f96: case 0xae5767c:
+        case 0xaea1f90: case 0xaea4828:
         case 0xae522e0: case 0xae5194a: case 0xae64800: length = 5; break;
+        case 0xae5ba5a: case 0xae51794: length = 22; break;
         case 0xae5ba72: case 0xae517ac: length = 21; break;
         case 0xae57682: length = 12; break;
         case 0xaaca6d8: length = 14; break;

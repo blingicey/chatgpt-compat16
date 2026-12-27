@@ -41,6 +41,16 @@ flags = {
 }
 for test in ("spaceapp", "library16", "space16"):
     lines = read(data / f"tmp/cc_out/selftest_{test}.txt")
+    if test == "spaceapp":
+        # Fixed fields only. No unfiltered strings from the app or the UI.
+        number = r"(-?\d+(?:\.\d+)?)"
+        pattern = (r"(?m)^\[GPTCompat16\]\[selftest:spaceapp\] (?:PASS|FAIL) real\.tab(\d+) "
+                   r"(?:expected=key and offset got=)?shown=(true|false) selected=(-?\d+)" +
+                   "".join(" " + field + "=" + number for field in ("stored", "y", "first", "active", "inset", "height")) + "$")
+        rows = re.findall(pattern, lines)
+        (dest / "space_offsets.tsv").write_text(
+            "page\tshown\tselected\tstored\ty\tfirst\tactive\tinset\theight\n" +
+            "".join("\t".join(row) + "\n" for row in rows))
     checks = re.findall(r"(?m)^\[GPTCompat16\]\[selftest:" + test + r"\] (PASS|FAIL) ([\w.]+) ", lines)
     done = re.findall(r"(?m)\] DONE " + test + r" pass=(\d+) fail=(\d+)$", lines)
     flags[test] = bool(checks) and done == [(str(len(checks)), "0")] and all(k == "PASS" for k, _ in checks)
