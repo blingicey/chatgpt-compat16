@@ -9,6 +9,7 @@ for group in "${groups[@]}"; do
     meta) EXTRA_ENV="CC_LIBRARY_META=1" ;;
     relaunch) WAIT=30; CC_DUMP_AT=100000; EXTRA_ENV='CC_BARE=1' ;;
     bare) WAIT=60; CC_DUMP_AT=54; EXTRA_ENV='CC_BARE=1' ;;
+    long) WAIT=54; CC_DUMP_AT=48; EXTRA_ENV='CC_BARE=1 CC_SIM_OFFLINE=1 CC_SELFTEST=composerlong' ;;
     a) WAIT=236; CC_DUMP_AT=230; EXTRA_ENV='CC_QUICK=1 CC_SELFTEST=scene,witness,abi,backfill,lazy,lazyread,obs,obsnav,obssheet,renderread,scroll,stackids,edgehold,targetmotion,targets,sceneprompt,chart,private16,metal16,scrollintent,rowalign,rowidentity CC_SCENE_CYCLE=1' ;;
     b) WAIT=260; CC_DUMP_AT=251; EXTRA_ENV='CC_SELFTEST=lazy,lazyread,obs,obsnav,obssheet,tabrows,targets,tabs,async,backfill,abi,scroll,objc,modifiers,toolbar,witness,objclife,composer,daily,border CC_SAFETY_TEST=1 CC_QUICK=1' ;;
     f) WAIT=200; CC_DUMP_AT=194; EXTRA_ENV='CC_QUICK=1 CC_SELFTEST=containerrows,containervalues,scrollanchor,scrollsettle,scrollmeasure,traits,relativeframe,tabreplacement,links,labelinputs,labelhidden,textmenu,datecontext,selection,gesturelocation' ;;
