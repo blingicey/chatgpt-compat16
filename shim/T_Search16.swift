@@ -68,6 +68,7 @@ public func cc_selftest_search16() {
         other.windowLevel = UIWindow.Level(rawValue: -11)
         other.rootViewController = UIHostingController(rootView: CCFindStack(route: b))
         other.isHidden = false
+        let prior = scene.windows.first(where: { $0.isKeyWindow })
         @MainActor func stack(_ root: UIViewController?) -> UINavigationController? {
             guard let root else { return nil }
             if let nav = root as? UINavigationController { return nav }
@@ -115,6 +116,7 @@ public func cc_selftest_search16() {
             ccReadSteps([
                 (0.8, {
                     check("initial", false, false)
+                    other.makeKey()
                     b.model.open = true
                 }),
                 (0.9, {
@@ -123,6 +125,7 @@ public func cc_selftest_search16() {
                 }),
                 (0.8, {
                     check("closed", false, false)
+                    w.makeKey()
                     a.detail = true
                 }),
                 (0.9, {
@@ -174,6 +177,7 @@ public func cc_selftest_search16() {
                 }),
                 (0.9, {
                     check("return", false, false)
+                    prior?.makeKey()
                     other.isHidden = true
                     other.rootViewController = nil
                     log.done()

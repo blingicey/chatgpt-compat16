@@ -127,3 +127,15 @@ private struct CCSearchDriver16: UIViewRepresentable {
         }
     }
 }
+
+#if targetEnvironment(simulator)
+// Exercise the same anchor with a UIKit navigation item installed independently
+// of SwiftUI updates. There must be no extra update after a late attachment.
+@MainActor func ccSearchTestDriver16() -> (UIView, @MainActor (Binding<Bool>?) -> Void) {
+    let anchor = CCSearchDriver16.Anchor()
+    return (anchor, { binding in
+        anchor.request(binding)
+        anchor.watch()
+    })
+}
+#endif

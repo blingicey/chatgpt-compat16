@@ -26,6 +26,9 @@ private struct CCSearchScreen: View {
 public func cc_selftest_searchpresentation() {
     let log = CCRoundLog("searchpresentation", afterHost: true, timeout: 40), model = CCSearchReport()
     _ = log.host(CCSearchScreen(model: model), staged: true) { w in
+        let prior = w.windowScene?.windows.first(where: { $0.isKeyWindow })
+        w.windowLevel = UIWindow.Level(rawValue: 1)
+        w.makeKeyAndVisible()
         @MainActor func search(_ vc: UIViewController) -> UISearchController? {
             if let c = vc.navigationItem.searchController { return c }
             for child in vc.children {
@@ -37,6 +40,7 @@ public func cc_selftest_searchpresentation() {
             log.afterInitialLayout(in: w) {
                 guard let host = w.rootViewController, let sc = search(host) else {
                     log.check(false, "mount", "native search controller", "missing")
+                    prior?.makeKey()
                     log.done()
                     return
                 }
@@ -69,7 +73,7 @@ public func cc_selftest_searchpresentation() {
                                   "single open and close per cycle", "states=\(model.transitions)")
                         model.observer = nil
                         sc.isActive = false
-                        log.done()
+                        ccSearchFocusCases16(log, w, prior)
                     }
                 ]
                 @MainActor func run(_ i: Int) {
@@ -83,5 +87,71 @@ public func cc_selftest_searchpresentation() {
             }
         }
     }
+}
+
+@MainActor private func ccSearchFocusCases16(_ log: CCRoundLog, _ w: UIWindow, _ prior: UIWindow?) {
+    let owner = UIViewController()
+    owner.definesPresentationContext = true
+    let first = UISearchController(searchResultsController: nil)
+    let late = UISearchController(searchResultsController: nil)
+    owner.navigationItem.searchController = first
+    owner.navigationItem.hidesSearchBarWhenScrolling = false
+    let (anchor, request) = ccSearchTestDriver16()
+    let editor = UITextView(frame: CGRect(x: 12, y: 205, width: 250, height: 72))
+    editor.inputView = UIView(frame: .zero)
+    owner.view.addSubview(anchor)
+    owner.view.addSubview(editor)
+    w.rootViewController = UINavigationController(rootViewController: owner)
+    prior?.makeKey()
+    @MainActor func check(_ name: String, _ sc: UISearchController, _ ok: Bool) {
+        log.check(ok, name, "search focus follows current editor and key window",
+                  "key=\(w.isKeyWindow) active=\(sc.isActive) search=\(sc.searchBar.searchTextField.isFirstResponder) editor=\(editor.isFirstResponder)")
+    }
+    ccReadSteps([
+        (0.35, { request(.constant(true)) }),
+        (0.75, {
+            check("nonKey", first, !w.isKeyWindow && !first.searchBar.searchTextField.isFirstResponder)
+            w.makeKey()
+        }),
+        (0.9, {
+            check("keyReturn", first, w.isKeyWindow && first.isActive && first.searchBar.searchTextField.isFirstResponder)
+            request(nil)
+            first.isActive = false
+        }),
+        (0.75, {
+            owner.navigationItem.searchController = nil
+            request(.constant(true))
+        }),
+        (1.3, {
+            owner.navigationItem.searchController = late
+            owner.navigationItem.hidesSearchBarWhenScrolling = false
+        }),
+        (1.1, {
+            check("lateAttach", late, late.isActive && late.searchBar.searchTextField.isFirstResponder)
+            request(nil)
+            late.isActive = false
+        }),
+        (0.75, {
+            request(.constant(true))
+            check("newEdit", late, editor.becomeFirstResponder())
+        }),
+        (0.75, {
+            check("keepEdit", late, editor.isFirstResponder && !late.searchBar.searchTextField.isFirstResponder)
+            request(nil)
+            late.isActive = false
+            editor.resignFirstResponder()
+        }),
+        (0.75, {
+            late.isActive = true
+            check("externalEdit", late, editor.becomeFirstResponder())
+        }),
+        (0.75, {
+            check("externalKeep", late, editor.isFirstResponder && !late.searchBar.searchTextField.isFirstResponder)
+            late.isActive = false
+            editor.resignFirstResponder()
+            prior?.makeKey()
+            log.done()
+        })
+    ])
 }
 #endif

@@ -9,6 +9,7 @@ for group in "${groups[@]}"; do
     meta) EXTRA_ENV="CC_LIBRARY_META=1" ;;
     relaunch) WAIT=30; CC_DUMP_AT=100000; EXTRA_ENV='CC_BARE=1' ;;
     bare) WAIT=60; CC_DUMP_AT=54; EXTRA_ENV='CC_BARE=1' ;;
+    sediment) WAIT=40; CC_DUMP_AT=34; EXTRA_ENV='CC_BARE=1 CC_SIM_OFFLINE=1 CC_SELFTEST=sediment' ;;
     long) WAIT=66; CC_DUMP_AT=60; EXTRA_ENV='CC_BARE=1 CC_SIM_OFFLINE=1 CC_SELFTEST=composerlong,composerhit' ;;
     parent) WAIT=52; CC_DUMP_AT=46; EXTRA_ENV='CC_BARE=1 CC_SIM_OFFLINE=1 CC_SELFTEST=composerparent' ;;
     a) WAIT=236; CC_DUMP_AT=230; EXTRA_ENV='CC_QUICK=1 CC_SELFTEST=scene,witness,abi,backfill,lazy,lazyread,obs,obsnav,obssheet,renderread,scroll,stackids,edgehold,targetmotion,targets,sceneprompt,chart,private16,metal16,scrollintent,rowalign,rowidentity CC_SCENE_CYCLE=1' ;;

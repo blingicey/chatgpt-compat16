@@ -134,6 +134,7 @@ public func cc_selftest_repr16() {
         let initialBodies = suite.bodies
         weak var firstEditor = suite.editor.owner
         weak var firstPage = suite.page.owner
+        var pageCallsAtReplacement = 0
         var atDetach: [Int] = []
         for p in suite.probes { p.check(log, "initial", 0) }
         suite.editors[0].x = 1
@@ -153,6 +154,7 @@ public func cc_selftest_repr16() {
             (0.6, {
                 suite.editor.check(log, "replacement", 4)
                 suite.page.check(log, "replacement", 5)
+                pageCallsAtReplacement = suite.page.updates
                 log.check(firstEditor === suite.editor.owner && firstPage === suite.page.owner &&
                           suite.editor.made == 1 && suite.page.made == 1, "reuse", "same owners",
                           "editor=\(suite.editor.made) page=\(suite.page.made)")
@@ -162,6 +164,9 @@ public func cc_selftest_repr16() {
             (0.5, {
                 suite.editor.check(log, "old", 4)
                 suite.page.check(log, "old", 5)
+                log.check(pageCallsAtReplacement == 3 && suite.page.updates == pageCallsAtReplacement,
+                          "old.page.calls", "3 calls before and after old-model writes",
+                          "replacement=\(pageCallsAtReplacement) old=\(suite.page.updates)")
                 for n in 20...50 {
                     suite.editors[1].x = n
                     suite.pages[1].x = n + 1
