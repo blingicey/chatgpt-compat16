@@ -2,11 +2,25 @@
 
 ## JOB J · c3
 
-基线 4513a79。正在处理两份 c2 复核意见。下方 JOB I 记录仅适用于 c2，c3 尚未验证。
+基线 4513a79。以下记录仅适用于 Claude 1.261223.19，构建验证中。下方 JOB I 记录仅适用于 c2。
+
+### 浏览器会话
+
+- M1。只处理匹配回调主机和编码路径、无用户信息、端口为缺省或 443 的 HTTPS 顶层终态。先调用 WebKit 的取消决定，再在本地将原值交给应用。携带首请求字段的非终态仍须完全匹配初始地址。弹窗、子框架和跨源目的地都不能借该字段完成回调。可观察的导航决定不能证明 WebKit 内部每次重定向如何传递字段。
+- M2、m6。依据[真实消费端](gpt/claude_parser_j.md)区分两个 SwiftUI 入口及两个 Window 入口。SSO 查询需要唯一非空的 code、state，且无冲突 error。Apple 使用编码片段写入 URLComponents.query，要求 code、error 合起来只有一项且有值。每次 KVO 通知捕获当时的值。原应用仍负责状态比对、拒绝分类和业务处理。Window 槽 32 在收到非空字段时仍由应用自行拒绝。没有改写这一行为。
+- M3。主线程先清理观察者、WebKit 委托和活动表项，再等待连接场景的面板关闭。场景断开时立即交付，UIKit 丢失完成通知时两秒后交付。所有路径共用一次性回复。测试在已展示的真实面板中模拟拒绝，在回调内立即从同一窗口展示第二个面板，使用内存页面。测试未绕过应用判断是否重试的条件。
+- M4 保留[外部返回限制](gpt/claude_returns_i.md)。没有接管通用链接、启动系统登录或访问账号。所有者可优先沿用原账号的 Google SDK、原生 Apple 面板或应用内邮箱验证码。仅支持外部 SSO、依赖邮件链接分发或 PRF 恢复的账户仍有风险。
+
+### 其他复核
+
+- [URL 组件原生对照](gpt/claude_url_j.md)列出旧对照的调用约定问题与新进程的测量方法。若合并 wip/int，须统一 URLParts.swift 和 URLParts16.swift 的六个同名导出，不能把两个文件同时编入库。
+- [坐标轴、行内代码、辅助功能和 OCR](gpt/claude_views_j.md)说明具体降级与可测范围。OCR 为独立实现，未移植 Encore-Lite 的 Vision 源码。
+- Metal 3.2 仍延期。已见 SettingsFeature、VoiceUI 的效果库以 iOS 18 为目标，iOS 16 无法直接加载。手头没有可重编译的着色器源码，不能靠改版本号证明兼容性。保留无着色效果的降级。没有证据表明它会使音频不可用。
+- JOB H 的 16.2 ch010 原运行只有 500 项通过，os16ui 8 项已结束，os16intents 没有开始或完成记录，另有 max_ms=77015。单独补跑 ch016 10 项通过。JOB I 把 os 等待从 55 秒调为 138 秒，并增加停顿采样。cj010 的 timing.tsv 在第 41 秒首次记录 os16intents 已开始，第 48 秒首次记录已结束。这解释了新测试怎样观察完整一组，不能反推旧运行停顿的根因。
 
 ## JOB I · c2 · 未登录可测部分的加固
 
-最终代码 **d535cb9**（之后只改文档），设备库 **cj009_build · 52022527275**。设备包以本节和[c2 打包步骤](gpt/claude_package.md)为准，主 Info.plist 的 `MinimumOSVersion` 为 16.2。基于 86cbbc1，前半由 GPT 完成（至 cf5c70f），后半由 Opus 接手。已合并 wip/claude-hdr（fefdf2a，合并提交 6210b66），MAIN 为 143 条加载命令、16,256 字节，头部检查通过。wip/int 的 `gpt/STATUS_int.md` 首行仍为 `STATE: WORKING`，未合并，16.0/16.1 留待后续构建。没有登录、点按登录按钮、访问供应商服务或制作 IPA。
+最终代码 **d535cb9**（之后只改文档），设备库 **cj009_build · 52022527275**。设备包在当时以本节和 4513a79 的 gpt/claude_package.md 为准，主 Info.plist 的 `MinimumOSVersion` 为 16.2。基于 86cbbc1，前半由 GPT 完成（至 cf5c70f），后半由 Opus 接手。已合并 wip/claude-hdr（fefdf2a，合并提交 6210b66），MAIN 为 143 条加载命令、16,256 字节，头部检查通过。wip/int 的 `gpt/STATUS_int.md` 首行仍为 `STATE: WORKING`，未合并，16.0/16.1 留待后续构建。没有登录、点按登录按钮、访问供应商服务或制作 IPA。
 
 ### 所有者可试的路线
 
@@ -18,7 +32,7 @@
 ### 本轮改动
 
 - **GPT 部分（cf5c70f 之前）**：参数包冷进程双顺序、六元素 Destination 独立缓存与具体协议记录（[c2 检查](gpt/claude_c2_checks.md)），真实应用叶子视图 getter 与本地消息行、增量 Markdown、前后台（[聊天实验](gpt/claude_chat_i.md)），八组查询的零行/单行真实解码与 QueryPackCursor 步进（[查询](gpt/claude_query_i.md)），Web 会话按应用消费者等待最终数据、拒绝路线交给应用重试判断、场景断开收尾（[Web](gpt/claude_web_i.md)），受限预览返回禁网占位视图，图表按元素渲染，ClaudeAskCard 意图按钮隐藏，Claude 主清单最低版本 16.2。
-- **Opus 部分**：按[审计](.ci/handoff/encore_gap.md)第 4、5、8、12、15 项新增下列设备代码，均改编自 Encore-Lite af53e2a，文件头注明来源，THIRD_PARTY_NOTICES.md 已列出。
+- **Opus 部分**：按[审计](.ci/handoff/encore_gap.md)第 4、5、8、12、15 项新增下列设备代码，其中 LAContext、URL 取值与泛型类命名改编自 Encore-Lite af53e2a，文件头及 THIRD_PARTY_NOTICES.md 已列出。Vision OCR 是参考审计思路独立编写的实现。
   - `shim/ClaudeLocalAuth.m`：MAIN +25d1414 以策略 3 调 `canEvaluatePolicy:error:`。16.2 和 16.4 实测系统对策略 3、4 抛出文档所述的未知策略异常（claudegap la.companion 的 native3=2）。仅该异常转为 NO 和 LAErrorBiometryNotAvailable（−6），评估回调在主队列回复一次。策略 1、2 的原生结果不变，其他异常照常抛出。iOS 18 以上不安装。
   - `shim/URLParts16.swift` 与 `apps/claude/data/genuine_MAIN.tsv` 新增六行：MAIN 对 `URL.host/path/user/password/query/fragment(percentEncoded:)` 的六个导入改绑到兼容库（host 11 处调用如 +f7fac，path 5 处如 +85f1c）。经 CoreFoundation 返回 nil 或空路径。Encore-Lite 记录 16.x 系统实现遇缺失部分会终止进程，本项目没有观察到：子进程对照在 16.2 和 16.4 上对六个部分齐全的 URL 也以 SIGSEGV/SIGBUS 结束，换成直接传引用结果相同（cj006–cj008），因此删除了该探针。MAIN +f7fa8、+85f18 的反汇编显示应用以 initializeWithCopy 后的缓冲区地址作为 self，即间接传参。
   - `shim/ClassNames16.c`：iOS 16 的 Swift 运行时为含 `any Collection<Int>` 等扩展存在类型参数的泛型类命名时会出错。16.2 和 16.4 实测原 Swift 命名函数在子进程中以 SIGABRT 结束（claudegap name.child 的 swift-namer=106）。新命名钩子仅对这类类返回 `<类名>_CCGeneric_<地址>`，其他类交回原命名函数。iOS 17 以上不安装。
@@ -33,7 +47,7 @@
 | R2 SF2 浏览器拒绝压制应用重试 | 无法表示的 HTTPS 路线以 AS canceledLogin 加固定 NSDebugDescriptionErrorKey 交给应用，应用自行映射为 refusedToStart 并决定是否重试。缺窗口和无效展示者仍为 AS 2/3。主机、路径、字段限制不变 | web 探针 swift24/32、window24/32 的 refused、invalid、inactive，claudeauth |
 | R2 SF3 首个匹配导航过早结束 | SSO 槽 24 等非空查询，Apple 槽 32 等片段 code/error。处理仅响应、先加载后更新、同文档 URL 变化，接受一个末尾斜杠。场景断开时只结束一次，解除会话与面板的互相持有 | web 探针 response、both、delayed、popup、swipe、task、disconnect、field，共 42 例，含释放与单次回复 |
 | R2 SF4 受限预览返回 nil | 工厂返回禁网的空白占位 WKWebView（含真实 scrollView），不回退为不受限内容 | claudepreview 7 项：SVG/HTML × 复制配置前后与观察者 |
-| R2 SF5 空图表、空 OCR、意图按钮、Metal | 图表按元素擦除并使用真实坐标轴。OCR 改用 VNRecognizeTextRequest。ClaudeAskCard 按钮隐藏（MAIN +1a0d5c4、+1a0d5d8、+1b20258）。Metal 3.2 特效保持为已知限制 | plot 探针 26 次断言；claudeocr 5 项与 claudesystem ocr.empty；tools/claude_intents.py 单测与 verify_claude.py |
+| R2 SF5 空图表、空 OCR、意图按钮、Metal | 图表按元素擦除并使用真实坐标轴。OCR 改用 VNRecognizeTextRequest。ClaudeAskCard 按钮隐藏（MAIN +1a0d5c4、+1a0d5d8、+1b20258）。Metal 3.2 库以 iOS 18 为目标，无源码可供重编译，特效保留降级 | plot 探针 26 次断言；claudeocr 5 项与 claudesystem ocr.empty；tools/claude_intents.py 单测与 verify_claude.py |
 | R2 SF6 包声明 16.0 | Claude 主清单 MinimumOSVersion 写 16.2 | gpt/test_claude_package.py |
 | R2 实验 1 进程内探针与真实视图 | 冷进程空包先/六元素先、四个空索引、28 个名称、两个不透明结果、25 个图表键、值复制/销毁/相等/哈希（含动态一致性查找），八组查询零行与单行，真实叶子视图 body，挂载本地列表与聊天行、增量 Markdown、前后台 | probes chat、empty、values、views、rows、cursor、query、plot；应用 cycle 的 claudechat 7 项 |
 | R2 实验 2 Web 离线替身 | 见 SF2、SF3 | web 探针 43 项 |
@@ -70,7 +84,7 @@
 ### 先前结果与负结果
 
 - GPT 中间运行：ci001（d4f0266）、ci003（602980a）、ci004（6b11248）的 16.2/16.4 探针失败于 chart-tuple、row-iteration 和 swift24 的 inactive、invalid、popup、refused 等用例。ci006（cb61e5f）的 window24/32.invalid 与 row-iteration 失败，ci008（58892da）的 cursor-step 失败。原因与修正见 claude_web_i.md、claude_query_i.md。cf5c70f 的 ci011–ci017 全部成功：16.2/16.4 宿主各 528/528，探针各 10 个进程 DONE fail=0。
-- Opus：cj001/cj002（6980242）编译失败，`withTaskCancellationHandler` 需显式 isolation 参数，测试辅助函数需 MainActor。cj004（8ad6770）三项失败：claudesystem ocr.empty（1×1 图像使 Vision 报错，改为空结果）、claudeocr ocr.rotated（两种四分之一转向都能识别，改为至少一种）、url.system.control 返回 −10（固定路径找不到系统库）。cj006（47edbe9，16.2 claude 组）、cj007（47edbe9，16.4 全宿主，545/546）、cj008（3926e82，16.2 全宿主，545/546）唯一失败都是 url.system.control：按地址传 self 和直接传 NSURL 引用，系统取值函数在子进程中都以 SIGSEGV/SIGBUS 结束（16.2 两种传参的信号序列完全相同，说明与参数无关），URL 大小为 8 字节。该探针在 d535cb9 删除，url.missing 只检查本库实现。
+- Opus：cj001/cj002（6980242）编译失败，`withTaskCancellationHandler` 需显式 isolation 参数，测试辅助函数需 MainActor。cj004（8ad6770）三项失败：claudesystem ocr.empty（1×1 图像使 Vision 报错，改为空结果）、claudeocr ocr.rotated（两种四分之一转向都能识别，改为至少一种）、url.system.control 返回 −10（固定路径找不到系统库）。cj006（47edbe9，16.2 claude 组）、cj007（47edbe9，16.4 全宿主，546/547）、cj008（3926e82，16.2 全宿主，546/547）唯一失败都是 url.system.control：按地址传 self 和直接传 NSURL 引用，系统取值函数在子进程中都以 SIGSEGV/SIGBUS 结束（16.2 两种传参的信号序列相同，但两者的 swift_self 标记均被编译器忽略，不能据此排除传参问题），URL 大小为 8 字节。该探针在 d535cb9 删除，url.missing 只检查本库实现。
 - `gpt/verify_hdr.py` 逐字节对照 c1，只适用于 c1b。c2 的 MAIN 另有 GPT 在 d4f0266 加入的 0x7580 参数包缓存（tools/claude_packs.py 第 119 行）、ClaudeAskCard 三处补丁和六个 URL 改绑，因此其 layout 检查在 c2 上报 "pack area" 属预期。c2 以 program_header.py、四份报告逐行一致、四个映像摘要和 verify_claude.py --main 为准。
 
 ### 合并提示

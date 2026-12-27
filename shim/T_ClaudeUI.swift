@@ -94,7 +94,8 @@ public func cc_selftest_claudeui() {
 
     // Compare the outer attachment to the native no-op on the *same*
     // receiver. The negative control distinguishes hiding the whole label.
-    let readable = marked.g16_accessibilityAction(
+    let readable = marked.g16_accessibilityAction(.default, intent: CCOpenURLIntent())
+    let named = marked.g16_accessibilityAction(
         .init(named: Text(verbatim: "CCUnavailable")), intent: CCOpenURLIntent())
     func attachment(_ modifier: AccessibilityAttachmentModifier) -> String {
         var buffer = ""
@@ -109,9 +110,10 @@ public func cc_selftest_claudeui() {
     let empty = reference(marked, hide: false)
     let hidden = reference(marked, hide: true)
     var preserved = ""
-    dump(readable, to: &preserved, maxDepth: 32, maxItems: 3000)
+    dump(named, to: &preserved, maxDepth: 32, maxItems: 3000)
     let kept = ["ClaudeLabel", "ClaudeHint", "ClaudeControl"].allSatisfy { preserved.contains($0) }
-    log.check(actual == empty && actual != hidden && kept && !preserved.contains("CCUnavailable"),
+    log.check(actual == empty && attachment(named.modifier) == empty &&
+              actual != hidden && kept && !preserved.contains("CCUnavailable"),
               "intent.readable", "native empty attachment and readable content",
               "empty=\(actual == empty) hidden=\(actual == hidden) kept=\(kept)")
 

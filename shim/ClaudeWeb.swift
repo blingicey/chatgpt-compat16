@@ -369,7 +369,12 @@ extension CCWebAuthenticationSession {
     }
 
     func returning(_ url: URL, main: Bool) -> Bool {
-        main && Self.transport(url) && ccWebMatches(callback, url as NSURL)
+        guard main, Self.transport(url), ccWebMatches(callback, url as NSURL),
+              let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedHost
+        else { return false }
+        // The allow-list has literal ASCII hosts. Do not accept an escaped
+        // spelling which one parser normalizes and another might not.
+        return !host.isEmpty && !host.contains("%")
     }
 
     // A landing page may supply the result only after its first response.

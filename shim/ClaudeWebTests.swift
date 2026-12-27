@@ -132,7 +132,8 @@ public func ccClaudeAuthHost() {
     var called = 0
     let sheet = CCWebSheet16(location: origin as NSURL, callback: https) { _,_ in called += 1 }
     let badNames = ["http://fixture.invalid/return","https://other.invalid/return","https://fixture.invalid:444/return",
-        "https://fixture.invalid/return//","https://fixture.invalid/%72eturn","https://fixture.invalid/Return"]
+        "https://fixture.invalid/return//","https://fixture.invalid/%72eturn","https://fixture.invalid/Return",
+        "https://%66ixture.invalid/return","https://fixture.invalid./return","https://x@fixture.invalid/return"]
     let rejects = badNames.allSatisfy { name in
         guard let url = URL(string: name) else { return false }
         return !sheet.returning(url, main: true)

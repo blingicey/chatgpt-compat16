@@ -114,6 +114,9 @@ fi
 # Run the already signed bundle. Keep exported SIMCTL_CHILD flags local to
 # each installation, even when one job tests several fresh devices.
 run_prepared_app() (
+if [[ "$APP" == claude ]]; then
+  export SIMCTL_CHILD_CC_CLAUDE_OFFLINE=1
+fi
 UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
 if [[ -n "${CLAUDE_CASE:-}" ]]; then
   trap 'xcrun simctl shutdown "$UDID" || true' EXIT
@@ -160,6 +163,7 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all)$ ]]; 
       xcrun simctl spawn "$UDID" launchctl list | grep -Fi "$BUNDLE_ID" > "$dest/running.txt"
     fi
     python3 tools/sim_evidence.py "$raw" "$dest" || exit 1
+    grep -qF "offline Foundation fixture active" "$dest/stderr.txt" || failed=1
     grep -F "[pack]" "$dest/stderr.txt" || true
     grep -qF "[pack] DONE $kind fail=0" "$dest/stderr.txt" || failed=1
     if ! kill -0 "$pid" 2>/dev/null; then
@@ -296,6 +300,7 @@ if [ -f "$R/crawl.log" ]; then python3 tools/crawl_report.py "$R" > "$R/crawl.md
 echo "== summary"; cat $R/install.txt $R/launch.txt $R/running.txt $R/GPTCompat16_missing.log 2>/dev/null
 cat $R/crash_summary.txt 2>/dev/null | head -60; head -40 $R/log_key.txt
 python3 tools/sim_report.py "$R" || exit 1
+if [[ "$APP" == claude ]]; then grep -qF "offline Foundation fixture active" "$R/stderr.txt" || exit 1; fi
 # Preserve diagnostics even when the cycle itself failed or never ran.
 exit "$cycle_status"
 )
