@@ -75,13 +75,28 @@ public func cc_selftest_styleresolve() {
                           "\(name).\(flag).\(scheme == .dark ? "dark" : "light")", "drawn now, nothing before",
                           "before=\(p.before) after=\(p.after)")
             }
+            if card { value.assumingMemoryBound(to: Color.self).deinitialize(count: 1) }
         }
     }
+
+    // Text itself takes only a Color on iOS 16.
+    @MainActor func text(_ tag: String, _ styled: Text, _ color: Color) {
+        @MainActor func ink(_ t: Text) -> [UInt8] {
+            ccRead16(ImageRenderer(content: t.frame(width: 40, height: 40).background(ccPaper16)
+                .environment(\.colorScheme, .light)).cgImage)
+        }
+        let block = Text("█").font(.system(size: 80))
+        let want = ink(block.foregroundColor(color)), got = ink(styled.font(.system(size: 80))), plain = ink(block)
+        log.check(got == want && got != plain, "text.\(tag)", "\(want), not plain \(plain)", "\(got)")
+    }
+    text("placeholder", Text("█").foregroundStyle(CCPlaceholderTextShapeStyle()), Color(uiColor: .placeholderText))
+    text("link", Text("█").foregroundStyle(CCLinkShapeStyle()), .accentColor)
+    text("blend", Text("█").foregroundStyle(_BlendModeShapeStyle(style: Color.green, blendMode: .plusDarker)), .green)
 
     // On screen: fill, text and background follow a change of the color scheme.
     let view = HStack(spacing: 0) {
         Rectangle().fill(CCAsk16()).frame(width: 60, height: 60)
-        Text("█").font(.system(size: 90)).foregroundStyle(CCAsk16()).frame(width: 60, height: 60).clipped()
+        Text("█").font(.system(size: 90)).frame(width: 60, height: 60).foregroundStyle(CCAsk16()).clipped()
         Color.clear.frame(width: 60, height: 60).background(CCAsk16())
     }.background(ccPaper16)
     _ = log.host(view) { w in
