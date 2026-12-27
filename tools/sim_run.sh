@@ -72,9 +72,9 @@ cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObse
    build/iphonesimulator/libswiftSynchronization.dylib "$APP_DIR/Frameworks/"
 plists=("$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist)
 python3 tools/compat_plist.py --app "$APP" --simulator "${plists[@]}" || exit 1
-# Test the lower floor on disposable simulator copies before lowering the device minimum.
+# Check the staged deployment target without changing the package policy.
 if [[ "$APP" == claude ]]; then
-  plutil -replace MinimumOSVersion -string 16.0 "$APP_DIR/Info.plist" || exit 1
+  [[ $(plutil -extract MinimumOSVersion raw "$APP_DIR/Info.plist") == 16.0 ]] || exit 1
 fi
 for p in "${plists[@]}"; do
   plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$p" 2>/dev/null

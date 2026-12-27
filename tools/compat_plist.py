@@ -35,7 +35,7 @@ def stage(files, config, build=None):
     legacy = config.get("COPY_LEGACY_USAGE") == "1"
     for index, path in enumerate(files):
         path.write_bytes(update(path.read_bytes(), None if index else build,
-                                minimum="16.2" if config.get("APP_ID") == "claude" and not index else None,
+                                minimum="16.0" if config.get("APP_ID") == "claude" and not index else None,
                                 legacy_usage=legacy and index == 0,
                                 keep_document_policy=config.get("KEEP_DOCUMENT_POLICY") == "1"))
     if legacy:
