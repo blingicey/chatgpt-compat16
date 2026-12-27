@@ -1,28 +1,28 @@
-# Claude 1.261223.19 设备包操作 · c3
+# Claude 1.261223.19 设备包操作 · c4
 
-由 lead 使用 PowerShell 7 在工作树根目录运行，PATH 须含 Python 3。详见 [JOB J 交接](../HANDOFF_claude.md)和[头部限制](../HANDOFF_hdr.md)。打包按本页的单次构建取三库，四个映像都从原始 Payload 生成。不要混用 c2 的 MAIN 或其他 run 的库。
+由 lead 使用 PowerShell 7 在工作树根目录运行，PATH 须含 Python 3。详见 [JOB K 交接](../HANDOFF_claude.md)和[头部限制](../HANDOFF_hdr.md)。打包按本页的单次构建取三库，四个映像都从原始 Payload 生成。c4 的四映像与 c3 逐字节一致，设备库请全部使用下列构建。
 
-**主清单 MinimumOSVersion 为 16.0。** 两个桥接框架保持 16.0，LinkKit 保持 15.0。仅 MAIN 同时读取 pack_MAIN.tsv 和 decoder_MAIN.tsv，须保留在 profile 数据目录。使用原件 claude-1.261223.19 的 orig.ipa 解压目录和 ck029_build 的 **iphoneos** 构建 52057230704（84bb106）。本页 SHA-256 均为重签前的值。
+**主清单 MinimumOSVersion 为 16.0。** 两个桥接框架保持 16.0，LinkKit 保持 15.0。仅 MAIN 同时读取 pack_MAIN.tsv 和 decoder_MAIN.tsv，须保留在 profile 数据目录。使用原件 claude-1.261223.19 的 orig.ipa 解压目录和 cl015_build 的 **iphoneos** 构建 52076259960（d9ada89）。本页 SHA-256 均为重签前的值。
 
-MAIN 相对 c2 新增 16 项强导入改绑，ActivityKit 通过两个系统框架搜索路径加载。头部含 32 字节 mach_header_64，共 **145 条命令、16,344 字节**，距 16,384 字节上限还剩 **40 字节**。gpt/verify_hdr.py 的逐字节比对限定于旧版 c1b。
+本轮保留 c3 的 16 项强导入改绑和 ActivityKit 的两个系统框架搜索路径。没有新增加载命令。头部含 32 字节 mach_header_64，共 **145 条命令、16,344 字节**，距 16,384 字节上限还剩 **40 字节**。gpt/verify_hdr.py 的逐字节比对限定于旧版 c1b。
 
 ## 输入与命令
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$request = 'D:\AI\chatgpt\wt_gptc\.ci\results\ck029_build'
+$request = 'D:\AI\chatgpt\wt_gptc\.ci\results\cl015_build'
 $receipt = Get-Content -Raw -LiteralPath "$request/status.json" | ConvertFrom-Json
-if ($receipt.run_id -ne 52057230704 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne '84bb106') {
+if ($receipt.state -ne 'completed' -or $receipt.run_id -ne 52076259960 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne 'd9ada89') {
     throw 'Unexpected device build'
 }
-$tag = 'c3'
+$tag = 'c4'
 $src = 'D:\AI\claudeios\x\Payload'
 $dl = "$request/gptcompat16/iphoneos"
 $dest = ".ci/local/$tag-$(Get-Date -Format yyyyMMddHHmmss)"
 $data = 'apps/claude/data'
 $hashes = @{
-    'libGPTCompat16.dylib' = '1782BCA82232A83697462F6BB6FAF14D41E9C38F2A85D0DCCF5616C7283FE12B'
-    'libswiftObservation.dylib' = 'B5EF38704C9FC610CBB0D081BAA0A67C94701CE8CC39B86091BA5A37F3A68952'
+    'libGPTCompat16.dylib' = 'D661DBD92D9A709F7D4CE5F93956C938F055793894520DB741EC1A0C0038652E'
+    'libswiftObservation.dylib' = '1206A4C0787B9E83B20476B021677896BB93AE849642D891BD8D28AC44E13DE0'
     'libswiftSynchronization.dylib' = 'E63D72C0DC40D73E9E0D3E742F1ACEA300DA436B30FC8A9ECD6186E019FF1DB0'
 }
 foreach ($name in $hashes.Keys) {
@@ -55,7 +55,7 @@ foreach ($pair in $cfg.BINARIES -split '\s+') {
     python tools/patch_bin.py "$bundle/$path" "$dest/$k.patched" "$data/genuine_$k.tsv" "$data/relocated_$k.tsv" --report "$dest/report_$k.txt"
     if ($LASTEXITCODE) { throw "Patch failed for $k" }
     if ((Get-FileHash -LiteralPath "$dest/$k.patched" -Algorithm SHA256).Hash -ne $patchedHashes[$k]) {
-        throw "Wrong c3 image $k"
+        throw "Wrong c4 image $k"
     }
     if (Compare-Object (Get-Content "$data/report_$k.txt") (Get-Content "$dest/report_$k.txt") -SyncWindow 0 -CaseSensitive) {
         throw "Report differs for $k"
@@ -71,7 +71,7 @@ if ($LASTEXITCODE) { throw 'Package input verification failed' }
 ./tools/make_ipa.ps1 -App claude -Src $src -Patched $dest -Dl $dl -Tag $tag -OutDir 'D:\AI\claudeios'
 ```
 
-若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c3.ipa`。已有文件不会覆盖。
+若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c4.ipa`。已有文件不会覆盖。
 
 哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 145 commands, 16344/16384 bytes`。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。打包后请确认 `Payload/Claude.app/Info.plist` 的 `MinimumOSVersion` 为 `16.0`。
 
@@ -90,4 +90,4 @@ if ($LASTEXITCODE) { throw 'Package input verification failed' }
 
 ## 核验范围
 
-上述打包命令之前的检查包括三个库文件的摘要、共享导出、342、Claude 1,906 行分类和 1,848 个独立名称（F/A/D 分别 822/33/633）、四个补丁报告和摘要、主程序头、28 个参数包引用及 JSONDecoder 覆写。设备构建检查 1,221 个函数及异步目标，缺失导出和陷阱桩均为 0。verify_package.py 从原件独立重打四个映像并比对，已解析 1,361 个必需兼容绑定。本地将 ck029 的链接别名、导出、桩清单和主库放入隔离的测试目录，79 项 Python 测试全部通过。未执行 make_ipa.ps1 实包步骤，未验证真机安装、签名或登录。各版模拟器实测与限制见 [JOB J 交接](../HANDOFF_claude.md)。
+上述打包命令之前的检查包括三个库文件的摘要、共享导出、342、Claude 1,906 行分类和 1,848 个独立名称（F/A/D 分别 822/33/633）、四个补丁报告和摘要、主程序头、28 个参数包引用及 JSONDecoder 覆写。设备构建检查 1,221 个函数及异步目标，缺失导出和陷阱桩均为 0。verify_package.py 从原件独立重打四个映像并比对，已解析 1,361 个必需兼容绑定。本地在隔离目录加载同一设备构建的链接别名、导出、桩清单和主库，79 项 Python 测试全部通过。未执行 make_ipa.ps1 实包步骤，未验证真机安装、签名或登录。各版模拟器实测与限制见 [JOB K 交接](../HANDOFF_claude.md)。
