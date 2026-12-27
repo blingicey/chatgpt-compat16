@@ -5,6 +5,8 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <TargetConditionals.h>
+#include <dlfcn.h>
+#include <execinfo.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -15,7 +17,7 @@ enum { kResponder, kKeyboard, kEditing, kDelegate, kWindow, kApp, kTap, kWrite, 
 static const unsigned caps[kKinds] = { 100, 80, 40, 50, 40, 30, 20, 40 };
 static const char *const kindNames[kKinds] = { "responder", "keyboard", "editing", "delegate", "window", "app", "tap", "write" };
 static atomic_uint used[kKinds];
-static atomic_uint sequence, becomes, resigns, keyboardShows;
+static atomic_uint sequence, becomes, resigns, keyboardShows, touchesBegan;
 static atomic_bool keyboardVisible;
 static uint64_t started;
 static double tapDelay = 1.5;       // seconds without a keyboard after a tap
@@ -143,6 +145,28 @@ static void observeDelegate(id input) {
     });
 }
 
+// Who asked for focus: image names and offsets of the first callers outside UIKit and this library.
+// Together with the number of touches so far it tells the app's own focus request from a tap.
+static void callers(char *out, size_t size) {
+    void *frames[48];
+    int count = backtrace(frames, 48), used_ = 0;
+    size_t at = 0;
+    *out = 0;
+    for (int i = 2; i < count && used_ < 6; i++) {
+        Dl_info info;
+        if (!dladdr(frames[i], &info) || !info.dli_fname) continue;
+        const char *image = strrchr(info.dli_fname, '/');
+        image = image ? image + 1 : info.dli_fname;
+        if (!strncmp(image, "UIKit", 5) || !strncmp(image, "libGPTCompat16", 14) || !strncmp(image, "libdispatch", 11) ||
+            !strncmp(image, "CoreFoundation", 14)) continue;
+        int n = snprintf(out + at, size - at, "%s%.20s+0x%lx", used_ ? "," : "", image,
+                         (unsigned long)((uintptr_t)frames[i] - (uintptr_t)info.dli_fbase));
+        if (n < 0 || (size_t)n >= size - at) { out[at] = 0; return; }
+        at += (size_t)n;
+        used_++;
+    }
+}
+
 // (1) becomeFirstResponder of UITextView, UITextField and subclasses calling super, and resignFirstResponder
 // of one that is first responder. was: first responder before the call; the other flags are read after it.
 // The number is taken before the original runs, so nested calls made by UIKit carry later numbers.
@@ -160,6 +184,7 @@ static BOOL observeResponder(Class cls, BOOL become) {
         unsigned n = next();
         atomic_fetch_add(become ? &becomes : &resigns, 1);
         if (become) observeDelegate(input);
+        unsigned touched = atomic_load(&touchesBegan);
         BOOL result = ((Answer0)old)(input, sel);
         if (take(kResponder)) {
             char flags[200];
@@ -167,6 +192,11 @@ static BOOL observeResponder(Class cls, BOOL become) {
             gptc_log("focus: #%u t=%llu %s cls=%.80s ret=%d was=%d %s kb=%d app=%ld dlg=%.80s",
                      n, ms(), become ? "become" : "resign", className(input), result, was, flags,
                      atomic_load(&keyboardVisible), appState(), className(delegateOf(input)));
+            if (become && !was) {
+                char from[240];
+                callers(from, sizeof from);
+                gptc_log("focus: #%u touches=%u from=%s", n, touched, from);
+            }
         }
         return result;
     });
@@ -325,8 +355,9 @@ static void observeEvent(UIEvent *event) {
     static BOOL down, pending;
     static unsigned downB, downR, downW;
     static const char *downHit;
-    if (atomic_load(&used[kTap]) >= caps[kTap]) return;
     if (event.type != UIEventTypeTouches) return;
+    for (UITouch *t in event.allTouches) if (t.phase == UITouchPhaseBegan) atomic_fetch_add(&touchesBegan, 1);
+    if (atomic_load(&used[kTap]) >= caps[kTap]) return;
     NSSet *touches = event.allTouches;
     if (touches.count != 1) { down = NO; return; }
     UITouch *touch = touches.anyObject;

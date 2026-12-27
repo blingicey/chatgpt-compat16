@@ -3,3 +3,9 @@
 # proposal taller than the text. A tall proposal then makes the composer fill the screen and pushes its buttons away.
 # fcsel d9, d10, d8, ne -> mov v9.16b, v8.16b keeps the text height, still capped by the style and by shorter proposals.
 C	e81fa4	1e681d49	4ea81d09	e81f68	64	5764d3b60aaed6cb548f1074178ba3f1863de03c36ef7f75bd11b70916a081a3	composer height follows its text
+# Entering the app must not raise the keyboard by itself (owner request). Both entries take a path the app already has.
+# ConversationRootViewModel, "is the cold launch input focus suppressed": the flag, else another check. Its only callers are
+# the three launch steps in configureSubscriptionsAndRestoreNavigation. tbz w8, #0 -> nop answers yes, as after a deep link.
+C	120abb4	36000068	d503201f	120ab9c	64	80ce24c56e9b6e7da18afc61be2bda80e72819490b162e998f0a479aa683e368	cold launch leaves the keyboard down
+# Return to the foreground after a while: presentKeyboardOnForeground has this one caller. tbz w0, #0 -> b takes its "off" branch.
+C	11c9614	360004e0	14000027	11c95f0	68	d5f446ddd630795f9ede7ee6f127624bf24865a906f8328e1c4de6d65ad61aac	foreground leaves the keyboard down
