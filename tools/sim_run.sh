@@ -157,7 +157,7 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web)$ 
     started=$SECONDS
     entered=-1
     limit=75
-    if [[ "$kind" == web ]]; then limit=135; fi
+    if [[ "$kind" == web ]]; then limit=180; fi
     for ((t=0; t<90+limit; ++t)); do
       sleep 1
       if (( entered<0 )) && grep -qF '[GPTCompat16] loaded' "$raw/stderr.txt" 2>/dev/null; then

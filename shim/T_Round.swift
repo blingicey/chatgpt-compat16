@@ -11,6 +11,7 @@ final class CCRoundLog {
     private var passed = 0
     private var failed = 0
     private var finished = false
+    var onDone: (() -> Void)?
     private var window: UIWindow?
     private let start = DispatchTime.now().uptimeNanoseconds
     private let timeout: Double
@@ -54,6 +55,9 @@ final class CCRoundLog {
         window?.rootViewController = nil
         window = nil
         emit("DONE \(name) pass=\(passed) fail=\(failed)")
+        let notify = onDone
+        onDone = nil
+        notify?()
     }
     private var elapsedMS: UInt64 { (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000 }
     func trace(_ stage: String) {

@@ -52,14 +52,15 @@ private func exerciseObjC(_ cb: AnyObject, _ location: NSURL, _ target: NSURL, _
     }
 }
 
-@_silgen_name("cc_auth_host_done")
-private func ccAuthHostDone()
+@_silgen_name("cc_modal_host_done")
+func ccModalHostDone()
 
 // Signal completion only after all async modal work and the final report.
 @MainActor @_cdecl("cc_selftest_claudeauth")
 public func ccClaudeAuthHost() {
     guard getenv("CC_TEST_HOST") != nil else { return }
     let log = CCRoundLog("claudeauth", afterHost: true)
+    log.onDone = { ccModalHostDone() }
     Task { @MainActor in
         for _ in 0..<40 {
             if ccAuthAnchor() != nil { break }
@@ -68,7 +69,6 @@ public func ccClaudeAuthHost() {
         await ccTestClaudeAuthorization(log)
         await ccTestClaudeWeb(log)
         log.done()
-        ccAuthHostDone()
     }
 }
 

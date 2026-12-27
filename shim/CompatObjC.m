@@ -301,11 +301,11 @@ static void cc_fake_devicecheck(void) {
 }
 
 // The asynchronous modal suite explicitly releases its slot after teardown.
-// Scheduling another WebKit user ten seconds after entry races a cold launch.
-static dispatch_block_t after_auth;
-void cc_auth_host_done(void) {
-    dispatch_block_t next = after_auth;
-    after_auth = nil;
+// A slow synchronous fixture must not run while WebKit is waiting for layout.
+static dispatch_block_t after_modal;
+void cc_modal_host_done(void) {
+    dispatch_block_t next = after_modal;
+    after_modal = nil;
     if (next) {
         dispatch_async(dispatch_get_main_queue(), next);
         [next release];
@@ -323,16 +323,17 @@ static void cc_run_test(NSArray<NSString *> *names, NSUInteger idx) {
     if (fn) {
         NSLog(@"[GPTCompat16][selftest:%@] start",name);
         @try {
-            if (idx+1<names.count && getenv("CC_TEST_HOST") && [name isEqualToString:@"claudeauth"]) {
-                after_auth = [^{ cc_run_test(names,idx+1); } copy];
+            if (idx+1<names.count && getenv("CC_TEST_HOST") &&
+                ([name isEqualToString:@"claudeauth"] || [name isEqualToString:@"claudepreview"])) {
+                after_modal = [^{ cc_run_test(names,idx+1); } copy];
                 fn();
                 return;
             }
             fn();
         }
         @catch (id e) {
-            [after_auth release];
-            after_auth = nil;
+            [after_modal release];
+            after_modal = nil;
             NSLog(@"[GPTCompat16][selftest:%@] EXCEPTION %@", name, NSStringFromClass([e class]));
         }
         // Other fixtures continue using the standard spacing.
@@ -349,7 +350,7 @@ __attribute__((constructor)) static void cc_loaded(void) {
     NSLog(@"[GPTCompat16] loaded");
     if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_FAKE_DC") && atoi(getenv("CC_FAKE_DC"))) cc_fake_devicecheck();
     // Simulator self-tests of the compat layer: CC_SELFTEST=a,b runs cc_selftest_a(), cc_selftest_b() (any image,
-    // found with dlsym) 10 s apart (after teardown for claudeauth), starting 12 s after launch. Each test reports on stderr
+    // found with dlsym) 10 s apart (after teardown for auth and preview), starting 12 s after launch. Each test reports on stderr
     // as "[GPTCompat16][selftest:<name>] ..." and in <tmp>/cc_out/selftest_<name>.txt (collected by sim_run.sh).
     if (getenv("SIMULATOR_DEVICE_NAME") && getenv("CC_SELFTEST")) {
         @autoreleasepool {
