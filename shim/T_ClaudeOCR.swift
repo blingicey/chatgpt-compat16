@@ -78,7 +78,9 @@ public func ccSelftestClaudeOCR() {
             let box = found.first.map { $0.boundingBox.toImageCoordinates(size, origin: .upperLeft) } ?? .zero
             let corner = found.first.map { $0.topLeft.toImageCoordinates(size, origin: .upperLeft) } ?? .zero
             let shared = found.first.map { item in
-                item.g16_boundingBox.toImageCoordinates(size, origin: .upperLeft) == box &&
+                // Vertical flipping can round the last bit of the y coordinate.
+                let other = item.g16_boundingBox.toImageCoordinates(size, origin: .upperLeft)
+                return other.size == box.size && other.minX == box.minX && abs(other.minY - box.minY) < 0.001 &&
                 item.g16_topLeft.toImageCoordinates(size, origin: .upperLeft) == corner &&
                 item.g16_bottomLeft.toImageCoordinates(size, origin: .upperLeft) ==
                     item.bottomLeft.toImageCoordinates(size, origin: .upperLeft) &&

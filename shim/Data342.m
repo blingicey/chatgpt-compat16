@@ -7,8 +7,4 @@
 NSString *const ccMimeKey __asm__("_AVURLAssetOverrideMIMETypeKey") = @"AVURLAssetOverrideMIMETypeKey";
 NSString *const ccImageSpace __asm__("_kCGImageAuxiliaryDataInfoColorSpace") = @"ColorSpace";
 NSString *const ccGainMap __asm__("_kCGImageAuxiliaryDataTypeISOGainMap") = @"urn:iso:std:iso:ts:21496:-1";
-UIAccessibilityTraits ccToggleTrait __asm__("_UIAccessibilityTraitToggleButton");
-
-__attribute__((constructor)) static void cc_init_toggle_trait(void) {
-    ccToggleTrait = UIAccessibilityTraitButton;
-}
+// _UIAccessibilityTraitToggleButton is shared with ClaudeKit.m (read-only value).
