@@ -531,7 +531,8 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
 #endif
         if (e->ctx == ctx && e->kp == kp && e->w == w && e->kind == kind) {
             if (adaptor) note_adaptor_read(e);
-            if (worker) worker_registered++;
+            // Read again off the main thread: no longer the main pass's to retire.
+            if (worker) { unlink_peer(e); worker_registered++; }
             os_unfair_lock_unlock(&reg_lock);
             return;
         }

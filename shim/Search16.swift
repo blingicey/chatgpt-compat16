@@ -140,7 +140,9 @@ private struct CCSearchDriver16: UIViewRepresentable {
             // Installation can trail the content by more than 600 ms.
             // Keep the intent pending for a real attachment or scene event,
             // with a slow fallback for bars installed without a KVO change.
-            attempts = min(attempts + 1, 13)
+            // A native activation has no binding to end it: 2.6 s at most.
+            attempts += 1
+            if !requested && attempts > 17 { consume(); return }
             schedule(after: attempts <= 12 ? 0.05 : 0.4)
         }
 
@@ -230,11 +232,10 @@ private struct CCSearchDriver16: UIViewRepresentable {
             let token = generation
             let accepted = sc.searchBar.becomeFirstResponder()
             guard generation == token else { return }
-            if accepted || field.isFirstResponder || (!requested && attempts >= 12) {
+            if accepted || field.isFirstResponder {
                 consume()
             } else {
                 // Presentation can temporarily refuse the first attempts.
-                // A native activation gets 0.6 s: nothing else ends it.
                 waitForAttachment()
             }
         }
