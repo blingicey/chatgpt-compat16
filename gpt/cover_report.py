@@ -404,7 +404,7 @@ helper = {
     'Environment.required': ('SwiftUIObs','public subscript<T: AnyObject>(ccObs key:'),
     'MapContentView': ('G_MapView','public init<S: Hashable'),
     'TabContent': ('Tabs18','extension Never:'),
-    'Tab.value': ('Tabs18','extension ForEach:'),
+    'ForEach.TabContent': ('Tabs18','extension ForEach:'),
     'WindowGroup.lazyContent': ('SwiftUIScene','final class CCLazyWindowContent'),
     'View.scrollTargetBehavior': ('Scroll','public protocol CCScrollTargetBehavior'),
     'View.visualEffect': ('Scroll','extension CCVisualEffect {'),
@@ -502,7 +502,7 @@ add(f'共 **{len(groups)}** 个目标（{sum(map(len,groups.values()))} 个导�
 add(f'\n五步复测三版本均通过 **{len(full)}** 个渲染目标，另有 **{len(checked & structural)}** 个非视图构造目标。'
     '各用例对应的类型记录、见证或调用位置见 [泛型样本](cover_shapes.tsv)。'
     '验证范围与系统对照见 [用例说明](COVER_cases.md)。')
-add('\n调用、取址、类型为静态计数。路径相对 shim/。~ 表示由调用者推得的候选，^ 表示前后两个已标记函数同模块的区间推测，? 表示未归属。'
+add('\n调用、取址、类型为静态计数。路径相对 shim/。~ 表示由调用者推得的候选，^ 表示前后两个已标记函数同模块的区间推测，~^ 表示直接调用者所在区间一致，? 表示未归属。'
     '无直接调用时列出引用模块。只有间接证据时标“引用”。完整名称和模块计数见 [导入明细](cover_imports.tsv)，每个直接调用点见 [调用清单](cover_calls.tsv)。')
 for existing in (False,True):
     add('\n## '+('已有执行证据' if existing else '开始时没有已核实的渲染测试')+'\n')
@@ -519,6 +519,21 @@ for existing in (False,True):
         if k in structural:
             suffix += '（仅构造）'
         add(f'|{k}|{name_at(locations[k])}|{calls} / {loads} / {refs}|{sample or images}|{shown}|{"、".join(tags) or "常规"}|{before.get(k,"—")}|{suffix or "—"}|')
+with Path('gpt/cover_calls.tsv').open('w', encoding='utf8', newline='') as stream:
+    calls = csv.writer(stream, delimiter='\t',lineterminator='\n')
+    calls.writerow('target image call function candidates symbol'.split())
+    counts = Counter()
+    for key in ordered:
+        for s in groups[key]:
+            for tag, image in data.items():
+                for pc, names, fn in image.get(s,{}).get('call',[]):
+                    calls.writerow([key,tag,hex(pc),hex(fn),names,s])
+                    source = next((p for p in ('?', '~^', '~', '^') if names.startswith(p)), 'typed')
+                    counts[source]+=1
+assert sum(counts.values()) == sum(v[0] for v in stats.values())
+add(f'\n共 {sum(counts.values()):,} 个直接调用点。已标记函数 {counts["typed"]:,} 个，'
+    f'调用或取址候选 {counts["~"]:,} 个，区间候选 {counts["^"]:,} 个，'
+    f'调用者区间候选 {counts["~^"]:,} 个，未归属 {counts["?"]:,} 个。')
 add('\n## 已执行的既有宿主测试\n')
 for t in sorted(set(before.values())):
     add(f'* {t} — {executed[t]}')
@@ -540,9 +555,9 @@ add("""
 NULL 是构建索引没有导出的槽，包括弱描述符，不尝试执行。它们在导入明细中单列，不能算通过。
 
 调用为 __text 中到导入桩的 B/BL 指令数，包括尾调用。遇到单条 B 指令组成的跳板，改计上游 B/BL，跳板本身不计入。取址为相邻且寄存器匹配的 ADRP+LDR/ADD。
-类型列按 Body、关联类型、字段与见证引用的出现次数计，同一类型字符串可以有多个使用者。
+类型列按 Body、关联类型、字段、见证与环境键路径引用的出现次数计，同一类型字符串可以有多个使用者。
 对符号引用解相对指针和绑定，按 Swift 名义类型父链求模块。按 LC_FUNCTION_STARTS 归并函数，
-从已知类型访问器与见证经至多四级直接调用推断候选。共享入口可对应多个模块，模块次数不能相加。
+从已知类型访问器与见证经至多四级调用推断候选，同时纳入显式取函数地址和键路径访问器。共享入口可对应多个模块，模块次数不能相加。
 未覆盖动态调用、非相邻寻址及所有间接跳转。编译器合并函数和版本分支会影响可达性。
 风险取实现和已知辅助入口内的图操作、强制转换、解包、布局、陷阱与下标，命中不等于发生故障。
 
@@ -554,12 +569,9 @@ popover、fileExporter 检查修饰器所在的首帧。未操作选择器、写
 资源名称只用于触发无资源时的回退，不据此判定图标配色。原生对照与异常记录见 [状态](STATUS_cover.md)。
 """)
 Path('gpt/COVER.md').write_text('\n'.join(out), encoding='utf8')
-with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a, \
-     Path('gpt/cover_calls.tsv').open('w', encoding='utf8', newline='') as b:
+with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a:
     index = csv.writer(a, delimiter='\t',lineterminator='\n')
-    calls = csv.writer(b, delimiter='\t',lineterminator='\n')
     index.writerow('target implementation symbol sdk image calls loads types modules baseline case'.split())
-    calls.writerow('target image call function candidates symbol'.split())
     for k in ordered+['NULL']:
         for s in (weak if k=='NULL' else groups[k]):
             for tag, image in data.items():
@@ -568,13 +580,11 @@ with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a, 
                 r = image[s]
                 hits = r.get('call',[])
                 owners = Counter()
-                for pc, names, fn in hits:
-                    calls.writerow([k,tag,hex(pc),hex(fn),names,s])
                 for _, names, _ in hits or [item for group in r.values() for item in group]:
                     owners.update(sorted(set(module(t) for t in names.split(','))))
                 index.writerow([k,name_at(locations[k]) if k!='NULL' else '—',s,alias[s][0],tag,len(hits),
                                 sum(len(r.get(t,[])) for t in ['ldr','add']),
-                                sum(len(r.get(t,[])) for t in ['body','field','assoc','witness']),
+                                sum(len(r.get(t,[])) for t in ['body','field','assoc','witness','keypath']),
                                 ','.join(n+'='+str(c) for n,c in owners.most_common()),before.get(k,''),after.get(k,'')])
 print(len(groups), len(before), len(full), len(set(before)|full), 'remaining', sorted(set(groups)-set(before)-set(after)))
 

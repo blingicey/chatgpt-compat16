@@ -170,6 +170,26 @@ def scan(tag, path):
             use = np.isin(dest, np.array(sorted(islands), dtype=np.int32))
             for s, d in zip(src[use].tolist(), dest[use].tolist()):
                 refs.append((s+base, islands[d], 'call'))
+        # Key-path patterns may be the only use of a property descriptor.
+        # Count the code referencing the pattern separately from B/BL.
+        table = section('__const', 4)
+        if table:
+            values = np.frombuffer(b, dtype='<i4', offset=table.start-base,
+                                   count=(table.stop-table.start)//4)
+            pcs = table.start+np.arange(len(values), dtype=np.int64)*4
+            props = {p:s for p,s in got.items() if s.endswith('vpMV') and 'EnvironmentValues' in s}
+            props_at = {}
+            if props:
+                mark = np.isin((pcs+values) & -4, np.array(sorted(props), dtype=np.int64))
+                for field in pcs[mark].tolist():
+                    p = field-28
+                    if (p in table and not word(p+4) and not word(p+16)
+                            and rel(p+8) in symbolic and rel(p+12) in symbolic
+                            and code.sect_of(rel(p)) == '__bss'):
+                        props_at[p] = props[rel(field) & -4]
+                for call, addr, mode in (code.xrefs(props_at) if props_at else []):
+                    if mode == 'add':
+                        refs.append((call, props_at[addr], 'keypath'))
         targets = {func(pc) for pc, _, _ in refs}
         # Resolve up to three intervening direct helpers, excluding high-fan-in
         # routines. Keep the nearest provenance. No inferred ownership by range.
@@ -178,9 +198,28 @@ def scan(tag, path):
         # not direct calls. Follow explicit address formation in the text
         # section, also when a child function never has a direct caller.
         unknown = targets-set(labelled)
-        for call, child, mode in (code.xrefs(unknown) if unknown else []):
-            if mode == 'add' and len(graph[child]) <= 40 and func(call) != child:
-                graph[child].add(func(call))
+        # Some key-path accessors are address-taken only. Require the two
+        # type references and their zero delimiters in the pattern, plus a
+        # relative pointer to this exact function. Never assign by closest
+        # data address. Like a function reference, this gives a candidate.
+        patterns = defaultdict(set)
+        if table and unknown:
+            hits = np.isin(pcs+values, np.array(sorted(unknown), dtype=np.int64))
+            for slot in pcs[hits].tolist():
+                for size in (28, 32, 36, 40, 44, 48):
+                    p = slot-size
+                    if (p in table and not word(p+4) and not word(p+16)
+                            and rel(p+8) in symbolic and rel(p+12) in symbolic
+                            and code.sect_of(rel(p)) == '__bss'):
+                        patterns[p].add(rel(slot))
+                        break
+        probes = unknown | patterns.keys()
+        for call, addr, mode in (code.xrefs(probes) if probes else []):
+            if mode != 'add':
+                continue
+            for child in patterns.get(addr, (addr,)):
+                if len(graph[child]) <= 40 and func(call) != child:
+                    graph[child].add(func(call))
         frontier = unknown
         seen = set()
         for _ in range(4):
@@ -212,11 +251,19 @@ def scan(tag, path):
         start = func(pc)
         names = labelled.get(start) or ['~'+n for n in candidates.get(start, ())]
         if not names:
-            i = bisect.bisect_left(bounds, pc)
-            if 0 < i < len(bounds) and bounds[i]-bounds[i-1] < 0x18000:
-                near = {n.split('.')[0] for root in bounds[i-1:i+1] for n in labelled[root]}
-                if len(near) == 1 and '?' not in near:
-                    names = ['^'+near.pop()]
+            def ranges(origin):
+                i = bisect.bisect_left(bounds, origin)
+                if 0 < i < len(bounds) and bounds[i]-bounds[i-1] < 0x18000:
+                    near = {n.split('.')[0] for root in bounds[i-1:i+1] for n in labelled[root]}
+                    if len(near) == 1 and '?' not in near:
+                        return near.pop()
+            vicinity = ranges(pc)
+            if vicinity:
+                names = ['^'+vicinity]
+            elif len(graph[start]) in range(1, 10):
+                local = {ranges(parent) for parent in graph[start]}
+                if None not in local and len(local) == 1:
+                    names = ['~^'+local.pop()]
         rows[sym][kind].append([pc-base, ','.join(names) or '?', start-base])
     print(tag, len(rows), len(got), len(stubs), len(refs), len(types), len(labelled), len(islands), flush=True)
     return rows

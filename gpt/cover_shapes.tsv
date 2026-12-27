@@ -15,7 +15,7 @@ View.scrollTransition	scrollEffect	call	CGF	0x1be893c	0x1be8a80	~ChatGPTConversa
 ForEach.map	map	call	CGF	0x6d7028c	0x6d70528	^ChatGPTPlacesUI	
 Map.position	map	call	CGF	0x6d6ed10	0x6d6f134	~ChatGPTPlacesUI.PlacesMap	
 MapContentView	map	body	CGF	0xb2d233c	0xb2d2392	ChatGPTPlacesUI.PlacesMap	View.gesture View.mapStyle  [] AnyHashable Tuple ForEach Array RenderedMapRoute String   Color Array Pin  Annotation Text IDView View.highPriorityGesture View.accessibilityElement EquatableView
-LinkShapeStyle	link	call	CGF	0x7917d44	0x7917e50	^ChatGPTBugReportLocalToolsPlugins	
+LinkShapeStyle	link	call	CGF	0x7917d44	0x7917e50	~ChatGPTBugReportLocalToolsPlugins.ReviewBugReportButton	
 _TextRendererViewModifier	renderer	body	CGF	0xaa02e34	0xaa02f71	ChatGPTBazaar.BazaarImageCardV2Content	_EnvironmentKeyWritingModifier Int Optional [_TextRendererViewModifier] BazaarNativeAdCTAUnderlineRenderer Image _AspectRatioLayout Font Optional _ForegroundStyleModifier _ContentShapeModifier Rectangle Optional _PaddingLayout _GeometryActionModifier CGSize
 _TextRendererViewModifier	renderer	body	CGF	0xaa03076	0xaa030ab	ChatGPTBazaar.BazaarCompletedImageAdCallToAction	_EnvironmentKeyWritingModifier Int Optional [_TextRendererViewModifier] BazaarCompletedImageAdUnderlineRenderer Image _AspectRatioLayout _FrameLayout Font Optional _ForegroundStyleModifier Color _OffsetEffect _FlexFrameLayout _ContentShapeModifier Rectangle
 _TextRendererViewModifier	renderer	body	CGF	0xb032d90	0xb032dd3	TibroCore.ActivityText	TextAlignment _ForegroundStyleModifier Color [_TextRendererViewModifier] ActivityWave _AnimationModifier Bool _PaddingLayout _OverlayModifier ActivityShimmer _BlendModeEffect Optional _CompositingGroupEffect _OpacityEffect _AppearanceActionModifier
@@ -82,7 +82,7 @@ View.containerBackground	chrome	body	CGF	0xaa4ee0c	0xaa4ee4d	ChatGPTCodex.CodexN
 View.containerBackground	chrome	body	CGF	0xaba46fa	0xaba4729	ChatGPTHistory.HistoryVerticalToolbarContainer	NavigationStack NavigationPath View.toolbarTitleDisplayMode [View.containerBackground] Color _SafeAreaRegionsIgnoringLayout _OverlayModifier GeometryReader _VariadicView _LayoutRoot HistoryVerticalToolbarActionsLayout TupleView AnyView Optional HistoryVerticalToolbarBottomActions _BackgroundModifier ? Button Text _EnvironmentKeyWritingModifier ? Optional
 View.containerBackground	chrome	body	CGF	0xac4e194	0xac4e1c9	ChatGPTImageGen.DiscoveryFeedbackSheet	View.toolbar View.toolbarTitleDisplayMode View.navigationTitle [View.containerBackground] Text _PaddingLayout DiscoveryFeedbackForm VStack TupleView View.buttonStyle Button ? ? EmptyView AccessibilityAttachmentModifier Color String ? ToolbarItem ? _EnvironmentKeyTransformModifier Bool
 View.containerBackground	chrome	body	CGF	0xade16b6	0xade16ef	ChatGPTModelSelection.WorkModeModelConfigurationSheetContent	View.contentMargins View.headerProminence _ConditionalContent [View.containerBackground] View.scrollContentBackground View.formStyle Form TupleView Section EmptyView WorkModelReserveUnlockBanner _TraitWritingModifier ListRowInsetsTraitKey ListRowBackgroundTraitKey Optional WorkModeModelConfigurationModelRow _EnvironmentKeyTransformModifier Bool WorkModeModelConfigurationPickerRow ? ? String
-EnvironmentValues.bridged	values	call	CGF	0x17b1c50	0x17b1c74	^ChatGPTHistory	
+EnvironmentValues.bridged	values	call	CGF	0x17b1c50	0x17b1c74	~ChatGPTHistory.CalpicoHistoryRowContent,~ChatGPTHistory.CodexSidebarThreadCellContent,~ChatGPTHistory.HistoryCellContent,~ChatGPTHistory.HistoryExpansionCellContent	
 View.accessibilityHidden	a11yFlags	call	CGF	0x4c2314	0x4c2760	~ChatGPTBazaar.BazaarAdvertiserBrowserHeader	
 View.containerRelativeFrame.closure	relativeClosure	body	CGF	0xae62aba	0xae62b07	ChatGPTSpace.OverviewCardShelf	SubviewsCollection Subview Optional [View.containerRelativeFrame] VStack SubviewsCollectionSlice Subview _EnvironmentKeyWritingModifier ? _FixedSizeLayout
 View.containerRelativeFrame.closure	relativeClosure	body	CGF	0xaf72574	0xaf725c9	CodexRemoteThread.CodexRemoteResponseTextAnnotationCommentField	_ForegroundStyleModifier Color HStack [View.containerRelativeFrame] View.focused CommentInput _FlexFrameLayout _OverlayModifier _PaddingLayout _AllowsHitTestingModifier AccessibilityAttachmentModifier Optional AnyView CGFloat Optional Optional _BackgroundStyleModifier _ClipEffect RoundedRectangle CodexRemoteWhisperComposerFieldRow Optional ?
@@ -103,7 +103,7 @@ View.contentMargins.insets	insets	body	CGF	0xaccff98	0xaccffe9	ChatGPTNovaRoot.N
 View.presentationSizing	sizing	body	CGF	0xade166a	0xade166a	ChatGPTModelSelection.ModelConfigurationSheetSizing	[View.presentationSizing] ? View.presentationDetents ModifiedContent _ViewModifier_Content ModelConfigurationSheetSizing _PreferenceActionModifier ModelConfigurationContentHeight WorkModeModelConfigurationPresentationSizing
 View.presentationSizing	sizing	body	CGF	0xaf5a986	0xaf5a98c	CodexRemoteThread.CodexRemoteAnnotationReferencePopover	View.presentationDragIndicator [View.presentationSizing] ModifiedContent ? AnnotationDetails _EnvironmentKeyWritingModifier Font Optional _ForegroundStyleModifier Color _FlexFrameLayout _PaddingLayout FittedPresentationSizing
 View.presentationSizing	sizing	body	CGF	0xb0f7102	0xb0f7126	ChatGPTWallet.OrbitWalletIntroductionView	View.presentationCornerRadius View.onChange _ConditionalContent [View.presentationSizing] ? ? VStack OrbitWalletNativeIntroductionContent _TraitWritingModifier TransitionTraitKey WalletBillingCardChoice Optional _OverlayModifier WalletSetupActions Optional _GeometryActionModifier CGFloat _FlexFrameLayout _SafeAreaRegionsIgnoringLayout PresentationSizing FormPresentationSizing ?
-View.presentationSizing	sizing	call	CGF	0xb8a070	0xb8a17c	^ChatGPTCommerce	
+View.presentationSizing	sizing	call	CGF	0xb8a070	0xb8a17c	~ChatGPTCommerce.ProductDetailPresentation	
 UITraitHorizontalSizeClass	platform	call	CGF	0x13be654	0x13beccc	^ChatGPTConversationSidebar	
 View.accessibilityLabel.text	a11yLabel	call	CGF	0x16dd0f4	0x16dd5fc	^ChatGPTGlobalSearchUI	
 View.keyframeAnimator.trigger	keyModifier	body	CGF	0xa976e5e	0xa976e64	ChatGPTADAVisualizationChartWidget.VerticalBarSelectionAnimationModifier	View.onChange [View.keyframeAnimator] _ViewModifier_Content VerticalBarSelectionAnimationModifier CGFloat Int ModifiedContent PlaceholderContentView _ScaleEffect KeyframeTrack KeyframeTrackContentBuilder MoveKeyframe SpringKeyframe Bool
@@ -135,7 +135,7 @@ UITraitAccessibilityContrast	platform	call	CGF	0x39bd368	0x39bd448	^CodexRemoteT
 Text.LayoutKey	renderer	body	CGF	0xaff5b42	0xaff5bbc	TibroCore.TibroMessagesSendCard	Optional _FlexFrameLayout _BackgroundPreferenceModifier [Text] _ConditionalContent _FixedSizeLayout View.onChange Color Bool _HiddenModifier Optional Optional _PaddingLayout _InsettableBackgroundShapeModifier RoundedRectangle Optional View.buttonStyle Button _EnvironmentKeyTransformModifier Bool AccessibilityAttachmentModifier ?
 Text.LayoutKey	renderer	call	CGF	0x49f0958	0x49f0a04	^TibroCore	
 UITraitDisplayScale	platform	call	CGF	0x57679f0	0x5767b90	^ChatGPTCalpicoRooms	
-UITraitLayoutDirection	platform	call	CGF	0x57679f0	0x5767ba4	^ChatGPTCalpicoRooms	
+UITraitLayoutDirection	platform	call	CGF	0x4aef920	0x4af02c8	~TibroCore.MiniCallAttachment	
 UIViewControllerRepresentable._layoutOptions	controller	call	CGF	0x2a4cc4	0x2a4cc4	ChatGPTAccountRoot.AgeSignalPresentationAnchor	
 View.accessibilityLabel.string	a11yLabel	call	CGF	0xd41080	0xd41718	^ChatGPTMessageInput	
 View.colorEffect	shader	body	CGF	0xa9cd076	0xa9cd09d	ChatGPTAvatar.FallingSnow	View.onChange TimelineView AnimationTimelineSchedule [View.colorEffect] _ShapeView Rectangle Color Bool
@@ -155,7 +155,7 @@ PlainTextEditorStyle	editor	call	CGF	0x267a9f4	0x267aa40	^ChatGPTProjects
 View.matchedTransitionSource.config	zoom	body	CGF	0xaf228d6	0xaf22a9e	CodexRemoteThread.CodexRemoteHistoryFragment	_FlexFrameLayout _PaddingLayout EmptyView [View.matchedTransitionSource] CodexRemotePlanCardView ? String MatchedTransitionSourceConfiguration EmptyMatchedTransitionSourceConfiguration CodexRemoteViewedImageLink CodexRemoteCachedMarkdownBlockStack Array CodexRemoteAssistantInlineBlock Int Optional CodexRemoteInlineDILView CodexRemoteWritingBlockCard CodexRemoteWritingBlockBody Optional CodexRemoteAsyncQuestionTranscript Array ?
 View.matchedTransitionSource.config	zoom	call	CGF	0x3a5bf14	0x3a5c080	^CodexRemoteThread	
 Color.resolved	resolved	call	CGF	0x276a398	0x276a734	~ChatGPTReadAloud.SpeedBadge	
-EnvironmentValues.navigationIndicatorVisibility	values	call	CGF	0x18868c0	0x18868c0	?	
+EnvironmentValues.navigationIndicatorVisibility	values	call	CGF	0x18868c0	0x18868c0	~ChatGPTHistory.HistoryAllChatsProjectRow	
 KeyframeAnimator.loop	keyRepeat	call	CGF	0x39fd024	0x39fd274	~CodexRemoteThread.PersistentLoopIcon	
 KeyframeAnimator.trigger	keyTrigger	call	CGF	0x161220c	0x161249c	~ChatGPTFlashcards.FlashcardStudyCircleButtonStyle	
 ModifiedContent.accessibilityValue.string	a11yAttached	call	CGF	0x54f202c	0x54f22d8	~ChatGPTWallet.OrbitNativeWalletAddCardButton	
@@ -186,8 +186,12 @@ UITraitDisplayGamut	platform	call	CGF	0x4c72794	0x4c72a8c	^TibroVoiceBackground
 UITraitUserInterfaceIdiom	platform	call	CGF	0x13be654	0x13becb4	^ChatGPTConversationSidebar	
 UIViewRepresentable.animate	platform	call	CGF	0x1ef6aa8	0x1ef6bfc	~ChatGPTImageGen.NovaLoadingZoomArtwork	
 View.popover.item	popoverItem	call	CGF	0xd37a54	0xd386e4	~ChatGPTMessageInput.AttachmentsButton	
+EnvironmentValues.listSectionSpacing	values	call	CGF	0x589f98	0x589fa8	~SwiftUIStyleguide.SettingsCardFormStyle	
+EnvironmentValues.backgroundProminence	values	call	CGF	0x147b2a8	0x147b2b8	~SwiftUIStyleguide.ApprovalSheetButtonStyle	
+EnvironmentValues.accessibilityPlayAnimatedImages	values	call	CGF	0x1e371c4	0x1e371d8	~ChatGPTImageGen.LightboxImagePage	
 View.typesettingLanguage.explicit	typeset	body	CGF	0xb3fd9f0	0xb3fda4a	Files.FilePreviewView	FileIconView _OverlayModifier VStack [View.typesettingLanguage] ? _EnvironmentKeyWritingModifier Font Optional _ForegroundStyleModifier Color Int Optional _FlexFrameLayout _PaddingLayout AccessibilityAttachmentModifier _BackgroundModifier _ShapeView RoundedRectangle StrokeBorderShapeView EmptyView Optional _ContentShapeModifier
 View.typesettingLanguage.explicit	typeset	call	CGF	0x8c25eec	0x8c260e8	^Files	
+EnvironmentValues.allowedDynamicRange	values	call	CGF	0x4a6c168	0x4a6c178	~TibroCore.OrbitLandingPulse	
 Shape.size.size	sized	body	CGF	0xb448af2	0xb448b98	SwiftUIStyleguide.BottomBarFade	_ShapeView _ShapeSubtraction OffsetShape [Shape.size] RoundedRectangle AdjustedBarMaterial OAIDivider _AnimationModifier Bool _AllowsHitTestingModifier AccessibilityAttachmentModifier
 Shape.size.size	sized	call	CGF	0x93239f0	0x9323d44	^SwiftUIStyleguide	
 Shape.size.width	sized	body	CGF	0xabea248	0xabea278	ChatGPTConversation.VoiceLiveVideoButton	Button ? ? [Shape.size] Circle _OpacityEffect _AnimationModifier Bool _ContentShapeModifier Rectangle AutomaticHoverEffect AccessibilityAttachmentModifier _FlexFrameLayout _GeometryActionModifier CGRect Optional _TraitWritingModifier TransitionTraitKey
@@ -216,10 +220,6 @@ View.phaseAnimator	phaseModifier	body	CGF	0xb26a130	0xb26a136	ChatGPTMessageRow.
 View.phaseAnimator	phaseModifier	call	CGF	0x665d860	0x665da8c	~ChatGPTMessageRow.FreeThinkingPreviewSparkle	
 View.textEditorStyle	editor	body	CGF	0xacfceba	0xacfcf86	ChatGPTProjects.ProjectInstructionsEditViewContent	View.scrollContentBackground View.scrollDisabled View.focused [View.textEditorStyle] TextEditor PlainTextEditorStyle _FlexFrameLayout AccessibilityAttachmentModifier ViewOnlyContentReplacementModifier String View.buttonStyle View.labelStyle ? String Button AnyView ? ? ButtonBorderShape ? AnyShapeStyle Optional
 View.textEditorStyle	editor	call	CGF	0x267a9f4	0x267ac24	^ChatGPTProjects	
-EnvironmentValues.accessibilityPlayAnimatedImages	values	call	CGF	0x1e371c4	0x1e371d8	^ChatGPTImageGen	
-EnvironmentValues.allowedDynamicRange	values	call	CGF	0x4a6c168	0x4a6c178	?	
-EnvironmentValues.backgroundProminence	values	call	CGF	0x147b2a8	0x147b2b8	^ChatGPTCustomInstructions	
-EnvironmentValues.listSectionSpacing	values	call	CGF	0x589f98	0x589fa8	?	
 ModifiedContent.accessibilityHint.string	a11yAttached	call	CGF	0x578d118	0x578d3e4	~ChatGPTCalpicoRooms.CalpicoBrowserRetryBubble	
 ModifiedContent.accessibilityLabel.string	a11yAttached	call	CGF	0x48b5358	0x48b57ac	~TibroCore.OrbitOnboardingConsentFooter	
 Text.typesettingLanguage	locale	call	CGF	0x4cab9a8	0x4caba10	~ChatGPTBrowserAuth.PickerSiteHeader	
@@ -235,7 +235,7 @@ KeyframeAnimator	keyTrigger	body	CGF	0xb14ffa8	0xb14fff6	ChatGPTCalpicoRooms.Cal
 KeyframeAnimator	keyTrigger	body	CGF	0xb26a216	0xb26a237	ChatGPTMessageRow.ImageGenerationPlusPreviewLoadingSubheaderPart	View.onChange ModifiedContent View.accessibilityElement [KeyframeAnimator] Double KeyframeTrack KeyframeTrackContentBuilder Double MoveKeyframe Double LinearKeyframe Double Text _OpacityEffect _FlexFrameLayout _OverlayModifier _FixedSizeLayout AccessibilityAttachmentModifier Optional _EnvironmentKeyWritingModifier Font Optional
 IsSelectionEnabledTraitKey	selectionTrait	body	CGF	0xade13ba	0xade1423	ChatGPTModelSelection.ComposerModelPickerMenuItemView	Action ? _TraitWritingModifier [IsSelectionEnabledTraitKey] Section ComposerModelPickerMenuItemsView EmptyView Menu
 IsSelectionEnabledTraitKey	selectionTrait	body	CGF	0xaefeb0c	0xaefebcf	CodexRemoteThread.CodexRemoteDraftDestinationControls	Text Image _TraitWritingModifier [IsSelectionEnabledTraitKey] InlinePickerStyle _OpacityEffect ButtonMenuStyle View.buttonStyle View.menuStyle View.menuOrder Toggle Divider Array HostWorkspaceOption ID Optional Optional CodexRemoteCloudEnvironmentPicker Optional CodexRemoteComputerFolderControl Optional CodexRemoteDraftGitControls
-EnvironmentValues.overlayArrangementZIndex	values	import	CGF			?	
+EnvironmentValues.overlayArrangementZIndex	values	keypath	CGF	0x4e59b60	0x4e59bd0	^ChatGPTCloudBrowser	
 EnvironmentValues.splitArrangementAxis	values	import	CGF			?	
 LazyState	lazyScroll	field	CGF	0xa958ac6	0xa958ac6	ChatGPT.PostPurchaseUpgradeLoadingOverlayModifier	[LazyState] ? Optional
 LazyState	lazyScroll	field	CGF	0xa9631ce	0xa9631ce	ChatGPTADAVisualization.ADAVisualizationContentView	[LazyState] SpreadsheetCellSelection Optional
@@ -256,7 +256,6 @@ View.scrollTargetBehavior	paging	body	CGF	0xac3089a	0xac308a9	ChatGPTImageGen.Im
 TabContent	pages	call	CGF	0x1439d78	0x1439ea8	^ChatGPTCreatorProfiles	
 TabBarOnlyTabViewStyle	pages	body	CGF	0xaea1fc2	0xaea2065	ChatGPTSpacesUI.TabContainer	AnyView Optional EmptyView [TabBarOnly] _EnvironmentKeyWritingModifier CGFloat Optional _OverlayPreferenceModifier TabContainerHeaderTop GeometryReader ? View.contentMargins View.contentMargins Tabs _PaddingLayout _GeometryActionModifier _OffsetEffect _OpacityEffect _AllowsHitTestingModifier AccessibilityAttachmentModifier _ClipEffect Rectangle
 TabBarOnlyTabViewStyle	pages	call	CGF	0x343ac64	0x343acb8	~ChatGPTSpacesUI.TabContainer	
-Tab.value	pages	call	CGF	0x1439a30	0x1439b48	^ChatGPTCreatorProfiles	
 Layout._makeLayoutView	inputs	call	CGF	0x572afc	0x572afc	ChatGPTBazaar.BazaarUnderAdConsentMessageActionsLayout	
 ForEach.TabContent	pages	ldr	CGF	0x343ac64	0x343aeec	~ChatGPTSpacesUI.TabContainer	
 Text.foregroundStyle	hierarchy	call	CGF	0x1faa0c	0x1faeb4	~ChatGPTADAVisualization.ADAVisualizationContentView	
@@ -280,7 +279,7 @@ _ValueTransactionModifier	txn	body	CGF	0xaad5126	0xaad5169	ChatGPTMessageInput.P
 SubviewsCollectionSlice	groups	body	CGF	0xae62aba	0xae62b16	ChatGPTSpace.OverviewCardShelf	Optional View.containerRelativeFrame VStack [SubviewsCollectionSlice] Subview _EnvironmentKeyWritingModifier ? _FixedSizeLayout
 SubviewsCollectionSlice	groups	body	CGF	0xb212ff6	0xb21302a	ChatGPTMessageWidgets.AccessibilityContainer	AccessibilityAttachmentModifier AccessibilityLabelBackgroundModifier ForEach [SubviewsCollectionSlice] Subview Optional
 SubviewsCollectionSlice	groups	body	CGF	0xb42afe6	0xb42b030	SwiftUIStyleguide.SettingsTitleBuilder	Font Optional TextAlignment [SubviewsCollectionSlice] _ForegroundStyleModifier Color Int Optional _FixedSizeLayout Optional Optional
-SubviewsCollectionSlice	groups	call	CGF	0x63f6ca0	0x63f6cec	^ChatGPTMessageWidgets	
+SubviewsCollectionSlice	groups	call	CGF	0x2f8e1b8	0x2f8e214	~^ChatGPTSpace	
 StrokeShapeView	stroke	body	CGF	0xa96b4e4	0xa96b5a2	ChatGPTADAVisualization.FallbackImageContentView	_ShapeView RoundedRectangle Color [StrokeShapeView] EmptyView _TraitWritingModifier TransitionTraitKey Optional
 StrokeShapeView	stroke	body	CGF	0xa96d4ea	0xa96d557	ChatGPTADAVisualizationChartWidget.ChartWidgetPieChartView	ChartWidgetPieSectorShape Color _OverlayModifier [StrokeShapeView] ChartWidgetPieSectorOutlineShape EmptyView Optional _FrameLayout _ScaleEffect _PositionLayout _TraitWritingModifier ZIndexTraitKey _AllowsHitTestingModifier AccessibilityAttachmentModifier Int Text _EnvironmentKeyWritingModifier Font Optional _ForegroundStyleModifier _FixedSizeLayout _OpacityEffect
 StrokeShapeView	stroke	body	CGF	0xa96f070	0xa96f094	ChatGPTADAVisualizationChartWidget.VerticalBarChartContent	ZStack TupleView GeometryReader [StrokeShapeView] Path Color EmptyView Optional _FrameLayout _PaddingLayout _ConditionalContent HStack ForEach Array BarChartGroup Int VStack Array BarChartItem String View.accessibilityElement _ShapeView
@@ -429,6 +428,7 @@ View.onScrollTargetVisibilityChange	paging	body	CGF	0xac3fe10	0xac3fe40	ChatGPTI
 View.onScrollTargetVisibilityChange	paging	body	CGF	0xb022da4	0xb022daa	TibroCore.OrbitActivityTimelineList	? [View.onScrollTargetVisibilityChange] ? ? View.scrollClipDisabled View.scrollDismissesKeyboard ScrollView View.scrollTargetLayout ModifiedContent LazyVStack ForEach Array OrbitActivityTimelineRow ID IDView OrbitActivityTimelineRowContent _EnvironmentKeyTransformModifier Bool _OpacityEffect _BackgroundStyleModifier
 View.onScrollTargetVisibilityChange	paging	body	CGF	0xb2dd7cc	0xb2dd856	ChatGPTWalletUI.WalletCardDeck	View.onChange ? View.scrollBounceBehavior [View.onScrollTargetVisibilityChange] ScrollView IDView VStack WalletStackButtons _PaddingLayout _FrameLayout _FlexFrameLayout WalletDeckScrollTarget ID _InsetViewModifier Color Optional Bool WalletDeckFade _MaskAlignmentEffect WalletDeckTopMask _AllowsHitTestingModifier AccessibilityAttachmentModifier
 View.onScrollTargetVisibilityChange	paging	call	CGF	0x1eccbf8	0x1ece5f0	~ChatGPTImageGen.NovaLightboxPager	
+Tab.value	pages	call	CGF	0x1439a30	0x1439b48	^ChatGPTCreatorProfiles	
 TabView.selection	pages	call	CGF	0x1439078	0x1439514	^ChatGPTCreatorProfiles	
 View.navigationTransition	zoom	body	CGF	0xaf228d6	0xaf23179	CodexRemoteThread.CodexRemoteHistoryFragment	CodexRemoteReadAloudInput Optional ? [View.navigationTransition] CodexRemotePlanFullScreenView ZoomNavigationTransition PresentedResponseTextAnnotation CodexRemoteAnnotationReferencePopover
 View.navigationTransition	zoom	call	CGF	0x3a552d4	0x3a55428	^CodexRemoteThread	
@@ -437,7 +437,7 @@ Tab.label	tabTuple	call	CGF	0x1d29234	0x1d29398	^ChatGPTHealth
 View.accessibilityValue.text	a11yValue	call	CGF	0x2fb55c0	0x2fb5a2c	~ChatGPTSpace.CollectionSectionView	
 GroupSectionsOfContent	groupSections	body	CGF	0xaa1c31a	0xaa1c392	ChatGPTBugReport.BugReportForm	_ForegroundStyleModifier Optional Group [GroupSectionsOfContent] ? Optional ForEach Array SectionConfiguration SectionConfiguration SubviewsCollection Subview Subview _OverlayModifier Divider Optional Optional FeedbackReportFooter
 GroupSectionsOfContent	groupSections	call	CGF	0x722ffc	0x723000	~ChatGPTBugReport.BugReportForm	
-ForEach.subviews	eachRow	call	CGF	0x95d6624	0x95d662c	?	
+ForEach.subviews	eachRow	call	CGF	0x95d6624	0x95d662c	~^SwiftUIToolbelt	
 Group.sections	groupSections	call	CGF	0x6edfec	0x6ee828	^ChatGPTBugReport	
 View.matchedTransitionSource.id	zoom	call	CGF	0x958ae5c	0x958af88	~SwiftUIToolbelt.MatchedTransitionSourceIfAvailableModifier	
 ListSectionSpacingTraitKey	spacing	body	CGF	0xa9d87f0	0xa9d895d	ChatGPTBazaar.BazaarSettingsScreenContent	Optional Optional _TraitWritingModifier [ListSectionSpacingTraitKey] ListSectionSpacing Optional GroupedFormStyle String Error
