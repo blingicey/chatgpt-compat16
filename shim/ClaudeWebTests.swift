@@ -187,13 +187,23 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     static var current: CCWebTiming?
     private let origin = DispatchTime.now()
     var elapsed: Int { Int((DispatchTime.now().uptimeNanoseconds - origin.uptimeNanoseconds) / 1_000_000) }
-    private var shown = -1, loaded = -1, dismiss = -1
+    private var shown = -1, dismiss = -1
+    private(set) var loaded = -1
     private(set) var decision = -1, reply = -1
     func presented() { shown = elapsed }
     func loading() { loaded = elapsed }
     func policy() { if decision < 0 { decision = elapsed } }
     func dismissing() { if dismiss < 0 { dismiss = elapsed } }
     func replied() { if reply < 0 { reply = elapsed } }
+
+    // loadHTMLString returning a navigation only means WebKit accepted
+    // it. A cold content process can still be starting. Bound each stage
+    // independently so even a late response gets a full dismissal window.
+    func navigation(cold: Bool) async -> Bool {
+        guard await ccWebWait(30, { loaded >= 0 || reply >= 0 }), loaded >= 0 else { return false }
+        guard await ccWebWait(cold ? 90 : 45, { decision >= 0 || reply >= 0 }), decision >= 0 else { return false }
+        return await ccWebWait(15) { reply >= 0 }
+    }
     var report: String {
         "present_ms=\(shown) load_ms=\(loaded) policy_ms=\(decision) dismiss_ms=\(dismiss) reply_ms=\(reply)"
     }
@@ -244,7 +254,7 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
                 started = presentLocalSession(session)
             }
         } // Drop the caller's reference. A started session owns its UI.
-        let received = await ccWebWait(45) { !started || replies > 0 }
+        let received = started ? await timing.navigation(cold: true) : false
         if !received { held?.cancel() }
         let clean = await ccWebWait(15) { free && held == nil && (!started || replies > 0) }
         let release = started && held == nil ? timing.elapsed : -1
@@ -289,7 +299,7 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
         original.settleProbe = test == .timeoutRetry
         let shown = original.present(in: anchor, ephemeral: true)
         let firstOnTime = await ccWebWait(30) { !shown || first > 0 }
-        let secondOnTime = await ccWebWait(45) { !started || second > 0 }
+        let secondOnTime = started ? await two?.navigation(cold: false) == true : false
         cleaning = true
         if shown && first == 0 { original.stop() }
         if started && second == 0 { retry.stop() }
