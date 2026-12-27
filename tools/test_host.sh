@@ -48,8 +48,12 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_OBS_SWITCH=1 "* ]]; then
 fi
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 # Force the fixture to link the shim even though its normal entry point is a constructor.
+tap_args=()
+if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=codexlocaltap "* ]]; then
+  tap_args=(tools/FixtureCodexTap.m -DCC_FIXTURE_LOCAL_TOUCH=1 -Wl,-export_dynamic)
+fi
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
-  tools/test_host.m -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
+  tools/test_host.m ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
   "$FIXTURE/Frameworks/libswiftObservation.dylib" "$FIXTURE/Frameworks/libswiftSynchronization.dylib" \
   "$FIXTURE/Frameworks/libGPTCompat16.dylib" -o "$FIXTURE/CompatFixture"

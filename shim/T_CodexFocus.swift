@@ -581,7 +581,8 @@ private struct CFRoot: View {
 @MainActor private final class CFRunner {
     private let log: CCRoundLog
     private let scene: UIWindowScene
-    private var external: Bool { log.name == "codextouch" }
+    private var localTap: Bool { log.name == "codexlocaltap" }
+    private var external: Bool { log.name == "codextouch" || localTap }
     private var names: [String] { external ? ["cold", "reenter", "fromMain"] : ["first", "second", "hold", "noise", "cached"] }
     private var gate: UIWindow?
     private var waitingForEntry = false
@@ -630,13 +631,14 @@ private struct CFRoot: View {
             let frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
             keyboard.height = bounds.intersection(frame).height
         })
-        let deadline = external ? 510.0 : 40.0
+        let deadline = external && !localTap ? 510.0 : 40.0
         after(deadline) {
             guard !self.finished else { return }
             self.log.check(false, "deadline", "all variants within \(deadline) s", "stopped in \(self.name): \(self.probe.timeline)")
             self.finish()
         }
         guard external else { run(0); return }
+        if localTap { showGate(0); return }
         // Let the XCTest runner finish launching BEFORE mounting any compact
         // field. The simulator notifications only select screens. No model or
         // responder changes are made by this navigation handshake.
@@ -681,6 +683,12 @@ private struct CFRoot: View {
         gate = w
         w.makeKeyAndVisible()
         waitingForEntry = true
+        if localTap {
+            after(0.6) {
+                self.waitingForEntry = false
+                self.run(next)
+            }
+        }
         log.check(w.isKeyWindow && !w.isHidden, "\(names[next]).ready", "foreground gate", "index=\(next) key=\(w.isKeyWindow)")
     }
 
@@ -711,6 +719,7 @@ private struct CFRoot: View {
         keyboard.height = 0
         let w = CFEntryWindow(windowScene: scene)
         if external { w.inputProbe = probe }
+        if localTap { w.accessibilityIdentifier = "cc_fixture_codex_local" }
         w.windowLevel = .normal
         let m = model
         let cached = name == "cached" ? Binding(get: { m.chatFieldIsFocused }, set: { m.chatFieldIsFocused = $0 }) : nil
@@ -767,6 +776,28 @@ private struct CFRoot: View {
                 guard let self, !self.finished, let p, p === self.probe, p.touchActions == 1 else { return }
                 p.actionMS = Double(cfNow() &- p.readyAt) / 1e6
                 self.fire()
+            }
+            if localTap {
+                // The isolated host owns the optional touch source. Nothing
+                // in this library can construct events or tap other windows.
+                after(0.08) {
+                    guard let w = self.window, self.probe === p, !self.finished,
+                          let ptr = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "cc_fixture_tap_compact") else {
+                        self.log.check(false, "\(p.name).local", "fixture event source", "unavailable")
+                        self.finish()
+                        return
+                    }
+                    let send = unsafeBitCast(ptr, to: (@convention(c) (UnsafeMutableRawPointer) -> Int32).self)
+                    let rc = send(Unmanaged.passUnretained(w).toOpaque())
+                    self.log.check(rc == 0, "\(p.name).local", "fixture sent touch", "status=\(rc)")
+                    self.after(2) {
+                        if self.probe === p && !self.finished && p.touchActions == 0 {
+                            self.log.check(false, "\(p.name).action", "gesture delivery", "down=\(p.down) up=\(p.up)")
+                            self.teardown()
+                        }
+                    }
+                }
+                return
             }
             p.note("waiting for XCTest tap")
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
@@ -891,6 +922,7 @@ private struct CFRoot: View {
                       "\(name).early", "first touch within 500 ms of hit-testable row",
                       "down_ms=\(text(p.downMS)) action_ms=\(text(p.actionMS)) inRow=\(p.hitCompact)")
             judged = true
+            if localTap { confirmed = true }
             if confirmed { completeEntry() }
         } else if name == "cached" {
             log.check(p.writes.prefix(2).elementsEqual(["true:notified", "true:same"]), "cached.repeat",
@@ -962,7 +994,7 @@ private struct CFRoot: View {
     private func finish() {
         guard !finished else { return }
         finished = true
-        if external {
+        if external && !localTap {
             CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                                     Unmanaged.passUnretained(self).toOpaque())
         }
@@ -986,6 +1018,10 @@ private struct CFRoot: View {
 }
 
 private var cfRunner: AnyObject?
+
+@available(iOS 17.0, *)
+@MainActor @_cdecl("cc_selftest_codexlocaltap")
+public func cc_selftest_codexlocaltap() { cfStart("codexlocaltap") }
 
 @available(iOS 17.0, *)
 @MainActor @_cdecl("cc_selftest_codextouch")

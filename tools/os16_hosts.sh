@@ -17,6 +17,7 @@ for group in "${groups[@]}"; do
     focus) wait_s=60; dump=54; tests=focusdiag ;;
     controls) wait_s=24; dump=20; tests=controltouch ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
+    localtap) wait_s=55; dump=51; tests=codexlocaltap ;;
     touch) wait_s=24; dump=20; tests=codextouch ;;
     long) wait_s=66; dump=60; tests='composerlong,composerhit CC_SIM_OFFLINE=1' ;;
     parent) wait_s=52; dump=46; tests='composerparent CC_SIM_OFFLINE=1' ;;
