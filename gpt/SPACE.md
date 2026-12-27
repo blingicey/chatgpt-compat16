@@ -52,6 +52,7 @@
 | spacepath | T_SpaceApp.swift:261–288 | 根据 0xae57f66 和 0xae5c64c，在 NavigationStack(path:) 中加入文件夹目的地、标题、工具栏与覆盖层。宿主用色块，离线 342 进程用九个真实实例。必须真正到达每个请求的页面。 |
 | spacebase | T_SpaceApp.swift:374–420 | 保留 52121290640 使用的五实例结构，真实主枚举、普通 LazyState 初始化及直接包入 TabContentBuilder.Content 的 ForEach。与扩展版共用同一个偏移检查。 |
 | spaceapp | T_SpaceApp.swift:185、T_SpaceTypes.c:11 | 仅限 342 模拟器离线进程。按固定白名单解析完整 typeref。用真实主枚举构造 Page 和 ForEach，以 Binding 读写四项位置，换页及重挂后核对 UIScrollView。详情枚举没有 CaseIterable，只验证泛型类型，不猜枚举值。 |
+| tabs | T_Tabs.swift:26–58 | 三页静态 Tab 和角标。每次切换后等待渲染帧与至少 0.8 秒，核对实际出现的页面和 UITabBar.selectedItem，保留原 7.7 秒总时限。 |
 | spacenative、tabstyle、tabstylesys | T_TabStyle.swift:118–169、199、232–254 | 原生组直接用系统 ForEach、tag、tabItem 和默认样式，另两组用兼容行配两种样式。检查选中控制器和重挂后的当前页头。正常回退等待转场，early.back 在推入后 0.2 秒发出。三组同跑时，先由原生组记录栈深、路径和文件夹可见性，其他组逐项比对。一致不代表提前回退成功。 |
 
 重挂驱动依次请求 0、1、2、3，记录的目标偏移为 90、120、150、180 点。第 5 步同时变更 id 和选择 0。后两步只切 1、0，不再发送滚动命令。对于没有路径绑定的最小导航栈，match.tab4–6 要求各步模型、出现页和控制器与同场原生组一致，请求页存值正确且实际选中页按其自身存值恢复。即使系统保留末页也不表示已成功切换。spacepath 对有路径绑定的页面独立要求 0、1、0 及 90、120、90 点，无原生豁免。数值报告中的 page=-1 表示清零后没有新的 onAppear。原生组未装滚动探针，偏移相关的 -1 表示没有对应读数。
