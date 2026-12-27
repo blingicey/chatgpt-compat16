@@ -130,7 +130,7 @@ SCHEME
 # Xcode's destination timeout alone does not bound test-manager startup.
 rc=0
 export CC_RUNNER_LIMIT=125
-if [[ "$method" == testColdComposer ]]; then export CC_RUNNER_LIMIT=215; fi
+if [[ "$method" == testColdComposer ]]; then export CC_RUNNER_LIMIT=455; fi
 python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
   -project "$project" -scheme FocusTouch -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 30 \

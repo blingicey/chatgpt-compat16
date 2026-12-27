@@ -21,6 +21,8 @@ for group in "${groups[@]}"; do
     long) wait_s=66; dump=60; tests='composerlong,composerhit CC_SIM_OFFLINE=1' ;;
     parent) wait_s=52; dump=46; tests='composerparent CC_SIM_OFFLINE=1' ;;
     text) wait_s=145; dump=139; tests=reply12,reply13,fragment,replylight12,replylight13,replyreuse ;;
+    # For a separate simulator per key-window test, request views,search.
+    views) wait_s=100; dump=94; tests=style16,repr16,search16 ;;
     search) wait_s=60; dump=54; tests=searchpresentation ;;
     # The two search fixtures both require the key window. Separate their
     # launches by three scheduler slots so neither interrupts the other.
