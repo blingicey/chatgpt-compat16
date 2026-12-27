@@ -52,9 +52,22 @@ extern void cc_obs_selftest(const char *);
 }
 @end
 
+#include <sys/socket.h>
+#include <unistd.h>
+#include <errno.h>
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         if (!getenv("SIMULATOR_DEVICE_NAME") || !getenv("CC_TEST_HOST")) return 2;
+        if (getenv("CC_SIM_OFFLINE")) {
+            int denied = 0;
+            for (int i = 0; i < 4; i++) {
+                int fd = socket(i & 1 ? AF_INET6 : AF_INET, i & 2 ? SOCK_DGRAM : SOCK_STREAM, 0);
+                if (fd < 0 && errno == ENETDOWN) ++denied;
+                if (fd >= 0) close(fd);
+            }
+            fprintf(stderr, "[test-host] offline sockets denied=%d/4\n", denied);
+            setenv("CC_FIXTURE_SOCKET_DENIED", denied == 4 ? "1" : "0", 1);
+        }
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(CCFixtureDelegate.class));
     }
 }

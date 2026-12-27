@@ -13,7 +13,7 @@ for group in "${groups[@]}"; do
     os) wait_s=165; dump=159; tests=arc16,os16ui,os16intents,early16,activity16,sweep16,bounce16,library16 ;;
     layout) wait_s=25; dump=20; tests=layout16 ;;
     url) wait_s=25; dump=20; tests=arc16 ;;
-    offline) wait_s=32; dump=26; tests='layout16 CC_SIM_OFFLINE=1' ;;
+    offline) wait_s=52; dump=46; tests='layout16,offline16 CC_SIM_OFFLINE=1' ;;
     focus) wait_s=60; dump=54; tests=focusdiag ;;
     controls) wait_s=24; dump=20; tests=controltouch ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
