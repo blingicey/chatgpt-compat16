@@ -39,15 +39,15 @@ private struct CCSpaceMark: UIViewRepresentable {
 // ForEach: TabContent and Tab: TabContent. The iOS 16 initializer wants View elements, so build it over a wrapper with
 // Tab as its only field and reinterpret it: ForEach stores the data, a closure with an indirect result and the id key
 // path, and none of them depends on the element type.
-private struct CCSpaceWrap<V: View>: View {
-    let tab: CCTab<CCSpaceTab, V, EmptyView>
+private struct CCSpaceWrap<ID: Hashable, V: View>: View {
+    let tab: CCTab<ID, V, EmptyView>
     var body: EmptyView { EmptyView() }
 }
 
-@MainActor private func ccSpaceRows<V: View>(_ pages: [CCSpacePage], _ make: @escaping (CCSpaceTab) -> CCTab<CCSpaceTab, V, EmptyView>)
-    -> ForEach<[CCSpacePage], CCSpaceTab, CCTab<CCSpaceTab, V, EmptyView>> {
+@MainActor func ccSpaceRows<P: Identifiable, V: View>(_ pages: [P], _ make: @escaping (P.ID) -> CCTab<P.ID, V, EmptyView>)
+    -> ForEach<[P], P.ID, CCTab<P.ID, V, EmptyView>> {
     unsafeBitCast(ForEach(pages) { CCSpaceWrap(tab: make($0.id)) },
-                  to: ForEach<[CCSpacePage], CCSpaceTab, CCTab<CCSpaceTab, V, EmptyView>>.self)
+                  to: ForEach<[P], P.ID, CCTab<P.ID, V, EmptyView>>.self)
 }
 
 private struct CCSpacePageView: View {
