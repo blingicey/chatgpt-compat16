@@ -91,14 +91,14 @@ def main():
                         choices.append((priority, owner == '?', tag, origin, pc, kind, owner))
             label = entries[0]['case'] or entries[0]['baseline']
             if not choices:
-                out.writerow([target, label, 'import', entries[0]['image'], '', '', '?', ''])
+                out.writerow([target, label, 'import', entries[0]['image'], '', '', '?', '—'])
                 continue
             seen = set()
             for priority, _, tag, origin, pc, kind, owner in sorted(choices):
                 if (tag, origin) in seen:
                     continue
                 seen.add((tag, origin))
-                sequence = ''
+                sequence = '—'
                 if priority <= 2:
                     if tag not in opened:
                         opened[tag] = (MachO(paths[tag]), Binds(paths[tag]).binds)

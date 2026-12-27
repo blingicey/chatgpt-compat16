@@ -279,4 +279,3 @@ if __name__ == '__main__':
     paths = re.search('BINARIES="(.*)"', (ROOT/'app.env').read_text())[1].split()
     result = {tag: scan(tag, Path(sys.argv[1])/f) for tag, f in (v.split('=') for v in paths)}
     Path(sys.argv[2]).write_text(json.dumps(result), encoding='utf8')
-

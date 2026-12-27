@@ -500,6 +500,7 @@ add = out.append
 add('# ChatGPT 342 · iOS 16 兼容层首帧覆盖\n')
 add(f'共 **{len(groups)}** 个目标（{sum(map(len,groups.values()))} 个导入符号），已有执行证据 **{len(before)}** 个。'
     f'新增独立宿主三版本五步均通过 **{len(full-set(before))}** 个，合计 **{len(set(before)|full)}** 个。'
+    f'不计入分组的界面相关 NULL 符号另列 **{len(weak)}** 个。'
     '首表按初始缺口排列。同一风险级别内先看直接调用多的目标，再看类型引用数。')
 add(f'\n五步复测三版本均通过 **{len(full)}** 个渲染目标，另有 **{len(checked & structural)}** 个非视图构造目标。'
     '各用例对应的类型记录、见证或调用位置见 [泛型样本](cover_shapes.tsv)。'
@@ -549,9 +550,18 @@ for case in cases:
 add("""
 ## 统计口径与复查方法
 
-从项目根目录运行 python gpt/cover_scan.py <ChatGPT.app> .ci/local/sites.json，再运行 python gpt/cover_report.py。
-生成泛型样本时另运行 python gpt/cover_shapes.py <ChatGPT.app>。扫描只读原镜像，报告读取本机 .ci/results 内由 cover01 生成的别名表和各宿主结果。全程不需要账号或应用进程。
-输出表依据 genuine 和 relocated 与各自 report 的 F/A/D 交集。系统重定位没有进入本轮兼容库交集。另扫描 genuine 中指向兼容库的界面弱函数，按实际导出表分列。
+在项目根目录使用带 numpy 的 Python 3.12，预先创建 .ci/local。将下面的 ChatGPT.app 替换为本地应用目录。
+
+```text
+python gpt/cover_scan.py ChatGPT.app .ci/local/sites.json
+python gpt/cover_report.py
+python gpt/cover_shapes.py ChatGPT.app
+python gpt/cover_runs.py
+```
+
+扫描只读镜像，报告依赖本机 .ci/results 的别名表和宿主结果，执行账本还需 .ci/requests/taken。
+cover01 保留初始索引，cover16 起新增可用性保护的弱函数核对。仅有公开源码时无法重新生成执行证据。
+主表取 genuine、relocated 两份清单的并集，再与各自 report 的 F/A/D 取交集。系统重定位没有进入本轮兼容库交集。另扫描 genuine 中指向兼容库的界面弱函数，按实际导出表分列。
 同一类型的元数据、访问器、构造及见证归到该类型，返回不同结构或参数不同的 View 重载单列，opaque 描述符合入对应方法。
 同时保留环境值、UIKit 特征键、容器与事务键的读写、布局和图入口。仅作为参数的数值、动画曲线、手势值、ChartContent、非视图 MapContent 等不单列。
 NULL 是构建索引没有导出的槽，包括弱描述符和经可用性保护的弱函数，不尝试执行。它们在导入明细中单列，不能算通过。
@@ -562,6 +572,7 @@ NULL 是构建索引没有导出的槽，包括弱描述符和经可用性保护
 从已知类型访问器与见证经至多四级调用推断候选，同时纳入显式取函数地址和键路径访问器。共享入口可对应多个模块，模块次数不能相加。
 未覆盖动态调用、非相邻寻址及所有间接跳转。编译器合并函数和版本分支会影响可达性。
 风险取实现和已知辅助入口内的图操作、强制转换、解包、布局、陷阱与下标，命中不等于发生故障。
+FIN 没有落入本表的渲染目标。splitArrangementAxis 找到键路径描述符，但没有定位到直接代码引用，未推断调用模块。
 
 旧测试只认已执行且挂载相应子树的证据。新测试要求同一用例的五项断言和整个测试的零失败 DONE，
 五步是挂载、改变输入、移除、重挂、再次移除。仅有元数据、构造或布局尺寸检查不计。
@@ -590,4 +601,3 @@ with Path('gpt/cover_imports.tsv').open('w', encoding='utf8', newline='') as a:
                                 ','.join(n+'='+str(c) for n,c in owners.most_common()),before.get(k,''),after.get(k,''),
                                 ('not indexed' if s not in alias else 'NULL') if k=='NULL' else 'export'])
 print(len(groups), len(before), len(full), len(set(before)|full), 'remaining', sorted(set(groups)-set(before)-set(after)))
-
