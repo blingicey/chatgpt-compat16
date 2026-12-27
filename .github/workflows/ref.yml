@@ -28,7 +28,7 @@ jobs:
           mkdir -p out; C=$(find "$RUNNER_TEMP/c" -name dyld_shared_cache_arm64e | head -1); echo "cache $C"; D=$(dirname "$C")
           docker run -d --name symw -v "$D:$D" -v "$PWD:$PWD" -w "$PWD" --entrypoint sleep blacktop/ipsw:latest 3000
           docker exec symw ipsw dyld a2s --help > out/help.txt 2>&1 || true
-          python3 tools/symb_names.py "$C" tools/symb_offsets.txt 2>&1 | tee out/names.txt
+          docker rm -f symw; pip install -q capstone numpy; python3 tools/symb_types.py "$C" tools/symb_offsets.txt 2>&1 | tee out/names.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: names, path: out }
