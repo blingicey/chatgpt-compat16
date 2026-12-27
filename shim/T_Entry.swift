@@ -45,45 +45,52 @@ private struct CCEntryRoot: View {
 public func cc_selftest_entry() {
     let log = CCRoundLog("entry", afterHost: true, timeout: 30), state = CCEntryState()
     _ = log.host(CCEntryRoot(state: state), staged: true) { window in
-        guard let input = CCRoundLog.find(CCMessageInputUITextView.self, in: window) else {
-            log.check(false, "input", "a text view", "none"); log.done(); return
+        // The staged root is assigned now and laid out later: wait for its text view.
+        @MainActor func wait(_ left: Int) {
+            if let input = CCRoundLog.find(CCMessageInputUITextView.self, in: window) { ccEntrySteps(log, state, window, input); return }
+            guard left > 0 else { log.check(false, "input", "a text view", "none"); log.done(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { wait(left - 1) }
         }
-        let other = CCOtherInputTextView(frame: CGRect(x: 20, y: 400, width: 200, height: 40))
-        window.addSubview(other)
-        typealias Step = (name: String, act: @MainActor () -> Void, first: Bool, begins: Int, ends: Int)
-        let steps: [Step] = [
-            // the app's own request on entry: given back, and the app's state follows
-            ("entry", { ccFocusEntry(false); state.focused = true }, false, 1, 1),
-            // the first request after a touch holds
-            ("afterTouch", { ccFocusEntry(true); state.focused = true }, true, 2, 1),
-            ("dismiss", { state.focused = false }, false, 2, 2),
-            // a touch between the request and the answer wins
-            ("touchBetween", { ccFocusEntry(false); _ = input.becomeFirstResponder(); ccFocusEntry(true) }, true, 3, 2),
-            // other text inputs are not concerned
-            ("otherInput", { ccFocusEntry(false); _ = other.becomeFirstResponder() }, false, 3, 3),
-            // an app that insists is not fought forever: five times, then the focus stays
-            ("insists", {
-                ccFocusEntry(false)
-                @MainActor func again(_ n: Int) {
-                    if !input.isFirstResponder { _ = input.becomeFirstResponder() }
-                    if n > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { again(n - 1) } }
-                }
-                again(8)
-            }, true, 9, 8)
-        ]
-        @MainActor func run(_ rest: ArraySlice<Step>) {
-            guard let step = rest.first else { other.removeFromSuperview(); ccFocusEntry(true); log.done(); return }
-            step.act()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                let ok = input.isFirstResponder == step.first && state.focused == step.first &&
-                    state.begins == step.begins && state.ends == step.ends &&
-                    other.isFirstResponder == (step.name == "otherInput")
-                log.check(ok, step.name, "first=\(step.first) begins=\(step.begins) ends=\(step.ends)",
-                          "first=\(input.isFirstResponder) state=\(state.focused) begins=\(state.begins) ends=\(state.ends) other=\(other.isFirstResponder)")
-                run(rest.dropFirst())
-            }
-        }
-        run(steps[...])
+        wait(100)
     }
+}
+
+@MainActor private func ccEntrySteps(_ log: CCRoundLog, _ state: CCEntryState, _ window: UIWindow, _ input: CCMessageInputUITextView) {
+    let other = CCOtherInputTextView(frame: CGRect(x: 20, y: 400, width: 200, height: 40))
+    window.addSubview(other)
+    typealias Step = (name: String, act: @MainActor () -> Void, first: Bool, begins: Int, ends: Int)
+    let steps: [Step] = [
+        // the app's own request on entry: given back, and the app's state follows
+        ("entry", { ccFocusEntry(false); state.focused = true }, false, 1, 1),
+        // the first request after a touch holds
+        ("afterTouch", { ccFocusEntry(true); state.focused = true }, true, 2, 1),
+        ("dismiss", { state.focused = false }, false, 2, 2),
+        // a touch between the request and the answer wins
+        ("touchBetween", { ccFocusEntry(false); _ = input.becomeFirstResponder(); ccFocusEntry(true) }, true, 3, 2),
+        // other text inputs are not concerned
+        ("otherInput", { ccFocusEntry(false); _ = other.becomeFirstResponder() }, false, 3, 3),
+        // an app that insists is not fought forever: five times, then the focus stays
+        ("insists", {
+            ccFocusEntry(false)
+            @MainActor func again(_ n: Int) {
+                if !input.isFirstResponder { _ = input.becomeFirstResponder() }
+                if n > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { again(n - 1) } }
+            }
+            again(8)
+        }, true, 9, 8)
+    ]
+    @MainActor func run(_ rest: ArraySlice<Step>) {
+        guard let step = rest.first else { other.removeFromSuperview(); ccFocusEntry(true); log.done(); return }
+        step.act()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            let ok = input.isFirstResponder == step.first && state.focused == step.first &&
+                state.begins == step.begins && state.ends == step.ends &&
+                other.isFirstResponder == (step.name == "otherInput")
+            log.check(ok, step.name, "first=\(step.first) begins=\(step.begins) ends=\(step.ends)",
+                      "first=\(input.isFirstResponder) state=\(state.focused) begins=\(state.begins) ends=\(state.ends) other=\(other.isFirstResponder)")
+            run(rest.dropFirst())
+        }
+    }
+    run(steps[...])
 }
 #endif
