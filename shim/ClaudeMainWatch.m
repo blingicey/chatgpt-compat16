@@ -52,9 +52,7 @@ void cc_watch_fixture_main(void) {
     base = top - pthread_get_stacksize_np(pthread_self());
     atomic_store(&beat, CACurrentMediaTime());
     NSTimer *pulse = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
-        double t = CACurrentMediaTime();
-        atomic_store(&beat, t);
-        fprintf(stderr, "[main-watch] %.3f\n", t);
+        atomic_store(&beat, CACurrentMediaTime());
     }];
     [[NSRunLoop mainRunLoop] addTimer:pulse forMode:NSRunLoopCommonModes];
     static dispatch_source_t watch;
@@ -66,7 +64,11 @@ void cc_watch_fixture_main(void) {
         static double last;
         static int taken;
         double tick = atomic_load(&beat);
-        if (tick != last) { last = tick; taken = 0; }
+        if (tick != last) {
+            last = tick;
+            taken = 0;
+            fprintf(stderr, "[main-watch] %.3f\n", tick);
+        }
         double delay = CACurrentMediaTime() - tick;
         if (taken < 3 && delay >= 1.5 + taken * 6) {
             ++taken;

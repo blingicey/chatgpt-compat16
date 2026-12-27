@@ -42,13 +42,23 @@ private func ccBlankImage() -> CGImage? {
 @MainActor @_cdecl("cc_selftest_claudeocr")
 public func ccSelftestClaudeOCR() {
     let log = CCRoundLog("claudeocr", afterHost: true)
-    let started = Date()
-    // Recognition runs on a background queue; allow it more than the usual 8 s on a busy simulator.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
-        log.check(false, "deadline", "finished within 25 s", "timeout")
-        log.done()
+    // Cold UIKit text rendering and color conversion can take most of the
+    // recognition budget. Keep setup and each Vision operation bounded
+    // separately; no change to the image checks or the Vision adapter.
+    var phase = 0
+    func begin(_ stage: String) {
+        phase += 1
+        let current = phase
+        log.trace(stage)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+            guard phase == current else { return }
+            log.check(false, "deadline", "stage within 25 s", stage)
+            log.done()
+        }
     }
+    begin("setup")
     Task { @MainActor in
+        defer { phase += 1 }
         var request = CCVisionRecognizeTextRequest(nil)
         request.usesLanguageCorrection = false
         request.automaticallyDetectsLanguage = false
@@ -72,6 +82,7 @@ public func ccSelftestClaudeOCR() {
             log.check(false, "ocr.images", "three images", "render failed"); log.done(); return
         }
         do {
+            begin("upright")
             let found = try await request.perform(on: upright, orientation: nil)
             let text = found.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
             let size = CGSize(width: upright.width, height: upright.height)
@@ -98,6 +109,7 @@ public func ccSelftestClaudeOCR() {
             // Either quarter turn may restore readable text (Vision also reads text upside down).
             var hits: [String] = []
             for (name, orientation) in [("left", CGImagePropertyOrientation.left), ("right", .right)] {
+                begin(name)
                 let found = try await request.perform(on: turned, orientation: orientation)
                 let text = found.compactMap { $0.topCandidates(3).first?.string }.joined(separator: " ")
                 if text.uppercased().contains("HELLO") { hits.append(name) }
@@ -105,9 +117,11 @@ public func ccSelftestClaudeOCR() {
             log.check(!hits.isEmpty, "ocr.rotated", "HELLO with a quarter-turn orientation", "\(hits)")
         } catch { log.check(false, "ocr.rotated", "result", "\(type(of: error))") }
         do {
+            begin("blank")
             let found = try await request.perform(on: blank, orientation: .up)
             log.check(found.isEmpty, "ocr.blank", "no observation", "\(found.count)")
         } catch { log.check(false, "ocr.blank", "empty result", "\(type(of: error))") }
+        begin("cancellation")
         let fixed = request
         let cancelled = Task { try await fixed.perform(on: upright, orientation: nil) }
         cancelled.cancel()
@@ -119,7 +133,8 @@ public func ccSelftestClaudeOCR() {
         }
         let item = CCVisionRecognizedTextObservation()
         log.check(item.topCandidates(5).isEmpty && item.topCandidates(-1).isEmpty, "ocr.default", "empty value",
-                  "elapsed=\(Int(Date().timeIntervalSince(started) * 1000))ms")
+                  "empty=\(item.topCandidates(5).isEmpty)")
+        log.trace("finished")
         log.done()
     }
 }

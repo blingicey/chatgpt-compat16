@@ -92,6 +92,9 @@ static obs_log_fn obs_log(void) {
     return (obs_log_fn)dlsym(RTLD_DEFAULT, "gptc_log");
 }
 
+// Published with ag_state after dispatch_once initialization.
+static obs_log_fn report_log;
+
 static void resolve_symbols(void *unused) {
     ag_current = (ag_attr (*)(void))dlsym(RTLD_DEFAULT, "AGGraphGetCurrentAttribute");
     ag_make_weak = (ag_weak (*)(ag_attr))dlsym(RTLD_DEFAULT, "AGCreateWeakAttribute");
@@ -121,6 +124,7 @@ static void resolve_symbols(void *unused) {
     if (getenv("CC_OBS_ONCE")) use_once = atoi(getenv("CC_OBS_ONCE")) != 0;
 #endif
     obs_log_fn log = obs_log();
+    report_log = log;
     if (log) log("obs resolve base=%d%d%d%d update=%d%d dynamic=%d%d%d%d%d%d%d dyn_mode=%d unmask=%d pump=%d backpressure=%d",
         !!ag_current, !!ag_make_weak, !!ag_weak_get, !!ag_invalidate, !!ag_clear_update, !!ag_set_update,
         !!ag_get_info, !!ag_create_indirect, !!ag_set_indirect, !!ag_attr_subgraph, !!ag_sub_current,
@@ -1068,8 +1072,17 @@ void _cc_obs_invalidate_weak(uint64_t w) {
 // Only main-queue callbacks read the graph counters. No object or key names.
 void _cc_obs_report(int background) {
     if (!pthread_main_np()) return;
-    ag_resolve();
-    obs_log_fn log = obs_log();
+    // A cold simulator may spend seconds walking the system export tries.
+    // Reporting an idle process must not make UIKit initialize the bridge.
+    // Real readers can already initialize it from any thread via ag_resolve.
+    if (!ag_state) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            ag_resolve();
+            dispatch_async(dispatch_get_main_queue(), ^{ _cc_obs_report(background); });
+        });
+        return;
+    }
+    obs_log_fn log = report_log;
     // Registry size: live entries, the longest bucket chain and the buckets in use.
     long longest = 0, used = 0;
     os_unfair_lock_lock(&reg_lock);

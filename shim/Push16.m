@@ -257,7 +257,8 @@ __attribute__((constructor)) static void ccPushStart(void) {
                 gptc_log("push: remote launch");
             settings(center);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                gptc_log("push: system registered=%d", UIApplication.sharedApplication.isRegisteredForRemoteNotifications);
+                // The UIKit registration getter can synchronously wait on PushKit.
+                // Report only the callbacks already observed by this process.
                 summary();
             });
         }];
