@@ -3,6 +3,7 @@
 #if !targetEnvironment(simulator)
 #error("This UI test requires an iOS simulator.")
 #endif
+import Foundation
 import CoreGraphics
 import XCTest
 
@@ -15,22 +16,31 @@ final class FocusTouch: XCTestCase {
             return XCTFail("CCTOUCH_fixture_not_foreground")
         }
         print("CCTOUCH_foreground")
+        // Portrait iPhone 14 fixture. The compact field is 44 pt high and
+        // sits immediately above the 34 pt bottom safe area. The 10%
+        // point lies inside both the SwiftUI text and the wide frame.
+        let screen = app.frame
+        guard abs(screen.width - 390) <= 1, abs(screen.height - 844) <= 1 else {
+            return XCTFail("CCTOUCH_target_offscreen_size")
+        }
+        let spot = app.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 1 - 56 / screen.height))
+        let p = spot.screenPoint
         let query = app.descendants(matching: .any).matching(identifier: "cc_compact")
-        let item = query.firstMatch
-        guard item.waitForExistence(timeout: 35) else {
+        guard query.firstMatch.waitForExistence(timeout: 25) else {
             return XCTFail("CCTOUCH_target_missing")
         }
-        guard query.count == 1, item.identifier == "cc_compact" else {
-            return XCTFail("CCTOUCH_target_ambiguous")
-        }
-        guard item.isHittable else { return XCTFail("CCTOUCH_target_not_hittable") }
+        // Ignore duplicate wrapper/child nodes at the same point. Check both
+        // the fixture identifier and the fixed label at the touch location.
+        guard screen.contains(p), query.allElementsBoundByIndex.contains(where: {
+            $0.identifier == "cc_compact" && $0.frame.contains(p)
+        }) else { return XCTFail("CCTOUCH_target_offscreen") }
+        let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Ask Codex"))
+        guard named.allElementsBoundByIndex.contains(where: {
+            $0.frame.contains(p) && $0.frame.height <= 64 && $0.isHittable
+        }) else { return XCTFail("CCTOUCH_target_not_hittable") }
         let keyboard = app.keyboards.firstMatch
         guard !keyboard.exists else { return XCTFail("CCTOUCH_keyboard_already_present") }
-        let spot = item.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.50))
-        guard app.state == .runningForeground,
-              app.frame.contains(spot.screenPoint), item.frame.contains(spot.screenPoint) else {
-            return XCTFail("CCTOUCH_target_offscreen")
-        }
+        guard app.state == .runningForeground else { return XCTFail("CCTOUCH_fixture_not_foreground") }
         print("CCTOUCH_target_ready")
         spot.tap()
         print("CCTOUCH_tap_returned")

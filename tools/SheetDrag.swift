@@ -14,7 +14,7 @@ final class SheetDrag: XCTestCase {
             return XCTFail("CCTOUCH_fixture_not_foreground")
         }
         print("CCTOUCH_foreground")
-        let query = app.descendants(matching: .any).matching(identifier: "cc_library_drag")
+        let query = app.staticTexts.matching(identifier: "cc_library_drag")
         let item = query.firstMatch
         guard item.waitForExistence(timeout: 25) else { return XCTFail("CCTOUCH_target_missing") }
         guard query.count == 1, item.identifier == "cc_library_drag" else {
