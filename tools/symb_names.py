@@ -1,6 +1,6 @@
 import re, subprocess, sys
 cache, offsets = sys.argv[1:3]
-run = lambda *a: subprocess.run(['ipsw', 'dyld', *a], capture_output=True, text=True)
+run = lambda *a: subprocess.run(['docker', 'exec', 'w', 'ipsw', 'dyld', *a], capture_output=True, text=True)
 base = {}
 for image in ('SwiftUI', 'AttributeGraph'):
     r = run('macho', cache, image, '--loads'); text = re.sub(r'\x1b\[[0-9;]*m', '', r.stdout + r.stderr)
