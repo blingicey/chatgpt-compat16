@@ -45,27 +45,51 @@ private struct CCSearchDriver16: UIViewRepresentable {
         private var queued = false
         private var attempts = 0
 
+        // A navigation transition can remove and reinsert the same view
+        // without another updateUIView. Keep its live request across that
+        // gap, but never carry focus to a different window.
+        private weak var origin: UIWindow?
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let window else { detach(); return }
-            let center = NotificationCenter.default
-            center.removeObserver(self)
-            center.addObserver(self, selector: #selector(ready(_:)), name: UIWindow.didBecomeKeyNotification, object: window)
-            center.addObserver(self, selector: #selector(ready(_:)), name: UIScene.didActivateNotification, object: window.windowScene)
-            for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
-                center.addObserver(self, selector: #selector(editBegan(_:)), name: name, object: nil)
+            stopWatchingController()
+            guard let window else { return }
+            if origin !== window {
+                if origin != nil { consume() }
+                stopWatchingWindow()
+                origin = window
+                let center = NotificationCenter.default
+                center.addObserver(self, selector: #selector(ready(_:)), name: UIWindow.didBecomeKeyNotification, object: window)
+                center.addObserver(self, selector: #selector(ready(_:)), name: UIScene.didActivateNotification, object: window.windowScene)
+                for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+                    center.addObserver(self, selector: #selector(editBegan(_:)), name: name, object: nil)
+                }
             }
             watch()
         }
 
-        func detach() {
-            NotificationCenter.default.removeObserver(self)
+        private func stopWatchingWindow() {
+            for name in [UIWindow.didBecomeKeyNotification, UIScene.didActivateNotification,
+                         UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+                NotificationCenter.default.removeObserver(self, name: name, object: nil)
+            }
+            origin = nil
+        }
+
+        private func stopWatchingController() {
+            generation &+= 1
+            queued = false
+            external = nil
             observation = nil
             observed = nil
             itemObservation = nil
             observedItem = nil
+        }
+
+        func detach() {
+            stopWatchingWindow()
+            stopWatchingController()
             requestBinding = nil
-            consume()
+            requested = false
         }
 
         private func consume() {
@@ -78,7 +102,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
 
         @objc private func editBegan(_ note: Notification) {
             guard requested || external != nil, let editor = note.object as? UIView,
-                  let scene = window?.windowScene, editor.window?.windowScene === scene else { return }
+                  let scene = origin?.windowScene, editor.window?.windowScene === scene else { return }
             // Our own edit completes the request. Any other edit supersedes
             // it, including one which resigns before our next main-queue turn.
             consume()
@@ -154,7 +178,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
         }
 
         private func hasEditor(_ view: UIView) -> Bool {
-            if view.isFirstResponder && view is UITextInput { return true }
+            if view is UITextInput && view.isFirstResponder { return true }
             return view.subviews.contains(where: hasEditor)
         }
 
@@ -170,7 +194,8 @@ private struct CCSearchDriver16: UIViewRepresentable {
                 return
             }
             guard let sc = item?.searchController, !sc.isBeingDismissed,
-                  sc.searchBar.window === window || sc.viewIfLoaded != nil else {
+                  sc.viewIfLoaded?.window == nil || sc.viewIfLoaded?.window === window,
+                  sc.searchBar.window === window, sc.searchBar.searchTextField.window === window else {
                 waitForAttachment()
                 return
             }
@@ -185,12 +210,19 @@ private struct CCSearchDriver16: UIViewRepresentable {
                 watch()
                 return
             }
-            guard field.window === window, !field.isHidden, !field.bounds.isEmpty else {
+            guard !field.isHidden, !field.bounds.isEmpty else {
                 waitForAttachment()
                 return
             }
-            consume()
-            _ = sc.searchBar.becomeFirstResponder()
+            let token = generation
+            let accepted = sc.searchBar.becomeFirstResponder()
+            guard generation == token else { return }
+            if accepted || field.isFirstResponder || !requested {
+                consume()
+            } else {
+                // Presentation can temporarily refuse the first attempt.
+                waitForAttachment()
+            }
         }
     }
 }

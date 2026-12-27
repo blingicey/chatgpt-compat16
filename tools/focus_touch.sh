@@ -15,7 +15,7 @@ tmp=$(mktemp -d "$PWD/work/focus.XXXXXXXX")
 project="$tmp/Focus.xcodeproj"
 mkdir -p "$project/xcshareddata/xcschemes"
 case "${3:-codextouch}" in
-    codextouch) source_file=FocusTouch.swift; method=testColdComposer; proof='one tap and keyboard visible' ;;
+    codextouch) source_file=FocusTouch.swift; method=testColdComposer; proof='three first taps and keyboards visible' ;;
     controltouch) source_file=ControlTouch.swift; method=testPriorityAndControls; proof='tap hold cancel and scroll' ;;
     sheetdrag) source_file=SheetDrag.swift; method=testLibraryDismiss; proof='one drag and sheet dismissed' ;;
     *) exit 2 ;;
@@ -129,6 +129,8 @@ SCHEME
 # One runner process group, separate from the relay shell, simctl and fixture.
 # Xcode's destination timeout alone does not bound test-manager startup.
 rc=0
+export CC_RUNNER_LIMIT=125
+if [[ "$method" == testColdComposer ]]; then export CC_RUNNER_LIMIT=215; fi
 python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
   -project "$project" -scheme FocusTouch -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 30 \
@@ -141,9 +143,9 @@ with open(sys.argv[1], 'wb') as log, open(sys.argv[2], 'a') as out:
     child = subprocess.Popen(sys.argv[3:], stdout=log, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True)
     try:
-        rc = child.wait(timeout=125)
+        rc = child.wait(timeout=int(os.environ['CC_RUNNER_LIMIT']))
     except subprocess.TimeoutExpired:
-        print("timeout=125", file=out)
+        print("timeout=" + os.environ['CC_RUNNER_LIMIT'], file=out)
         try:
             os.killpg(child.pid, signal.SIGTERM)
             child.wait(timeout=5)
@@ -159,7 +161,7 @@ with open(sys.argv[1], 'wb') as log, open(sys.argv[2], 'a') as out:
 sys.exit(rc)
 RUN
 echo "xcodebuild=$rc" >> "$out"
-for event in foreground target_ready tap_returned keyboard_visible hold_returned button_returned cancel_returned scroll_returned scroll_missing drag_returned sheet_gone dismiss_missing fixture_not_foreground \
+for event in foreground target_ready tap_returned keyboard_visible keyboard_visible_0 keyboard_visible_1 keyboard_visible_2 hold_returned button_returned cancel_returned scroll_returned scroll_missing drag_returned sheet_gone dismiss_missing fixture_not_foreground \
     target_missing target_ambiguous target_not_hittable keyboard_already_present target_offscreen keyboard_missing; do
     if grep -Fq "CCTOUCH_$event" "$tmp/runner.log"; then echo "$event" >> "$out"; fi
 done

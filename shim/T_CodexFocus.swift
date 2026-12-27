@@ -1,5 +1,6 @@
 #if targetEnvironment(simulator)
 import UIKit
+import Darwin
 import SwiftUI
 import Combine
 import Observation
@@ -65,6 +66,10 @@ private final class CFProbe {
     var tap: (() -> Void)?
     var physicalTap: (() -> Void)?
     var touchActions = 0
+    var readyAt: UInt64 = 0
+    var down = 0, up = 0
+    var downMS = -1.0, actionMS = -1.0
+    var hitCompact = false
     weak var textView: CFTextView?
     var cost: UInt32 = 0                    // microseconds the slow sibling's body takes
     var updates = 0, updatesAfterWrite = 0, scheduled = 0, asyncRuns = 0
@@ -90,6 +95,33 @@ private final class CFProbe {
     func count(_ key: String) { counts[key, default: 0] += 1 }
     var bodies: String { counts.keys.sorted().map { "\($0)=\(counts[$0] ?? 0)" }.joined(separator: ",") }
     var timeline: String { events.suffix(48).joined(separator: " | ") }
+}
+
+// Only the isolated keyboard fixture uses this window. Observe the initial
+// touch before UIKit delivers it. Do not dispatch a touch or request focus.
+private final class CFEntryWindow: UIWindow {
+    weak var inputProbe: CFProbe?
+    override func sendEvent(_ event: UIEvent) {
+        if let p = inputProbe, event.type == .touches {
+            for touch in event.allTouches ?? [] where touch.window === self {
+                if touch.phase == .began {
+                    p.down += 1
+                    let point = touch.location(in: self)
+                    p.hitCompact = bounds.inset(by: safeAreaInsets).suffixRow.contains(point)
+                        && touch.view != nil && touch.view !== self
+                    if p.readyAt != 0 { p.downMS = Double(cfNow() &- p.readyAt) / 1e6 }
+                    p.note("touch began inRow=\(p.hitCompact)")
+                } else if touch.phase == .ended {
+                    p.up += 1
+                    p.note("touch ended")
+                }
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+private extension CGRect {
+    var suffixRow: CGRect { CGRect(x: minX, y: maxY - 44, width: width, height: 44) }
 }
 
 // [app] CodexHomeComposerViewModel: an Observable class; the setter of chatFieldIsFocused stores an equal
@@ -550,7 +582,11 @@ private struct CFRoot: View {
     private let log: CCRoundLog
     private let scene: UIWindowScene
     private var external: Bool { log.name == "codextouch" }
-    private var names: [String] { external ? ["cold"] : ["first", "second", "hold", "noise", "cached"] }
+    private var names: [String] { external ? ["cold", "reenter", "fromMain"] : ["first", "second", "hold", "noise", "cached"] }
+    private var gate: UIWindow?
+    private var enterToken: Int32 = -1, leaveToken: Int32 = -1
+    private var waitingForEntry = false
+    private var confirmed = false, judged = false
     private let keyboard = CFKeyboard()
     private var tokens: [NSObjectProtocol] = []
     private weak var previousKey: UIWindow?
@@ -595,13 +631,60 @@ private struct CFRoot: View {
             let frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
             keyboard.height = bounds.intersection(frame).height
         })
-        let deadline = external ? 165.0 : 40.0
+        let deadline = external ? 255.0 : 40.0
         after(deadline) {
             guard !self.finished else { return }
             self.log.check(false, "deadline", "all variants within \(deadline) s", "stopped in \(self.name): \(self.probe.timeline)")
             self.finish()
         }
-        run(0)
+        guard external else { run(0); return }
+        // Let the XCTest runner finish launching BEFORE mounting any compact
+        // field. The simulator notifications only select screens. No model or
+        // responder changes are made by this navigation handshake.
+        let enter = notify_register_dispatch("org.compat16.fixture.enter", &enterToken, .main) { [weak self] _ in
+            guard let self, !self.finished, self.waitingForEntry else { return }
+            self.waitingForEntry = false
+            self.run(self.index)
+        }
+        let leave = notify_register_dispatch("org.compat16.fixture.leave", &leaveToken, .main) { [weak self] _ in
+            guard let self, !self.finished, !self.waitingForEntry else { return }
+            self.confirmed = true
+            if self.judged { self.completeEntry() }
+        }
+        log.check(enter == 0 && leave == 0, "navigation", "registered", "enter=\(enter) leave=\(leave)")
+        showGate(0)
+    }
+
+    private func showGate(_ next: Int) {
+        guard !finished else { return }
+        guard next < names.count else { finish(); return }
+        index = next
+        confirmed = false
+        judged = false
+        let w = gate ?? UIWindow(windowScene: scene)
+        let vc = UIViewController()
+        let label = UILabel()
+        label.text = ["Start", "Codex list", "Main"][next]
+        label.accessibilityIdentifier = "cc_entry_\(next)"
+        label.textAlignment = .center
+        label.backgroundColor = .systemBackground
+        vc.view = label
+        w.rootViewController = vc
+        gate = w
+        w.makeKeyAndVisible()
+        waitingForEntry = true
+        log.check(w.isKeyWindow && !w.isHidden, "\(names[next]).ready", "foreground gate", "index=\(next) key=\(w.isKeyWindow)")
+    }
+
+    private func completeEntry() {
+        guard !finished, judged, confirmed else { return }
+        judged = false
+        let p = probe
+        log.check(p.down == 1 && p.up == 1 && p.hitCompact && p.touchActions == 1 && p.resignCalls == 0 &&
+                  p.keyboardPresented && p.textView?.isFirstResponder == true,
+                  "\(name).delivery", "one touch, action, focus and keyboard retained",
+                  "down=\(p.down) up=\(p.up) actions=\(p.touchActions) resign=\(p.resignCalls) keyboard=\(p.keyboardPresented)")
+        teardown()
     }
 
     private func run(_ next: Int) {
@@ -609,7 +692,7 @@ private struct CFRoot: View {
         guard next < names.count else { finish(); return }
         index = next
         name = names[next]
-        if name != "second" { model = CFModel() }      // "second": the same model, a new screen
+        if name != "second" && name != "reenter" { model = CFModel() }      // "second": the same model, a new screen
         probe = CFProbe(name)
         model.probe = probe
         respondedMS = -1
@@ -618,19 +701,40 @@ private struct CFRoot: View {
         stats0 = cfPressure()
         keys0 = (keyboard.willShow, keyboard.didShow)
         keyboard.height = 0
-        let w = UIWindow(windowScene: scene)
+        let w = CFEntryWindow(windowScene: scene)
+        if external { w.inputProbe = probe }
         w.windowLevel = .normal
         let m = model
         let cached = name == "cached" ? Binding(get: { m.chatFieldIsFocused }, set: { m.chatFieldIsFocused = $0 }) : nil
         w.rootViewController = UIHostingController(rootView: CFRoot(model: model, probe: probe, cached: cached))
         window = w
         w.makeKeyAndVisible()
-        if external {
-            probe.physicalTap = { [weak self] in self?.probe.note("early tap during mount") }
-        }
         probe.note("window visible key=\(w.isKeyWindow)")
-        log.afterInitialLayout(in: w) {
-            self.after(0.25) { self.baseline() }
+        if external {
+            checkRow(w)
+        } else {
+            log.afterInitialLayout(in: w) {
+                self.after(0.25) { self.baseline() }
+            }
+        }
+    }
+
+    private func checkRow(_ w: UIWindow) {
+        guard !finished, w === window else { return }
+        let p = probe
+        let point = CGPoint(x: w.bounds.width * 0.1, y: w.bounds.height - 56)
+        if w.isKeyWindow, scene.activationState == .foregroundActive,
+           w.bounds.inset(by: w.safeAreaInsets).suffixRow.contains(point),
+           let hit = w.hitTest(point, with: nil), hit !== w, hit.window === w,
+           p.tap != nil, p.textView?.window === w, p.updates > 0 {
+            p.readyAt = cfNow()
+            p.note("row mounted and hit-testable")
+            baseline()
+        } else if p.ms > 6000 {
+            log.check(false, "\(name).hit", "compact target", "unavailable")
+            finish()
+        } else {
+            after(0.005) { self.checkRow(w) }
         }
     }
 
@@ -650,16 +754,14 @@ private struct CFRoot: View {
             return
         }
         switch name {
-        case "cold":
-            log.check(p.touchActions == 0 && UIApplication.shared.applicationState == .active,
-                      "cold.ready", "active, no early delivery", "early=\(p.touchActions)")
-            // Only the SwiftUI gesture (driven by XCTest) can advance this
-            // run. No automatic fallback to the closure-only control.
-            p.physicalTap = { [weak self] in
-                guard let self, !self.finished, self.probe.touchActions == 1 else { return }
+        case "cold", "reenter", "fromMain":
+            p.physicalTap = { [weak self, weak p] in
+                guard let self, !self.finished, let p, p === self.probe, p.touchActions == 1 else { return }
+                p.actionMS = Double(cfNow() &- p.readyAt) / 1e6
                 self.fire()
             }
             p.note("waiting for XCTest tap")
+            notify_post("org.compat16.fixture.hittable")
         case "hold":
             p.cost = 25_000
             storm(slow: true)
@@ -776,13 +878,11 @@ private struct CFRoot: View {
                   + "held_ms=\((stats[1] - stats0[1]) / 1_000_000) renders_timed=\(stats[2] - stats0[2]) "
                   + (holdNote.isEmpty ? "" : holdNote + " ") + "timeline: \(p.timeline)")
         if external {
-            after(12) {
-                self.log.check(p.touchActions == 1 && p.resignCalls == 0 && p.keyboardPresented &&
-                               p.textView?.isFirstResponder == true, "cold.delivery",
-                               "one gesture, focus and keyboard retained",
-                               "actions=\(p.touchActions) resign=\(p.resignCalls) keyboard=\(p.keyboardPresented)")
-                self.teardown()
-            }
+            log.check(p.downMS >= 0 && p.downMS <= 500 && p.actionMS >= p.downMS && p.hitCompact,
+                      "\(name).early", "first touch within 500 ms of hit-testable row",
+                      "down_ms=\(text(p.downMS)) action_ms=\(text(p.actionMS)) inRow=\(p.hitCompact)")
+            judged = true
+            if confirmed { completeEntry() }
         } else if name == "cached" {
             log.check(p.writes.prefix(2).elementsEqual(["true:notified", "true:same"]), "cached.repeat",
                       "only the first tap notified", "\(p.writes)")
@@ -827,6 +927,16 @@ private struct CFRoot: View {
             w.windowScene = nil
         }
         window = nil
+        if external {
+            gate?.makeKey()
+            after(0.6) {
+                guard !self.finished else { return }
+                self.log.check(!self.model.focusNow && p.ended == 1, "\(left).left",
+                               "responder released on exit", "flag=\(self.model.focusNow) ended=\(p.ended)")
+                self.showGate(self.index + 1)
+            }
+            return
+        }
         previousKey?.makeKey()
         after(0.35) {
             if left == "first" {
@@ -843,6 +953,11 @@ private struct CFRoot: View {
     private func finish() {
         guard !finished else { return }
         finished = true
+        if enterToken >= 0 { notify_cancel(enterToken) }
+        if leaveToken >= 0 { notify_cancel(leaveToken) }
+        gate?.isHidden = true
+        gate?.windowScene = nil
+        gate = nil
         calm()
         probe.tap = nil
         model.probe = nil

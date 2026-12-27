@@ -10,6 +10,17 @@ from gpt import check_exports
 from tools import app_profile, os16_floor as floor
 
 
+# On early iOS 16 a missing URL part can trap in the system implementation.
+# Keep this list independent of the patch tables: a deleted row there is
+# precisely what this preflight needs to catch.
+URL_GETTERS = frozenset(
+    f"_$s10Foundation3URLV{len(name)}{name}14percentEncoded{result}Sb_tF"
+    for name, result in (("host", "SSSg"), ("path", "SS"), ("user", "SSSg"),
+                         ("password", "SSSg"), ("query", "SSSg"), ("fragment", "SSSg"))
+)
+CGF = floor.APP + "Frameworks/ChatGPT.framework/ChatGPT"
+
+
 def check_bindings(main, images):
     # Match each two-level bind using the app's rpaths, never the union of exports.
     libraries = {"@rpath/" + lib for lib in floor.LIBS}
@@ -17,14 +28,24 @@ def check_bindings(main, images):
         image = images[floor.APP + "Frameworks/" + lib]
         if image.get("build_platform") != 2:  # PLATFORM_IOS
             raise ValueError(f"Expected an iOS device library: {lib}")
-    compat = images[floor.APP + "Frameworks/" + floor.LIBS[0]]
+    compat_path = floor.APP + "Frameworks/" + floor.LIBS[0]
+    compat = images[compat_path]
     if compat.get("absolute", {}).get("__swiftImmortalRefCount") != 0x80000004ffffffff:
         raise ValueError("Expected the absolute Swift array header value for __swiftImmortalRefCount")
     allow_null = floor.NULL_DEFAULTS | {row["symbol"] for row in check_exports.inventory()
                                         if check_exports.scope(row).startswith("null-")}
     namespace = floor.Namespace(main, images, [])
     count = 0
+    cgf_getters = set()
     for need in floor.requirements(images):
+        # Check every importer before filtering out system and weak imports.
+        if need.symbol in URL_GETTERS:
+            if (need.strength != "S" or need.library != "@rpath/" + floor.LIBS[0]
+                    or namespace.bind(need) != compat_path):
+                raise ValueError(f"{need.owner}: {need.symbol} must bind strongly to {floor.LIBS[0]}, "
+                                 f"got {need.strength} {need.library}")
+            if need.owner == CGF:
+                cgf_getters.add(need.symbol)
         if need.library not in libraries:
             continue
         # ActivityKit availability makes Swift emit weak imports even for
@@ -38,6 +59,8 @@ def check_bindings(main, images):
         if not namespace.bind(need):
             raise ValueError(f"{need.owner}: unresolved {need.library} {need.symbol}")
         count += bool(need.symbol)
+    if CGF in images and cgf_getters != URL_GETTERS:
+        raise ValueError(f"{CGF}: missing URL getter imports: {sorted(URL_GETTERS - cgf_getters)}")
     return count
 
 
