@@ -18,10 +18,18 @@ extension URL {
     @_silgen_name("$s10Foundation3URLV4host14percentEncodedSSSgSb_tF")
     public func cc16Host(percentEncoded: Bool) -> String? {
         guard let host = CFURLCopyHostName(self as CFURL) as String?, !host.isEmpty else { return nil }
-        // CoreFoundation returns the name decoded.
-        return percentEncoded
-            ? host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed.union(CharacterSet(charactersIn: ":")))
-            : host
+        guard percentEncoded else { return host }
+        // Re-encoding would drop escapes of unreserved characters. Read the
+        // original host slice (including one inherited from a base), only
+        // accepting it when it decodes to the same host. Foundation's host
+        // omits IPv6 brackets even when the URLComponents range includes them.
+        if let parts = URLComponents(url: self, resolvingAgainstBaseURL: true),
+           let text = parts.string, let range = parts.rangeOfHost {
+            let raw = String(text[range])
+            let name = raw.first == "[" && raw.last == "]" ? String(raw.dropFirst().dropLast()) : raw
+            if name.removingPercentEncoding == host { return name }
+        }
+        return host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed.union(CharacterSet(charactersIn: ":")))
     }
     @_silgen_name("$s10Foundation3URLV4path14percentEncodedSSSb_tF")
     public func cc16Path(percentEncoded: Bool) -> String {

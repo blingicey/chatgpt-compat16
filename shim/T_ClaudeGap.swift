@@ -45,6 +45,11 @@ private let ccURLCases: [(String, [String?], [String?]?)] = [
     ("file:///var/mobile/a%20b", [nil, nil, nil, "/var/mobile/a%20b", nil, nil], [nil, nil, nil, "/var/mobile/a b", nil, nil]),
     ("relative/path", [nil, nil, nil, "relative/path", nil, nil], nil),
     ("claude://login", [nil, nil, "login", "", nil, nil], nil),
+    ("https://xn--bcher-kva.invalid/d", [nil, nil, "xn--bcher-kva.invalid", "/d", nil, nil], nil),
+    ("https://%65xample.invalid/d", [nil, nil, "%65xample.invalid", "/d", nil, nil],
+     [nil, nil, "example.invalid", "/d", nil, nil]),
+    ("https://[fe80::1%25en0]/d", [nil, nil, "fe80::1%25en0", "/d", nil, nil],
+     [nil, nil, "fe80::1%en0", "/d", nil, nil]),
     ("https://[::1]:8443/x", [nil, nil, "::1", "/x", nil, nil], nil),
 ]
 
@@ -89,8 +94,16 @@ private func ccParts(_ url: URL, _ encoded: Bool) -> [String?] {
             wrong.append("\(index) \(encoded ? "written" : "decoded")")
         }
     }
-    log.check(wrong.isEmpty, "url.parts", "\(ccURLCases.count * 2) answers as on newer systems",
-              wrong.isEmpty ? "\(ccURLCases.count * 2)" : wrong.joined(separator: "; "))
+    let base = URL(string: "https://a:b@base.invalid/one/two?q#f")
+    if let base, let child = URL(string: "sub/d%20e?r#g", relativeTo: base) {
+        for encoded in [true, false] {
+            let expected: [String?] = ["a", "b", "base.invalid", encoded ? "sub/d%20e" : "sub/d e", "r", "g"]
+            if ccParts(child, encoded) != expected { wrong.append("relative \(encoded)") }
+        }
+    } else { wrong.append("relative parse") }
+    let checks = (ccURLCases.count + 1) * 2
+    log.check(wrong.isEmpty, "url.parts", "\(checks) fixed component arrays",
+              wrong.isEmpty ? "\(checks)" : wrong.joined(separator: "; "))
     // Exercise missing parts in-process. Native calls live in a separate
     // unbound executable to isolate SIGTRAP and avoid a handwritten Swift ABI.
     let mail = URL(string: "mailto:someone@example.com")!
