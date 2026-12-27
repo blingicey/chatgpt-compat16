@@ -250,10 +250,12 @@ if code != A.genuine and os.path.exists(code):
         if not line.startswith('C\t'): continue
         _, at, was, new, start, length, digest, note = line.rstrip('\n').split('\t')
         at, was, new, start, length = int(at, 16), int(was, 16), int(new, 16), int(start, 16), int(length)
-        assert not (at | start | length) & 3 and tva <= start <= at < start + length <= tva + tsize, f'{code}: bad range {line}'
+        if (at | start | length) & 3 or not tva <= start <= at < start + length <= tva + tsize:
+            sys.exit(f'{code}: bad range {line}')
         o = va2off(start)
-        assert hashlib.sha256(b[o:o+length]).hexdigest() == digest, f'{code}: code at {start:#x} is not the expected build'
-        assert u32(va2off(at)) == was, f'{code}: instruction at {at:#x} differs'
+        if hashlib.sha256(b[o:o+length]).hexdigest() != digest:
+            sys.exit(f'{code}: code at {start:#x} is not the expected build')
+        if u32(va2off(at)) != was: sys.exit(f'{code}: instruction at {at:#x} differs')
         struct.pack_into('<I', b, va2off(at), new)
         log.append(f'code {at:#x} {was:08x} -> {new:08x} {note}')
 
