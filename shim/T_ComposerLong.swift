@@ -25,6 +25,7 @@ private func box(_ r: CGRect) -> String {
     var native = false
     var extended = false
     var keyboard: CGRect = .zero
+    let measurements = LongMeasurements()
     @objc func didShow(_ n: Notification) {
         keyboard = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
     }
@@ -67,9 +68,10 @@ private struct LongEditor: UIViewRepresentable {
         let w = proposal.width, h = proposal.height
         var raw: CGFloat?, answer: CGSize?
         if let w, w > 0, w.isFinite {
-            let fit = v.sizeThatFits(CGSize(width: w, height: h ?? UIView.layoutFittingCompressedSize.height))
+            let proposed = h ?? UIView.layoutFittingCompressedSize.height
+            let fit = v.sizeThatFits(CGSize(width: w, height: proposed.isFinite ? proposed : .greatestFiniteMagnitude))
             raw = fit.height
-            var height = min(ceil(fit.height), editorLimit)
+            var height = draft.extended ? min(ceil(fit.height), editorLimit) : ceil(fit.height)
             if let h, h > 0, h.isFinite {
                 height = draft.extended ? h : min(height, h)
             }
@@ -111,13 +113,34 @@ private struct LongPanel: UIViewRepresentable {
 // Inspect the SwiftUI LayoutSubview boundary separately from the UIKit result.
 // The ideal-height request determines placement. The two other finite heights
 // are diagnostics only. They are never imposed on the displayed editor.
+private final class LongMeasurements {
+    private let lock = NSLock()
+    private var values = Set<String>()
+    func add(_ observation: String) {
+        lock.lock()
+        values.insert(observation)
+        lock.unlock()
+    }
+    func take() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let result = values.sorted().joined(separator: "|")
+        values.removeAll(keepingCapacity: true)
+        return result
+    }
+}
+
 private struct LongHeightSweep: Layout {
+    let measurements: LongMeasurements
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let input = subviews[0]
         let width = proposal.width ?? 320
-        _ = input.sizeThatFits(ProposedViewSize(width: width, height: 0))
-        _ = input.sizeThatFits(ProposedViewSize(width: width, height: 600))
-        return input.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let zero = input.sizeThatFits(ProposedViewSize(width: width, height: 0))
+        let high = input.sizeThatFits(ProposedViewSize(width: width, height: 600))
+        let ideal = input.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let natural = input.sizeThatFits(proposal)
+        measurements.add("\(points(proposal.height))>\(points(natural.height)),0>\(points(zero.height)),600>\(points(high.height)),nil>\(points(ideal.height))")
+        return ideal
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
@@ -131,9 +154,11 @@ private struct LongScreen: View {
             Spacer(minLength: 0)
             VStack(spacing: 4) {
                 if draft.extended {
-                    LongHeightSweep { LongEditor(draft: draft, revision: draft.revision) }
+                    LongHeightSweep(measurements: draft.measurements) { LongEditor(draft: draft, revision: draft.revision) }
                 } else {
                     LongEditor(draft: draft, revision: draft.revision)
+                        .frame(minHeight: 44, maxHeight: editorLimit)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 0) {
                     LongButton(draft: draft, index: 0).frame(width: 64, height: 44)
@@ -210,6 +235,7 @@ private struct LongScreen: View {
             finish()
             return
         }
+        _ = draft.measurements.take()
         draft.samples.removeAll(keepingCapacity: true)
         priorRevision = draft.revision
         let name = cases[index]
@@ -278,6 +304,12 @@ private struct LongScreen: View {
         let selection = v.selectedRange
         let atEnd = selection.length == 0 && selection.location == v.text.utf16.count
         let samples = draft.samples
+        let visible = frame.intersection(outer).intersection(w.safeAreaLayoutGuide.layoutFrame)
+        let keyboard = w.convert(draft.keyboard, from: w.screen.coordinateSpace).intersection(w.bounds)
+        let bottom = min(visible.maxY, a.minY, b.minY, keyboard.isNull ? w.bounds.maxY : keyboard.minY)
+        let viewport = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: max(0, bottom - visible.minY))
+            .intersection(v.convert(clip, to: w)).insetBy(dx: -1, dy: -1)
+        let onScreen = viewport.contains(v.convert(caret, to: w)) && viewport.contains(v.convert(tail, to: w))
         let screenshot = UIGraphicsImageRenderer(bounds: w.bounds).pngData { _ in
             w.drawHierarchy(in: w.bounds, afterScreenUpdates: false)
         }
@@ -313,25 +345,26 @@ private struct LongScreen: View {
             return abs(width - frame.width) < 1 && abs(answer - h) < 1
         }
         let records = Set(samples.map { $0.detail }).sorted().joined(separator: "|")
-        log.check(growth && fits && abs(frame.height - h) < 1 && abs(outer.height - h - 48) < 1,
+        let wrapper = draft.extended ? h : max(44, h)
+        log.check(growth && fits && abs(frame.height - h) < 1 && abs(outer.height - wrapper - 48) < 1,
                   "\(name).size", "text fit to cap plus row",
                   "box=\(box(outer)) editor=\(box(frame)) fit=\(points(raw)) requests=\(records)")
         log.check(v.isFirstResponder && atEnd && caret.height > 0 && tail.height > 0 &&
-                  clip.contains(caret) && clip.contains(tail),
-                  "\(name).end", "caret and final glyph visible", "end=\(atEnd) caret=\(box(caret)) last=\(box(tail)) clip=\(box(v.bounds))")
+                  clip.contains(caret) && clip.contains(tail) && onScreen,
+                  "\(name).end", "caret and final glyph visible", "end=\(atEnd) caret=\(box(caret)) last=\(box(tail)) clip=\(box(v.bounds)) viewport=\(box(viewport))")
         let canScroll = v.isScrollEnabled && content.height > frame.height + 1 && offset.y > 1
         log.check(overflow ? canScroll : abs(offset.y) < 1,
                   "\(name).scroll", "internal scrolling on overflow only",
                   "enabled=\(v.isScrollEnabled) insetB=\(points(inset.bottom)) offset=\(points(offset.x)),\(points(offset.y))")
         if draft.extended {
-            let keyboard = w.convert(draft.keyboard, from: w.screen.coordinateSpace).intersection(w.bounds)
             let gap = keyboard.minY - max(a.maxY, b.maxY)
             log.check(!keyboard.isNull && keyboard.height > 100 && gap >= -0.5,
                       "\(name).keyboard", "row above system keyboard", "frame=\(box(keyboard)) gap=\(points(gap))")
             let nilHeight = samples.contains { $0.height == nil && abs(($0.answer ?? -1) - h) < 1 }
             let large = samples.contains { $0.height == 600 && $0.answer == 600 }
-            log.check(nilHeight && large, "\(name).sweep", "ideal and 600 pt requests delivered",
-                      "ideal=\(nilHeight) positive=\(large)")
+            let upstream = draft.measurements.take()
+            log.check(nilHeight && large && !upstream.isEmpty, "\(name).sweep", "ideal and 600 pt requests delivered",
+                      "ideal=\(nilHeight) positive=\(large) layout=\(upstream)")
         }
         let lhs = hit(left, w, outer, 0), rhs = hit(right, w, outer, 1)
         log.check(lhs && rhs && abs(a.minY - b.minY) < 1 && a.minY >= frame.maxY && !a.intersects(b),
