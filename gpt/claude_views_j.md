@@ -11,7 +11,7 @@ MAIN 的 128ed 将 128e8 的条件标记与 128ec 的数值标签组合，128f2 
 
 ## 行内代码（复核 m2）
 
-[ClaudeUIText.swift](../shim/ClaudeUIText.swift) 仅在传入属性的完整类型名是 `ClaudeAppChrome.InlineCodeChips.Mark` 时，对当前 Text 片段调用既有的 g16_monospaced。iOS 16.4 沿用系统的等宽设置，16.2 使用系统 body 等宽字体，后者可能改变调用方已选的字号。周围文本和其他属性维持原样。未仿制芯片背景、排版锚点或语音逐词动画。
+[ClaudeUIText.swift](../shim/ClaudeUIText.swift) 仅在传入属性的完整类型名是 `ClaudeAppChrome.InlineCodeChips.Mark` 时，对当前 Text 片段调用既有的 g16_monospaced。iOS 16.4 沿用系统的等宽设置，16.0 至 16.2 使用系统 body 等宽字体，后者可能改变调用方已选的字号。周围文本和其他属性维持原样。未仿制芯片背景、排版锚点或语音逐词动画。
 
 真实标记的描述符为 +4264d24，父级为 +4297390 和 +4324894，无字段，元数据为 +479cfa8。+4154648 的协议引用指向 +49e2fd0，原导入序号 3306（十进制）对应 SwiftUI.TextAttribute。应用内 views 的 inline-code 检查在模拟器内核对段、描述符及元数据，再由 Swift 检查协议和零大小布局。[探针](../shim/ClaudeChatLeaves.swift) 将这个真实标记应用到本地示例中的一段，比较与仅该段等宽的 Text 是否相等，并在 ImageRenderer 中对照未标记的宽度。宿主 claudeui 的 text 检查无关标记仍保持原文，布局集合为空。这些检查未执行完整的已登录回复渲染器。
 
@@ -26,3 +26,7 @@ MAIN +190cae0 读取默认动作，+190caf8 对整个接收视图附加 AppInten
 Vision 桥是 JOB I 独立编写的实现，思路参考 Encore-Lite 的 Vision 审计，没有移植其 OCR 源码。JOB E 清单中的空结果描述仅适用于当时的版本。c3 将阈值的未设置状态与显式的零区分开。未设置时不写系统的 minimumTextHeight，读取时也以系统新请求的值为准。显式设置时把调用者给出的值原样传给系统。识别与测试共用同一构造方法。
 
 claudeocr 的 ocr.threshold 比较未设置、显式零和 0.125，另核对自动语言检测和纠错开关。已有直立、旋转、空白、取消、空候选和极小图像用例仍使用本地生成的数据。没有扫描真实 PDF 或执行附件上传。
+
+## c3 的宿主观测
+
+ck023、ck019、ck020、ck022 四版中，chart.x 的标签和刻度各有 347、121 个匹配像素，chart.y 为 338、71。intent.readable 均记录 empty=true、hidden=false、kept=true。OCR 对照的原生默认值和未设置时的值均为 0，显式设置 0 和 0.125 时均按原值保留。ocr.shared 对照两套导出使用的矩形和三个角坐标，四次均通过。原生默认恰好为零，单凭本次读数无法区分显式设置零和完全未写该字段。
