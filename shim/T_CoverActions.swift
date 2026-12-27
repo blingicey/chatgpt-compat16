@@ -35,6 +35,17 @@ private struct CoverZoom: View {
     }
 }
 
+@available(iOS 17, *)
+@MainActor @_cdecl("cc_selftest_coverkeys")
+public func cc_selftest_coverkeys() {
+    coverRun("coverkeys", [
+        CoverCase("keys") { n, _ in
+            ScrollView { Text(verbatim: "\(n)") }
+                .onKeyPress(keys: [.upArrow, .downArrow], phases: CCKeyPress.Phases.down) { _ in .handled }
+        },
+    ])
+}
+
 @MainActor @_cdecl("cc_selftest_coverinput")
 public func cc_selftest_coverinput() {
     coverRun("coverinput", [
@@ -48,10 +59,6 @@ public func cc_selftest_coverinput() {
         },
         CoverCase("key") { n, _ in
             Button("A") {}.onKeyPress(.return) { () -> CCKeyPress.Result in n == 0 ? .handled : .ignored }
-        },
-        CoverCase("keys") { n, _ in
-            ScrollView { Text(verbatim: "\(n)") }
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: CCKeyPress.Phases.down) { _ in .handled }
         },
         CoverCase("phases") { n, _ in
             Text(verbatim: "\(n)").onKeyPress(phases: CCKeyPress.Phases.down) { _ in .ignored }
