@@ -93,6 +93,24 @@ int32_t cc_chat_make_caption(void *value, uintptr_t size, int32_t human) {
     return 1;
 }
 
+// Empty, nongeneric InlineCodeChips.Mark. Resolve conformance in Swift
+// before opening this type. No app object is needed to test the style.
+Type cc_chat_code_mark(void) {
+    const struct mach_header_64 *h=(const void *)_dyld_get_image_header(0);
+    const char *b=(const char *)h;
+    unsigned long bytes=0;
+    if (!getenv("CC_CLAUDE_PROBE") ||
+        (const char *)getsectiondata(h,"__TEXT","__constg_swiftt",&bytes)!=b+0x41e2930 ||
+        bytes!=0x150b94 ||
+        (const char *)getsectiondata(h,"__DATA_CONST","__const",&bytes)!=b+0x4714000 ||
+        bytes!=0x2eeb38) return NULL;
+    const char *d=b+0x4264d24, *m=b+0x479cfa8;
+    if (word(d)!=0x51 || relative(d+4)!=b+0x4297390 || word(d+20)!=0 ||
+        relative(d+16)!=b+0x44ad1fc || word(m)!=0x200 || ((Type const *)m)[1]!=d)
+        return NULL;
+    return m;
+}
+
 // Metadata and the actual View conformance. No new class or conformance is
 // registered. These call sites are View getters for local content.
 // No environment, account, session, closure, State or model is synthesized.

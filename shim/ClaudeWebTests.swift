@@ -73,7 +73,7 @@ public func ccClaudeAuthHost() {
     guard let callback = ccWebScheme("fixture-return")?.takeRetainedValue(),
           let https = testHTTPS()?.takeRetainedValue(),
           let origin = URL(string: "https://fixture.invalid/start"),
-          let web = URL(string: "https://fixture.invalid/return?local=1"),
+          let web = URL(string: "https://fixture.invalid/return?code=fixture&state=fixture"),
           let scheme = URL(string: "fixture-return:complete") else {
         log.check(false, "web.fixture", "available", "missing")
         return
@@ -139,6 +139,7 @@ public func ccClaudeAuthHost() {
     }
     log.check(sheet.returning(web,main:true) && !sheet.returning(web,main:false) && rejects,
               "web.boundary", "only exact top frame", "rejected=\(rejects)")
+    ccWebHostRoute(https, true)
     sheet.headers(["X-Claude-Apple-State": "fixture"])
     let set = sheet.initialRequest()?.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
     sheet.headers(["X-Unknown": "fixture"])
@@ -149,8 +150,10 @@ public func ccClaudeAuthHost() {
               "initial=\(set) refused=\(refused) count=\(called)")
     CCWebDouble.current = nil
     await ccTestWebTrials(log, origin, https, session)
+    ccWebHostRoute(https, false)
     let nav = await localWebNavigation(origin, https, web)
     log.check(nav, "web.navigation", "in-memory redirect and dismissal", "finished=\(nav)")
+    await ccWebRetryTest(log, origin, https, web)
 }
 
 @_silgen_name("cc_web_test_present")
@@ -186,5 +189,58 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
     return passed && replies == 1 && held == nil
+}
+// Refuse a popup *after* UIKit presentation. The reply starts another
+// sheet on the same anchor, in the same call stack, without yielding.
+@MainActor private func ccWebRetryTest(_ log: CCRoundLog, _ start: URL, _ callback: AnyObject, _ expected: URL) async {
+    guard let anchor = ccAuthAnchor(), let root = anchor.rootViewController, let scene = anchor.windowScene else {
+        log.check(false, "web.retry", "anchor", "missing")
+        return
+    }
+    var parent = root
+    while let child = parent.presentedViewController { parent = child }
+    var first = 0, second = 0, started = false, correct = false
+    let retry = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
+        second += 1
+        correct = error == nil && (location as URL?) == expected && parent.presentedViewController == nil
+    }
+    retry.localProbe = true
+    let original = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
+        first += 1
+        guard location == nil, error?.userInfo[NSDebugDescriptionErrorKey] != nil,
+              parent.presentedViewController == nil else { return }
+        started = retry.present(in: anchor, ephemeral: true)
+    }
+    original.localProbe = true
+    original.refuseAfterPresentation = true
+    let shown = original.present(in: anchor, ephemeral: true)
+    for _ in 0..<160 {
+        if second > 0 || !shown || (first > 0 && !started) { break }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    original.stop()
+    retry.stop()
+    log.check(shown && first == 1 && started && second == 1 && correct,
+              "web.retry", "same anchor immediately available",
+              "shown=\(shown) first=\(first) started=\(started) second=\(second) correct=\(correct)")
+
+    let center = NotificationCenter()
+    var disconnected = 0, timedOut = 0
+    let lost = CCWebDelivery(center: center) { disconnected += 1 }
+    lost.wait(in: scene)
+    center.post(name: UIScene.didDisconnectNotification, object: scene)
+    let immediate = disconnected == 1
+    lost.deliver()
+    let missing = CCWebDelivery(center: center) { timedOut += 1 }
+    missing.wait(in: scene)
+    let deferred = timedOut == 0
+    for _ in 0..<40 {
+        if timedOut != 0 { break }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    let recovered = timedOut == 1
+    missing.deliver()
+    log.check(immediate && deferred && recovered && disconnected == 1 && timedOut == 1,
+              "web.dismissFallback", "each exactly once", "lost=\(disconnected) missing=\(timedOut)")
 }
 #endif

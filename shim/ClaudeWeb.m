@@ -6,6 +6,7 @@
 #import <TargetConditionals.h>
 #import <mach-o/dyld.h>
 #import <execinfo.h>
+#import <dlfcn.h>
 
 extern NSString *ccWebPart(id callback, int index);
 typedef void (^CCWebCompletion)(NSURL *, NSError *);
@@ -36,39 +37,60 @@ static BOOL customScheme(NSString *scheme) {
     return YES;
 }
 
-// The same callback object represents two different consumers. MAIN calls
-// its synchronous factory from two distinct sites. Slot 32 can supply an
-// empty header dictionary, so the presence of a header alone is insufficient.
-// Keep only a per-object flag, never log addresses or authentication data.
+// The app passes the same HTTPS matcher to two different parsers. Pin
+// the consumer to the callback while its factory is running. Only a small
+// enum survives dispatch. Never keep frames, addresses or request contents.
+typedef NS_ENUM(int32_t, CCWebRoute) {
+    CCUnknown, CCSwiftSSO, CCSwiftApple, CCWindowSSO, CCWindowApple
+};
 static char fragmentConsumer;
+static CCWebRoute windowRoute(uintptr_t image) {
+    // Window slot 32 rejects fields, otherwise *awaits slot 24*. In the
+    // latter case +2e03e48 stores +2f271e0 as the continuation of slot 24.
+    // Require the frame for slot 24 and inspect its immediate caller. A
+    // truncated unwind must not turn an Apple request into SSO.
+    typedef size_t (*Trace)(void **, size_t, uint32_t *);
+    Trace trace=(Trace)dlsym(RTLD_DEFAULT,"backtrace_async");
+    if (!trace) return CCUnknown;
+    void *frames[32];
+    uint32_t task=0;
+    size_t n=trace(frames,32,&task);
+    for (size_t i=0; i+1<n && i+1<32; ++i) {
+        // Async unwinders may add one to mark a synthetic return PC.
+        uintptr_t pc=((uintptr_t)frames[i]-image)&~(uintptr_t)3;
+        if (pc!=0x285d54) continue;
+        uintptr_t parent=((uintptr_t)frames[i+1]-image)&~(uintptr_t)3;
+        return parent==0x2f271e0 ? CCWindowApple : CCWindowSSO;
+    }
+    return CCUnknown;
+}
 void ccWebRecordConsumer(id cb) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"]) return;
     extern int32_t cc_authorization_registration(void);
     if (!cc_authorization_registration()) return;
     uintptr_t image=(uintptr_t)_dyld_get_image_header(0);
-    void *pcs[8];
-    int count=backtrace(pcs,8);
+    void *pcs[16];
+    int count=backtrace(pcs,16);
     for (int i=0; i<count; ++i) {
-        uintptr_t offset=(uintptr_t)pcs[i]-image;
-        if (offset==0x2d6bb70) {
-            objc_setAssociatedObject(cb,&fragmentConsumer,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            break;
+        CCWebRoute route;
+        switch ((uintptr_t)pcs[i]-image) {
+            case 0x2d6bb70: route=CCSwiftApple; break;
+            case 0x2d6bc40: route=CCSwiftSSO; break;
+            case 0x1e1c0fc: route=windowRoute(image); break;
+            default: continue;
         }
-        if (offset==0x2d6bc40) {
-            objc_setAssociatedObject(cb,&fragmentConsumer,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            break;
-        }
-        if (offset==0x1e1c0fc) {
-            objc_setAssociatedObject(cb,&fragmentConsumer,@2,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            break;
-        }
+        objc_setAssociatedObject(cb,&fragmentConsumer,@(route),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        break;
     }
 }
+static CCWebRoute consumer(id cb) {
+    return [objc_getAssociatedObject(cb,&fragmentConsumer) intValue];
+}
 BOOL cc_web_fragment_consumer(id cb) {
-    return [objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@YES];
+    return consumer(cb)==CCSwiftApple || consumer(cb)==CCWindowApple;
 }
 BOOL cc_web_query_consumer(id cb) {
-    return [objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@NO];
+    return consumer(cb)==CCSwiftSSO || consumer(cb)==CCWindowSSO;
 }
 
 BOOL cc_web_https_callback(id cb) {
@@ -138,7 +160,7 @@ BOOL cc_web_https_callback(id cb) {
     // public provider/ephemeral properties and type identity on iOS 16.
     self=[super initWithURL:location callbackURLScheme:nil completionHandler:^(NSURL *u,NSError *e){}];
     if (self) {
-        _windowWitness=[objc_getAssociatedObject(cb,&fragmentConsumer) isEqual:@2];
+        _windowWitness=consumer(cb)==CCWindowSSO || consumer(cb)==CCWindowApple;
         _sheet=[(id<CCWebSheet>)[NSClassFromString(@"CCWebSheet16") alloc]
             initWithLocation:location callback:cb completion:completion];
     }
@@ -227,6 +249,7 @@ id cc_web_scheme_create(NSString *scheme) {
     Class cls=NSClassFromString(@"ASWebAuthenticationSessionCallback");
     return [((id(*)(id,SEL,id))objc_msgSend)(cls,sel_registerName("callbackWithCustomScheme:"),scheme) retain];
 }
+BOOL cc_web_embedded(CCSession *session) { return [session isMemberOfClass:CCWebHTTPS.class]; }
 BOOL cc_web_send_headers(CCSession *session, NSDictionary *fields) {
     if (!fields.count) return YES;
     SEL s=sel_registerName("setAdditionalHeaderFields:");
@@ -315,6 +338,12 @@ int32_t cc_web_test_objc(id callback, NSURL *start, NSURL *target, BOOL userCanc
     BOOL released=weak.anyObject==nil;
     [weak release];
     return !released ? -2 : !correct ? -3 : calls;
+}
+// Only the standalone host lacks application witness tables. Never set
+// the marker for an application-process test, even on a simulator.
+void cc_web_test_route(id cb, BOOL apple) {
+    if (testing && !cc_authorization_registration() && [ccWebPart(cb,1) isEqual:@"fixture.invalid"])
+        objc_setAssociatedObject(cb,&fragmentConsumer,@(apple ? CCSwiftApple : CCSwiftSSO),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 BOOL cc_web_test_present(CCSession *s) {
     return testing && [s isMemberOfClass:CCWebHTTPS.class] && [(CCWebHTTPS *)s beginLocalProbe];

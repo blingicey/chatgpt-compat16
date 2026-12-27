@@ -81,6 +81,28 @@ func ccChatLabelFields(_ dest: UnsafeMutableRawPointer, _ icon: UnsafeRawPointer
     }
 }
 
+@_silgen_name("cc_chat_code_mark")
+private func ccChatCodeMark() -> UnsafeRawPointer?
+
+@MainActor @_cdecl("cc_probe_chat_code")
+public func ccProbeChatCode() -> Int32 {
+    guard let metadata = ccChatCodeMark(),
+          let marker = unsafeBitCast(metadata, to: Any.Type.self) as? any CCTextAttribute.Type else { return 0 }
+    @MainActor func check<T: CCTextAttribute>(_ type: T.Type) -> Bool {
+        guard MemoryLayout<T>.size == 0, MemoryLayout<T>.alignment == 1 else { return false }
+        let prefix = Text(verbatim: "Before "), suffix = Text(verbatim: " after")
+        let sample = Text(verbatim: "iiiiiiii")
+        let actual = prefix + sample.customAttribute(unsafeBitCast((), to: T.self)) + suffix
+        let expected = prefix + sample.g16_monospaced(true) + suffix
+        let plain = prefix + sample + suffix
+        let width = ImageRenderer(content: actual).cgImage?.width ?? 0
+        let plainWidth = ImageRenderer(content: plain).cgImage?.width ?? 0
+        fputs("[GPTCompat16][pack] code match=\(actual == expected) widths=\(width)/\(plainWidth)\n", stderr)
+        return actual == expected && actual != plain && width > plainWidth && plainWidth > 0
+    }
+    return check(marker) ? 1 : 0
+}
+
 // Called from the simulator-only app probe on the main queue. Count getter
 // returns separately from mounting, which runs in the actual lifecycle case.
 @MainActor @_cdecl("cc_probe_chat_leaves")

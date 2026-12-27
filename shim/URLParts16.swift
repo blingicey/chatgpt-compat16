@@ -1,14 +1,12 @@
-// Adapted from px86-dev/Encore-Lite shims/mobile/URL.swift (lines 40–74) at af53e2a (GPL-3.0).
-// Changes: only the six component getters, renamed, exported for the Claude MAIN table (genuine_MAIN.tsv),
-// not the string initializers; the host keeps the system's own nil for an empty name.
+// Adapted from px86-dev/Encore-Lite shims/mobile/URL.swift at af53e2a (GPL-3.0).
+// Changes: only the six getters, not the string initializers. All six take
+// the original URL, including its base, and preserve an empty path or nil
+// optional component. A simulator-only adapter supports offline comparison.
 //
-// iOS 16 has URL.host/path/user/password/query/fragment(percentEncoded:). Encore-Lite documents that its
-// implementation stops the process for a URL that lacks the requested part (path on every 16.x; host and the
-// four other optional parts before 16.7). Not observed here: the claudegap child probe could not call the
-// system getters at all. Newer systems answer nil, or "" for the path. Claude MAIN
-// calls host(percentEncoded:) from 11 sites (for example +0xf7fac) and path(percentEncoded:) from 5
-// (for example +0x85f1c). Its imports of all six are bound to these functions by tools/patch_bin.py. They ask
-// CoreFoundation, as Foundation does: a relative path stays relative, a Punycode host stays Punycode.
+// Claude MAIN uses these imports in many places (including host at +0xf7fac
+// and path at +0x85f1c). See gpt/claude_url_j.md for the freestanding native
+// comparison. Never implement these exports by calling the same URL methods
+// from inside this library, where they would refer back to these definitions.
 import Foundation
 
 @_silgen_name("_CFURLCopyUserName") private func ccCopyUser(_ url: CFURL, _ decoded: Bool) -> Unmanaged<CFString>?

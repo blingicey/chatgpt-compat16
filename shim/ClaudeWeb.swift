@@ -8,6 +8,8 @@ typealias CCWebDone = @convention(block) (NSURL?, NSError?) -> Void
 func makeWeb(_ url: NSURL, _ callback: AnyObject, _ block: @escaping CCWebDone) -> Unmanaged<ASWebAuthenticationSession>?
 @_silgen_name("cc_web_scheme_create")
 func ccWebScheme(_ scheme: NSString) -> Unmanaged<AnyObject>?
+@_silgen_name("cc_web_embedded")
+private func embedded(_ session: ASWebAuthenticationSession) -> Bool
 @_silgen_name("cc_web_send_headers")
 private func sendHeaders(_ session: ASWebAuthenticationSession, _ headers: NSDictionary) -> Bool
 
@@ -54,6 +56,7 @@ extension CCWebAuthenticationSession {
 @MainActor final class CCWebCall: NSObject, ASWebAuthenticationPresentationContextProviding {
     private let window: UIWindow
     private var current: ASWebAuthenticationSession?
+    private var cancellingSheet = false
     private var result: CheckedContinuation<URL, Error>?
 
     init(_ anchor: UIWindow) { window = anchor; super.init() }
@@ -100,6 +103,19 @@ extension CCWebAuthenticationSession {
 
     private func finish(_ value: Result<URL,Error>, cancelling: Bool = false) {
         guard let session = current, let result else { return }
+        // An embedded session always calls back, even if its presenting
+        // scene vanishes. Keep the continuation until that dismissal gate.
+        if cancelling && embedded(session) {
+            #if targetEnvironment(simulator)
+            let simulated = CCWebDouble.current != nil
+            #else
+            let simulated = false
+            #endif
+            if !simulated {
+                if !cancellingSheet { cancellingSheet = true; session.cancel() }
+                return
+            }
+        }
         current = nil
         self.result = nil
         session.presentationContextProvider = nil
@@ -110,7 +126,36 @@ extension CCWebAuthenticationSession {
             session.cancel()
             #endif
         }
-        result.resume(with: value)
+        if cancellingSheet { result.resume(throwing: CancellationError()) }
+        else { result.resume(with: value) }
+    }
+}
+
+// The sheet relinquishes WebKit and its session at the terminal event.
+// Only the pending reply waits for UIKit. Scene loss, timeout and a late
+// animation completion all share the same main-thread, take-once gate.
+@MainActor final class CCWebDelivery: NSObject {
+    private var reply: (() -> Void)?
+    private let center: NotificationCenter
+
+    init(center: NotificationCenter, reply: @escaping () -> Void) {
+        self.center = center
+        self.reply = reply
+    }
+
+    func wait(in scene: UIScene) {
+        center.addObserver(self, selector: #selector(deliver),
+                           name: UIScene.didDisconnectNotification, object: scene)
+        // This is the sole unconditional lifetime root while UIKit may
+        // drop its completion. deliver() releases the payload immediately.
+        DispatchQueue.main.asyncAfter(deadline: .now()+2) { self.deliver() }
+    }
+
+    @objc func deliver() {
+        guard let reply else { return }
+        self.reply = nil
+        center.removeObserver(self)
+        reply()
     }
 }
 
@@ -142,6 +187,7 @@ extension CCWebAuthenticationSession {
     private var started = false
     #if targetEnvironment(simulator)
     @objc var localProbe = false
+    var refuseAfterPresentation = false
     #endif
 
     @objc(initWithLocation:callback:completion:)
@@ -167,10 +213,11 @@ extension CCWebAuthenticationSession {
         #if targetEnvironment(simulator)
         allowed.append("fixture.invalid")
         #endif
-        guard allowed.contains(host) else { return nil }
+        guard allowed.contains(host), ccWebQueryConsumer(callback) || ccWebFragmentConsumer(callback) else { return nil }
         // ProviderBrowserPage supplies fields only for a same-origin
         // handoff. Recheck this even if other clients use the overload.
-        guard initialHeaders.isEmpty || ccWebSameOrigin(callback, location as NSURL) else { return nil }
+        guard initialHeaders.isEmpty || (initialHeaders.count == 1 && ccWebFragmentConsumer(callback)
+              && ccWebSameOrigin(callback, location as NSURL)) else { return nil }
         var request = URLRequest(url: location)
         // Only this optional first-party handoff header was found in MAIN.
         // Never add it to subsequent navigations or synthesize its value.
@@ -194,7 +241,7 @@ extension CCWebAuthenticationSession {
         while let other = parent.presentedViewController { parent = other }
         guard parent.viewIfLoaded?.window === window, !parent.isBeingDismissed else { return false }
         started = true
-        fragmentRequired = ccWebFragmentConsumer(callback) || !initialHeaders.isEmpty
+        fragmentRequired = ccWebFragmentConsumer(callback)
         let request = initialRequest()
         initialHeaders.removeAll()
         originScene = scene
@@ -240,9 +287,13 @@ extension CCWebAuthenticationSession {
             guard let web, self?.browser === web else { return }
             #if targetEnvironment(simulator)
             if self?.localProbe == true {
+                if self?.refuseAfterPresentation == true {
+                    self?.action(request, main: nil) { _ in }
+                    return
+                }
                 // In-memory top-level redirect. Refuse all traffic before
                 // asking WebKit to retrieve any resource.
-                web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return?local=1'>", baseURL: nil)
+                web.loadHTMLString("<meta http-equiv='refresh' content='0;url=https://fixture.invalid/return?code=fixture&state=fixture'>", baseURL: nil)
                 return
             }
             #endif
@@ -262,9 +313,12 @@ extension CCWebAuthenticationSession {
     }
 
     private func watch<Source: NSObject>(_ source: Source, path: KeyPath<Source, URL?>) {
-        locationChange = source.observe(path, options: [.new]) { [weak self, weak source] _, _ in
-            Task { @MainActor in
-                guard let self, self.completion != nil, let url = source?[keyPath: path] else { return }
+        locationChange = source.observe(path, options: [.new]) { [weak self] _, change in
+            // KVO supplies URL?? for an optional property. Capture this
+            // notification's immutable value before a cleanup can replace it.
+            guard let observed = change.newValue, let url = observed else { return }
+            DispatchQueue.main.async {
+                guard let self, self.completion != nil else { return }
                 self.accept(url, main: true)
             }
         }
@@ -290,15 +344,28 @@ extension CCWebAuthenticationSession {
         let nav = sheet
         sheet = nil
         let owner = Self.sessions.removeValue(forKey: ObjectIdentifier(self))
-        // UIKit need not run a transition completion after scene removal.
-        // Deliver independently and leave no retain path through the panel.
-        if let nav, nav.presentingViewController != nil, !nav.isBeingDismissed {
-            nav.dismiss(animated: originScene != nil)
+        let gate = CCWebDelivery(center: observerCenter) {
+            #if targetEnvironment(simulator)
+            CCWebTrial.current?.replies += 1
+            #endif
+            withExtendedLifetime(owner) { done(url as NSURL?, error as NSError?) }
         }
-        #if targetEnvironment(simulator)
-        CCWebTrial.current?.replies += 1
-        #endif
-        withExtendedLifetime(owner) { done(url as NSURL?, error as NSError?) }
+        guard let nav, nav.presentingViewController != nil else { gate.deliver(); return }
+        guard let scene = originScene, scene.activationState != .unattached else {
+            if !nav.isBeingDismissed { nav.dismiss(animated: false) }
+            gate.deliver()
+            return
+        }
+        gate.wait(in: scene)
+        if nav.isBeingDismissed {
+            nav.transitionCoordinator?.animate(alongsideTransition: nil) { context in
+                if context.isCancelled, nav.presentingViewController != nil {
+                    nav.dismiss(animated: false) { gate.deliver() }
+                } else { gate.deliver() }
+            }
+        } else {
+            nav.dismiss(animated: true) { gate.deliver() }
+        }
     }
 
     func returning(_ url: URL, main: Bool) -> Bool {
@@ -310,13 +377,25 @@ extension CCWebAuthenticationSession {
     func ready(_ url: URL, main: Bool) -> Bool {
         guard returning(url, main: main), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return false }
-        let fragment = parts.percentEncodedFragment.flatMap { URLComponents(string: "?" + $0) }
-        let apple = fragment?.queryItems?.contains {
-            ($0.name == "code" || $0.name == "error") && !($0.value ?? "").isEmpty
-        } == true
-        if fragmentRequired { return apple }
-        // The window adapter also handles headerless browser handoffs.
-        return (apple && !ccWebQueryConsumer(callback)) || (parts.queryItems?.contains { !$0.name.isEmpty && !($0.value ?? "").isEmpty } == true)
+        // MAIN looks up the FIRST item, even when it is empty. Require
+        // exactly one unambiguous result before letting the original parser
+        // check provider-specific errors and any state binding itself.
+        func single(_ items: [URLQueryItem], _ name: String) -> Bool {
+            let matches = items.filter { $0.name == name }
+            return matches.count == 1 && matches[0].value?.isEmpty == false
+        }
+        if fragmentRequired {
+            // +2d97fac reads the encoded fragment into *query*, not
+            // percentEncodedQuery. Keep the same escaping semantics.
+            var fragment = URLComponents()
+            fragment.query = parts.percentEncodedFragment
+            let items = fragment.queryItems ?? []
+            let results = items.filter { $0.name == "code" || $0.name == "error" }
+            return results.count == 1 && results[0].value?.isEmpty == false
+        }
+        let items = parts.queryItems ?? []
+        return ccWebQueryConsumer(callback) && single(items, "code") && single(items, "state")
+            && !items.contains { $0.name == "error" }
     }
 
     @discardableResult func accept(_ url: URL, main: Bool) -> Bool {
@@ -331,23 +410,28 @@ extension CCWebAuthenticationSession {
         return Self.transport(url) && url == location
     }
 
-    func allowedTarget(_ request: URLRequest, present: Bool) -> Bool {
-        if present && permitted(request) { return true }
-        refuse()
-        return false
-    }
-
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard webView === browser else { decisionHandler(.cancel); return }
-        guard allowedTarget(navigationAction.request, present: navigationAction.targetFrame != nil),
-              let frame = navigationAction.targetFrame, let url = navigationAction.request.url else {
+        action(navigationAction.request, main: navigationAction.targetFrame?.isMainFrame, decisionHandler)
+    }
+
+    func action(_ request: URLRequest, main: Bool?, _ decisionHandler: (WKNavigationActionPolicy) -> Void) {
+        guard completion != nil, let main, let url = request.url else {
             decisionHandler(.cancel)
+            refuse()
             return
         }
-        if ready(url, main: frame.isMainFrame) {
+        // A strictly terminal top-level return is consumed locally. Cancel
+        // before replying: even a copied initial field must not be sent.
+        if ready(url, main: main) {
             decisionHandler(.cancel)
             end(url, nil)
+            return
+        }
+        guard permitted(request) else {
+            decisionHandler(.cancel)
+            refuse()
             return
         }
         #if targetEnvironment(simulator)
@@ -357,7 +441,7 @@ extension CCWebAuthenticationSession {
             return
         }
         #endif
-        if !frame.isMainFrame || Self.transport(url) {
+        if !main || Self.transport(url) {
             decisionHandler(.allow)
         } else {
             decisionHandler(.cancel)

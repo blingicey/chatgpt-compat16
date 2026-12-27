@@ -92,6 +92,29 @@ public func cc_selftest_claudeui() {
               !description.contains("ClaudeDisabled"), "accessibility", "only enabled modifiers",
               "marker bytes=\(description.utf8.count)")
 
+    // Compare the outer attachment to the native no-op on the *same*
+    // receiver. The negative control distinguishes hiding the whole label.
+    let readable = marked.g16_accessibilityAction(
+        .init(named: Text(verbatim: "CCUnavailable")), intent: CCOpenURLIntent())
+    func attachment(_ modifier: AccessibilityAttachmentModifier) -> String {
+        var buffer = ""
+        dump(modifier, to: &buffer, maxDepth: 24, maxItems: 1000)
+        return buffer.replacingOccurrences(of: "0x[0-9a-fA-F]+", with: "#", options: .regularExpression)
+    }
+    @MainActor func reference<V: View>(_ receiver: V, hide: Bool) -> String {
+        let view = hide ? receiver.accessibilityHidden(true) : receiver.accessibilityAddTraits([])
+        return attachment(view.modifier)
+    }
+    let actual = attachment(readable.modifier)
+    let empty = reference(marked, hide: false)
+    let hidden = reference(marked, hide: true)
+    var preserved = ""
+    dump(readable, to: &preserved, maxDepth: 32, maxItems: 3000)
+    let kept = ["ClaudeLabel", "ClaudeHint", "ClaudeControl"].allSatisfy { preserved.contains($0) }
+    log.check(actual == empty && actual != hidden && kept && !preserved.contains("CCUnavailable"),
+              "intent.readable", "native empty attachment and readable content",
+              "empty=\(actual == empty) hidden=\(actual == hidden) kept=\(kept)")
+
     let field = TextField(text: Binding.constant(""), selection: Binding<CCTextSelection?>.constant(nil),
                           prompt: Text("Prompt"), axis: .horizontal, label: { Text("Label") })
     let choice = Picker(selection: Binding.constant(1), content: { Text("One").tag(1) },
@@ -101,7 +124,7 @@ public func cc_selftest_claudeui() {
         Rectangle().fill(mesh).frame(width: 64, height: 64)
         field
         choice
-        marked
+        readable
         date
         ControlGroup { Button("A") {}; Button("B") {} }
             .controlGroupStyle(CCPaletteControlGroupStyle())

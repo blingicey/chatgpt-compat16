@@ -91,8 +91,8 @@ private func ccParts(_ url: URL, _ encoded: Bool) -> [String?] {
     }
     log.check(wrong.isEmpty, "url.parts", "\(ccURLCases.count * 2) answers as on newer systems",
               wrong.isEmpty ? "\(ccURLCases.count * 2)" : wrong.joined(separator: "; "))
-    // Parts the URL does not have. The system getters were not called: in a forked child they stopped
-    // even for a URL with every part (cj004-cj008), so that probe could not tell a trap from its own failure.
+    // Exercise missing parts in-process. Native calls live in a separate
+    // unbound executable to isolate SIGTRAP and avoid a handwritten Swift ABI.
     let mail = URL(string: "mailto:someone@example.com")!
     let bare = URL(string: "https://example.com")!
     let ours = [mail.cc16Host(percentEncoded: true) == nil, mail.cc16Path(percentEncoded: true) == "",

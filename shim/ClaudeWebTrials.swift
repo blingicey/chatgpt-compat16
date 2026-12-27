@@ -9,13 +9,19 @@ import AuthenticationServices
 @_silgen_name("cc_web_test_tag")
 private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
 
+@_silgen_name("cc_web_test_route")
+func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
+
 @MainActor final class CCWebTrial: NSObject {
     let notifications = NotificationCenter()
     weak var scene: UIScene?
     @objc dynamic var observedURL: URL?
     static var current: CCWebTrial?
     enum Event: String, CaseIterable {
-        case response, both, delayed, refused, popup, swipe, task, inactive, invalid, disconnect, field
+        case response, both, delayed, duplicates, refused, popup, swipe, task, inactive, invalid, disconnect
+        case field, fieldTerminal, fieldPartial, fieldFrame
+
+        var carriesField: Bool { [.field, .fieldTerminal, .fieldPartial, .fieldFrame].contains(self) }
     }
     let event: Event
     let apple: Bool
@@ -40,8 +46,19 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
         // Isolated non-provider test destinations. The Apple-shaped test is
         // explicitly an error. Do not imitate a successful provider reply.
         let base = "https://fixture.invalid/return/"
-        if event == .both || apple { return URL(string: base + "?local=1#error=fixture")! }
-        return URL(string: base + "?local=1")!
+        let query = apple && event != .both ? "?local=1" : "?code=fixture&state=fixture"
+        return URL(string: base + query + (apple || event == .both ? "#error=fixture" : ""))!
+    }
+    var intermediate: URL { URL(string: "https://fixture.invalid/return?local=1")! }
+    var cleanup: URL { URL(string: "https://fixture.invalid/return")! }
+
+    private func checkCancelled(_ page: CCWebSheet16, _ request: URLRequest, main: Bool?) {
+        var calls = 0
+        page.action(request, main: main) { policy in
+            calls += 1
+            valid = valid && policy == .cancel && replies == 0
+        }
+        valid = valid && calls == 1 && replies == 1
     }
 
     private func checkPolicy(_ page: CCWebSheet16, _ url: URL, _ expected: WKNavigationResponsePolicy) {
@@ -62,27 +79,38 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
             guard let sheet else { return }
             switch event {
             case .response:
-                if apple {
-                    let noFragment = URL(string: "https://fixture.invalid/return?local=1")!
-                    checkPolicy(sheet, noFragment, .allow)
-                    valid = valid && replies == 0
-                }
+                // Even a complete result for the other consumer must wait.
+                let wrong = apple ? "?code=fixture&state=fixture" : "#error=fixture"
+                checkPolicy(sheet, URL(string: "https://fixture.invalid/return" + wrong)!, .allow)
+                valid = valid && replies == 0
                 checkPolicy(sheet, target, .cancel)
             case .both:
                 valid = valid && !sheet.accept(target, main: false)
                 sheet.accept(target, main: true)
-            case .delayed:
-                let partial = URL(string: apple ? "https://fixture.invalid/return?local=1" :
-                                           "https://fixture.invalid/return")!
-                checkPolicy(sheet, partial, .allow)
+            case .duplicates:
+                let ambiguous = apple
+                    ? ["#code=&code=x", "#error&error=x", "#code=x&error=x", "#code=&error=x",
+                       "#code=x&code=x", "#error=x&error=x", "#code=", "#error"]
+                    : ["?code=&code=x&state=x", "?code=x&state=x&state=x", "?code=x&code=x&state=x",
+                       "?code&code=x&state=x", "?code=x&state=", "?code=x", "?state=x",
+                       "?code=x&state=x&error=x", "?%63ode=x&code=x&state=x"]
+                for suffix in ambiguous {
+                    checkPolicy(sheet, URL(string: "https://fixture.invalid/return" + suffix)!, .allow)
+                }
                 valid = valid && replies == 0
-                // A fresh main-queue event after the incomplete response.
-                // Only the same URL KVO path used by WKWebView may finish.
-                DispatchQueue.main.async { [self] in observedURL = target }
+                checkPolicy(sheet, target, .cancel)
+            case .delayed:
+                checkPolicy(sheet, intermediate, .allow)
+                valid = valid && replies == 0
+                // Three notifications in one turn. Re-reading the property
+                // later would see only the last (empty) address.
+                observedURL = intermediate
+                observedURL = target
+                observedURL = cleanup
                 DispatchQueue.main.asyncAfter(deadline: .now()+1) { [weak sheet] in sheet?.stop() }
                 return
             case .popup:
-                valid = valid && !sheet.allowedTarget(request, present: false)
+                checkCancelled(sheet, request, main: nil)
             case .swipe:
                 let panel = UIPresentationController(presentedViewController: UIViewController(), presenting: nil)
                 sheet.presentationControllerDidDismiss(panel)
@@ -93,14 +121,16 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
             case .disconnect:
                 notifications.post(name: UIScene.didDisconnectNotification, object: scene)
                 valid = valid && replies == 1
-            case .field:
-                var cross = request
-                cross.url = URL(string: "https://other.invalid/next")
-                var another = request
-                another.url = URL(string: "https://fixture.invalid/next")
-                valid = valid && request.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
-                    && sheet.permitted(request) && !sheet.permitted(cross) && !sheet.permitted(another)
-                _ = sheet.allowedTarget(cross, present: true)
+            case .field, .fieldTerminal, .fieldPartial, .fieldFrame:
+                var next = request
+                switch event {
+                case .field: next.url = URL(string: "https://other.invalid/next")
+                case .fieldPartial: next.url = intermediate
+                default: next.url = target
+                }
+                valid = valid && next.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
+                    && sheet.permitted(request) && !sheet.permitted(next)
+                checkCancelled(sheet, next, main: event != .fieldFrame)
             case .refused, .inactive, .invalid:
                 valid = false
                 sheet.stop()
@@ -125,7 +155,11 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
 
     func expected(_ result: Result<URL,Error>, app: Bool) -> Bool {
         if case let .success(url) = result {
-            return [.response,.both,.delayed].contains(event) && url == target
+            if earlyFieldRefusal || url != target { return false }
+            if event == .delayed && app {
+                return ccWebAppParserTrial(url, apple: apple, intermediate: intermediate, cleanup: cleanup)
+            }
+            return [.response,.both,.delayed,.duplicates,.fieldTerminal].contains(event)
         }
         guard case let .failure(error) = result else { return false }
         if event == .task { return error is CancellationError }
@@ -145,20 +179,21 @@ private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
             }
             if event == .inactive { return tag == 1 }
             if event == .invalid { return tag == 2 }
-            return [.refused,.popup,.field].contains(event) && tag == 0
+            return [.refused,.popup,.field,.fieldPartial,.fieldFrame].contains(event) && tag == 0
         }
         guard let e = error as? ASWebAuthenticationSessionError else { return false }
         if event == .inactive { return e.code == .presentationContextNotProvided }
         if event == .invalid { return e.code == .presentationContextInvalid }
         if e.code != .canceledLogin { return false }
         if event == .swipe || event == .disconnect { return e.userInfo[NSDebugDescriptionErrorKey] == nil }
-        return [.refused,.popup,.field].contains(event) && e.userInfo[NSDebugDescriptionErrorKey] != nil
+        return [.refused,.popup,.field,.fieldPartial,.fieldFrame].contains(event) && e.userInfo[NSDebugDescriptionErrorKey] != nil
     }
 }
 
 @MainActor func ccTestWebTrials(_ log: CCRoundLog, _ start: URL, _ cb: AnyObject, _ web: CCWebAuthenticationSession) async {
     for event in CCWebTrial.Event.allCases {
-        let apple = event == .delayed || event == .field
+        let apple = event == .delayed || event.carriesField
+        ccWebHostRoute(cb, apple)
         let trial = CCWebTrial(event, apple: apple)
         CCWebTrial.current = trial
         let outcome = await Task { @MainActor () -> Bool in
@@ -218,7 +253,7 @@ private func ccCallWebWitness(_ trial: CCWebTrial, window: Bool, second: Bool) a
     do {
         let result: URL
         if second {
-            let fields = trial.event == .field ? ["X-Claude-Apple-State":"fixture"] : [:]
+            let fields = trial.event.carriesField ? ["X-Claude-Apple-State":"fixture"] : [:]
             result = try await witness.route(trial.start, cb, true, fields)
         } else {
             result = try await witness.route(trial.start, cb, true)
@@ -241,12 +276,12 @@ public func ccWebAppProbe() {
         for (route,window,second) in [("swift24",false,false),("swift32",false,true),
                                       ("window24",true,false),("window32",true,true)] {
             for event in CCWebTrial.Event.allCases {
-                if event == .field && !second { continue }
+                if event.carriesField && !second { continue }
                 let name = route + "." + event.rawValue
                 fputs("[GPTCompat16][pack] asking \(name)\n",stderr)
-                let trial = CCWebTrial(event, apple: second && !window)
+                let trial = CCWebTrial(event, apple: second)
                 trial.windowWitness = window
-                trial.earlyFieldRefusal = window && event == .field
+                trial.earlyFieldRefusal = window && event.carriesField
                 CCWebTrial.current = trial
                 let outcome = await Task { @MainActor in
                     await ccCallWebWitness(trial, window: window, second: second)

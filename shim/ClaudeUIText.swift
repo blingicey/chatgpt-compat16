@@ -43,7 +43,12 @@ extension Text {
 public protocol CCTextAttribute: Hashable {}
 
 extension Text {
-    public func customAttribute<T: CCTextAttribute>(_ value: T) -> Text { self }
+    public func customAttribute<T: CCTextAttribute>(_ value: T) -> Text {
+        // Only decorate the marked span, before SwiftUI concatenates it
+        // with the surrounding prose. Other markers (e.g. voice) stay inert.
+        guard String(reflecting: T.self) == "ClaudeAppChrome.InlineCodeChips.Mark" else { return self }
+        return g16_monospaced(true)
+    }
 }
 
 extension CCTextLayout.Line {

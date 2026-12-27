@@ -224,6 +224,8 @@ static void probe_loaded(void *mode) {
     if (!strcmp(mode,"views")) {
         extern int cc_probe_chat_leaves(void);
         check_case("chat-leaf-bodies",cc_probe_chat_leaves());
+        extern int cc_probe_chat_code(void);
+        check_case("inline-code",cc_probe_chat_code());
         probe_body("RecentsSectionHeader",((Accessor)(base+0x581c5c))(0).type,0x3fa8470,0x49ba2c8,0);
         probe_body("SidebarChatList",((Accessor)(base+0x57f660))(0).type,0x3fa5ce8,0x49b9c40,0);
         probe_body("ChatListSearchAndNewButtons",((Accessor)(base+0xbebe18))(0).type,0x3fa8730,0x49b9a88,0);
