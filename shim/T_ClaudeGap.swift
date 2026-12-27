@@ -83,10 +83,10 @@ private func ccParts(_ url: URL, _ encoded: Bool) -> [String?] {
 
 @MainActor private func ccTestURLParts(_ log: CCRoundLog) {
     var wrong: [String] = []
-    for (text, written, decoded) in ccURLCases {
-        guard let url = URL(string: text) else { wrong.append("no URL \(text)"); continue }
+    for (index, (text, written, decoded)) in ccURLCases.enumerated() {
+        guard let url = URL(string: text) else { wrong.append("parse \(index)"); continue }
         for (encoded, want) in [(true, written), (false, decoded ?? written)] where ccParts(url, encoded) != want {
-            wrong.append("\(text) \(encoded ? "written" : "decoded")")
+            wrong.append("\(index) \(encoded ? "written" : "decoded")")
         }
     }
     log.check(wrong.isEmpty, "url.parts", "\(ccURLCases.count * 2) answers as on newer systems",

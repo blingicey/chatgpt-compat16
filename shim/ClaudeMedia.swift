@@ -45,7 +45,9 @@ extension Toggle {
 extension View {
     public func g16_accessibilityAction<I: AppIntent>(_ kind: AccessibilityActionKind,
         intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        accessibilityHidden(true)
+        // Only the intent is unavailable. Keep the receiver's label,
+        // value, children and any independent native actions intact.
+        accessibilityAddTraits([])
     }
 }
 
@@ -91,26 +93,34 @@ private final class CCVisionWork: @unchecked Sendable {
 public struct CCVisionRecognizeTextRequest: CCVisionImageProcessingRequest {
     public enum Revision { case first }
     public init(_ revision: Revision?) {}
-    // 0 selects VNRecognizeTextRequest's own default minimum height.
-    public var minimumTextHeightFraction: Float = 0
+    // An explicit zero is a real setting. Leave the Vision property
+    // untouched unless the caller invoked the setter.
+    private var minimumHeight: Float?
+    public var minimumTextHeightFraction: Float {
+        get { minimumHeight ?? VNRecognizeTextRequest().minimumTextHeight }
+        set { minimumHeight = newValue }
+    }
     public var usesLanguageCorrection: Bool = true
     public var automaticallyDetectsLanguage: Bool = false
     public static var emptyResult: [CCVisionRecognizedTextObservation] { [] }
 
+    func makeNativeRequest() -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        if let minimumHeight { request.minimumTextHeight = minimumHeight }
+        request.usesLanguageCorrection = usesLanguageCorrection
+        request.automaticallyDetectsLanguage = automaticallyDetectsLanguage
+        return request
+    }
+
     func ccRecognize(_ image: CGImage, _ orientation: CGImagePropertyOrientation?) async throws
         -> [CCVisionRecognizedTextObservation] {
         try Task.checkCancellation()
-        let height = minimumTextHeightFraction, correction = usesLanguageCorrection
-        let detect = automaticallyDetectsLanguage
         let work = CCVisionWork()
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let request = VNRecognizeTextRequest()
-                    request.recognitionLevel = .accurate
-                    request.minimumTextHeight = height
-                    request.usesLanguageCorrection = correction
-                    request.automaticallyDetectsLanguage = detect
+                    let request = self.makeNativeRequest()
                     guard work.start(request) else { continuation.resume(throwing: CancellationError()); return }
                     let handler = orientation.map { VNImageRequestHandler(cgImage: image, orientation: $0, options: [:]) }
                         ?? VNImageRequestHandler(cgImage: image, options: [:])

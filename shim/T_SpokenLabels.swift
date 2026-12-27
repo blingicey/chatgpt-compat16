@@ -37,6 +37,9 @@ private struct CCSpokenCases: View {
             existing.accessibilityLabel(String("CCNextLabel"), isEnabled: true)
                 .accessibilityValue(String("CCNextValue"), isEnabled: true)
                 .accessibilityIdentifier("cc.replace")
+            existing
+                .g16_accessibilityAction(.init(named: Text(verbatim: "CCUnavailable")), intent: CCOpenURLIntent())
+                .accessibilityIdentifier("cc.intent")
             item("CCBuilder")
                 .accessibilityLabel { (_: CCPlaceholderContentView<Button<Text>>) in
                     Text(verbatim: "CCBuiltLabel")
@@ -110,6 +113,12 @@ public func cc_selftest_spokenlabels() {
                 matches("keep", label: "CCBaseLabel", value: "CCBaseValue")
                 matches("replace", label: "CCNextLabel", value: "CCNextValue")
                 matches("builder", label: "CCBuiltLabel")
+                matches("intent", label: "CCBaseLabel", value: "CCBaseValue")
+                if let node = found["cc.intent"] {
+                    let absent = !(node.accessibilityCustomActions ?? []).contains { $0.name == "CCUnavailable" }
+                    log.check(absent && node.accessibilityTraits.contains(.button), "intent.control",
+                              "no unavailable action, native button preserved", "absent=\(absent)")
+                }
                 log.done()
             }
         }

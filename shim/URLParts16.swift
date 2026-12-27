@@ -19,7 +19,7 @@ import Foundation
 extension URL {
     @_silgen_name("$s10Foundation3URLV4host14percentEncodedSSSgSb_tF")
     public func cc16Host(percentEncoded: Bool) -> String? {
-        guard let host = CFURLCopyHostName(absoluteURL as CFURL) as String?, !host.isEmpty else { return nil }
+        guard let host = CFURLCopyHostName(self as CFURL) as String?, !host.isEmpty else { return nil }
         // CoreFoundation returns the name decoded.
         return percentEncoded
             ? host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed.union(CharacterSet(charactersIn: ":")))
@@ -47,3 +47,29 @@ extension URL {
         ccCopyFragment(self as CFURL, !percentEncoded)?.takeRetainedValue() as String?
     }
 }
+
+// Standalone simulator comparison against a fresh Foundation process.
+// This C adapter shares the sample convention of the two ChatGPT profiles.
+#if targetEnvironment(simulator)
+@_cdecl("cc16_url_part")
+public func cc16URLPart(_ text: UnsafePointer<CChar>, _ getter: Int32, _ encoded: Bool,
+                        _ present: UnsafeMutablePointer<Bool>) -> UnsafeMutablePointer<CChar>? {
+    let pair = String(cString: text).components(separatedBy: " | ")
+    let base = pair.count == 2 ? URL(string: pair[1]) : nil
+    present.pointee = false
+    guard (pair.count == 1 || base != nil), let url = URL(string: pair[0], relativeTo: base) else { return nil }
+    let result: String?
+    switch getter {
+    case 0: result = url.cc16User(percentEncoded: encoded)
+    case 1: result = url.cc16Password(percentEncoded: encoded)
+    case 2: result = url.cc16Host(percentEncoded: encoded)
+    case 3: result = url.cc16Path(percentEncoded: encoded)
+    case 4: result = url.cc16Query(percentEncoded: encoded)
+    case 5: result = url.cc16Fragment(percentEncoded: encoded)
+    default: return nil
+    }
+    guard let result else { return nil }
+    present.pointee = true
+    return strdup(result)
+}
+#endif

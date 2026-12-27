@@ -19,8 +19,7 @@ public func ccPreviewHost() {
                 await ccPreviewCase(log,svg,phase)
             }
         }
-        ccPlotTest(log)
-        log.done()
+        ccPlotTest(log) // Finishes after the chart window has rendered.
     }
 }
 

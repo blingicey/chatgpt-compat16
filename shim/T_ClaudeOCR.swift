@@ -5,6 +5,7 @@
 import Foundation
 import ImageIO
 import UIKit
+import Vision
 
 private func ccTextImage(_ text: String, rotated: Bool) -> CGImage? {
     let size = CGSize(width: 640, height: 200)
@@ -51,6 +52,21 @@ public func ccSelftestClaudeOCR() {
         var request = CCVisionRecognizeTextRequest(nil)
         request.usesLanguageCorrection = false
         request.automaticallyDetectsLanguage = false
+        let baseline = VNRecognizeTextRequest().minimumTextHeight
+        let unset = request.makeNativeRequest()
+        var configured = request
+        configured.minimumTextHeightFraction = 0
+        let zero = configured.makeNativeRequest()
+        configured.minimumTextHeightFraction = 0.125
+        configured.automaticallyDetectsLanguage = true
+        configured.usesLanguageCorrection = true
+        let explicit = configured.makeNativeRequest()
+        log.check(request.minimumTextHeightFraction == baseline && unset.minimumTextHeight == baseline &&
+                  !unset.usesLanguageCorrection && !unset.automaticallyDetectsLanguage &&
+                  zero.minimumTextHeight == 0 && explicit.minimumTextHeight == 0.125 &&
+                  explicit.usesLanguageCorrection && explicit.automaticallyDetectsLanguage,
+                  "ocr.threshold", "native default, explicit zero and configured request",
+                  "native=\(baseline) unset=\(unset.minimumTextHeight) zero=\(zero.minimumTextHeight) explicit=\(explicit.minimumTextHeight)")
         guard let upright = ccTextImage("HELLO 16", rotated: false), let turned = ccTextImage("HELLO 16", rotated: true),
               let blank = ccBlankImage() else {
             log.check(false, "ocr.images", "three images", "render failed"); log.done(); return

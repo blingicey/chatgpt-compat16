@@ -64,6 +64,10 @@ UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
+if [[ "${HOST_GROUP:-}" == url ]]; then
+  bash tools/claude_url_probe.sh "$UDID" "$FIXTURE" "$R"
+  exit 0
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* || "${HOST_GROUP:-}" == os ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
