@@ -1,6 +1,6 @@
 #if targetEnvironment(simulator)
 import UIKit
-import Darwin
+import CoreFoundation
 import SwiftUI
 import Combine
 import Observation
@@ -584,7 +584,6 @@ private struct CFRoot: View {
     private var external: Bool { log.name == "codextouch" }
     private var names: [String] { external ? ["cold", "reenter", "fromMain"] : ["first", "second", "hold", "noise", "cached"] }
     private var gate: UIWindow?
-    private var enterToken: Int32 = -1, leaveToken: Int32 = -1
     private var waitingForEntry = false
     private var confirmed = false, judged = false
     private let keyboard = CFKeyboard()
@@ -641,17 +640,26 @@ private struct CFRoot: View {
         // Let the XCTest runner finish launching BEFORE mounting any compact
         // field. The simulator notifications only select screens. No model or
         // responder changes are made by this navigation handshake.
-        let enter = notify_register_dispatch("org.compat16.fixture.enter", &enterToken, .main) { [weak self] _ in
-            guard let self, !self.finished, self.waitingForEntry else { return }
-            self.waitingForEntry = false
-            self.run(self.index)
-        }
-        let leave = notify_register_dispatch("org.compat16.fixture.leave", &leaveToken, .main) { [weak self] _ in
-            guard let self, !self.finished, !self.waitingForEntry else { return }
-            self.confirmed = true
-            if self.judged { self.completeEntry() }
-        }
-        log.check(enter == 0 && leave == 0, "navigation", "registered", "enter=\(enter) leave=\(leave)")
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterAddObserver(center, observer, { _, ref, _, _, _ in
+            guard let ref else { return }
+            let runner = Unmanaged<CFRunner>.fromOpaque(ref).takeUnretainedValue()
+            DispatchQueue.main.async {
+                guard !runner.finished, runner.waitingForEntry else { return }
+                runner.waitingForEntry = false
+                runner.run(runner.index)
+            }
+        }, "org.compat16.fixture.enter" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, observer, { _, ref, _, _, _ in
+            guard let ref else { return }
+            let runner = Unmanaged<CFRunner>.fromOpaque(ref).takeUnretainedValue()
+            DispatchQueue.main.async {
+                guard !runner.finished, !runner.waitingForEntry else { return }
+                runner.confirmed = true
+                if runner.judged { runner.completeEntry() }
+            }
+        }, "org.compat16.fixture.leave" as CFString, nil, .deliverImmediately)
         showGate(0)
     }
 
@@ -761,7 +769,8 @@ private struct CFRoot: View {
                 self.fire()
             }
             p.note("waiting for XCTest tap")
-            notify_post("org.compat16.fixture.hittable")
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationName(rawValue: "org.compat16.fixture.hittable" as CFString), nil, nil, true)
         case "hold":
             p.cost = 25_000
             storm(slow: true)
@@ -953,8 +962,10 @@ private struct CFRoot: View {
     private func finish() {
         guard !finished else { return }
         finished = true
-        if enterToken >= 0 { notify_cancel(enterToken) }
-        if leaveToken >= 0 { notify_cancel(leaveToken) }
+        if external {
+            CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                    Unmanaged.passUnretained(self).toOpaque())
+        }
         gate?.isHidden = true
         gate?.windowScene = nil
         gate = nil
