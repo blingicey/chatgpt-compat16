@@ -7,7 +7,7 @@ bundle=$2
 result=$3
 raw=$(mktemp -d "$PWD/work/space.XXXXXXXX")
 export SIMCTL_CHILD_CC_SIM_OFFLINE=1 SIMCTL_CHILD_CC_DUMP_AT=100000
-export SIMCTL_CHILD_CC_SELFTEST=spacebase,spaceapp,library16,space16
+export SIMCTL_CHILD_CC_SELFTEST=spacecontrol,spacebase,spaceapp,library16,space16
 xcrun simctl launch --stdout="$raw/out" --stderr="$raw/err" "$udid" "$bundle" > "$raw/launch"
 pid=$(awk 'NR==1 {print $NF}' "$raw/launch")
 [[ "$pid" =~ ^[1-9][0-9]*$ ]]
@@ -18,7 +18,7 @@ for ((i=0;i<75;++i)); do
   alive=0
   kill -0 "$pid" 2>/dev/null || break
   alive=1
-  if grep -q 'DONE spacebase ' "$raw/err" && grep -q 'DONE space16 ' "$raw/err" && grep -q 'DONE spaceapp ' "$raw/err" && grep -q 'DONE library16 ' "$raw/err"; then
+  if grep -q 'DONE spacecontrol ' "$raw/err" && grep -q 'DONE spacebase ' "$raw/err" && grep -q 'DONE space16 ' "$raw/err" && grep -q 'DONE spaceapp ' "$raw/err" && grep -q 'DONE library16 ' "$raw/err"; then
     break
   fi
 done
@@ -39,17 +39,17 @@ flags = {
     "diagnostics": not any(s in read(data / "Documents/GPTCompat16.log")
                            for s in ("uncaught ", "fatal signal=", "missing API:", "missing selector ")),
 }
-for test in ("spacebase", "spaceapp", "library16", "space16"):
+for test in ("spacecontrol", "spacebase", "spaceapp", "library16", "space16"):
     lines = read(data / f"tmp/cc_out/selftest_{test}.txt")
-    if test in ("spacebase", "spaceapp"):
+    if test in ("spacecontrol", "spacebase", "spaceapp"):
         # Fixed fields only. No unfiltered strings from the app or the UI.
         number = r"(-?\d+(?:\.\d+)?)"
-        pattern = (r"(?m)^\[GPTCompat16\]\[selftest:" + test + r"\] (?:PASS|FAIL) real\.tab(\d+) "
-                   r"(?:expected=key and offset got=)?shown=(true|false) selected=(-?\d+)" +
+        pattern = (r"(?m)^\[GPTCompat16\]\[selftest:" + test + r"\] (?:PASS|FAIL) (?:real|match|system)\.tab(\d+) "
+                   r"(?:expected=(?:key and offset|native selection and visible offset|mounted system tab) got=)?shown=(true|false) selected=(-?\d+) model=(-?\d+) page=(-?\d+)" +
                    "".join(" " + field + "=" + number for field in ("stored", "y", "first", "active", "inset", "height")) + "$")
         rows = re.findall(pattern, lines)
         (dest / (test + "_offsets.tsv")).write_text(
-            "page\tshown\tselected\tstored\ty\tfirst\tactive\tinset\theight\n" +
+            "step\tshown\tselected\tmodel\tpage\tstored\ty\tfirst\tactive\tinset\theight\n" +
             "".join("\t".join(row) + "\n" for row in rows))
     checks = re.findall(r"(?m)^\[GPTCompat16\]\[selftest:" + test + r"\] (PASS|FAIL) ([\w.]+) ", lines)
     done = re.findall(r"(?m)\] DONE " + test + r" pass=(\d+) fail=(\d+)$", lines)

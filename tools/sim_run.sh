@@ -221,8 +221,8 @@ elif [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
   # results. Preserve either failure and collect the other suite as well.
   status=0
   run_app || status=1
-  HOST_GROUP=space WAIT=200 \
-    EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=search16,tabs,style16,repr16,library16,spacegraph,spaceremount,spacemenu,spaceshelf,spacefield,space16,spacenative,tabstyle,tabstylesys' \
+  HOST_GROUP=space WAIT=215 \
+    EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=search16,tabs,style16,repr16,library16,spacegraph,spacecontrol,spaceremount,spacemenu,spaceshelf,spacefield,space16,spacenative,tabstyle,tabstylesys' \
     bash tools/test_host.sh || status=1
   exit "$status"
 else

@@ -210,7 +210,52 @@ public func cc_selftest_spaceremount() {
     exerciseSpaceTabs(HostTab.self, Array(repeating: AnyView(Color.gray), count: 9), log)
 }
 
-@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog, baseline: Bool = false) {
+// iOS 16 TabView control for changing .id and selection in the same
+// transaction. System rows, tags and style, without any CC modifiers.
+private struct ControlSpace<K: Hashable>: View {
+    @ObservedObject var probe: NativeProbe<K>
+    let leaves: [AnyView]
+    var body: some View {
+        let back: AnyView? = AnyView(Color.white)
+        return TabView(selection: $probe.tab) {
+            ForEach(probe.keys, id: \.self) { key in
+                ScrollView {
+                    VStack {
+                        ForEach(leaves.indices, id: \.self) { index in
+                            leaves[index].frame(height: 140).clipped().onAppear { probe.mounted.insert(index) }
+                        }
+                        Color.clear.frame(height: 980)
+                    }
+                }
+                .onAppear { probe.shown = key }
+                .background(Color.white)
+                .toolbar(.hidden, for: .tabBar)
+                .background { back }
+                .tabItem { EmptyView() }.tag(key)
+            }
+        }
+        .tabViewStyle(DefaultTabViewStyle())
+        .id(probe.generation)
+    }
+}
+
+private struct RemountSelection: Equatable {
+    let model, page, selected: Int
+    @MainActor static var system: Self?
+}
+
+@MainActor @_cdecl("cc_selftest_spacecontrol")
+public func cc_selftest_spacecontrol() {
+    let log = CCRoundLog("spacecontrol", afterHost: true, timeout: 40)
+    let leaves = Array(repeating: AnyView(Color.gray), count: 9)
+    if let tab = spaceType(0xae5144a) as? any (CaseIterable & Hashable).Type {
+        exerciseSpaceTabs(tab, leaves, log, control: true)
+    } else {
+        exerciseSpaceTabs(HostTab.self, leaves, log, control: true)
+    }
+}
+
+@MainActor private func exerciseSpaceTabs<K: Hashable & CaseIterable>(_ type: K.Type, _ views: [AnyView], _ log: CCRoundLog, baseline: Bool = false, control: Bool = false) {
     let keys = Array(K.allCases)
     guard keys.count == 4, Set(keys).count == 4, let first = keys.first else {
         log.check(false, "keys", "four distinct cases", "count=\(keys.count)")
@@ -219,20 +264,26 @@ public func cc_selftest_spaceremount() {
     }
     let p = NativeProbe(keys, first)
     let expected = baseline ? 5 : 9
-    let root = baseline ? AnyView(NavigationStack { BaselineSpace(probe: p, leaves: views) })
-                        : AnyView(NavigationStack { NativeSpace(probe: p, leaves: views) })
+    let root: AnyView
+    if control { root = AnyView(NavigationStack { ControlSpace(probe: p, leaves: views) }) }
+    else if baseline { root = AnyView(NavigationStack { BaselineSpace(probe: p, leaves: views) }) }
+    else { root = AnyView(NavigationStack { NativeSpace(probe: p, leaves: views) }) }
     _ = log.host(root, staged: true) { w in
         @MainActor func drive(_ i: Int) {
-            guard i <= keys.count else {
-                log.check(p.mounted.count == expected && p.map?.wrappedValue.count == 4, "mount", "\(expected) leaves, four keys",
+            guard i <= keys.count + 2 else {
+                log.check(p.mounted.count == expected && (control || p.map?.wrappedValue.count == 4), "mount", "\(expected) leaves and expected key count",
                           "mounted=\(p.mounted.count) keys=\(p.map?.wrappedValue.count ?? -1)")
                 p.map = nil
                 log.done()
                 return
             }
-            let key = keys[i % keys.count], y = CGFloat(90 + 30 * (i % keys.count))
-            if i < keys.count { p.map?.wrappedValue[key] = CCScrollPosition(idType: Never.self, x: 0, y: y) }
-            else { p.generation += 1; p.shown = nil }
+            // 0,1,2,3 then replace and request 0. After the comparison,
+            // require two ordinary switches back to 1 and then 0, with
+            // the existing saved positions and no new scroll requests.
+            let index = i < keys.count ? i : (i == keys.count + 1 ? 1 : 0)
+            let key = keys[index], y = CGFloat(90 + 30 * index)
+            if i < keys.count && !control { p.map?.wrappedValue[key] = CCScrollPosition(idType: Never.self, x: 0, y: y) }
+            if i == keys.count { p.generation += 1; p.shown = nil }
             p.tab = key
             var firstY: CGFloat?
             @MainActor func poll(_ n: Int) {
@@ -251,10 +302,27 @@ public func cc_selftest_spaceremount() {
                 let actual = s?.contentOffset.y ?? -1
                 if firstY == nil { firstY = actual }
                 let stored = p.map?.wrappedValue[key]?.point?.y ?? -1
-                let ok = p.shown == key && stored == y && abs(actual - y) < 3 && selected == (i % keys.count)
+                let targetShown = p.shown == key && selected == index && p.tab == key
+                let ok = targetShown && (control || (stored == y && abs(actual - y) < 3))
                 if ok || n == 0 {
-                    let details = "shown=\(p.shown == key) selected=\(selected) stored=\(stored) y=\(actual) first=\(firstY ?? -1) active=\(current?.contentOffset.y ?? -1) inset=\(s?.adjustedContentInset.top ?? -1) height=\(s?.contentSize.height ?? -1)"
-                    log.check(ok, "real.tab\(i)", "key and offset", details)
+                    let observed = RemountSelection(model: keys.firstIndex(of: p.tab) ?? -1,
+                                                    page: p.shown.flatMap { keys.firstIndex(of: $0) } ?? -1,
+                                                    selected: selected)
+                    let details = "shown=\(p.shown == key) selected=\(selected) model=\(observed.model) page=\(observed.page) stored=\(stored) y=\(actual) first=\(firstY ?? -1) active=\(current?.contentOffset.y ?? -1) inset=\(s?.adjustedContentInset.top ?? -1) height=\(s?.contentSize.height ?? -1)"
+                    if i == keys.count && control {
+                        RemountSelection.system = observed
+                        log.check(keys.indices.contains(selected) && observed.page == selected,
+                                  "system.tab4", "mounted system tab", details)
+                    } else if i == keys.count, let reference = RemountSelection.system {
+                        // Compare the actual page, not just the selection
+                        // binding. Its own saved offset must be restored.
+                        let visible = keys.indices.contains(selected) ? p.map?.wrappedValue[keys[selected]]?.point?.y : nil
+                        let wanted = CGFloat(90 + 30 * selected)
+                        log.check(reference == observed && stored == y && visible == wanted && abs(actual - wanted) < 3,
+                                  "match.tab4", "native selection and visible offset", details)
+                    } else {
+                        log.check(ok, "real.tab\(i)", "key and offset", details)
+                    }
                     drive(i + 1)
                 } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { poll(n - 1) } }
             }
