@@ -1,35 +1,35 @@
-# Claude 1.261223.19 设备包操作 · c2
+# Claude 1.261223.19 设备包操作 · c3
 
-由 lead 在本工作树执行。改动、证据和逐项处置见 [JOB I 交接](../HANDOFF_claude.md)。头部预算规则来自 [H2 交接](../HANDOFF_hdr.md)。下列命令从工作树根目录运行，PowerShell 7 的 PATH 需含 Python 3。步骤不联网，不改原包，不写仓库内的 IPA。导出检查通过仍需另看应用进程和回归记录。
+由 lead 使用 PowerShell 7 在工作树根目录运行，PATH 须含 Python 3。详见 [JOB J 交接](../HANDOFF_claude.md)和[头部限制](../HANDOFF_hdr.md)。打包按本页的单次构建取三库，四个映像都从原始 Payload 生成。不要混用 c2 的 MAIN 或其他 run 的库。
 
-**验证下限为 iOS 16.2，包内主 Info.plist 的 `MinimumOSVersion` 应为 `16.2`。** `tools/compat_plist.py` 在打包时只对 Claude 的主清单写入 16.2，两个框架清单保持 16.0，LinkKit 保持 15.0。Mach-O 的 minos 仍为 16.0，不表示支持 16.0 或 16.1。16.0/16.1 由 wip/int 的下限工作完成后另出构建。仅 MAIN 同时读取 `pack_MAIN.tsv` 和 `decoder_MAIN.tsv`，两个表都应留在原位置。
+**主清单 MinimumOSVersion 为 16.0。** 两个桥接框架保持 16.0，LinkKit 保持 15.0。仅 MAIN 同时读取 pack_MAIN.tsv 和 decoder_MAIN.tsv，须保留在 profile 数据目录。使用原件 claude-1.261223.19 的 orig.ipa 解压目录和 ck029_build 的 **iphoneos** 构建 52057230704（84bb106）。本页 SHA-256 均为重签前的值。
+
+MAIN 相对 c2 新增 16 项强导入改绑，ActivityKit 通过两个系统框架搜索路径加载。头部含 32 字节 mach_header_64，共 **145 条命令、16,344 字节**，距 16,384 字节上限还剩 **40 字节**。gpt/verify_hdr.py 的逐字节比对限定于旧版 c1b。
 
 ## 输入与命令
 
-使用未打补丁的 `claude-1.261223.19` 对应 `orig.ipa` 的解压目录。只读使用 `cj009_build` 的 **iphoneos** 构建 52022527275（d535cb9）。MAIN 预期为 **143 条命令、16,256 字节**（含 32 字节头），距 16,384 字节上限 128 字节。与 c1b 相比，c2 的 MAIN 多了 ClaudeAskCard 三处按钮补丁、0x7580 的第二个空参数包缓存和六个 URL 组件取值导入的改绑，加载命令不变。`gpt/verify_hdr.py` 逐字节对照 c1，只适用于 c1b，不用于 c2。不要混用不同 run 的库，每次用不同的 `$tag`。
-
 ```powershell
 $ErrorActionPreference = 'Stop'
-$request = 'D:\AI\chatgpt\wt_gptc\.ci\results\cj009_build'
+$request = 'D:\AI\chatgpt\wt_gptc\.ci\results\ck029_build'
 $receipt = Get-Content -Raw -LiteralPath "$request/status.json" | ConvertFrom-Json
-if ($receipt.run_id -ne 52022527275 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne 'd535cb9') {
+if ($receipt.run_id -ne 52057230704 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne '84bb106') {
     throw 'Unexpected device build'
 }
-$tag = 'c2'
+$tag = 'c3'
 $src = 'D:\AI\claudeios\x\Payload'
 $dl = "$request/gptcompat16/iphoneos"
 $dest = ".ci/local/$tag-$(Get-Date -Format yyyyMMddHHmmss)"
 $data = 'apps/claude/data'
 $hashes = @{
-    'libGPTCompat16.dylib' = '0177411D5E47EEE2AD11B2CC18BE7A059141DDBF848080A1EC29B38DE520198D'
-    'libswiftObservation.dylib' = '575BB69E9D8100F38CA93A9153535D7AFD37291D98444E7B4D783E972E6B5EEE'
-    'libswiftSynchronization.dylib' = 'E8EE58EFA28C0BF57C0A033A18760B7AE837BDE763F69D3C0C14FC31A8F40067'
+    'libGPTCompat16.dylib' = '1782BCA82232A83697462F6BB6FAF14D41E9C38F2A85D0DCCF5616C7283FE12B'
+    'libswiftObservation.dylib' = 'B5EF38704C9FC610CBB0D081BAA0A67C94701CE8CC39B86091BA5A37F3A68952'
+    'libswiftSynchronization.dylib' = 'E63D72C0DC40D73E9E0D3E742F1ACEA300DA436B30FC8A9ECD6186E019FF1DB0'
 }
 foreach ($name in $hashes.Keys) {
     if ((Get-FileHash -LiteralPath "$dl/$name" -Algorithm SHA256).Hash -ne $hashes[$name]) { throw "Wrong library $name" }
 }
 $patchedHashes = @{
-    MAIN = '353FD61E1A6F8385BBCC8B784D007E8CD360A53AED9E72BA67F61998271D04D2'
+    MAIN = '463D68A60DE82D25CDEC80C54217C877DC0BE865E2931BC17DC0CC6C91C0023B'
     GMAPS = 'E1712709701296781603247FA307D23ED512485BAD93BB61EBB2793B2F3DCF26'
     BRIDGE = '262AA6E4BADFBF745AEA9474906242969D83B40831DC920A14FDF6C70B95673E'
     LINK = 'F54FE38AE7A0A8DE976C4E3E994EE94DDB2B41A4AD2C33E0BECA13D25590ED2F'
@@ -45,6 +45,8 @@ if ((Get-FileHash -LiteralPath "$bundle/Claude" -Algorithm SHA256).Hash -ne 'D4D
 }
 python gpt/check_exports.py $dl
 if ($LASTEXITCODE) { throw 'Shared profile regression' }
+python gpt/check_342.py $dl
+if ($LASTEXITCODE) { throw '342 regression' }
 python gpt/verify_claude.py --device $dl
 if ($LASTEXITCODE -or (Get-Item -LiteralPath "$dl/missing_exports.txt").Length) { throw 'Review device library' }
 New-Item -ItemType Directory -Path $dest | Out-Null
@@ -53,7 +55,7 @@ foreach ($pair in $cfg.BINARIES -split '\s+') {
     python tools/patch_bin.py "$bundle/$path" "$dest/$k.patched" "$data/genuine_$k.tsv" "$data/relocated_$k.tsv" --report "$dest/report_$k.txt"
     if ($LASTEXITCODE) { throw "Patch failed for $k" }
     if ((Get-FileHash -LiteralPath "$dest/$k.patched" -Algorithm SHA256).Hash -ne $patchedHashes[$k]) {
-        throw "Wrong c2 image $k"
+        throw "Wrong c3 image $k"
     }
     if (Compare-Object (Get-Content "$data/report_$k.txt") (Get-Content "$dest/report_$k.txt") -SyncWindow 0 -CaseSensitive) {
         throw "Report differs for $k"
@@ -63,18 +65,21 @@ python -I tools/program_header.py "$dest/MAIN.patched"
 if ($LASTEXITCODE) { throw 'Invalid main executable header' }
 python gpt/verify_claude.py --main "$dest/MAIN.patched"
 if ($LASTEXITCODE) { throw 'Check the pinned pack and decoder layouts' }
+python -I tools/verify_package.py --app claude --bundle $bundle --patched $dest --compat $dl
+if ($LASTEXITCODE) { throw 'Package input verification failed' }
+# The lead runs the packaging command below.
 ./tools/make_ipa.ps1 -App claude -Src $src -Patched $dest -Dl $dl -Tag $tag -OutDir 'D:\AI\claudeios'
 ```
 
-若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c2.ipa`。已有文件不会覆盖。
+若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c3.ipa`。已有文件不会覆盖。
 
-哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 143 commands, 16256/16384 bytes`。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。打包后请确认 `Payload/Claude.app/Info.plist` 的 `MinimumOSVersion` 为 `16.2`。
+哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 145 commands, 16344/16384 bytes`。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。打包后请确认 `Payload/Claude.app/Info.plist` 的 `MinimumOSVersion` 为 `16.0`。
 
 ## 复核清单
 
 | 键 | Claude.app 内路径 | Mach-O minos / Info.plist MinimumOSVersion |
 |---|---|---|
-| MAIN | Claude | 16.0 / **16.2** |
+| MAIN | Claude | 16.0 / **16.0** |
 | GMAPS | Frameworks/ClaudeGoogleMapsBridge.framework/ClaudeGoogleMapsBridge | 16.0 / 16.0 |
 | BRIDGE | Frameworks/ClaudeLinkKitBridge.framework/ClaudeLinkKitBridge | 16.0 / 16.0 |
 | LINK | Frameworks/LinkKit.framework/LinkKit | 15.0 / 15.0 |
@@ -85,4 +90,4 @@ if ($LASTEXITCODE) { throw 'Check the pinned pack and decoder layouts' }
 
 ## 核验范围
 
-本机已用 cj009_build 的三库和本工作树执行到 make_ipa.ps1 之前的全部步骤：三库摘要、导出检查（failures 0）、verify_claude.py（1,890 行、1,832 个名称，F/A/D 为 817/31/624，缺失 0）、四份补丁报告逐行一致、四个补丁映像摘要与上表一致、主程序头 143 条 / 16,256 字节、28 处参数包与 JSONDecoder 复核。未执行 make_ipa.ps1 实包命令，未验证设备签名或安装。离线单测用 `python -m unittest` 运行 gpt/test_*.py：62 项，59 项通过，3 项因缺少本地 build 目录或链接别名清单跳过。其中 test_claude_package 检查 Claude 主清单的 `MinimumOSVersion` 为 16.2，test_hdr 检查头部预算。
+上述打包命令之前的检查包括三个库文件的摘要、共享导出、342、Claude 1,906 行分类和 1,848 个独立名称（F/A/D 分别 822/33/633）、四个补丁报告和摘要、主程序头、28 个参数包引用及 JSONDecoder 覆写。设备构建检查 1,221 个函数及异步目标，缺失导出和陷阱桩均为 0。verify_package.py 从原件独立重打四个映像并比对，已解析 1,361 个必需兼容绑定。本地将 ck029 的链接别名、导出、桩清单和主库放入隔离的测试目录，79 项 Python 测试全部通过。未执行 make_ipa.ps1 实包步骤，未验证真机安装、签名或登录。各版模拟器实测与限制见 [JOB J 交接](../HANDOFF_claude.md)。
