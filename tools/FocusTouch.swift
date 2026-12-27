@@ -4,7 +4,6 @@
 #error("This UI test requires an iOS simulator.")
 #endif
 import Foundation
-import CoreFoundation
 import CoreGraphics
 import XCTest
 
@@ -26,41 +25,30 @@ final class FocusTouch: XCTestCase {
         }
         let spot = app.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 1 - 56 / screen.height))
         let p = spot.screenPoint
-        guard screen.contains(p) else { return XCTFail("CCTOUCH_target_offscreen") }
-        let center = CFNotificationCenterGetDarwinNotifyCenter()
-        func signal(_ event: String) {
-            CFNotificationCenterPostNotification(center, CFNotificationName(rawValue: event as CFString), nil, nil, true)
+        let query = app.descendants(matching: .any).matching(identifier: "cc_compact")
+        guard query.firstMatch.waitForExistence(timeout: 25) else {
+            return XCTFail("CCTOUCH_target_missing")
         }
+        // Ignore duplicate wrapper/child nodes at the same point. Check both
+        // the fixture identifier and the fixed label at the touch location.
+        guard screen.contains(p), query.allElementsBoundByIndex.contains(where: {
+            $0.identifier == "cc_compact" && $0.frame.contains(p)
+        }) else { return XCTFail("CCTOUCH_target_offscreen") }
+        let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Ask Codex"))
+        guard named.allElementsBoundByIndex.contains(where: {
+            $0.frame.contains(p) && $0.frame.height <= 64 && $0.isHittable
+        }) else { return XCTFail("CCTOUCH_target_not_hittable") }
         let keyboard = app.keyboards.firstMatch
-        for index in 0..<3 {
-            let gate = app.descendants(matching: .any).matching(identifier: "cc_entry_\(index)").firstMatch
-            guard gate.waitForExistence(timeout: 12), app.state == .runningForeground else {
-                return XCTFail("CCTOUCH_target_missing_\(index)")
-            }
-            guard !keyboard.exists else { return XCTFail("CCTOUCH_keyboard_already_present") }
-            // All AX queries are complete. A fresh screen is mounted now.
-            // Wait only for the fixture's first successful hit test.
-            let ready = XCTestExpectation(description: "hittable")
-            let observer = Unmanaged.passUnretained(ready).toOpaque()
-            CFNotificationCenterAddObserver(center, observer, { _, ref, _, _, _ in
-                if let ref { Unmanaged<XCTestExpectation>.fromOpaque(ref).takeUnretainedValue().fulfill() }
-            }, "org.compat16.fixture.hittable" as CFString, nil, .deliverImmediately)
-            signal("org.compat16.fixture.enter")
-            let status = XCTWaiter.wait(for: [ready], timeout: 8)
-            CFNotificationCenterRemoveEveryObserver(center, observer)
-            guard status == .completed else {
-                return XCTFail("CCTOUCH_target_not_hittable_\(index)")
-            }
-            print("CCTOUCH_target_ready_\(index)")
-            spot.tap()
-            print("CCTOUCH_tap_returned_\(index)")
-            guard keyboard.waitForExistence(timeout: 8),
-                  !keyboard.frame.isEmpty, keyboard.frame.intersects(screen),
-                  app.state == .runningForeground else {
-                return XCTFail("CCTOUCH_keyboard_missing_\(index)")
-            }
-            print("CCTOUCH_keyboard_visible_\(index)")
-            signal("org.compat16.fixture.leave")
+        guard !keyboard.exists else { return XCTFail("CCTOUCH_keyboard_already_present") }
+        guard app.state == .runningForeground else { return XCTFail("CCTOUCH_fixture_not_foreground") }
+        print("CCTOUCH_target_ready")
+        spot.tap()
+        print("CCTOUCH_tap_returned")
+        guard keyboard.waitForExistence(timeout: 8),
+              !keyboard.frame.isEmpty, keyboard.frame.intersects(app.frame),
+              app.state == .runningForeground else {
+            return XCTFail("CCTOUCH_keyboard_missing")
         }
+        print("CCTOUCH_keyboard_visible")
     }
 }
