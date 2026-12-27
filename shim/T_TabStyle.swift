@@ -6,6 +6,7 @@ import UIKit
 // NavigationStack(path:) { TabView(selection:) { ForEach { Tab(value:) } }.tabViewStyle(.tabBarOnly) ... }
 // with a one byte selection enum, hidden tab bar, content margins and a header drawn over an anchor preference.
 // Before the fix the first layout aborts: "invalid value type for attribute".
+// tabstylesys is the control: the same page with the system's own style, so a difference is ours and the rest is iOS 16.
 private enum CCSpaceTab: Hashable, CaseIterable { case recent, files, images, spaces }
 
 private struct CCSpacePage: Identifiable { let id: CCSpaceTab }
@@ -20,6 +21,8 @@ private final class CCSpaceState: ObservableObject {
     @Published var path = NavigationPath()
     @Published var pages = CCSpaceTab.allCases.map { CCSpacePage(id: $0) }
     @Published var generation = 0
+    let system: Bool
+    init(system: Bool) { self.system = system }
     var changes: [CCSpaceTab] = []
     var headerWidth: CGFloat = 0
 }
@@ -54,12 +57,17 @@ private struct CCSpaceRow: UIViewRepresentable, CCTabContent {
 
 private struct CCSpaceDetail: View {
     @ObservedObject var state: CCSpaceState
-    var body: some View {
+    private var tabs: some View {
         let rows = ForEach(state.pages) { CCSpaceRow(value: $0.id) }
         return TabView(selection: $state.tab) {
             CCTabContentBuilder<CCSpaceTab>.Content(content: rows)
         }
-        .tabViewStyle(CCTabBarOnlyTabViewStyle())
+    }
+    @ViewBuilder private var styled: some View {
+        if state.system { tabs.tabViewStyle(DefaultTabViewStyle()) } else { tabs.tabViewStyle(CCTabBarOnlyTabViewStyle()) }
+    }
+    var body: some View {
+        styled
         .id(state.generation)
         .contentMargins(.top, 44, for: CCContentMarginPlacement.scrollContent)
         .overlayPreferenceValue(CCSpaceHeaderTop.self) { anchor in
@@ -89,8 +97,13 @@ private struct CCSpaceRoot: View {
 }
 
 @MainActor @_cdecl("cc_selftest_tabstyle")
-public func cc_selftest_tabstyle() {
-    let log = CCRoundLog("tabstyle", afterHost: true, timeout: 40), state = CCSpaceState()
+public func cc_selftest_tabstyle() { ccSpaceTest("tabstyle", system: false) }
+
+@MainActor @_cdecl("cc_selftest_tabstylesys")
+public func cc_selftest_tabstylesys() { ccSpaceTest("tabstylesys", system: true) }
+
+@MainActor private func ccSpaceTest(_ name: String, system: Bool) {
+    let log = CCRoundLog(name, afterHost: true, timeout: 60), state = CCSpaceState(system: system)
     _ = log.host(CCSpaceRoot(state: state), staged: true) { window in
         @MainActor func frame(_ name: String) -> CGRect? {
             func walk(_ v: UIView) -> UIView? {
@@ -105,14 +118,31 @@ public func cc_selftest_tabstyle() {
             guard let r = frame(name) else { return false }
             return r.width > 0 && window.bounds.intersects(r)
         }
+        @MainActor func navigation() -> UINavigationController? {
+            func walk(_ c: UIViewController?) -> UINavigationController? {
+                guard let c else { return nil }
+                if let n = c as? UINavigationController { return n }
+                for child in c.children { if let r = walk(child) { return r } }
+                return nil
+            }
+            return walk(window.rootViewController)
+        }
+        // A stack that is still animating may drop a path change, so each navigation step waits for its transition.
+        @MainActor func depth(_ n: Int) -> Bool {
+            guard let nav = navigation() else { return false }
+            return nav.viewControllers.count == n && nav.transitionCoordinator == nil && state.path.count == n - 1
+        }
         typealias Step = (name: String, act: @MainActor () -> Void, ready: @MainActor () -> Bool)
         var steps: [Step] = [("mounted", {}, { shown("recent") && shown("header") })]
         for tab in [CCSpaceTab.files, .spaces, .images, .recent] {
             steps.append(("select.\(tab)", { state.tab = tab }, { shown("\(tab)") }))
         }
         steps += [
-            ("folder", { state.path.append(7) }, { shown("folder7") }),
-            ("back", { state.path.removeLast() }, { shown("recent") && !shown("folder7") }),
+            ("folder", { state.path.append(7) }, { shown("folder7") && depth(2) }),
+            ("back", { state.path.removeLast() }, { shown("recent") && !shown("folder7") && depth(1) }),
+            ("folderAgain", { state.path.append(7) }, { shown("folder7") && depth(2) }),
+            ("backButton", { _ = navigation()?.popViewController(animated: true) },
+             { shown("recent") && !shown("folder7") && depth(1) }),
             ("fewerPages", { state.pages.removeAll { $0.id == .images } }, { shown("recent") }),
             ("remount", { state.generation += 1; state.tab = .files }, { shown("files") })
         ]
@@ -123,14 +153,23 @@ public func cc_selftest_tabstyle() {
                           "\(bar.map { "\($0.frame) hidden=\($0.isHidden)" } ?? "none")")
                 log.check(state.headerWidth == window.bounds.width, "header", "\(window.bounds.width)", "\(state.headerWidth)")
                 log.check(state.changes.first == .recent && state.changes.last == .files, "onChange", "recent ... files", "\(state.changes)")
-                log.done()
+                // Last and not judged: a path change while the push still animates. Both variants should report the same.
+                state.path.append(7)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    let animating = navigation()?.transitionCoordinator != nil
+                    state.path.removeLast()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        log.trace("early.back animating=\(animating) stack=\(navigation()?.viewControllers.count ?? -1) path=\(state.path.count) folder=\(shown("folder7"))")
+                        log.done()
+                    }
+                }
                 return
             }
             log.trace(step.name)
             step.act()
             @MainActor func poll(_ left: Int) {
                 if step.ready() || left == 0 {
-                    log.check(step.ready(), step.name, "visible", "recent=\(shown("recent")) files=\(shown("files")) images=\(shown("images")) spaces=\(shown("spaces")) header=\(shown("header")) folder=\(shown("folder7"))")
+                    log.check(step.ready(), step.name, "visible", "recent=\(shown("recent")) files=\(shown("files")) images=\(shown("images")) spaces=\(shown("spaces")) header=\(shown("header")) folder=\(shown("folder7")) stack=\(navigation()?.viewControllers.count ?? -1) path=\(state.path.count)")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { run(rest.dropFirst()) }
                 } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll(left - 1) } }
             }
