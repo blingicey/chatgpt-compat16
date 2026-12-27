@@ -1,5 +1,9 @@
 # Claude 1.261223.19 · iOS 16.2 兼容交接
 
+## JOB J · c3
+
+基线 4513a79。正在处理两份 c2 复核意见。下方 JOB I 记录仅适用于 c2，c3 尚未验证。
+
 ## JOB I · c2 · 未登录可测部分的加固
 
 最终代码 **d535cb9**（之后只改文档），设备库 **cj009_build · 52022527275**。设备包以本节和[c2 打包步骤](gpt/claude_package.md)为准，主 Info.plist 的 `MinimumOSVersion` 为 16.2。基于 86cbbc1，前半由 GPT 完成（至 cf5c70f），后半由 Opus 接手。已合并 wip/claude-hdr（fefdf2a，合并提交 6210b66），MAIN 为 143 条加载命令、16,256 字节，头部检查通过。wip/int 的 `gpt/STATUS_int.md` 首行仍为 `STATE: WORKING`，未合并，16.0/16.1 留待后续构建。没有登录、点按登录按钮、访问供应商服务或制作 IPA。

@@ -1,4 +1,8 @@
-STATE: DONE
+STATE: WORKING
+
+## JOB J · c3
+
+从 4513a79 开始。正在核对浏览器返回、URL 取值、视图与 OCR，尚无本轮运行结论。origin/wip/int 首行为 WORKING，暂保留最低 16.2。设备库、下限、宿主、进程探针和未登录启动待验证。
 
 ## JOB I · c2
 
