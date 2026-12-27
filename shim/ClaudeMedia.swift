@@ -144,7 +144,7 @@ public enum CCVisionCoordinateOrigin { case lowerLeft, upperLeft }
 
 // Normalized coordinates with a lower-left origin, as Vision reports them.
 public struct CCVisionNormalizedPoint {
-    private let point: CGPoint
+    fileprivate let point: CGPoint
     init(_ point: CGPoint = .zero) { self.point = point }
     public func toImageCoordinates(_ size: CGSize, origin: CCVisionCoordinateOrigin) -> CGPoint {
         CGPoint(x: point.x * size.width,
@@ -153,7 +153,7 @@ public struct CCVisionNormalizedPoint {
 }
 
 public struct CCVisionNormalizedRect {
-    private let rect: CGRect
+    fileprivate let rect: CGRect
     init(_ rect: CGRect = .zero) { self.rect = rect }
     public func toImageCoordinates(_ size: CGSize, origin: CCVisionCoordinateOrigin) -> CGRect {
         CGRect(x: rect.minX * size.width,
@@ -164,12 +164,20 @@ public struct CCVisionNormalizedRect {
 
 public protocol CCVisionQuadrilateralProviding {}
 extension CCVisionQuadrilateralProviding {
+    // The shared Vision aliases use the same resilient coordinate types
+    // for all three app profiles. Preserve earlier public Swift entry points.
+    public var g16_boundingBox: CCNormalizedRect {
+        CCNormalizedRect(normalizedRect: boundingBox.rect)
+    }
     public var boundingBox: CCVisionNormalizedRect {
         (self as? CCVisionRecognizedTextObservation)?.box ?? CCVisionNormalizedRect()
     }
 }
 
 public struct CCVisionRecognizedTextObservation: CCVisionQuadrilateralProviding {
+    public var g16_topLeft: CCNormalizedPoint { CCNormalizedPoint(normalizedPoint: topLeft.point) }
+    public var g16_bottomLeft: CCNormalizedPoint { CCNormalizedPoint(normalizedPoint: bottomLeft.point) }
+    public var g16_bottomRight: CCNormalizedPoint { CCNormalizedPoint(normalizedPoint: bottomRight.point) }
     public let topLeft: CCVisionNormalizedPoint
     public let bottomLeft: CCVisionNormalizedPoint
     public let bottomRight: CCVisionNormalizedPoint

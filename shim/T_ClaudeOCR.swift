@@ -77,6 +77,15 @@ public func ccSelftestClaudeOCR() {
             let size = CGSize(width: upright.width, height: upright.height)
             let box = found.first.map { $0.boundingBox.toImageCoordinates(size, origin: .upperLeft) } ?? .zero
             let corner = found.first.map { $0.topLeft.toImageCoordinates(size, origin: .upperLeft) } ?? .zero
+            let shared = found.first.map { item in
+                item.g16_boundingBox.toImageCoordinates(size, origin: .upperLeft) == box &&
+                item.g16_topLeft.toImageCoordinates(size, origin: .upperLeft) == corner &&
+                item.g16_bottomLeft.toImageCoordinates(size, origin: .upperLeft) ==
+                    item.bottomLeft.toImageCoordinates(size, origin: .upperLeft) &&
+                item.g16_bottomRight.toImageCoordinates(size, origin: .upperLeft) ==
+                    item.bottomRight.toImageCoordinates(size, origin: .upperLeft)
+            } ?? false
+            log.check(shared, "ocr.shared", "shared coordinates match OCR", "match=\(shared)")
             // The text was drawn from (30, 40) in top-left coordinates, 72 pt high.
             log.check(text.uppercased().contains("HELLO") && box.minX < 120 && box.minY < 100 && box.maxY > 60 &&
                       abs(corner.x - box.minX) < 40 && abs(corner.y - box.minY) < 40,

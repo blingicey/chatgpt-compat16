@@ -181,6 +181,8 @@ public func withThrowingDiscardingTaskGroup<GroupResult>(
 // submissions or on early cancellation, as in the throwing variant above.
 @frozen public struct CCDiscardingTaskGroup {
     @usableFromInline let _group: UnsafeRawPointer
+    // Retain the c2 public ABI without storing a second pointer.
+    @usableFromInline var handle: UnsafeRawPointer { _group }
 
     public func cancelAll() {
         unsafeBitCast(self, to: TaskGroup<Void>.self).cancelAll()
