@@ -3,3 +3,13 @@
 # proposal taller than the text. A tall proposal then makes the composer fill the screen and pushes its buttons away.
 # fcsel d9, d10, d8, ne -> mov v9.16b, v8.16b keeps the text height, still capped by the style and by shorter proposals.
 C	e81fa4	1e681d49	4ea81d09	e81f68	64	5764d3b60aaed6cb548f1074178ba3f1863de03c36ef7f75bd11b70916a081a3	composer height follows its text
+# Entering the app must not raise the keyboard by itself (owner request). Each entry takes a path the app already has
+# next to it; voice at launch, which shares the suppression check 0x120ab9c, is left alone.
+# configureSubscriptionsAndRestoreNavigation, direct launch focus: skip the write of the focus subject.
+C	11faed4	f949ba74	1400000c	11faec0	72	afb5cdc4fd065750994b8d08f5f5b27562cd13434dbc5b920fc82e28511b5bee	launch leaves the keyboard down
+# The same function's timed launch pipeline (0x120b4fc): skip its write too.
+C	120b5cc	94065a3b	14000009	120b5ac	72	46ce274e4c9251618a4c34a27f02f705ac4b0089528f2e8c46805e8d7ae6624a	timed launch leaves the keyboard down
+# Return to the foreground after a while: presentKeyboardOnForeground has this one caller. tbz w0, #0 -> b takes its "off" branch.
+C	11c9614	360004e0	14000027	11c95f0	68	d5f446ddd630795f9ede7ee6f127624bf24865a906f8328e1c4de6d65ad61aac	foreground leaves the keyboard down
+# Conversation reset after a background timeout or for a recent photo (0x12b002c): always its own .unfocused value.
+C	12b0188	36000076	d503201f	12b0178	64	20dc27e5f18d3a5b6e80d11a7a2482522e074838673006a6f7132825b8b17b5d	conversation reset leaves the keyboard down
