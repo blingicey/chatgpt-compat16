@@ -1,7 +1,7 @@
-// Passive diagnostics of the text-input focus / keyboard path. Every wrapped method calls the
-// original with the same arguments and returns its answer. Nothing is made first responder,
-// resigned, shown, hidden or answered by this file. No text content is logged: class names,
-// flags and sizes only. At most 400 lines per launch (plus hooks and one notice per kind).
+// Diagnostics of the text-input focus / keyboard path. Every wrapped method calls the original with
+// the same arguments and returns its answer. The one thing this file changes: keepKeyboardDown below.
+// No text content is logged: class names, flags, sizes, image names and offsets only.
+// At most 420 lines per launch (plus hooks and one notice per kind).
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <TargetConditionals.h>
@@ -17,7 +17,8 @@ enum { kResponder, kKeyboard, kEditing, kDelegate, kWindow, kApp, kTap, kWrite, 
 static const unsigned caps[kKinds] = { 100, 80, 40, 50, 40, 30, 20, 40 };
 static const char *const kindNames[kKinds] = { "responder", "keyboard", "editing", "delegate", "window", "app", "tap", "write" };
 static atomic_uint used[kKinds];
-static atomic_uint sequence, becomes, resigns, keyboardShows, touchesBegan;
+static atomic_uint sequence, becomes, resigns, keyboardShows;
+static atomic_bool acted;            // a touch or key press since the app last entered the foreground
 static atomic_bool keyboardVisible;
 static uint64_t started;
 static double tapDelay = 1.5;       // seconds without a keyboard after a tap
@@ -146,7 +147,7 @@ static void observeDelegate(id input) {
 }
 
 // Who asked for focus: image names and offsets of the first callers outside UIKit and this library.
-// Together with the number of touches so far it tells the app's own focus request from a tap.
+// Together with `acted` it tells the app's own focus request from a tap.
 static void callers(char *out, size_t size) {
     void *frames[48];
     int count = backtrace(frames, 48), used_ = 0;
@@ -167,6 +168,24 @@ static void callers(char *out, size_t size) {
     }
 }
 
+// Entering the app must not raise the keyboard by itself (owner request). The known requests are off in the
+// app (code_CGF.tsv); this covers any other: while nothing was touched since the app entered the foreground,
+// the main composer gives the focus back, the way a user dismisses the keyboard, so the app's own state follows.
+// Refusing the focus instead would leave that state wrong and cost the first tap. Bounded, so it cannot fight
+// with an app that insists. Not for VoiceOver and Switch Control: they act without touches.
+enum { kHeld = 5 };
+static unsigned held;
+static void keepKeyboardDown(UIView *input) {
+    if (atomic_load(&acted) || held >= kHeld || !strstr(className(input), "MessageInputUITextView")) return;
+    if (UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning()) return;
+    unsigned n = ++held;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (atomic_load(&acted) || !input.isFirstResponder) return;
+        BOOL result = [input resignFirstResponder];
+        gptc_log("focus: t=%llu entry keyboard kept down %u/%u ret=%d", ms(), n, kHeld, result);
+    });
+}
+
 // (1) becomeFirstResponder of UITextView, UITextField and subclasses calling super, and resignFirstResponder
 // of one that is first responder. was: first responder before the call; the other flags are read after it.
 // The number is taken before the original runs, so nested calls made by UIKit carry later numbers.
@@ -184,7 +203,6 @@ static BOOL observeResponder(Class cls, BOOL become) {
         unsigned n = next();
         atomic_fetch_add(become ? &becomes : &resigns, 1);
         if (become) observeDelegate(input);
-        unsigned touched = atomic_load(&touchesBegan);
         BOOL result = ((Answer0)old)(input, sel);
         if (take(kResponder)) {
             char flags[200];
@@ -192,12 +210,15 @@ static BOOL observeResponder(Class cls, BOOL become) {
             gptc_log("focus: #%u t=%llu %s cls=%.80s ret=%d was=%d %s kb=%d app=%ld dlg=%.80s",
                      n, ms(), become ? "become" : "resign", className(input), result, was, flags,
                      atomic_load(&keyboardVisible), appState(), className(delegateOf(input)));
-            if (become && !was) {
+            static unsigned traced;
+            if (become && !was && traced < 20) {
+                traced++;
                 char from[240];
                 callers(from, sizeof from);
-                gptc_log("focus: #%u touches=%u from=%s", n, touched, from);
+                gptc_log("focus: #%u acted=%d from=%s", n, atomic_load(&acted), from);
             }
         }
+        if (become && result && !was) keepKeyboardDown(input);
         return result;
     });
     // An inherited implementation gets an override on this class only; UIResponder itself stays untouched.
@@ -355,8 +376,8 @@ static void observeEvent(UIEvent *event) {
     static BOOL down, pending;
     static unsigned downB, downR, downW;
     static const char *downHit;
+    if (event.type == UIEventTypeTouches || event.type == UIEventTypePresses) atomic_store(&acted, true);
     if (event.type != UIEventTypeTouches) return;
-    for (UITouch *t in event.allTouches) if (t.phase == UITouchPhaseBegan) atomic_fetch_add(&touchesBegan, 1);
     if (atomic_load(&used[kTap]) >= caps[kTap]) return;
     NSSet *touches = event.allTouches;
     if (touches.count != 1) { down = NO; return; }
@@ -410,6 +431,11 @@ static BOOL observeEvents(Class cls) {
     });
 }
 
+static void entered(void) {
+    atomic_store(&acted, false);
+    held = 0;
+}
+
 __attribute__((constructor)) static void ccFocusStart(void) {
     @autoreleasepool {
 #if TARGET_OS_SIMULATOR
@@ -421,6 +447,8 @@ __attribute__((constructor)) static void ccFocusStart(void) {
         BOOL fb = observeResponder(field, YES), fr = observeResponder(field, NO);
         BOOL events = observeEvents(objc_getClass("UIApplication"));
         gptc_log("focus: hooks textView=%d/%d textField=%d/%d sendEvent=%d", vb, vr, fb, fr, events);
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification object:nil
+                                                         queue:nil usingBlock:^(NSNotification *n) { entered(); }];
         for (unsigned i = 0; i < kNotes; i++) {
             [NSNotificationCenter.defaultCenter addObserverForName:*notes[i].name object:nil queue:nil
                                                         usingBlock:^(NSNotification *n) { noted(i, n); }];
@@ -430,6 +458,13 @@ __attribute__((constructor)) static void ccFocusStart(void) {
 
 #if TARGET_OS_SIMULATOR
 BOOL gptc_test_focus_events(Class cls) { return observeEvents(cls); }
+
+// What entering the foreground, and then a touch, do to the entry rule.
+void gptc_test_focus_entry(BOOL touched) {
+    entered();
+    if (touched) atomic_store(&acted, true);
+}
+BOOL gptc_test_focus_acted(void) { return atomic_load(&acted); }
 
 void gptc_test_focus_tune(double delay, double gap) { tapDelay = delay; tapGap = gap; }
 

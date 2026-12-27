@@ -20,8 +20,10 @@
 #imports retargeted: {'reloc': 490, 'func': 851, 'asyncfp': 26, 'data': 749, 'null': 1, 'weakfunc': 469}
 #executor witnesses patched: 8
 #code 0xe81fa4 1e681d49 -> 4ea81d09 composer height follows its text
-#code 0x120abb4 36000068 -> d503201f cold launch leaves the keyboard down
+#code 0x11faed4 f949ba74 -> 1400000c launch leaves the keyboard down
+#code 0x120b5cc 94065a3b -> 14000009 timed launch leaves the keyboard down
 #code 0x11c9614 360004e0 -> 14000027 foreground leaves the keyboard down
+#code 0x12b0188 36000076 -> d503201f conversation reset leaves the keyboard down
 #compat targets: F=851 A=26 D=749
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
