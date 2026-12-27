@@ -15,6 +15,7 @@ for group in "${groups[@]}"; do
     url) wait_s=25; dump=20; tests=arc16 ;;
     offline) wait_s=52; dump=46; tests='layout16,offline16 CC_SIM_OFFLINE=1' ;;
     focus) wait_s=60; dump=54; tests=focusdiag ;;
+    space) wait_s=50; dump=45; tests=space16 ;;
     entry) wait_s=45; dump=40; tests=entry ;;
     controls) wait_s=24; dump=20; tests=controltouch ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
@@ -25,7 +26,7 @@ for group in "${groups[@]}"; do
     text) wait_s=145; dump=139; tests=reply12,reply13,fragment,replylight12,replylight13,replyreuse ;;
     # For a separate simulator per key-window test, request views,search.
     views) wait_s=100; dump=94; tests=style16,repr16,search16 ;;
-    search) wait_s=60; dump=54; tests=searchpresentation ;;
+    search) wait_s=66; dump=60; tests=searchpresentation ;;
     # The two search fixtures both require the key window. Separate their
     # launches by three scheduler slots so neither interrupts the other.
     audit) wait_s=116; dump=110; tests=searchpresentation,style16,repr16,search16 ;;

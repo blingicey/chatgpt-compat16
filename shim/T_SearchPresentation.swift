@@ -24,7 +24,7 @@ private struct CCSearchScreen: View {
 
 @MainActor @_cdecl("cc_selftest_searchpresentation")
 public func cc_selftest_searchpresentation() {
-    let log = CCRoundLog("searchpresentation", afterHost: true, timeout: 40), model = CCSearchReport()
+    let log = CCRoundLog("searchpresentation", afterHost: true, timeout: 45), model = CCSearchReport()
     _ = log.host(CCSearchScreen(model: model), staged: true) { w in
         let prior = w.windowScene?.windows.first(where: { $0.isKeyWindow })
         w.windowLevel = UIWindow.Level(rawValue: 1)
@@ -107,13 +107,43 @@ public func cc_selftest_searchpresentation() {
     owner.view.addSubview(anchor)
     owner.view.addSubview(editor)
     w.rootViewController = UINavigationController(rootViewController: owner)
+    let elsewhere = UITextView(frame: CGRect(x: 12, y: 80, width: 200, height: 40))
+    elsewhere.inputView = UIView(frame: .zero)
+    prior?.addSubview(elsewhere)
     prior?.makeKey()
     @MainActor func check(_ name: String, _ sc: UISearchController, _ ok: Bool) {
         log.check(ok, name, "search focus follows current editor and key window",
                   "key=\(w.isKeyWindow) active=\(sc.isActive) search=\(sc.searchBar.searchTextField.isFirstResponder) editor=\(editor.isFirstResponder)")
     }
     ccReadSteps([
+        // Another window is key and nobody types there: the search opens.
         (0.35, { request(.constant(true)) }),
+        (0.9, {
+            check("nonKeyIdle", first, first.isActive && first.searchBar.searchTextField.isFirstResponder)
+            request(nil)
+            first.isActive = false
+        }),
+        // Somebody types there: it waits for the end of that edit.
+        (0.75, {
+            prior?.makeKey()
+            check("elsewhere", first, elsewhere.becomeFirstResponder() && !w.isKeyWindow)
+            request(.constant(true))
+        }),
+        (0.75, {
+            check("typingElsewhere", first, !w.isKeyWindow && !first.isActive && elsewhere.isFirstResponder)
+            elsewhere.resignFirstResponder()
+        }),
+        (1.2, {
+            check("typingEnded", first, first.isActive && first.searchBar.searchTextField.isFirstResponder)
+            request(nil)
+            first.isActive = false
+        }),
+        // Or for our window to become key.
+        (0.75, {
+            prior?.makeKey()
+            check("elsewhereAgain", first, elsewhere.becomeFirstResponder() && !w.isKeyWindow)
+            request(.constant(true))
+        }),
         (0.75, {
             check("nonKey", first, !w.isKeyWindow && !first.searchBar.searchTextField.isFirstResponder)
             w.makeKey()
@@ -168,6 +198,7 @@ public func cc_selftest_searchpresentation() {
             request(nil)
             late.isActive = false
             editor.resignFirstResponder()
+            elsewhere.removeFromSuperview()
             prior?.makeKey()
             log.done()
         })

@@ -201,10 +201,18 @@ private struct CCSearchDriver16: UIViewRepresentable {
             observe(item)
             guard requested || external != nil else { return }
             if requested && requestBinding?.wrappedValue != true { consume(); return }
-            guard let window, !window.isHidden, window.isKeyWindow,
-                  window.windowScene?.activationState == .foregroundActive else {
+            guard let window, !window.isHidden, let scene = window.windowScene,
+                  scene.activationState == .foregroundActive else {
                 // Only explicit, live SwiftUI requests survive a scene switch.
                 external = nil
+                return
+            }
+            // Another window holding the key status is no reason to leave the
+            // search closed (an overlay may). Somebody typing in it is: a live
+            // request then waits for the end of that edit or for our window.
+            if !window.isKeyWindow, let key = scene.keyWindow, editor(in: key) != nil {
+                external = nil
+                if requested { waitForAttachment() }
                 return
             }
             guard let sc = item?.searchController, !sc.isBeingDismissed,
