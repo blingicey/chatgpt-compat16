@@ -18,6 +18,16 @@
 - Metal 3.2 仍延期。已见 SettingsFeature、VoiceUI 的效果库以 iOS 18 为目标，iOS 16 无法直接加载。手头没有可重编译的着色器源码，不能靠改版本号证明兼容性。保留无着色效果的降级。没有证据表明它会使音频不可用。
 - JOB H 的 16.2 ch010 原运行只有 500 项通过，os16ui 8 项已结束，os16intents 没有开始或完成记录，另有 max_ms=77015。单独补跑 ch016 10 项通过。JOB I 把 os 等待从 55 秒调为 138 秒，并增加停顿采样。cj010 的 timing.tsv 在第 41 秒首次记录 os16intents 已开始，第 48 秒首次记录已结束。这解释了新测试怎样观察完整一组，不能反推旧运行停顿的根因。
 
+### 16.0 和 16.1 的集成
+
+在 origin/wip/int 的 3037b8a6c384559eb6a199051541b7455b06482f 首行成为 STATE: DONE 后开始。沙箱拒绝写工作树外的 ORIG_HEAD.lock，无法在此生成双亲提交。以 dbcf775 为共同祖先，对 a922ed1 与 3037b8a 做三方内容合并并处理冲突，relay 以 c69ffeb 记录。若 lead 还需要 Git 双亲关系，须在已核对内容的基础上另行记录。不要重新引入 URLParts.swift 或覆盖 H2 的头部检查。
+
+- 16.0 的 ActivityKit 位于 PrivateFrameworks。MAIN 原加载路径改为 @rpath，增加两个系统目录。对 16.0 缺失的 16 个强符号逐项改绑，ActivityKit 12 个、AppIntents 1 个、SwiftUI 3 个。复打 MAIN 从 143 条 / 16,256 字节变为 145 条 / 16,344 字节，仍按 16,384 字节硬限制。跨 profile 再生 328、342 主程序报告，头部分别为 8,288 和 8,344 字节。
+- Activity.content 的 vgTq 只提供键路径身份，读取由 vgTj 实现。MAIN 的 +41de738 键路径模式由 views 探针真实实例化两次并核对类型、相等性和哈希。没有创建活动。AppIntents 的 ParameterSummaryWhenCondition 通过 16.0 独立 Root 泛型重载保留比较操作及两个 builder。Text 和 View 的 fontDesign 在 16.0 保留文字样式，16.1 起转发系统。
+- PencilKit 共用一套类与选择逻辑。Vision 的共享几何别名接到 OCR 观察值并在测试图上交叉核对。保留单字任务组布局、两个旧访问器名称和只读按钮常量。ck010/011 因重复定义失败，ck012 有 4 个 Vision 陷阱、2 个旧导出缺失，ck014 的按钮常量不在只读区，ck016 修复后通过。扩大历史对照时另发现 ce024 的实验符号。ck018 起只在导出树中转发 _swift_allocateGenericValueMetadata 至系统 libswiftCore。构建脚本检查此项不能为本地实现，补丁 MAIN 仍直接使用 libswiftCore，不恢复旧版参数改写。
+- ck004 的 Window 槽 32 有 8 项失败，ck005 的 web.boundary 失败，原记录没有给出具体失败的 URL 样本。修正共享恢复点判断和原始主机检查后，ck008 的 web 探针通过。设备端还要求已知的上层业务恢复点，未识别的 Window 调用不按 SSO 猜测。解析试验仅调用应用的纯字段查找与拒绝分类，未调用异步登录续体。
+- 模拟器中启用 ClaudeOffline.m，Foundation HTTP(S) 请求在 NSURLProtocol 内返回离线错误。每个应用进程都须记录启用标记。该标记不等同于独立网络抓包。没有自动登录、提交用户输入或凭据，也没有制作 IPA。真机签名、账号路径、Apple/Google 服务、已登录界面及真机栈展开均未验证。
+
 ## JOB I · c2 · 未登录可测部分的加固
 
 最终代码 **d535cb9**（之后只改文档），设备库 **cj009_build · 52022527275**。设备包在当时以本节和 4513a79 的 gpt/claude_package.md 为准，主 Info.plist 的 `MinimumOSVersion` 为 16.2。基于 86cbbc1，前半由 GPT 完成（至 cf5c70f），后半由 Opus 接手。已合并 wip/claude-hdr（fefdf2a，合并提交 6210b66），MAIN 为 143 条加载命令、16,256 字节，头部检查通过。wip/int 的 `gpt/STATUS_int.md` 首行仍为 `STATE: WORKING`，未合并，16.0/16.1 留待后续构建。没有登录、点按登录按钮、访问供应商服务或制作 IPA。
