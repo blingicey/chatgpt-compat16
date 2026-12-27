@@ -149,6 +149,20 @@ public func cc_selftest_searchpresentation() {
             check("externalKeep", late, editor.isFirstResponder && !late.searchBar.searchTextField.isFirstResponder)
             late.isActive = false
             editor.resignFirstResponder()
+        }),
+        // Composer in use, then the search button: the request takes over.
+        (0.75, { check("editing", late, !late.isActive && editor.becomeFirstResponder()) }),
+        (0.4, { request(.constant(true)) }),
+        (0.9, {
+            check("replaceEdit", late, late.isActive && late.searchBar.searchTextField.isFirstResponder && !editor.isFirstResponder)
+            // After it, a tap on the editor wins even with the binding still true.
+            check("editorAgain", late, editor.becomeFirstResponder())
+        }),
+        (0.75, {
+            check("editorKept", late, editor.isFirstResponder && !late.searchBar.searchTextField.isFirstResponder)
+            request(nil)
+            late.isActive = false
+            editor.resignFirstResponder()
             prior?.makeKey()
             log.done()
         })

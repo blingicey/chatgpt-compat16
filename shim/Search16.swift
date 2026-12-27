@@ -44,6 +44,9 @@ private struct CCSearchDriver16: UIViewRepresentable {
         private var generation = 0
         private var queued = false
         private var attempts = 0
+        // The editor in use when the request was made (composer, then the
+        // search button). The request replaces it; only a later edit wins.
+        private weak var replaced: UIView?
 
         // A navigation transition can remove and reinsert the same view
         // without another updateUIView. Keep its live request across that
@@ -57,6 +60,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
                 if origin != nil { consume() }
                 stopWatchingWindow()
                 origin = window
+                if requested { replaced = editor(in: window) }
                 let center = NotificationCenter.default
                 center.addObserver(self, selector: #selector(ready(_:)), name: UIWindow.didBecomeKeyNotification, object: window)
                 center.addObserver(self, selector: #selector(ready(_:)), name: UIScene.didActivateNotification, object: window.windowScene)
@@ -90,6 +94,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
             stopWatchingController()
             requestBinding = nil
             requested = false
+            replaced = nil
         }
 
         private func consume() {
@@ -98,6 +103,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
             attempts = 0
             requested = false
             external = nil
+            replaced = nil
         }
 
         @objc private func editBegan(_ note: Notification) {
@@ -114,6 +120,7 @@ private struct CCSearchDriver16: UIViewRepresentable {
             guard changed else { return }
             consume()
             requested = next != nil
+            if requested, let window { replaced = editor(in: window) }
         }
 
         @objc private func ready(_ note: Notification) { watch() }
@@ -172,14 +179,19 @@ private struct CCSearchDriver16: UIViewRepresentable {
                     // Native activation can leave isSearching false until the
                     // field enters editing. Never publish intermediate KVO.
                     self.external = c
+                    self.attempts = 0
+                    self.replaced = self.window.flatMap { self.editor(in: $0) }
                     self.watch()
                 }
             }
         }
 
-        private func hasEditor(_ view: UIView) -> Bool {
-            if view is UITextInput && view.isFirstResponder { return true }
-            return view.subviews.contains(where: hasEditor)
+        private func editor(in view: UIView) -> UIView? {
+            if view is UITextInput && view.isFirstResponder { return view }
+            for child in view.subviews {
+                if let found = editor(in: child) { return found }
+            }
+            return nil
         }
 
         private func reconcile() {
@@ -200,7 +212,8 @@ private struct CCSearchDriver16: UIViewRepresentable {
                 return
             }
             let field = sc.searchBar.searchTextField
-            if field.isFirstResponder || hasEditor(window) { consume(); return }
+            if field.isFirstResponder { consume(); return }
+            if let current = editor(in: window), current !== replaced { consume(); return }
             if !sc.isActive {
                 guard requested else { consume(); return }
                 sc.isActive = true
@@ -217,10 +230,11 @@ private struct CCSearchDriver16: UIViewRepresentable {
             let token = generation
             let accepted = sc.searchBar.becomeFirstResponder()
             guard generation == token else { return }
-            if accepted || field.isFirstResponder || !requested {
+            if accepted || field.isFirstResponder || (!requested && attempts >= 12) {
                 consume()
             } else {
-                // Presentation can temporarily refuse the first attempt.
+                // Presentation can temporarily refuse the first attempts.
+                // A native activation gets 0.6 s: nothing else ends it.
                 waitForAttachment()
             }
         }

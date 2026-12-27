@@ -18,7 +18,7 @@ static const unsigned caps[kKinds] = { 100, 80, 40, 50, 40, 30, 20, 40 };
 static const char *const kindNames[kKinds] = { "responder", "keyboard", "editing", "delegate", "window", "app", "tap", "write" };
 static atomic_uint used[kKinds];
 static atomic_uint sequence, becomes, resigns, keyboardShows;
-static atomic_bool acted;            // a touch or key press since the process started
+static atomic_bool acted;            // a touch, a key press or the background since the start
 static atomic_bool keyboardVisible;
 static uint64_t started;
 static double tapDelay = 1.5;       // seconds without a keyboard after a tap
@@ -232,7 +232,7 @@ static BOOL observeResponder(Class cls, BOOL become) {
 }
 
 // (2) (3) (5) (6) Notifications only: no method of UIWindow, UIScene or the keyboard is wrapped.
-enum { fShow = 1, fHide = 2 };
+enum { fShow = 1, fHide = 2, fLeft = 3 };
 typedef struct { NSNotificationName const *name; const char *label; int kind, effect; } Note;
 static const Note notes[] = {
     // A request alone is not confirmation. Keep a pending snapshot until didShow.
@@ -248,7 +248,7 @@ static const Note notes[] = {
     { &UIWindowDidResignKeyNotification, "window didResignKey", kWindow, 0 },
     { &UIApplicationWillResignActiveNotification, "app willResignActive", kApp, 0 },
     { &UIApplicationDidBecomeActiveNotification, "app didBecomeActive", kApp, 0 },
-    { &UIApplicationDidEnterBackgroundNotification, "app didEnterBackground", kApp, 0 },
+    { &UIApplicationDidEnterBackgroundNotification, "app didEnterBackground", kApp, fLeft },
     { &UIApplicationWillEnterForegroundNotification, "app willEnterForeground", kApp, 0 },
     { &UISceneWillDeactivateNotification, "scene willDeactivate", kApp, 0 },
     { &UISceneDidActivateNotification, "scene didActivate", kApp, 0 },
@@ -264,6 +264,8 @@ static void noted(unsigned index, NSNotification *n) {
         atomic_store(&keyboardVisible, true);
     } else if (note->effect == fHide) {
         atomic_store(&keyboardVisible, false);
+    } else if (note->effect == fLeft) {
+        atomic_store(&acted, true);                            // the entry rule is for the start only
     }
     if (!take(note->kind)) return;
     id object = n.object;

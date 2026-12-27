@@ -399,6 +399,11 @@ void cc_selftest_focusdiag(void) {
     [gFresh addObject:other];                                // kept as the object of later test notifications
     [other release];
 
+    // leaving the app ends the entry rule
+    void (*entry)(int) = dlsym(RTLD_DEFAULT, "gptc_test_focus_entry");
+    BOOL (*acted)(void) = dlsym(RTLD_DEFAULT, "gptc_test_focus_acted");
+    if (entry) entry(0);
+    BOOL fresh = acted && !acted();
     // (6) the remaining activation handlers, called directly (posting them would reach other observers)
     mark = readLog().length;
     for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification,
@@ -416,6 +421,7 @@ void cc_selftest_focusdiag(void) {
         expect(count(events7, [@" " stringByAppendingString:what]) == 1,
                [NSString stringWithFormat:@"activation.%@.%@", words[0], words[1]], lineWith(events7, [@" " stringByAppendingString:what]));
     }
+    expect(fresh && acted(), @"backgroundEndsEntry", nil);
     expect(!note([NSNotification notificationWithName:@"CCFocusTestUnknown" object:nil]), @"unknownNoteIgnored", nil);
 
     // (7) sendEvent: of a stand-in application class: every event goes on to the original

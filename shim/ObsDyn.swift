@@ -43,6 +43,13 @@ private func ccCheckDynLayout(_ dynamic: Bool, _ offset: Int) {
         ccCompatLog("obs layout dynamic=1 supported=0")
     }
 }
+// The same for the view and controller adaptors: without the known input they keep the ordinary invalidation.
+private var ccReportedAdaptors = 0
+private func ccCheckAdaptorLayout(_ name: String, _ offset: Int) {
+    guard offset != 0, name.contains("RepresentableAdaptor<"), ccReportedAdaptors < 3 else { return }
+    ccReportedAdaptors += 1
+    ccCompatLog("obs layout adaptor=1 supported=0 \(name.prefix(120))")
+}
 #if targetEnvironment(simulator)
 @_cdecl("cc_obs_test_layout_warning")
 public func ccTestLayoutWarning() { ccCheckDynLayout(true, -1) }
@@ -100,6 +107,7 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
         fputs("[GPTCompat16][obs] rule \(name.prefix(150)) (not forced)\n", stderr)
     }
     if representable && off == 0 { ccAdaptorRules.insert(metadata) }
+    if representable { ccCheckAdaptorLayout(name, off) }
     ccCheckDynLayout(dynamic, off)
     ccDynOffsets[metadata] = off
     return off
