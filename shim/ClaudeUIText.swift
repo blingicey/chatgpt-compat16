@@ -47,6 +47,11 @@ extension Text {
         // Only decorate the marked span, before SwiftUI concatenates it
         // with the surrounding prose. Other markers (e.g. voice) stay inert.
         guard String(reflecting: T.self) == "ClaudeAppChrome.InlineCodeChips.Mark" else { return self }
+        // Text.monospaced is native from 16.4. On 16.1–16.3 change only
+        // the design, keeping the caller's size and weight. Only 16.0
+        // still needs the body-font fallback to produce monospace Text.
+        if #available(iOS 16.4, *) { return g16_monospaced(true) }
+        if #available(iOS 16.1, *) { return g16_fontDesign(.monospaced) }
         return g16_monospaced(true)
     }
 }

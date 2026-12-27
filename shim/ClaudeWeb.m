@@ -41,50 +41,32 @@ static BOOL customScheme(NSString *scheme) {
 // the consumer to the callback while its factory is running. Only a small
 // enum survives dispatch. Never keep frames, addresses or request contents.
 typedef NS_ENUM(int32_t, CCWebRoute) {
-    CCUnknown, CCSwiftSSO, CCSwiftApple, CCWindowSSO, CCWindowApple
+    CCUnknown, CCSwiftSSO, CCSwiftApple, CCWindowSSO, CCWindowApple, CCWindowUnknown
 };
 static char fragmentConsumer;
-static CCWebRoute windowRoute(uintptr_t image) {
+static CCWebRoute windowConsumer(uintptr_t image, void *const *frames, size_t count) {
     // Window slot 32 rejects fields, otherwise *awaits slot 24*. In the
     // latter case +2e03e48 stores +2f271e0 as the continuation of slot 24.
     // +285d54 is a shared task-deallocation thunk, not a unique caller.
-    // Prefer the actual slot 32 -> slot 24 return or a known dispatch
-    // continuation. Async trace boundaries need not be adjacent.
+    for (size_t i=0; i<count; ++i) {
+        // Async unwinders may add one to mark a synthetic return PC.
+        switch (((uintptr_t)frames[i]-image)&~(uintptr_t)3) {
+            case 0x2f271e0: case 0x2f2603c: return CCWindowApple;
+            case 0x2f1d1bc: case 0x2f2316c: return CCWindowSSO;
+        }
+    }
+    // The synchronous Window marker still determines presenter-error ABI.
+    // Neither parser can be ruled out, even for a headerless call.
+    return CCWindowUnknown;
+}
+static CCWebRoute windowRoute(uintptr_t image) {
     typedef size_t (*Trace)(void **, size_t, uint32_t *);
     Trace trace=(Trace)dlsym(RTLD_DEFAULT,"backtrace_async");
-    if (!trace) return CCUnknown;
+    if (!trace) return CCWindowUnknown;
     void *frames[48];
     uint32_t task=0;
     size_t n=trace(frames,48,&task);
-    CCWebRoute route=CCUnknown;
-    BOOL window=NO, witness=NO;
-    unsigned shared=0;
-    for (size_t i=0; i<n && i<48; ++i) {
-        // Async unwinders may add one to mark a synthetic return PC.
-        uintptr_t pc=((uintptr_t)frames[i]-image)&~(uintptr_t)3;
-        if (pc==0x2f1d8a0) window=YES;
-        if (pc==0x285d54) {
-            ++shared;
-            if (window) witness=YES;
-            continue;
-        }
-        if (pc==0x2f271e0 || pc==0x2f2603c) { route=CCWindowApple; break; }
-        if (pc==0x2f1d1bc || pc==0x2f2316c) { route=CCWindowSSO; break; }
-    }
-#if TARGET_OS_SIMULATOR
-    // The isolated probe invokes slot 24 directly. There is no app
-    // business continuation in that case. Never infer a device consumer
-    // from an unidentified parent or skip a later known continuation.
-    if (route==CCUnknown && witness && getenv("CC_CLAUDE_PROBE")) route=CCWindowSSO;
-    if (getenv("CC_CLAUDE_PROBE")) {
-        static int previous=-1;
-        if (previous!=route)
-            fprintf(stderr,"[GPTCompat16][pack] window trace shared=%u window=%d witness=%d route=%d\n",
-                    shared,window,witness,route);
-        previous=route;
-    }
-#endif
-    return route;
+    return windowConsumer(image,frames,MIN(n,48));
 }
 void ccWebRecordConsumer(id cb) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"]) return;
@@ -162,6 +144,7 @@ BOOL cc_web_https_callback(id cb) {
 - (id)initWithLocation:(NSURL *)location callback:(id)callback completion:(CCWebCompletion)completion;
 - (BOOL)presentIn:(UIWindow *)window ephemeral:(BOOL)ephemeral;
 - (void)stop;
+- (BOOL)cancelTask;
 - (void)invalidPresenter;
 - (void)setAdditionalHeaderFields:(NSDictionary *)headers;
 - (void)holdSession:(CCSession *)owner;
@@ -182,7 +165,8 @@ BOOL cc_web_https_callback(id cb) {
     // public provider/ephemeral properties and type identity on iOS 16.
     self=[super initWithURL:location callbackURLScheme:nil completionHandler:^(NSURL *u,NSError *e){}];
     if (self) {
-        _windowWitness=consumer(cb)==CCWindowSSO || consumer(cb)==CCWindowApple;
+        CCWebRoute route=consumer(cb);
+        _windowWitness=route==CCWindowSSO || route==CCWindowApple || route==CCWindowUnknown;
         _sheet=[(id<CCWebSheet>)[NSClassFromString(@"CCWebSheet16") alloc]
             initWithLocation:location callback:cb completion:completion];
     }
@@ -207,6 +191,7 @@ BOOL cc_web_https_callback(id cb) {
     if (NSThread.isMainThread) [_sheet stop];
     else dispatch_async(dispatch_get_main_queue(), ^{ [_sheet stop]; });
 }
+- (BOOL)cancelTask { return [_sheet cancelTask]; }
 #if TARGET_OS_SIMULATOR
 - (BOOL)beginLocalProbe {
     [_sheet setLocalProbe:YES];
@@ -272,6 +257,9 @@ id cc_web_scheme_create(NSString *scheme) {
     return [((id(*)(id,SEL,id))objc_msgSend)(cls,sel_registerName("callbackWithCustomScheme:"),scheme) retain];
 }
 BOOL cc_web_embedded(CCSession *session) { return [session isMemberOfClass:CCWebHTTPS.class]; }
+BOOL cc_web_cancel_task(CCSession *session) {
+    return NSThread.isMainThread && cc_web_embedded(session) && [(CCWebHTTPS *)session cancelTask];
+}
 BOOL cc_web_send_headers(CCSession *session, NSDictionary *fields) {
     if (!fields.count) return YES;
     SEL s=sel_registerName("setAdditionalHeaderFields:");
@@ -284,6 +272,26 @@ BOOL cc_web_send_headers(CCSession *session, NSDictionary *fields) {
 // Verify exact table entries and asynchronous call records before projecting
 // the original witnesses. The app's global authenticator is never accessed.
 extern int32_t cc_authorization_registration(void);
+// Test the production frame decision without running a business continuation
+// or overriding the route of any application callback. Decode the actual
+// ADRP/ADD/STR x8,[x0,#8] sequence at each of the four parent call sites.
+BOOL cc_web_test_parent(int32_t index) {
+    if (!cc_authorization_registration() || index<0 || index>4) return NO;
+    uintptr_t image=(uintptr_t)_dyld_get_image_header(0);
+    if (*(const uint32_t *)(image+0x1e1c0f8)!=0x942cfcdb) return NO;
+    void *frames[]={(void *)(image+0x285d55),(void *)(image+0x2f1d8a1),(void *)(image+0x285d55),NULL};
+    if (index==4) return windowConsumer(image,frames,3)==CCWindowUnknown;
+    static const uint32_t sites[]={0x2c43e8c,0x2e13e2c,0x2c419a0,0x2e03e48};
+    uintptr_t site=image+sites[index];
+    const uint32_t *insn=(const uint32_t *)site;
+    // All four displacements are positive. Check the sign bit too.
+    if ((insn[0]&0x9f80001f)!=0x90000008 || (insn[1]&0xffc003ff)!=0x91000108 ||
+        insn[2]!=0xf9000408) return NO;
+    uintptr_t pages=((insn[0]>>3)&0x1ffffc) | ((insn[0]>>29)&3);
+    uintptr_t pc=(site&~(uintptr_t)4095)+(pages<<12)+((insn[1]>>10)&4095);
+    frames[3]=(void *)(pc+(index&1));
+    return windowConsumer(image,frames,4)==(index<2 ? CCWindowSSO : CCWindowApple);
+}
 const void *cc_web_test_table(BOOL window) {
     if (!cc_authorization_registration()) return NULL;
     const char *image=(const void *)_dyld_get_image_header(0);

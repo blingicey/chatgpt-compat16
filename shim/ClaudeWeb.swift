@@ -10,6 +10,8 @@ func makeWeb(_ url: NSURL, _ callback: AnyObject, _ block: @escaping CCWebDone) 
 func ccWebScheme(_ scheme: NSString) -> Unmanaged<AnyObject>?
 @_silgen_name("cc_web_embedded")
 private func embedded(_ session: ASWebAuthenticationSession) -> Bool
+@_silgen_name("cc_web_cancel_task")
+private func cancelPendingSheet(_ session: ASWebAuthenticationSession) -> Bool
 @_silgen_name("cc_web_send_headers")
 private func sendHeaders(_ session: ASWebAuthenticationSession, _ headers: NSDictionary) -> Bool
 
@@ -57,6 +59,9 @@ extension CCWebAuthenticationSession {
     private let window: UIWindow
     private var current: ASWebAuthenticationSession?
     private var cancellingSheet = false
+    #if targetEnvironment(simulator)
+    private(set) var taskWon: Bool?
+    #endif
     private var result: CheckedContinuation<URL, Error>?
 
     init(_ anchor: UIWindow) { window = anchor; super.init() }
@@ -112,7 +117,12 @@ extension CCWebAuthenticationSession {
             let simulated = false
             #endif
             if !simulated {
-                if !cancellingSheet { cancellingSheet = true; session.cancel() }
+                // The sheet arbitrates both events on the main actor. Once
+                // it has taken a return, dismissal latency cannot change it.
+                if !cancellingSheet { cancellingSheet = cancelPendingSheet(session) }
+                #if targetEnvironment(simulator)
+                taskWon = cancellingSheet
+                #endif
                 return
             }
         }
@@ -143,12 +153,31 @@ extension CCWebAuthenticationSession {
         self.reply = reply
     }
 
-    func wait(in scene: UIScene) {
+    func wait(in scene: UIScene, panel: UIViewController? = nil) {
         center.addObserver(self, selector: #selector(deliver),
                            name: UIScene.didDisconnectNotification, object: scene)
         // This is the sole unconditional lifetime root while UIKit may
         // drop its completion. deliver() releases the payload immediately.
-        DispatchQueue.main.asyncAfter(deadline: .now()+2) { self.deliver() }
+        DispatchQueue.main.asyncAfter(deadline: .now()+2) { [weak panel] in
+            if let panel { Self.recover(panel) }
+            self.deliver()
+        }
+    }
+
+    // A cancelled interaction can restore a panel after its delegates were
+    // cleared. UIKit can also decline registration of a transition completion.
+    // Only remove our own panel, never a replacement on the same presenter.
+    private static func recover(_ panel: UIViewController) {
+        guard panel.presentingViewController != nil else { return }
+        if panel.isBeingDismissed || panel.isBeingPresented {
+            // Bound the reply independently. If the user is still holding the
+            // sheet, follow only the panel (no result or session retained).
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { [weak panel] in
+                if let panel { recover(panel) }
+            }
+        } else {
+            panel.dismiss(animated: false)
+        }
     }
 
     @objc func deliver() {
@@ -178,6 +207,8 @@ extension CCWebAuthenticationSession {
     private var observerCenter = NotificationCenter.default
     private var locationChange: NSKeyValueObservation?
     private(set) var fragmentRequired = false
+    private var queryRequired = false
+    private var awaitingResult = false
     @objc(holdSession:) func hold(_ owner: ASWebAuthenticationSession) {
         if completion != nil { Self.sessions[ObjectIdentifier(self)] = owner }
         #if targetEnvironment(simulator)
@@ -188,6 +219,7 @@ extension CCWebAuthenticationSession {
     #if targetEnvironment(simulator)
     @objc var localProbe = false
     var refuseAfterPresentation = false
+    var localReturn: URL?
     #endif
 
     @objc(initWithLocation:callback:completion:)
@@ -220,10 +252,10 @@ extension CCWebAuthenticationSession {
         #if targetEnvironment(simulator)
         allowed.append("fixture.invalid")
         #endif
-        guard allowed.contains(host), ccWebQueryConsumer(callback) || ccWebFragmentConsumer(callback) else { return nil }
+        guard allowed.contains(host) else { return nil }
         // ProviderBrowserPage supplies fields only for a same-origin
         // handoff. Recheck this even if other clients use the overload.
-        guard initialHeaders.isEmpty || (initialHeaders.count == 1 && ccWebFragmentConsumer(callback)
+        guard initialHeaders.isEmpty || (initialHeaders.count == 1 && !ccWebQueryConsumer(callback)
               && ccWebSameOrigin(callback, location as NSURL)) else { return nil }
         var request = URLRequest(url: location)
         // Only this optional first-party handoff header was found in MAIN.
@@ -248,7 +280,10 @@ extension CCWebAuthenticationSession {
         while let other = parent.presentedViewController { parent = other }
         guard parent.viewIfLoaded?.window === window, !parent.isBeingDismissed else { return false }
         started = true
-        fragmentRequired = ccWebFragmentConsumer(callback)
+        // Prefer the verified factory route. A truncated trace is not a
+        // refusal. Only the audited same-origin handoff can carry a field.
+        fragmentRequired = ccWebFragmentConsumer(callback) || !initialHeaders.isEmpty
+        queryRequired = ccWebQueryConsumer(callback)
         let request = initialRequest()
         initialHeaders.removeAll()
         originScene = scene
@@ -284,6 +319,12 @@ extension CCWebAuthenticationSession {
         content.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel,
                                                                    target: self, action: #selector(stop))
         let nav = CCWebPanel(rootViewController: content)
+        #if targetEnvironment(simulator)
+        if let interaction = CCWebInteraction.current {
+            localProbe = true
+            interaction.prepare(nav)
+        }
+        #endif
         nav.lost = { [weak self] in self?.stop() }
         browser = web
         sheet = nav
@@ -294,6 +335,14 @@ extension CCWebAuthenticationSession {
             guard let web, self?.browser === web else { return }
             #if targetEnvironment(simulator)
             if self?.localProbe == true {
+                if let interaction = CCWebInteraction.current {
+                    interaction.presented = self
+                    return
+                }
+                if let url = self?.localReturn {
+                    self?.action(URLRequest(url: url), main: true) { _ in }
+                    return
+                }
                 if self?.refuseAfterPresentation == true {
                     self?.action(request, main: nil) { _ in }
                     return
@@ -331,6 +380,11 @@ extension CCWebAuthenticationSession {
         }
     }
     @objc func stop() { end(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
+    @objc func cancelTask() -> Bool {
+        guard completion != nil else { return false }
+        stop()
+        return true
+    }
     @objc func invalidPresenter() { end(nil, ASWebAuthenticationSessionError(.presentationContextInvalid)) }
     @objc func disconnected() {
         originScene = nil
@@ -354,6 +408,7 @@ extension CCWebAuthenticationSession {
         let gate = CCWebDelivery(center: observerCenter) {
             #if targetEnvironment(simulator)
             CCWebTrial.current?.replies += 1
+            CCWebInteraction.current?.replies += 1
             #endif
             withExtendedLifetime(owner) { done(url as NSURL?, error as NSError?) }
         }
@@ -363,8 +418,15 @@ extension CCWebAuthenticationSession {
             gate.deliver()
             return
         }
-        gate.wait(in: scene)
+        gate.wait(in: scene, panel: nav)
         if nav.isBeingDismissed {
+            #if targetEnvironment(simulator)
+            // Exercise the missing-coordinator path on a real transition.
+            if let interaction = CCWebInteraction.current {
+                interaction.usedFallback = true
+                return
+            }
+            #endif
             nav.transitionCoordinator?.animate(alongsideTransition: nil) { context in
                 if context.isCancelled, nav.presentingViewController != nil {
                     nav.dismiss(animated: false) { gate.deliver() }
@@ -384,29 +446,48 @@ extension CCWebAuthenticationSession {
     func ready(_ url: URL, main: Bool) -> Bool {
         guard returning(url, main: main), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return false }
-        // MAIN looks up the FIRST item, even when it is empty. Require
-        // exactly one unambiguous result before letting the original parser
-        // check provider-specific errors and any state binding itself.
-        func single(_ items: [URLQueryItem], _ name: String) -> Bool {
-            let matches = items.filter { $0.name == name }
-            return matches.count == 1 && matches[0].value?.isEmpty == false
-        }
-        if fragmentRequired {
+        // A missing parent leaves both parsers eligible. Deliver the original
+        // value only at this exact destination. Never combine two components.
+        var fragmentReady = false
+        if !queryRequired {
             // +2d97fac reads the encoded fragment into *query*, not
             // percentEncodedQuery. Keep the same escaping semantics.
             var fragment = URLComponents()
             fragment.query = parts.percentEncodedFragment
             let items = fragment.queryItems ?? []
             let results = items.filter { $0.name == "code" || $0.name == "error" }
-            return results.count == 1 && results[0].value?.isEmpty == false
+            fragmentReady = results.count == 1 && results[0].value?.isEmpty == false
+            if fragmentRequired || !results.isEmpty && !fragmentReady { return fragmentReady }
         }
+        // MAIN +2cf12dc/+2cf12f4 takes the first code and state. An empty
+        // error is irrelevant. Missing code on an explicit refusal takes
+        // +2cf1308. Do not let a duplicate or conflicting pair win by order.
         let items = parts.queryItems ?? []
-        return ccWebQueryConsumer(callback) && single(items, "code") && single(items, "state")
-            && !items.contains { $0.name == "error" }
+        let codes = items.filter { $0.name == "code" }
+        let states = items.filter { $0.name == "state" }
+        let errors = items.filter { $0.name == "error" }
+        guard codes.count <= 1, states.count <= 1, errors.count <= 1 else { return false }
+        if errors.first?.value?.isEmpty == false { return codes.isEmpty }
+        if codes.isEmpty { return fragmentReady }
+        return codes.first?.value?.isEmpty == false && states.first?.value?.isEmpty == false
+    }
+
+    private func consider(_ url: URL, main: Bool) -> Bool {
+        guard completion != nil else { return false }
+        if ready(url, main: main) { return true }
+        if !awaitingResult && returning(url, main: main) {
+            // Start once, even if action, response and KVO all report the
+            // landing page. A correction may win until this deadline. A
+            // duplicate could look valid to MAIN, so fail via its explicit
+            // refusal branch instead of forwarding an ambiguous value.
+            awaitingResult = true
+            DispatchQueue.main.asyncAfter(deadline: .now()+5) { [weak self] in self?.refuse() }
+        }
+        return false
     }
 
     @discardableResult func accept(_ url: URL, main: Bool) -> Bool {
-        guard ready(url, main: main) else { return false }
+        guard consider(url, main: main) else { return false }
         end(url, nil)
         return true
     }
@@ -431,7 +512,7 @@ extension CCWebAuthenticationSession {
         }
         // A strictly terminal top-level return is consumed locally. Cancel
         // before replying: even a copied initial field must not be sent.
-        if ready(url, main: main) {
+        if consider(url, main: main) {
             decisionHandler(.cancel)
             end(url, nil)
             return
@@ -462,7 +543,7 @@ extension CCWebAuthenticationSession {
         response(navigationResponse.response.url, main: navigationResponse.isForMainFrame, decisionHandler)
     }
     func response(_ candidate: URL?, main: Bool, _ decisionHandler: (WKNavigationResponsePolicy) -> Void) {
-        if let url = candidate, ready(url, main: main) {
+        if let url = candidate, consider(url, main: main) {
             decisionHandler(.cancel)
             end(url, nil)
         } else { decisionHandler(.allow) }

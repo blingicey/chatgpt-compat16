@@ -92,13 +92,45 @@ public func ccProbeChatCode() -> Int32 {
         guard MemoryLayout<T>.size == 0, MemoryLayout<T>.alignment == 1 else { return false }
         let prefix = Text(verbatim: "Before "), suffix = Text(verbatim: " after")
         let sample = Text(verbatim: "iiiiiiii")
-        let actual = prefix + sample.customAttribute(unsafeBitCast((), to: T.self)) + suffix
-        let expected = prefix + sample.g16_monospaced(true) + suffix
+        let mark = unsafeBitCast((), to: T.self)
+        let actual = prefix + sample.customAttribute(mark) + suffix
+        let mono: Text
+        if #available(iOS 16.4, *) { mono = sample.g16_monospaced(true) }
+        else if #available(iOS 16.1, *) { mono = sample.g16_fontDesign(.monospaced) }
+        else { mono = sample.font(.system(.body, design: .monospaced)) }
+        let expected = prefix + mono + suffix
         let plain = prefix + sample + suffix
         let width = ImageRenderer(content: actual).cgImage?.width ?? 0
         let plainWidth = ImageRenderer(content: plain).cgImage?.width ?? 0
         fputs("[GPTCompat16][pack] code match=\(actual == expected) widths=\(width)/\(plainWidth)\n", stderr)
-        return actual == expected && actual != plain && width > plainWidth && plainWidth > 0
+        guard actual == expected, actual != plain, width > plainWidth, plainWidth > 0 else { return false }
+        guard #available(iOS 16.1, *) else { return true }
+
+        // Equal advances for narrow and wide glyphs, larger advances at
+        // larger sizes, and more ink for the same glyphs in a heavier face.
+        @MainActor func measure(_ glyphs: String, _ size: CGFloat, _ weight: Font.Weight) -> (width: Int, ink: Int) {
+            let styled = Text(verbatim: glyphs).font(.system(size: size, weight: weight)).customAttribute(mark)
+            guard let image = ImageRenderer(content: styled).cgImage,
+                  let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  let pixels = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return (0, 0) }
+            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            ctx.clear(bounds)
+            ctx.draw(image, in: bounds)
+            return withExtendedLifetime(ctx) {
+                var ink = 0
+                for i in stride(from: 3, to: image.width * image.height * 4, by: 4) { ink += Int(pixels[i]) }
+                return (image.width, ink)
+            }
+        }
+        let small = measure("iiiiiiii", 13, .heavy)
+        let large = measure("iiiiiiii", 31, .heavy)
+        let wide = measure("WWWWWWWW", 31, .heavy)
+        let thin = measure("iiiiiiii", 31, .light)
+        fputs("[GPTCompat16][pack] code sizes=\(small.width)/\(large.width)/\(wide.width) ink=\(thin.ink)/\(large.ink)\n", stderr)
+        return small.width > 0 && large.width > small.width && abs(large.width - wide.width) <= 1
+            && thin.ink > 0 && large.ink > thin.ink
     }
     return check(marker) ? 1 : 0
 }

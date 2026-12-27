@@ -140,6 +140,12 @@ public func ccClaudeAuthHost() {
     }
     log.check(sheet.returning(web,main:true) && !sheet.returning(web,main:false) && accepted.isEmpty,
               "web.boundary", "only exact top frame", "unexpected indices=\(accepted)")
+    let fragment = URL(string: "https://fixture.invalid/return#error=fixture")!
+    let mixed = URL(string: "https://fixture.invalid/return?code=x&code=x&state=x#error=fixture")!
+    let unknown = sheet.initialRequest() != nil && sheet.ready(web, main: true)
+        && sheet.ready(fragment, main: true) && !sheet.ready(fragment, main: false)
+        && !sheet.ready(mixed, main: true)
+    log.check(unknown, "web.unclassified", "initial and both terminal formats", "valid=\(unknown)")
     ccWebHostRoute(https, true)
     sheet.headers(["X-Claude-Apple-State": "fixture"])
     let set = sheet.initialRequest()?.value(forHTTPHeaderField: "X-Claude-Apple-State") == "fixture"
@@ -154,7 +160,10 @@ public func ccClaudeAuthHost() {
     ccWebHostRoute(https, false)
     let nav = await localWebNavigation(origin, https, web)
     log.check(nav, "web.navigation", "in-memory redirect and dismissal", "finished=\(nav)")
-    await ccWebRetryTest(log, origin, https, web)
+    await ccWebRetryTest(log, origin, https, web, refusal: nil)
+    let refusal = URL(string: "https://fixture.invalid/return?error=fixture")!
+    await ccWebRetryTest(log, origin, https, web, refusal: refusal)
+    await ccWebInteractionTest(log, origin, https, web)
 }
 
 @_silgen_name("cc_web_test_present")
@@ -193,9 +202,11 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
 }
 // Refuse a popup *after* UIKit presentation. The reply starts another
 // sheet on the same anchor, in the same call stack, without yielding.
-@MainActor private func ccWebRetryTest(_ log: CCRoundLog, _ start: URL, _ callback: AnyObject, _ expected: URL) async {
+@MainActor private func ccWebRetryTest(_ log: CCRoundLog, _ start: URL, _ callback: AnyObject,
+                                       _ expected: URL, refusal: URL?) async {
+    let label = refusal == nil ? "web.retry" : "web.refusalRetry"
     guard let anchor = ccAuthAnchor(), let root = anchor.rootViewController, let scene = anchor.windowScene else {
-        log.check(false, "web.retry", "anchor", "missing")
+        log.check(false, label, "anchor", "missing")
         return
     }
     var parent = root
@@ -208,12 +219,17 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     retry.localProbe = true
     let original = CCWebSheet16(location: start as NSURL, callback: callback) { location, error in
         first += 1
-        guard location == nil, error?.userInfo[NSDebugDescriptionErrorKey] != nil,
-              parent.presentedViewController == nil else { return }
+        guard parent.presentedViewController == nil else { return }
+        if let refusal {
+            guard error == nil, (location as URL?) == refusal else { return }
+        } else {
+            guard location == nil, error?.userInfo[NSDebugDescriptionErrorKey] != nil else { return }
+        }
         started = retry.present(in: anchor, ephemeral: true)
     }
     original.localProbe = true
-    original.refuseAfterPresentation = true
+    original.refuseAfterPresentation = refusal == nil
+    original.localReturn = refusal
     let shown = original.present(in: anchor, ephemeral: true)
     for _ in 0..<160 {
         if second > 0 || !shown || (first > 0 && !started) { break }
@@ -222,9 +238,10 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     original.stop()
     retry.stop()
     log.check(shown && first == 1 && started && second == 1 && correct,
-              "web.retry", "same anchor immediately available",
+              label, "same anchor immediately available",
               "shown=\(shown) first=\(first) started=\(started) second=\(second) correct=\(correct)")
 
+    if refusal != nil { return }
     let center = NotificationCenter()
     var disconnected = 0, timedOut = 0
     let lost = CCWebDelivery(center: center) { disconnected += 1 }
@@ -243,5 +260,92 @@ private func presentLocalSession(_ session: ASWebAuthenticationSession) -> Bool
     missing.deliver()
     log.check(immediate && deferred && recovered && disconnected == 1 && timedOut == 1,
               "web.dismissFallback", "each exactly once", "lost=\(disconnected) missing=\(timedOut)")
+}
+
+// An actual interactive UIKit dismissal, driven locally and reversed after
+// the sheet has accepted a result. Suppress only coordinator registration.
+@MainActor final class CCWebInteraction: NSObject, UIViewControllerTransitioningDelegate,
+    UIViewControllerAnimatedTransitioning {
+    static var current: CCWebInteraction?
+    var presented: CCWebSheet16?
+    weak var panel: UIViewController?
+    var driver: UIPercentDrivenInteractiveTransition?
+    var reversed = false, usedFallback = false
+    var replies = 0
+    func prepare(_ nav: UIViewController) {
+        panel = nav
+        nav.modalPresentationStyle = .custom
+        nav.transitioningDelegate = self
+    }
+    func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        driver == nil ? nil : self
+    }
+    func interactionControllerForDismissal(_ animator: UIViewControllerAnimatedTransitioning)
+        -> UIViewControllerInteractiveTransitioning? { driver }
+    func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { 0.3 }
+    func animateTransition(using context: UIViewControllerContextTransitioning) {
+        let view = context.view(forKey: .from)
+        UIView.animate(withDuration: transitionDuration(using: context), animations: {
+            view?.transform = CGAffineTransform(translationX: 0, y: 160)
+        }) { _ in
+            self.reversed = context.transitionWasCancelled
+            view?.transform = .identity
+            self.driver = nil
+            context.completeTransition(!self.reversed)
+        }
+    }
+}
+
+@MainActor private func ccWebInteractionTest(_ log: CCRoundLog, _ start: URL, _ callback: AnyObject,
+                                             _ expected: URL) async {
+    guard let anchor = ccAuthAnchor(), var parent = anchor.rootViewController else {
+        log.check(false, "web.order", "anchor", "missing")
+        return
+    }
+    while let child = parent.presentedViewController { parent = child }
+    for early in [true, false] {
+        let trial = CCWebInteraction()
+        CCWebInteraction.current = trial
+        defer { CCWebInteraction.current = nil }
+        let call = CCWebCall(anchor)
+        let task = Task { @MainActor () -> Bool in
+            do {
+                let value = try await call.open(start, callback, true, [:])
+                return !early && value == expected
+            } catch { return early && error is CancellationError }
+        }
+        for _ in 0..<100 where trial.presented == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+        let label = early ? "web.cancelFirst" : "web.returnFirst.reverse"
+        guard let page = trial.presented, let panel = trial.panel,
+              parent.presentedViewController === panel else {
+            task.cancel()
+            log.check(false, label, "panel presented", "missing")
+            return
+        }
+        var ordered = true
+        if early {
+            task.cancel()
+            for _ in 0..<50 where call.taskWon == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+            ordered = !page.accept(expected, main: true)
+        } else {
+            let driver = UIPercentDrivenInteractiveTransition()
+            trial.driver = driver
+            panel.dismiss(animated: true)
+            driver.update(0.4)
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            ordered = panel.isBeingDismissed && page.accept(expected, main: true)
+            task.cancel()
+            driver.cancel()
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            ordered = ordered && trial.reversed && trial.usedFallback && trial.replies == 0
+                && parent.presentedViewController === panel && !panel.isBeingDismissed
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+        }
+        let outcome = await task.value
+        let clear = parent.presentedViewController == nil && panel.presentingViewController == nil
+        log.check(ordered && outcome && clear && call.taskWon == early && trial.replies == 1,
+                  label, "first event wins, one reply and free presenter",
+                  "order=\(ordered) result=\(outcome) reversed=\(trial.reversed) fallback=\(trial.usedFallback) clear=\(clear) replies=\(trial.replies)")
+    }
 }
 #endif

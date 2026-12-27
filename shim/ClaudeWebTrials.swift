@@ -8,6 +8,8 @@ import AuthenticationServices
 // without starting a system session, fetching a page, or generating credentials.
 @_silgen_name("cc_web_test_tag")
 private func ccWebTestTag(_ error: UnsafeRawPointer) -> Int32
+@_silgen_name("cc_web_test_parent")
+private func ccWebTestParent(_ index: Int32) -> Bool
 
 @_silgen_name("cc_web_test_route")
 func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
@@ -19,9 +21,12 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
     static var current: CCWebTrial?
     enum Event: String, CaseIterable {
         case response, both, delayed, duplicates, refused, popup, swipe, task, inactive, invalid, disconnect
+        case settledRefusal, emptyError, bareError, latePair, queryTimeout, fragmentTimeout
         case field, fieldTerminal, fieldPartial, fieldFrame
 
         var carriesField: Bool { [.field, .fieldTerminal, .fieldPartial, .fieldFrame].contains(self) }
+        var queryOnly: Bool { [.settledRefusal, .emptyError, .bareError, .latePair, .queryTimeout].contains(self) }
+        var timeout: Bool { self == .queryTimeout || self == .fragmentTimeout }
     }
     let event: Event
     let apple: Bool
@@ -33,6 +38,8 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
     var valid = true
     var earlyFieldRefusal = false
     var windowWitness = false
+    private var timeoutFloor: DispatchTime?
+    private var repeatedCandidate = false
 
     init(_ event: Event, apple: Bool) {
         self.event = event
@@ -46,7 +53,10 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
         // Isolated non-provider test destinations. The Apple-shaped test is
         // explicitly an error. Do not imitate a successful provider reply.
         let base = "https://fixture.invalid/return/"
+        if event == .settledRefusal { return URL(string: base + "?error=fixture")! }
         let query = apple && event != .both ? "?local=1" : "?code=fixture&state=fixture"
+        if event == .emptyError { return URL(string: base + query + "&error=")! }
+        if event == .bareError { return URL(string: base + query + "&error")! }
         return URL(string: base + query + (apple || event == .both ? "#error=fixture" : ""))!
     }
     var intermediate: URL { URL(string: "https://fixture.invalid/return?local=1")! }
@@ -79,14 +89,55 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
             guard let sheet else { return }
             switch event {
             case .response:
-                // Even a complete result for the other consumer must wait.
+                // A direct Window slot-24 probe has no business parent.
+                // Its unclassified callback must accept either terminal
+                // shape. A known consumer still waits for its own shape.
                 let wrong = apple ? "?code=fixture&state=fixture" : "#error=fixture"
-                checkPolicy(sheet, URL(string: "https://fixture.invalid/return" + wrong)!, .allow)
+                let other = URL(string: "https://fixture.invalid/return" + wrong)!
+                if windowWitness && !apple {
+                    valid = valid && sheet.ready(other, main: true) && !sheet.ready(other, main: false)
+                } else {
+                    checkPolicy(sheet, other, .allow)
+                }
                 valid = valid && replies == 0
                 checkPolicy(sheet, target, .cancel)
             case .both:
                 valid = valid && !sheet.accept(target, main: false)
                 sheet.accept(target, main: true)
+            case .settledRefusal, .emptyError, .bareError:
+                // No subsequent update, stop or navigation error can rescue
+                // this case. Return the matched URL to the app as received.
+                checkPolicy(sheet, target, .cancel)
+                valid = valid && replies == 1
+                return
+            case .latePair:
+                checkPolicy(sheet, intermediate, .allow)
+                let earliest = DispatchTime.now() + 0.7
+                DispatchQueue.main.asyncAfter(deadline: .now()+0.8) { [weak sheet] in
+                    guard sheet != nil else { return }
+                    self.valid = self.valid && self.replies == 0 && DispatchTime.now() >= earliest
+                    self.observedURL = self.target
+                }
+                return
+            case .queryTimeout, .fragmentTimeout:
+                let base = "https://fixture.invalid/return"
+                let duplicate = apple ? "#error=x&error=x" : "?code=x&state=x&state=x"
+                let conflict = apple ? "#code=x&error=x" : "?code=x&state=x&error=x"
+                timeoutFloor = .now()+4.95
+                checkPolicy(sheet, URL(string: base + duplicate)!, .allow)
+                DispatchQueue.main.asyncAfter(deadline: .now()+3) { [weak sheet] in
+                    guard let sheet else { return }
+                    self.checkPolicy(sheet, URL(string: base + conflict)!, .allow)
+                    self.repeatedCandidate = self.replies == 0
+                }
+                // A restarted five-second timer would now fire at t=8.
+                // Fail and release a stuck test before then.
+                DispatchQueue.main.asyncAfter(deadline: .now()+7) { [weak self, weak sheet] in
+                    guard let self, let sheet, self.replies == 0 else { return }
+                    self.valid = false
+                    sheet.stop()
+                }
+                return
             case .duplicates:
                 let ambiguous = apple
                     ? ["#code=&code=x", "#error&error=x", "#code=x&error=x", "#code=&error=x",
@@ -156,13 +207,18 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
     func expected(_ result: Result<URL,Error>, app: Bool) -> Bool {
         if case let .success(url) = result {
             if earlyFieldRefusal || url != target { return false }
-            if event == .delayed && app {
-                return ccWebAppParserTrial(url, apple: apple, intermediate: intermediate, cleanup: cleanup)
+            if event == .delayed || (event.queryOnly && !event.timeout) {
+                return !app || ccWebAppParserTrial(url, apple: apple, intermediate: intermediate, cleanup: cleanup,
+                                                   ssoRefusal: event == .settledRefusal)
             }
-            return [.response,.both,.delayed,.duplicates,.fieldTerminal].contains(event)
+            return [.response,.both,.duplicates,.fieldTerminal].contains(event)
         }
         guard case let .failure(error) = result else { return false }
         if event == .task { return error is CancellationError }
+        if event.timeout {
+            guard let timeoutFloor, DispatchTime.now() >= timeoutFloor, repeatedCandidate else { return false }
+        }
+        let refused = event.timeout || [.refused,.popup,.field,.fieldPartial,.fieldFrame].contains(event)
         if app {
             if event == .swipe || event == .disconnect {
                 return (error as? CocoaError)?.code == .userCancelled
@@ -179,20 +235,20 @@ func ccWebHostRoute(_ cb: AnyObject, _ apple: Bool)
             }
             if event == .inactive { return tag == 1 }
             if event == .invalid { return tag == 2 }
-            return [.refused,.popup,.field,.fieldPartial,.fieldFrame].contains(event) && tag == 0
+            return refused && tag == 0
         }
         guard let e = error as? ASWebAuthenticationSessionError else { return false }
         if event == .inactive { return e.code == .presentationContextNotProvided }
         if event == .invalid { return e.code == .presentationContextInvalid }
         if e.code != .canceledLogin { return false }
         if event == .swipe || event == .disconnect { return e.userInfo[NSDebugDescriptionErrorKey] == nil }
-        return [.refused,.popup,.field,.fieldPartial,.fieldFrame].contains(event) && e.userInfo[NSDebugDescriptionErrorKey] != nil
+        return refused && e.userInfo[NSDebugDescriptionErrorKey] != nil
     }
 }
 
 @MainActor func ccTestWebTrials(_ log: CCRoundLog, _ start: URL, _ cb: AnyObject, _ web: CCWebAuthenticationSession) async {
     for event in CCWebTrial.Event.allCases {
-        let apple = event == .delayed || event.carriesField
+        let apple = event == .delayed || event == .fragmentTimeout || event.carriesField
         ccWebHostRoute(cb, apple)
         let trial = CCWebTrial(event, apple: apple)
         CCWebTrial.current = trial
@@ -273,10 +329,17 @@ public func ccWebAppProbe() {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         var failures = 0
+        for (index, name) in ["sso1", "sso2", "apple", "delegated", "unknown"].enumerated() {
+            let ok = ccWebTestParent(Int32(index))
+            if !ok { failures += 1 }
+            let status = ok ? "PASS" : "FAIL"
+            fputs("[GPTCompat16][pack] test windowParent.\(name) \(status)\n", stderr)
+        }
         for (route,window,second) in [("swift24",false,false),("swift32",false,true),
                                       ("window24",true,false),("window32",true,true)] {
             for event in CCWebTrial.Event.allCases {
-                if event.carriesField && !second { continue }
+                if (event.carriesField || event == .fragmentTimeout) && !second { continue }
+                if event.queryOnly && second { continue }
                 let name = route + "." + event.rawValue
                 fputs("[GPTCompat16][pack] asking \(name)\n",stderr)
                 let trial = CCWebTrial(event, apple: second)

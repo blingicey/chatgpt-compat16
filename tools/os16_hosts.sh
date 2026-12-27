@@ -3,6 +3,10 @@
 # boots a new device (different app container and preferences).
 set -euo pipefail
 IFS=, read -r -a groups <<< "$1"
+# Keep layout16 in the full Claude matrix, including older seven-group requests.
+if [[ "${APP:-}" == claude && ",$1," == *,claude,* && ",$1," == *,os,* && ",$1," != *,layout,* ]]; then
+  groups+=(layout)
+fi
 failed=0
 mkdir -p work/result
 for group in "${groups[@]}"; do
