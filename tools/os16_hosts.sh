@@ -18,7 +18,7 @@ for group in "${groups[@]}"; do
     controls) wait_s=24; dump=20; tests=controltouch ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
     touch) wait_s=24; dump=20; tests=codextouch ;;
-    long) wait_s=54; dump=48; tests='composerlong CC_SIM_OFFLINE=1' ;;
+    long) wait_s=66; dump=60; tests='composerlong,composerhit CC_SIM_OFFLINE=1' ;;
     text) wait_s=145; dump=139; tests=reply12,reply13,fragment,replylight12,replylight13,replyreuse ;;
     audit) wait_s=116; dump=110; tests=style16,repr16,searchpresentation,search16 ;;
     profile) wait_s=100; dump=94; tests=objc342,std342,ui342,vision342 ;;

@@ -7,6 +7,7 @@ import UIKit
 #if arch(arm64)
 @_silgen_name("cc_test_create_editor") private func makeAppEditor() -> UnsafeMutableRawPointer?
 @_silgen_name("cc_test_dictation_absent") private func noDictation(_ view: UnsafeMutableRawPointer) -> Int32
+@_silgen_name("cc_test_editor_maximum") private func setEditorMaximum(_ view: UnsafeMutableRawPointer, _ height: Double) -> Int32
 #endif
 
 private let editorLimit: CGFloat = 200
@@ -22,6 +23,12 @@ private func box(_ r: CGRect) -> String {
     @Published var revision = 0
     var editor: UITextView?
     var native = false
+    var extended = false
+    var keyboard: CGRect = .zero
+    @objc func didShow(_ n: Notification) {
+        keyboard = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+    }
+    @objc func didHide(_ n: Notification) { keyboard = .zero }
     func dictationAbsent(_ view: UITextView) -> Bool {
         #if arch(arm64)
         if native { return noDictation(Unmanaged.passUnretained(view).toOpaque()) == 1 }
@@ -32,7 +39,7 @@ private func box(_ r: CGRect) -> String {
     weak var right: UIButton?
     weak var panel: UIView?
     var taps = [0, 0]
-    var samples: [(width: CGFloat?, answer: CGFloat?, detail: String)] = []
+    var samples: [(width: CGFloat?, height: CGFloat?, answer: CGFloat?, detail: String)] = []
     func textViewDidChange(_ textView: UITextView) { revision += 1 }
 }
 
@@ -45,7 +52,7 @@ private struct LongEditor: UIViewRepresentable {
         v.autocorrectionType = .no
         v.autocapitalizationType = .none
         v.spellCheckingType = .no
-        v.inputView = UIView(frame: .zero)
+        if !draft.extended { v.inputView = UIView(frame: .zero) }
         v.backgroundColor = .secondarySystemBackground
         v.delegate = draft
         draft.editor = v
@@ -60,14 +67,16 @@ private struct LongEditor: UIViewRepresentable {
         let w = proposal.width, h = proposal.height
         var raw: CGFloat?, answer: CGSize?
         if let w, w > 0, w.isFinite {
-            let fit = v.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude))
+            let fit = v.sizeThatFits(CGSize(width: w, height: h ?? UIView.layoutFittingCompressedSize.height))
             raw = fit.height
-            var height = min(fit.height, editorLimit)
-            if let h, h > 0, h.isFinite { height = min(height, h) }
+            var height = min(ceil(fit.height), editorLimit)
+            if let h, h > 0, h.isFinite {
+                height = draft.extended ? h : min(height, h)
+            }
             answer = CGSize(width: w, height: height)
         }
         let detail = "\(points(w))x\(points(h)):\(points(raw))>\(points(answer?.height))"
-        draft.samples.append((w, answer?.height, detail))
+        draft.samples.append((w, h, answer?.height, detail))
         return answer
     }
 }
@@ -99,13 +108,33 @@ private struct LongPanel: UIViewRepresentable {
     func updateUIView(_ v: UIView, context: Context) {}
 }
 
+// Inspect the SwiftUI LayoutSubview boundary separately from the UIKit result.
+// The ideal-height request determines placement. The two other finite heights
+// are diagnostics only. They are never imposed on the displayed editor.
+private struct LongHeightSweep: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let input = subviews[0]
+        let width = proposal.width ?? 320
+        _ = input.sizeThatFits(ProposedViewSize(width: width, height: 0))
+        _ = input.sizeThatFits(ProposedViewSize(width: width, height: 600))
+        return input.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 private struct LongScreen: View {
     @ObservedObject var draft: LongDraft
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             VStack(spacing: 4) {
-                LongEditor(draft: draft, revision: draft.revision)
+                if draft.extended {
+                    LongHeightSweep { LongEditor(draft: draft, revision: draft.revision) }
+                } else {
+                    LongEditor(draft: draft, revision: draft.revision)
+                }
                 HStack(spacing: 0) {
                     LongButton(draft: draft, index: 0).frame(width: 64, height: 44)
                     Spacer()
@@ -115,13 +144,12 @@ private struct LongScreen: View {
             .frame(width: 320)
             .background(LongPanel(draft: draft))
         }
-        .padding(.bottom, 100)
-        .ignoresSafeArea(.keyboard)
+        .padding(.bottom, draft.extended ? 8 : 100)
     }
 }
 
 @MainActor private final class LongRun {
-    let log = CCRoundLog("composerlong", afterHost: true, timeout: 32)
+    let log: CCRoundLog
     let draft = LongDraft()
     weak var previousKey: UIWindow?
     var expected = ""
@@ -130,6 +158,11 @@ private struct LongScreen: View {
     var priorRevision = 0
     let cases = ["single", "grow", "wrap", "word", "paste", "delete"]
 
+    init(extended: Bool) {
+        log = CCRoundLog(extended ? "composerhit" : "composerlong", afterHost: true, timeout: 32)
+        draft.extended = extended
+    }
+
     func start() {
         let host = Bundle.main.bundleIdentifier == "org.compat16.fixture"
         if !host {
@@ -137,11 +170,19 @@ private struct LongScreen: View {
             if let offline = getenv("CC_SIM_OFFLINE"), String(cString: offline) == "1", let p = makeAppEditor() {
                 draft.editor = Unmanaged<UITextView>.fromOpaque(p).takeRetainedValue()
                 draft.native = true
+                let height = draft.extended ? Double(editorLimit) : 0
+                let applied = setEditorMaximum(p, height)
+                log.check(applied == 1, "maximum", "app setter and optional readback", "heightOrNil=\(height) applied=\(applied)")
             }
             #endif
         }
         log.check(host || draft.native, "source", "known offline editor", "host=\(host) native=\(draft.native)")
         guard host || draft.native else { log.done(); return }
+        if draft.extended {
+            let center = NotificationCenter.default
+            center.addObserver(draft, selector: #selector(LongDraft.didShow(_:)), name: UIResponder.keyboardDidShowNotification, object: nil)
+            center.addObserver(draft, selector: #selector(LongDraft.didHide(_:)), name: UIResponder.keyboardDidHideNotification, object: nil)
+        }
         guard let w = log.host(LongScreen(draft: draft)) else { return }
         previousKey = w.windowScene?.windows.first { $0.isKeyWindow && $0 !== w }
         w.windowLevel = UIWindow.Level(rawValue: 1)
@@ -152,10 +193,11 @@ private struct LongScreen: View {
                 finish()
                 return
             }
-            step(0, w)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (draft.extended ? 1.3 : 0.1)) { [self] in step(0, w) }
         }
     }
     func finish() {
+        NotificationCenter.default.removeObserver(draft)
         draft.editor?.resignFirstResponder()
         previousKey?.makeKey()
         log.done()
@@ -231,14 +273,16 @@ private struct LongScreen: View {
         let caret = v.caretRect(for: end)
         let last = v.position(from: end, offset: -1).flatMap { v.textRange(from: $0, to: end) }
         let tail = last.map { v.firstRect(for: $0) } ?? .zero
-        let clip = v.bounds.insetBy(dx: -1, dy: -1)
+        let inset = v.adjustedContentInset
+        let clip = v.bounds.inset(by: inset).insetBy(dx: -1, dy: -1)
         let selection = v.selectedRange
         let atEnd = selection.length == 0 && selection.location == v.text.utf16.count
         let samples = draft.samples
         let screenshot = UIGraphicsImageRenderer(bounds: w.bounds).pngData { _ in
             w.drawHierarchy(in: w.bounds, afterScreenUpdates: false)
         }
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc_out/long_\(name).png")
+        let prefix = draft.extended ? "hit" : "long"
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc_out/\(prefix)_\(name).png")
         do {
             try screenshot.write(to: url, options: .atomic)
             log.check(!screenshot.isEmpty, "\(name).shot", "window PNG", "bytes=\(screenshot.count)")
@@ -263,7 +307,7 @@ private struct LongScreen: View {
         if name == "single" { first = frame.height }
         let growth = one ? abs(frame.height - first) < 1 : overflow ? abs(frame.height - editorLimit) < 1 : frame.height > previous + 1
         previous = frame.height
-        let h = min(raw, editorLimit)
+        let h = min(ceil(raw), editorLimit)
         let fits = samples.contains { sample in
             guard let width = sample.width, let answer = sample.answer else { return false }
             return abs(width - frame.width) < 1 && abs(answer - h) < 1
@@ -278,7 +322,17 @@ private struct LongScreen: View {
         let canScroll = v.isScrollEnabled && content.height > frame.height + 1 && offset.y > 1
         log.check(overflow ? canScroll : abs(offset.y) < 1,
                   "\(name).scroll", "internal scrolling on overflow only",
-                  "enabled=\(v.isScrollEnabled) offset=\(points(offset.x)),\(points(offset.y))")
+                  "enabled=\(v.isScrollEnabled) insetB=\(points(inset.bottom)) offset=\(points(offset.x)),\(points(offset.y))")
+        if draft.extended {
+            let keyboard = w.convert(draft.keyboard, from: w.screen.coordinateSpace).intersection(w.bounds)
+            let gap = keyboard.minY - max(a.maxY, b.maxY)
+            log.check(!keyboard.isNull && keyboard.height > 100 && gap >= -0.5,
+                      "\(name).keyboard", "row above system keyboard", "frame=\(box(keyboard)) gap=\(points(gap))")
+            let nilHeight = samples.contains { $0.height == nil && abs(($0.answer ?? -1) - h) < 1 }
+            let large = samples.contains { $0.height == 600 && $0.answer == 600 }
+            log.check(nilHeight && large, "\(name).sweep", "ideal and 600 pt requests delivered",
+                      "ideal=\(nilHeight) positive=\(large)")
+        }
         let lhs = hit(left, w, outer, 0), rhs = hit(right, w, outer, 1)
         log.check(lhs && rhs && abs(a.minY - b.minY) < 1 && a.minY >= frame.maxY && !a.intersects(b),
                   "\(name).row", "both buttons visible, hit and act",
@@ -288,6 +342,11 @@ private struct LongScreen: View {
 
 @MainActor @_cdecl("cc_selftest_composerlong")
 public func ccSelftestComposerLong() {
-    LongRun().start()
+    LongRun(extended: false).start()
+}
+
+@MainActor @_cdecl("cc_selftest_composerhit")
+public func ccSelftestComposerHit() {
+    LongRun(extended: true).start()
 }
 #endif
