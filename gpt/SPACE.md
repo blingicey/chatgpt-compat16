@@ -47,7 +47,9 @@
 | spacemenu | T_Space.swift:449 | 从 UIContextMenuInteraction 取得 SwiftUI 配置，装载预览，执行 UIAction，核对顺序和过滤后的行。不模拟长按。 |
 | spaceshelf | T_Space.swift:600 | Group(subviews:) 经过按二分组、Subview.ID 和双层 ForEach，测 4→3→0→1→4 项变化和三组筛选。 |
 | spacefield | T_Space.swift:686 | 浮动 TextField、可选焦点请求和 FocusState、四个 LazyState、显示及销毁。只查焦点和视图标记。 |
-| spaceapp | T_SpaceApp.swift:184、T_SpaceTypes.c:11 | 仅限 342 模拟器离线进程。按固定白名单解析完整 typeref。用真实主枚举构造 Page 和 ForEach，以 Binding 读写四项位置，换页及重挂后核对 UIScrollView。详情枚举没有 CaseIterable，只验证泛型类型，不猜枚举值。 |
+| spaceremount | T_SpaceApp.swift:207、213 | 小宿主用一字节枚举和本地色块复用 342 的测试驱动。第四页切回第一页的同一轮替换整个 TabView，检查绑定、选中索引、页标识和内容偏移。 |
+| spacebase | T_SpaceApp.swift:269–315 | 保留 52121290640 使用的五实例结构，真实主枚举、普通 LazyState 初始化及直接包入 TabContentBuilder.Content 的 ForEach。与扩展版共用同一个偏移检查。 |
+| spaceapp | T_SpaceApp.swift:185、T_SpaceTypes.c:11 | 仅限 342 模拟器离线进程。按固定白名单解析完整 typeref。用真实主枚举构造 Page 和 ForEach，以 Binding 读写四项位置，换页及重挂后核对 UIScrollView。详情枚举没有 CaseIterable，只验证泛型类型，不猜枚举值。 |
 | spacenative、tabstyle、tabstylesys | T_TabStyle.swift:118–169、199、232–254 | 原生组直接用系统 ForEach、tag、tabItem 和默认样式，另两组用兼容行配两种样式。检查选中控制器和重挂后的当前页头。正常回退等待转场，early.back 在推入后 0.2 秒发出。三组同跑时，先由原生组记录栈深、路径和文件夹可见性，其他组逐项比对。一致不代表提前回退成功。 |
 
 spaceapp 对每个离线叶节点先核对全部字段名、偏移、类型及值的大小、步长和对齐，再按实际 View 或 Layout 见证挂载。LoadingItems 使用布局枚举的两个 case，FolderCardCover 不提供预览，ImageCreationsGrid 传空数组，UploadFileIcon 使用合成文件名。扩展检查另有 SpaceTabFilterControl 两种计数和 NaturalMediaLayout 两种配置。叶节点进入视图树不能证明内部每条分支都运行。各轮实际执行版本详见 [状态记录](STATUS_space.md)。
