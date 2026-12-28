@@ -1607,42 +1607,102 @@ extension CCVisualEffect {
     }
 }
 
-/// Internal: how one of our effects is applied to a view.
-protocol CCVisualEffectApplying { func ccApply(_ v: AnyView) -> AnyView }
+/// One of our effects as an ordinary view modifier. The modifier's type follows from the effect's type alone, and every
+/// step has a value that changes nothing. So the content gets one structure from the first frame on: before the geometry
+/// is known it is shown without the effect, and it is not created a second time when the geometry arrives.
+protocol CCStaticEffect: CCVisualEffect {
+    associatedtype Mod: ViewModifier
+    var mod: Mod { get }
+    static var plain: Mod { get }
+}
+protocol CCEffectStep: ViewModifier { static var plain: Self { get } }
 
-public struct CCEmptyVisualEffect: CCVisualEffect, CCVisualEffectApplying {
+public struct CCEmptyVisualEffect: CCStaticEffect {
     public init() {}
     public typealias AnimatableData = EmptyAnimatableData
     public var animatableData: EmptyAnimatableData { get { .init() } set {} }
-    func ccApply(_ v: AnyView) -> AnyView { v }
+    var mod: EmptyModifier { EmptyModifier() }
+    static var plain: EmptyModifier { EmptyModifier() }
 }
 
-/// A chain of plain view modifiers recorded by the VisualEffect builder functions.
-public struct CCVisualEffectChain: CCVisualEffect, CCVisualEffectApplying, @unchecked Sendable {
-    let base: any CCVisualEffectApplying
-    let step: (AnyView) -> AnyView
-    public typealias AnimatableData = EmptyAnimatableData
-    public var animatableData: EmptyAnimatableData { get { .init() } set {} }
-    func ccApply(_ v: AnyView) -> AnyView { step(base.ccApply(v)) }
+/// An effect with one more step.
+struct CCEffectChain<Base: CCVisualEffect, Step: CCEffectStep>: CCVisualEffect, @unchecked Sendable {
+    let base: Base
+    let step: Step
+    typealias AnimatableData = EmptyAnimatableData
+    var animatableData: EmptyAnimatableData { get { .init() } set {} }
+}
+extension CCEffectChain: CCStaticEffect where Base: CCStaticEffect {
+    var mod: ModifiedContent<Base.Mod, Step> { ModifiedContent(content: base.mod, modifier: step) }
+    static var plain: ModifiedContent<Base.Mod, Step> { ModifiedContent(content: Base.plain, modifier: Step.plain) }
 }
 
-private func ccChain(_ e: some CCVisualEffect, _ f: @escaping (AnyView) -> AnyView) -> CCVisualEffectChain {
-    CCVisualEffectChain(base: (e as? CCVisualEffectApplying) ?? CCEmptyVisualEffect(), step: f)
+private struct CCOffsetStep: CCEffectStep {
+    var value = CGSize.zero
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.offset(value) }
+}
+private struct CCScaleStep: CCEffectStep {
+    var value = CGSize(width: 1, height: 1), anchor = UnitPoint.center
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.scaleEffect(value, anchor: anchor) }
+}
+private struct CCOpacityStep: CCEffectStep {
+    var value = 1.0
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.opacity(value) }
+}
+private struct CCBlurStep: CCEffectStep {
+    var radius: CGFloat = 0, opaque = false
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.blur(radius: radius, opaque: opaque) }
+}
+private struct CCRotationStep: CCEffectStep {
+    var angle = Angle.zero, anchor = UnitPoint.center
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.rotationEffect(angle, anchor: anchor) }
+}
+private struct CCBrightnessStep: CCEffectStep {
+    var value = 0.0
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.brightness(value) }
+}
+private struct CCSaturationStep: CCEffectStep {
+    var value = 1.0
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.saturation(value) }
+}
+private struct CCGrayscaleStep: CCEffectStep {
+    var value = 0.0
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.grayscale(value) }
+}
+private struct CCTransformStep: CCEffectStep {
+    var value = CGAffineTransform.identity
+    static var plain: Self { .init() }
+    func body(content: Content) -> some View { content.transformEffect(value) }
 }
 
 extension CCVisualEffect {
-    public func offset(_ offset: CGSize) -> some CCVisualEffect { ccChain(self) { AnyView($0.offset(offset)) } }
-    public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some CCVisualEffect { ccChain(self) { AnyView($0.offset(x: x, y: y)) } }
-    public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.scaleEffect(scale, anchor: anchor)) } }
-    public func scaleEffect(_ scale: CGFloat, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.scaleEffect(scale, anchor: anchor)) } }
-    public func scaleEffect(x: CGFloat = 1.0, y: CGFloat = 1.0, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.scaleEffect(x: x, y: y, anchor: anchor)) } }
-    public func opacity(_ opacity: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.opacity(opacity)) } }
-    public func blur(radius: CGFloat, opaque: Bool = false) -> some CCVisualEffect { ccChain(self) { AnyView($0.blur(radius: radius, opaque: opaque)) } }
-    public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.rotationEffect(angle, anchor: anchor)) } }
-    public func brightness(_ amount: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.brightness(amount)) } }
-    public func saturation(_ amount: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.saturation(amount)) } }
-    public func grayscale(_ amount: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.grayscale(amount)) } }
-    public func transformEffect(_ transform: CGAffineTransform) -> some CCVisualEffect { ccChain(self) { AnyView($0.transformEffect(transform)) } }
+    public func offset(_ offset: CGSize) -> some CCVisualEffect { CCEffectChain(base: self, step: CCOffsetStep(value: offset)) }
+    public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some CCVisualEffect { CCEffectChain(base: self, step: CCOffsetStep(value: CGSize(width: x, height: y))) }
+    public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCScaleStep(value: scale, anchor: anchor)) }
+    public func scaleEffect(_ scale: CGFloat, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCScaleStep(value: CGSize(width: scale, height: scale), anchor: anchor)) }
+    public func scaleEffect(x: CGFloat = 1.0, y: CGFloat = 1.0, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCScaleStep(value: CGSize(width: x, height: y), anchor: anchor)) }
+    public func opacity(_ opacity: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCOpacityStep(value: opacity)) }
+    public func blur(radius: CGFloat, opaque: Bool = false) -> some CCVisualEffect { CCEffectChain(base: self, step: CCBlurStep(radius: radius, opaque: opaque)) }
+    public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCRotationStep(angle: angle, anchor: anchor)) }
+    public func brightness(_ amount: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCBrightnessStep(value: amount)) }
+    public func saturation(_ amount: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCSaturationStep(value: amount)) }
+    public func grayscale(_ amount: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCGrayscaleStep(value: amount)) }
+    public func transformEffect(_ transform: CGAffineTransform) -> some CCVisualEffect { CCEffectChain(base: self, step: CCTransformStep(value: transform)) }
+}
+
+/// The content with an effect, or the same structure without any effect when there is none yet. nil if E is not ours.
+private func ccApply<E: CCVisualEffect, V: View>(_ effect: E?, _ type: E.Type, to view: V) -> AnyView? {
+    func open<S: CCStaticEffect>(_: S.Type) -> AnyView { AnyView(view.modifier((effect as? S)?.mod ?? S.plain)) }
+    guard let known = type as? any CCStaticEffect.Type else { return nil }
+    return open(known)
 }
 
 @frozen public enum CCScrollTransitionPhase: Hashable {
@@ -1687,11 +1747,9 @@ struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
     let effect: @Sendable (CCEmptyVisualEffect, GeometryProxy) -> E
     @State private var proxy: GeometryProxy?
     func body(content: Content) -> some View {
-        let base = AnyView(content)
-        let applied = proxy.flatMap { effect(CCEmptyVisualEffect(), $0) as? CCVisualEffectApplying }
         // Read the layout frame outside the visual transform. Measuring an
         // offset inside itself can feed the offset back into the next update.
-        return (applied?.ccApply(base) ?? base).background(GeometryReader { p in
+        return (ccApply(proxy.map { effect(CCEmptyVisualEffect(), $0) }, E.self, to: content) ?? AnyView(content)).background(GeometryReader { p in
             Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global).integral))
         }).onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
     }
@@ -1705,7 +1763,7 @@ extension View {
     public func scrollTransition(_ configuration: CCScrollTransitionConfiguration = .interactive, axis: Axis? = nil,
                                  transition: @escaping @Sendable (CCEmptyVisualEffect, CCScrollTransitionPhase) -> some CCVisualEffect) -> some View {
         let e = transition(CCEmptyVisualEffect(), .identity)
-        return (e as? CCVisualEffectApplying)?.ccApply(AnyView(self)) ?? AnyView(self)
+        return ccApply(e, type(of: e), to: self) ?? AnyView(self)
     }
     public func scrollTransition(topLeading: CCScrollTransitionConfiguration, bottomTrailing: CCScrollTransitionConfiguration, axis: Axis? = nil,
                                  transition: @escaping @Sendable (CCEmptyVisualEffect, CCScrollTransitionPhase) -> some CCVisualEffect) -> some View {
