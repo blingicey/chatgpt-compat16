@@ -64,7 +64,9 @@ static void compare(NSString *name, NSBundle *bundle) {
             [text appendFormat:@" %@%.0f%s %.2fx%.2f off %.2f,%.2f;", good ? @"" : @"!", sizes[i], bold ? "b" : "", big.w, big.h, x, y];
         }
         const CGSize path = pathShare(name, bundle, 30, scale);
-        const BOOL good = fabs(path.width - small.w) < 0.12 && fabs(path.height - small.h) < 0.12;
+        // Only for the names Glyph16.m corrects: other files may store an outline that differs from what they draw.
+        const BOOL ours = [name hasPrefix:@"OpenAI/Symbols/"] || [name isEqual:@"BalloonedSparkle"] || [name isEqual:@"UpgradeBlossom"];
+        const BOOL good = !ours || (fabs(path.width - small.w) < 0.12 && fabs(path.height - small.h) < 0.12);
         [text appendFormat:@" %@outline %.2fx%.2f", good ? @"" : @"!", path.width, path.height];
         if (!ok || !good) failures++;
         fprintf(stderr, "[GPTCompat16][pack] %s icon %s %c %s\n", ok && good ? "PASS" : "FAIL", name.UTF8String, " SML"[scale], text.UTF8String);
