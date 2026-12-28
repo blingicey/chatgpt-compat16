@@ -64,7 +64,12 @@ WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
 source tools/sim_runtime.sh
 require_sim_runtime > "$R/runtime.txt"
-UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
+device="iPhone 14"
+if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=libpage "* ]]; then
+  # Same 414 x 896 point viewport and 3x scale as the requested geometry.
+  device="iPhone 11 Pro Max"
+fi
+UDID=$(xcrun simctl create compat-fixture "$device" "$SIM_ID")
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
