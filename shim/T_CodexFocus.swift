@@ -753,6 +753,8 @@ private struct CFRoot: View {
                 guard let self, !self.finished, self.probe.touchActions == 1 else { return }
                 self.fire()
             }
+            if let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first { ccHoldWatch(window) }
+            ccTraceRecognizers()        // T_HoldTap16.swift
             p.note("waiting for XCTest tap")
         case "cold", "reenter", "fromMain":
             p.physicalTap = { [weak self, weak p] in

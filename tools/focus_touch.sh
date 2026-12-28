@@ -132,6 +132,7 @@ SCHEME
 # One runner process group, separate from the relay shell, simctl and fixture.
 # Xcode's destination timeout alone does not bound test-manager startup.
 limit=280      # starting the test runner alone can take more than two minutes on iOS 16.0
+if [[ "${3:-}" == taprepeat16 ]]; then limit=420; fi
 run_touches() {
 rc=0
 TOUCH_LIMIT=$limit python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \

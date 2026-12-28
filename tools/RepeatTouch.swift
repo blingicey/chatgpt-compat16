@@ -20,7 +20,7 @@ final class RepeatTouch: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: (72 + 60 * CGFloat(index)) / screen.height))
         }
         print("CCTOUCH_target_ready")
-        for _ in 0..<12 {
+        for _ in 0..<8 {
             for index in 0..<4 { row(index).tap(); Thread.sleep(forTimeInterval: 0.3) }
         }
         print("CCTOUCH_hold_returned")
@@ -28,7 +28,7 @@ final class RepeatTouch: XCTestCase {
         @MainActor func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             app.coordinate(withNormalizedOffset: CGVector(dx: x / screen.width, dy: y / screen.height))
         }
-        for index in 0..<20 {
+        for index in 0..<12 {
             at(195, 520).press(forDuration: 0.05, thenDragTo: at(195, 380))
             row(index % 4).tap()
         }

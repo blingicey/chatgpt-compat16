@@ -119,6 +119,7 @@ private extension UIWindow {
         let e = CCRepeatEvents16.shared
         for touch in event.allTouches ?? [] {
             if touch.phase == .began { e.began = touch.timestamp }
+            if touch.phase == .cancelled { e.lost.append("(cancelled)") }
             guard touch.phase == .ended else { continue }
             if e.last >= 0 { e.lost.append("\(CCRepeatEvents16.rows[e.last])#\(e.touched[e.last])") }
             let row = Int((touch.location(in: nil).y - 47) / 60)
@@ -147,7 +148,7 @@ private struct CCRepeatPage16: View {
             Button { e.fire(2) } label: { pad("Send") }.overlay(CCDecline16())
             pad("Bridge").gesture(CCRepeatTap16())
             Button { e.fire(4) } label: { pad("End") }
-            ScrollView { VStack(spacing: 0) { ForEach(0..<400) { Text("Row \($0)").frame(width: 300, height: 40) } } }
+            ScrollView { LazyVStack(spacing: 0) { ForEach(0..<400) { Text("Row \($0)").frame(width: 300, height: 40) } } }
                 .frame(width: 300, height: 200)
         }
         .buttonStyle(.plain)
