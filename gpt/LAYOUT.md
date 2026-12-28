@@ -107,6 +107,12 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 
 contentMargins 的 EdgeInsets 重载有 6 处 scrollContent、1 处 scrollIndicators。c678c4 虽传 12、0、12、0，边集合仅取 top。23df5dc 将 GeometryProxy.safeAreaInsets 的上下边交给指示器，不能再给内容加一遍。其余字段和分支见逐调用清单。
 
+### 停靠、滚动位置和弹性轴
+
+* scrollTargetBehavior 共 16 处。b78dd4、1eb8e58、1ec1394、1ecdbdc 直接构造 paging。63e8408 是转发点，61e9dd8 构造 paging，经 61e9e04 到达它。其余 11 处为 viewAligned，邻近 limit getter 分别为 automatic 7 处、always 2 处、alwaysByOne 1 处，另有 6ceadec 随 6cead54 的条件取 always 或 automatic。Scroll.swift:1297–1328 仅能按已挂载行的目标位置近似停靠，always 和 alwaysByOne 分别按最多 3 个和 1 个位置限制，未证与原平台在快速滑动时相同。
+* scrollPosition 的 id 绑定 17 处。b78e90、61e9e74 等 7 处 anchor 为 nil，9 处为 center 或其候选，6ceaec4 按 6ceae60 的条件选择 leading 或 center。位置对象绑定另有 14 处，其中 11 处为 nil，1ecdcac 为 center，25ce9e8 候选 top，3a2f22c 取 top 或 center。空值标记与同函数先前的 defaultScrollAnchor 分开解码。
+* scrollBounceBehavior 的 141 个直接位置中，120 处 V、17 处 H。其余 4 个共享尾调用分别从 x1、x20、x26、x1 转发。已查 11 个上游地址，其中 206a770 可同时来自 H 和 V。5101c0 是默认 V 的辅助函数，d77598 就算上游 ScrollView 是 H，也不能把这次弹性调用计成 H。策略候选和具体上游见逐调用记录，未修改手势处理。
+
 ### 列表、导航栏和分区
 
 * View.listSectionSpacing 的直接调用共 6 处。27fc238 为 grouped form 的 compact。2c254f4 为 grouped form 的 custom(24) 或默认选择。3cec39c 的 plain list 和 878b104、878b35c 为 custom(0)。878bae0 为动态间距。原生列表是否读取自有环境键需要分开判断。应用按双修饰器的固定类型布局读取和释放返回值，不能直接换用 16 上的同名符号。layoutspacing 对比无标题 plain 分区与连续行。这个对照不验证分组表单的节间留白。

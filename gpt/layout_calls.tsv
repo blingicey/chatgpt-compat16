@@ -13782,7 +13782,7 @@ View.scrollBounceBehavior	CGF	3a6f1c	3a6de0	axes=vertical; policy~basedOnSize	~C
 View.scrollBounceBehavior	CGF	3a78dc	3a76e4	axes=vertical; policy~always	~ChatGPTAutomation.RoutinesHomeListContent
 View.scrollBounceBehavior	CGF	50f640	50f020	axes=vertical; policy~basedOnSize	~ChatGPTBazaar.BazaarConsentOptionsSheetContent
 View.scrollBounceBehavior	CGF	552c68	552b10	axes=vertical; policy~basedOnSize	~ChatGPTBazaar.BazaarHiddenSheetContent
-View.scrollBounceBehavior	CGF	55f1ac	55ee18	axes=?; policy~basedOnSize	~ChatGPTBazaar.BazaarOnboardingContent
+View.scrollBounceBehavior	CGF	55f1ac	55ee18	axes=vertical; policy~basedOnSize	~ChatGPTBazaar.BazaarOnboardingContent
 View.scrollBounceBehavior	CGF	56dc4c	56daf4	axes=vertical; policy~basedOnSize	~ChatGPTBazaar.BazaarTransparencySheetContent
 View.scrollBounceBehavior	CGF	73c370	73c13c	axes=vertical; policy~always	~ChatGPTBusinessAgentUI.BusinessAgentConversationLoadedView
 View.scrollBounceBehavior	CGF	74d8b0	74d1d4	axes=horizontal; policy~basedOnSize	~ChatGPTBusinessProfiles.BusinessProfileHeading
@@ -13793,7 +13793,7 @@ View.scrollBounceBehavior	CGF	bc1ed8	bc1d80	axes=vertical; policy~basedOnSize	~C
 View.scrollBounceBehavior	CGF	bc2828	bc274c	axes=horizontal; policy~basedOnSize	^ChatGPTCommerce
 View.scrollBounceBehavior	CGF	c48934	c486e8	axes=vertical; policy~basedOnSize	~ChatGPTCart.CartScreenContent
 View.scrollBounceBehavior	CGF	c5f7f0	c5f65c	axes=vertical; policy~basedOnSize	~ChatGPTOrders.OrderDetailsResponseView
-View.scrollBounceBehavior	CGF	d77598	d770f8	axes=?; policy~basedOnSize	~ChatGPTMessageInput.MessageInputHorizontalPillRow
+View.scrollBounceBehavior	CGF	d77598	d770f8	axes=vertical; policy~basedOnSize	~ChatGPTMessageInput.MessageInputHorizontalPillRow
 View.scrollBounceBehavior	CGF	d8d4b8	d8d25c	axes=vertical; policy~basedOnSize	~ChatGPTMessageInput.MessageInputSpecialCharactersRow
 View.scrollBounceBehavior	CGF	10e9e74	10e9d58	axes=horizontal; policy~basedOnSize	~ChatGPTComposerAskUserInput.AskUserInputImageUploadOption
 View.scrollBounceBehavior	CGF	10f143c	10f0f00	axes=horizontal; policy~basedOnSize	^ChatGPTComposerAskUserInput
@@ -13803,7 +13803,7 @@ View.scrollBounceBehavior	CGF	14ba3a4	14ba038	axes=vertical; policy~always	~Chat
 View.scrollBounceBehavior	CGF	14bee00	14bed54	axes=vertical; policy~always	^ChatGPTCustomize
 View.scrollBounceBehavior	CGF	14cf9e4	14cf6c4	axes=vertical; policy~always	~ChatGPTCustomize.PasswordsContent
 View.scrollBounceBehavior	CGF	14d18a8	14d1648	axes=vertical; policy~always	~ChatGPTCustomize.PasswordSiteContent
-View.scrollBounceBehavior	CGF	150dc98	150d4b4	axes=?; policy~basedOnSize	^ChatGPTDirectorySkillDetailsUI
+View.scrollBounceBehavior	CGF	150dc98	150d4b4	axes=vertical; policy~basedOnSize	^ChatGPTDirectorySkillDetailsUI
 View.scrollBounceBehavior	CGF	160e20c	160df60	axes=vertical; policy~basedOnSize	^ChatGPTFlashcards
 View.scrollBounceBehavior	CGF	16143b0	1614074	axes=vertical; policy~basedOnSize	~ChatGPTFlashcards.FlashcardStudySummary
 View.scrollBounceBehavior	CGF	16e8e08	16e85ac	axes=vertical; policy~always	~ChatGPTGlobalSearchUI.GlobalSearchPageScroll
@@ -13818,23 +13818,23 @@ View.scrollBounceBehavior	CGF	1cfda10	1cfd448	axes=vertical; policy~basedOnSize	
 View.scrollBounceBehavior	CGF	1d8dbe0	1d8d99c	axes=vertical; policy~basedOnSize	~ChatGPTHealth.HealthV3OnboardingAppleHealthIntroContent
 View.scrollBounceBehavior	CGF	1d8f650	1d8f508	axes=vertical; policy~basedOnSize	~ChatGPTHealth.HealthV3OnboardingConsentContent
 View.scrollBounceBehavior	CGF	1d8f884	1d8f508	axes=vertical; policy~basedOnSize	~ChatGPTHealth.HealthV3OnboardingConsentContent
-View.scrollBounceBehavior	CGF	1d98b5c	1d987d4	axes=?; policy~basedOnSize	^ChatGPTHealth
+View.scrollBounceBehavior	CGF	1d98b5c	1d987d4	axes=vertical; policy~basedOnSize	^ChatGPTHealth
 View.scrollBounceBehavior	CGF	1d9ac20	1d9a954	axes=vertical; policy~always	^ChatGPTHealth
 View.scrollBounceBehavior	CGF	1f1fdac	1f1f6e4	axes=vertical; policy~basedOnSize	~ChatGPTImageGen.TemplateStyleSelectorSheet
-View.scrollBounceBehavior	CGF	206a770	206a76c	axes=?; policy~?	~ChatGPTImageGen.NovaLightboxKeyboardDismissal,~ChatGPTImageGen.NovaLightboxPager
+View.scrollBounceBehavior	CGF	206a770	206a76c	forward x1; horizontal@1ec1340, vertical@1ecc98c, horizontal@1ecdb48; policy~basedOnSize	~ChatGPTImageGen.NovaLightboxKeyboardDismissal,~ChatGPTImageGen.NovaLightboxPager
 View.scrollBounceBehavior	CGF	20b4ac4	20b49a4	axes=vertical; policy~basedOnSize	^ChatGPTImageGenReferences
 View.scrollBounceBehavior	CGF	20ba17c	20b9f64	axes=vertical; policy~basedOnSize	~ChatGPTImageGenReferences.ReferenceImageEditorContent
 View.scrollBounceBehavior	CGF	20c2b70	20c290c	axes=vertical; policy~basedOnSize	~ChatGPTImageGenReferences.ReferenceImageNUXSheet
 View.scrollBounceBehavior	CGF	2173210	2172ec0	axes=vertical; policy~basedOnSize	~ChatGPTLearningBlocks.LearningBlockLatexSheetView
 View.scrollBounceBehavior	CGF	21d63bc	21d6200	axes=vertical; policy~basedOnSize	~ChatGPTLockedChats.LockedChatsPINEntryContent
 View.scrollBounceBehavior	CGF	21fb0e0	21faf50	axes=vertical; policy~basedOnSize	~ChatGPTLogin.EmailAddressUpdatedView
-View.scrollBounceBehavior	CGF	22c8b7c	22c8878	axes=?; policy~basedOnSize	~ChatGPTLogin.LoginLandscapeColumn
-View.scrollBounceBehavior	CGF	22c9140	22c8f28	axes=?; policy~basedOnSize	^ChatGPTLogin
+View.scrollBounceBehavior	CGF	22c8b7c	22c8878	axes=vertical; policy~basedOnSize	~ChatGPTLogin.LoginLandscapeColumn
+View.scrollBounceBehavior	CGF	22c9140	22c8f28	axes=vertical; policy~basedOnSize	^ChatGPTLogin
 View.scrollBounceBehavior	CGF	23a3078	23a2dac	axes=horizontal; policy~basedOnSize	~ChatGPTMessageReactions.MessageReactionEmojiPickerReactionOptions
 View.scrollBounceBehavior	CGF	23df710	23df1f8	axes=vertical; policy~always	^ChatGPTNovaRoot
-View.scrollBounceBehavior	CGF	2668284	2667f2c	axes=?; policy~basedOnSize	~ChatGPTProjects.ProjectDetailTabsContent
+View.scrollBounceBehavior	CGF	2668284	2667f2c	axes=vertical; policy~basedOnSize	~ChatGPTProjects.ProjectDetailTabsContent
 View.scrollBounceBehavior	CGF	268529c	2684fdc	axes=vertical; policy~basedOnSize	^ChatGPTProjects
-View.scrollBounceBehavior	CGF	26a162c	26a1274	axes=?; policy~basedOnSize	~ChatGPTProjects.ProjectDetailFileListContent
+View.scrollBounceBehavior	CGF	26a162c	26a1274	axes=vertical; policy~basedOnSize	~ChatGPTProjects.ProjectDetailFileListContent
 View.scrollBounceBehavior	CGF	26aa424	26aa198	axes=vertical; policy~basedOnSize	~ChatGPTProjects.ProjectSourcePickerSheetContent
 View.scrollBounceBehavior	CGF	26b9e90	26b9c80	axes=vertical; policy~always	?
 View.scrollBounceBehavior	CGF	26bd46c	26bd2ac	axes=vertical; policy~always	~ChatGPTProjects.ProjectsHomeLoadingView
@@ -13865,11 +13865,11 @@ View.scrollBounceBehavior	CGF	3766944	37667dc	axes=vertical; policy~basedOnSize	
 View.scrollBounceBehavior	CGF	3948d74	394895c	axes=vertical; policy~basedOnSize	~CodexRemoteThread.CodexRemoteResponseTextAnnotationEditor
 View.scrollBounceBehavior	CGF	396f6a4	396f470	axes=horizontal; policy~basedOnSize	~CodexRemoteThread.CodexRemoteComposerStatusPillRow
 View.scrollBounceBehavior	CGF	39a9efc	39a9da4	axes=horizontal; policy~basedOnSize	~CodexRemoteThread.CodexRemoteViewedImageStrip
-View.scrollBounceBehavior	CGF	39eac68	39ea65c	axes=?; policy~always	^CodexRemoteThread
+View.scrollBounceBehavior	CGF	39eac68	39ea65c	axes=vertical; policy~always	^CodexRemoteThread
 View.scrollBounceBehavior	CGF	39f86f0	39f8438	axes=vertical; policy~basedOnSize	~CodexRemoteThread.CodexRemoteOpenAIFormView
-View.scrollBounceBehavior	CGF	3a35f9c	3a35e6c	axes=?; policy~basedOnSize	~CodexRemoteThread.CodexRemoteSubagentDetails
+View.scrollBounceBehavior	CGF	3a35f9c	3a35e6c	axes=vertical; policy~basedOnSize	~CodexRemoteThread.CodexRemoteSubagentDetails
 View.scrollBounceBehavior	CGF	3a8197c	3a8166c	axes=vertical; policy~basedOnSize	~CodexRemoteThread.CodexRemoteToolUserInputRequestView
-View.scrollBounceBehavior	CGF	3ca9988	3ca997c	axes=?; policy~?	~CodexRemoteThread.CodexRemoteBackgroundTerminalsView,~CodexRemoteThread.CodexRemoteNewThreadWorktreeProgressView
+View.scrollBounceBehavior	CGF	3ca9988	3ca997c	forward x20; vertical@395ccf4, vertical@39f4910; policy~basedOnSize	~CodexRemoteThread.CodexRemoteBackgroundTerminalsView,~CodexRemoteThread.CodexRemoteNewThreadWorktreeProgressView
 View.scrollBounceBehavior	CGF	47180b8	4717f50	axes=vertical; policy~basedOnSize	~Onboarding.EmailVerificationRecoveryView
 View.scrollBounceBehavior	CGF	47e71a8	47e6ef4	axes=vertical; policy~always	~TibroCore.CustomizeDevicesContent
 View.scrollBounceBehavior	CGF	48027b8	4802610	axes=horizontal; policy~basedOnSize	~TibroCore.OrbitActivityArtifactStrip
@@ -13877,12 +13877,12 @@ View.scrollBounceBehavior	CGF	48b20f4	48b1134	axes=vertical; policy~basedOnSize	
 View.scrollBounceBehavior	CGF	49389d8	4938840	axes=vertical; policy~basedOnSize	^TibroCore
 View.scrollBounceBehavior	CGF	49589a8	4958398	axes=vertical; policy~automatic	^TibroCore
 View.scrollBounceBehavior	CGF	49f1b24	49f175c	axes=vertical; policy~basedOnSize	^TibroCore
-View.scrollBounceBehavior	CGF	4a4c444	4a4c174	axes=?; policy~basedOnSize	^TibroCore
-View.scrollBounceBehavior	CGF	4beb8b8	4beb8a0	axes=?; policy~?	~^TibroCore
-View.scrollBounceBehavior	CGF	4bfa728	4bfa724	axes=?; policy~?	~^TibroCore
-View.scrollBounceBehavior	CGF	4cb2e58	4cb2ad8	axes=?; policy~basedOnSize	~ChatGPTBrowserAuth.BrowserAuthSheetCard
-View.scrollBounceBehavior	CGF	4cc407c	4cc3aac	axes=?; policy~basedOnSize	~ChatGPTBrowserAuth.BrowserAuthSignInCardContent
-View.scrollBounceBehavior	CGF	4cc7010	4cc6c38	axes=?; policy~basedOnSize	^ChatGPTBrowserAuth
+View.scrollBounceBehavior	CGF	4a4c444	4a4c174	axes=vertical; policy~basedOnSize	^TibroCore
+View.scrollBounceBehavior	CGF	4beb8b8	4beb8a0	forward x26; vertical@47f733c, vertical@487aae4, vertical@48eeba8; policy~basedOnSize	~^TibroCore
+View.scrollBounceBehavior	CGF	4bfa728	4bfa724	forward x1; vertical@494ae28, vertical@4a16740, vertical@4a16ebc; policy~basedOnSize	~^TibroCore
+View.scrollBounceBehavior	CGF	4cb2e58	4cb2ad8	axes=vertical; policy~basedOnSize	~ChatGPTBrowserAuth.BrowserAuthSheetCard
+View.scrollBounceBehavior	CGF	4cc407c	4cc3aac	axes=vertical; policy~basedOnSize	~ChatGPTBrowserAuth.BrowserAuthSignInCardContent
+View.scrollBounceBehavior	CGF	4cc7010	4cc6c38	axes=vertical; policy~basedOnSize	^ChatGPTBrowserAuth
 View.scrollBounceBehavior	CGF	4d37a0c	4d37908	axes=vertical; policy~basedOnSize	~ChatGPTCalpico.CalpicoMemberProfileViewContent
 View.scrollBounceBehavior	CGF	4d410e4	4d40e70	axes=vertical; policy~basedOnSize	~ChatGPTCalpico.CalpicoRichProfileEditingContentView
 View.scrollBounceBehavior	CGF	4d56b4c	4d568ac	axes=vertical; policy~basedOnSize	~ChatGPTCalpico.CalpicoUserProfileEditContentView
@@ -13911,8 +13911,8 @@ View.scrollBounceBehavior	CGF	61748c4	6174748	axes=vertical; policy~basedOnSize	
 View.scrollBounceBehavior	CGF	6538f38	6538dfc	axes=horizontal; policy~basedOnSize	^ChatGPTCanvas
 View.scrollBounceBehavior	CGF	666b820	666b6dc	axes=horizontal; policy~basedOnSize	~ChatGPTMessageRow.ParagenEditComparisonActions
 View.scrollBounceBehavior	CGF	6bdf578	6bdf300	axes=vertical; policy~basedOnSize	~ChatGPTMessageRowUI.SharedReceiverFollowupChips
-View.scrollBounceBehavior	CGF	6dd9f18	6dd980c	axes=?; policy~basedOnSize	^ChatGPTWalletUI
-View.scrollBounceBehavior	CGF	72d2828	72d245c	axes=?; policy~basedOnSize	~ChatGPTCheckout.CheckoutScreenContent
+View.scrollBounceBehavior	CGF	6dd9f18	6dd980c	axes=vertical; policy~basedOnSize	^ChatGPTWalletUI
+View.scrollBounceBehavior	CGF	72d2828	72d245c	axes=vertical; policy~basedOnSize	~ChatGPTCheckout.CheckoutScreenContent
 View.scrollBounceBehavior	CGF	72d5944	72d56f8	axes=vertical; policy~basedOnSize	~ChatGPTCheckout.CheckoutShippingOptionsSheet
 View.scrollBounceBehavior	CGF	72e81f8	72e7fb4	axes=vertical; policy~basedOnSize	~ChatGPTCheckout.CheckoutPaymentMethodsSheet
 View.scrollBounceBehavior	CGF	72ecdc8	72ecc0c	axes=vertical; policy~basedOnSize	~ChatGPTCheckout.CheckoutPhoneVerificationSheetContent
@@ -13979,53 +13979,53 @@ View.scrollClipDisabled	CGF	92ad290	92acb8c	indexed byte == 2	^SwiftUIStyleguide
 View.scrollIndicatorsFlash	CGF	5008648	500838c	true	^ChatGPTMedia
 View.scrollIndicatorsFlash	CGF	6222ce0	6222b9c	true	~ChatGPTMessages.AvatarFocusedModerationPresentation
 View.scrollIndicatorsFlash	CGF	6bc8e1c	6bc8c3c	true	~ChatGPTMessageRowUI.MessageRowDisclaimerPart
-View.scrollPosition.id	CGF	6a3508	6a3114		^ChatGPTBirthday
-View.scrollPosition.id	CGF	b78e90	b78b24	id; paging H	~ChatGPTCommerce.ProductImageCarousel
-View.scrollPosition.id	CGF	b85198	b84cc8		~ChatGPTCommerce.ProductVariantInlinePicker
+View.scrollPosition.id	CGF	6a3508	6a3114	id; anchor~center	^ChatGPTBirthday
+View.scrollPosition.id	CGF	b78e90	b78b24	id; anchor=nil; paging H	~ChatGPTCommerce.ProductImageCarousel
+View.scrollPosition.id	CGF	b85198	b84cc8	id; anchor~center	~ChatGPTCommerce.ProductVariantInlinePicker
 View.scrollPosition.id	CGF	1eb8f68	1eb8424	id; center	^ChatGPTImageGen
 View.scrollPosition.id	CGF	1ec142c	1ec0c54	id; center	^ChatGPTImageGen
-View.scrollPosition.id	CGF	24c549c	24c50d4		~ChatGPTPluginsDirectory.ChatGPTPluginsDirectoryContent
-View.scrollPosition.id	CGF	2522f9c	2522e08		~ChatGPTPluginsDirectory.PluginDirectoryBrowseContent
-View.scrollPosition.id	CGF	2ab63d8	2ab6014		^ChatGPTFamily
-View.scrollPosition.id	CGF	2b3ba00	2b3b550		^ChatGPTMemory
-View.scrollPosition.id	CGF	2f39380	2f3914c		~ChatGPTSkillsDirectory.ChatGPTSkillsDirectoryListContent
-View.scrollPosition.id	CGF	2f43090	2f42ed4		~ChatGPTSkillsDirectory.ChatGPTSkillsDirectoryContent
-View.scrollPosition.id	CGF	31b18a4	31b1450		^ChatGPTFileLibrary
-View.scrollPosition.id	CGF	4941ca4	4941738		^TibroCore
-View.scrollPosition.id	CGF	61e9e74	61e95a0		^ChatGPTMessages
-View.scrollPosition.id	CGF	6bb8f9c	6bb8c18		^ChatGPTMessageRowUI
-View.scrollPosition.id	CGF	6ceaec4	6cea558		^ChatGPTPlaces
-View.scrollPosition.id	CGF	7cc54c4	7cc4c7c		^ChatGPTMessageInputUI
-View.scrollPosition.position	CGF	1be4b0c	1be42a8		^ChatGPTConversationHome
+View.scrollPosition.id	CGF	24c549c	24c50d4	id; anchor=nil	~ChatGPTPluginsDirectory.ChatGPTPluginsDirectoryContent
+View.scrollPosition.id	CGF	2522f9c	2522e08	id; anchor=nil	~ChatGPTPluginsDirectory.PluginDirectoryBrowseContent
+View.scrollPosition.id	CGF	2ab63d8	2ab6014	id; anchor~center	^ChatGPTFamily
+View.scrollPosition.id	CGF	2b3ba00	2b3b550	id; anchor~center	^ChatGPTMemory
+View.scrollPosition.id	CGF	2f39380	2f3914c	id; anchor=nil	~ChatGPTSkillsDirectory.ChatGPTSkillsDirectoryListContent
+View.scrollPosition.id	CGF	2f43090	2f42ed4	id; anchor=nil	~ChatGPTSkillsDirectory.ChatGPTSkillsDirectoryContent
+View.scrollPosition.id	CGF	31b18a4	31b1450	id; anchor~center	^ChatGPTFileLibrary
+View.scrollPosition.id	CGF	4941ca4	4941738	id; anchor~center	^TibroCore
+View.scrollPosition.id	CGF	61e9e74	61e95a0	id; anchor=nil	^ChatGPTMessages
+View.scrollPosition.id	CGF	6bb8f9c	6bb8c18	id; anchor~center	^ChatGPTMessageRowUI
+View.scrollPosition.id	CGF	6ceaec4	6cea558	id; leading if w0 & 1 at 6ceae60 else center	^ChatGPTPlaces
+View.scrollPosition.id	CGF	7cc54c4	7cc4c7c	id; anchor=nil	^ChatGPTMessageInputUI
+View.scrollPosition.position	CGF	1be4b0c	1be42a8	position; anchor=nil	^ChatGPTConversationHome
 View.scrollPosition.position	CGF	1ecdcac	1eccbf8	position; center	~ChatGPTImageGen.NovaLightboxPager
-View.scrollPosition.position	CGF	23df6a0	23df1f8		^ChatGPTNovaRoot
-View.scrollPosition.position	CGF	25ce9e8	25cde5c		~ChatGPTPluginsEntrypoints.PluginEntrypointConversationSheetContent
-View.scrollPosition.position	CGF	2f938ec	2f93628		^ChatGPTSpace
-View.scrollPosition.position	CGF	2fe4910	2fe470c		^ChatGPTSpace
-View.scrollPosition.position	CGF	3387370	3387044		~ChatGPTSpaces.SpacesPageCommentThread
-View.scrollPosition.position	CGF	35dfcf8	35dfa08		~ChatGPTVoiceFeedback.VoicePostCallFeedbackSheetContent
-View.scrollPosition.position	CGF	3948c60	394895c		~CodexRemoteThread.CodexRemoteResponseTextAnnotationEditor
-View.scrollPosition.position	CGF	3a2f22c	3a2f0fc		~CodexRemoteThread.CodexRemoteFilePreviewScrollPositionModifier
-View.scrollPosition.position	CGF	3aa380c	3aa34c0		~CodexRemoteThread.CommandExecutionOutputScrollView
-View.scrollPosition.position	CGF	4954410	49542cc		~TibroCore.OrbitActivityFilterScrollPosition
-View.scrollPosition.position	CGF	4e67974	4e677c4		~ChatGPTCloudBrowser.CloudBrowserKeyboardScrollPosition
-View.scrollPosition.position	CGF	581ddbc	581dc58		~ChatGPTCalpicoRooms.PhoneCallTranscriptScrolling
-View.scrollTargetBehavior	CGF	537c24	537880		^ChatGPTBazaar
-View.scrollTargetBehavior	CGF	537da0	537880		^ChatGPTBazaar
-View.scrollTargetBehavior	CGF	6a3440	6a3114		^ChatGPTBirthday
+View.scrollPosition.position	CGF	23df6a0	23df1f8	position; anchor=nil	^ChatGPTNovaRoot
+View.scrollPosition.position	CGF	25ce9e8	25cde5c	position; anchor~top	~ChatGPTPluginsEntrypoints.PluginEntrypointConversationSheetContent
+View.scrollPosition.position	CGF	2f938ec	2f93628	position; anchor=nil	^ChatGPTSpace
+View.scrollPosition.position	CGF	2fe4910	2fe470c	position; anchor=nil	^ChatGPTSpace
+View.scrollPosition.position	CGF	3387370	3387044	position; anchor=nil	~ChatGPTSpaces.SpacesPageCommentThread
+View.scrollPosition.position	CGF	35dfcf8	35dfa08	position; anchor=nil	~ChatGPTVoiceFeedback.VoicePostCallFeedbackSheetContent
+View.scrollPosition.position	CGF	3948c60	394895c	position; anchor=nil	~CodexRemoteThread.CodexRemoteResponseTextAnnotationEditor
+View.scrollPosition.position	CGF	3a2f22c	3a2f0fc	position; top if w8 != 0 at 3a2f1d4 else center	~CodexRemoteThread.CodexRemoteFilePreviewScrollPositionModifier
+View.scrollPosition.position	CGF	3aa380c	3aa34c0	position; anchor=nil	~CodexRemoteThread.CommandExecutionOutputScrollView
+View.scrollPosition.position	CGF	4954410	49542cc	position; anchor=nil	~TibroCore.OrbitActivityFilterScrollPosition
+View.scrollPosition.position	CGF	4e67974	4e677c4	position; anchor=nil	~ChatGPTCloudBrowser.CloudBrowserKeyboardScrollPosition
+View.scrollPosition.position	CGF	581ddbc	581dc58	position; anchor=nil	~ChatGPTCalpicoRooms.PhoneCallTranscriptScrolling
+View.scrollTargetBehavior	CGF	537c24	537880	viewAligned; limit~automatic	^ChatGPTBazaar
+View.scrollTargetBehavior	CGF	537da0	537880	viewAligned; limit~automatic	^ChatGPTBazaar
+View.scrollTargetBehavior	CGF	6a3440	6a3114	viewAligned; limit~automatic	^ChatGPTBirthday
 View.scrollTargetBehavior	CGF	b78dd4	b78b24	paging, H ScrollView, id, indicators hidden, bounce basedOnSize H	~ChatGPTCommerce.ProductImageCarousel
 View.scrollTargetBehavior	CGF	1eb8e58	1eb8424	paging after clip; conditional leading/trailing initialOffset	^ChatGPTImageGen
 View.scrollTargetBehavior	CGF	1ec1394	1ec0c54	paging after bounce basedOnSize H; id center	^ChatGPTImageGen
 View.scrollTargetBehavior	CGF	1ecdbdc	1eccbf8	paging after bounce basedOnSize H; position center	~ChatGPTImageGen.NovaLightboxPager
-View.scrollTargetBehavior	CGF	1f2ff70	1f2fc8c		~ChatGPTImageGen.ImageGenStackedPromptCarousel
-View.scrollTargetBehavior	CGF	24fe864	24fe538		~ChatGPTPluginsDirectory.GPTPluginDetailScreenshotsSection
-View.scrollTargetBehavior	CGF	2ab6498	2ab6014		^ChatGPTFamily
-View.scrollTargetBehavior	CGF	34af0e8	34aed3c		^ChatGPTSubscriptions
-View.scrollTargetBehavior	CGF	4941be4	4941738		^TibroCore
-View.scrollTargetBehavior	CGF	63e8408	63e83fc		~^ChatGPTMessages
-View.scrollTargetBehavior	CGF	65be1cc	65bdc54		~ChatGPTMercury.ProductHeroCarouselView
-View.scrollTargetBehavior	CGF	6bb8ef4	6bb8c18		^ChatGPTMessageRowUI
-View.scrollTargetBehavior	CGF	6ceadec	6cea558		^ChatGPTPlaces
+View.scrollTargetBehavior	CGF	1f2ff70	1f2fc8c	viewAligned; limit~always	~ChatGPTImageGen.ImageGenStackedPromptCarousel
+View.scrollTargetBehavior	CGF	24fe864	24fe538	viewAligned; limit~automatic	~ChatGPTPluginsDirectory.GPTPluginDetailScreenshotsSection
+View.scrollTargetBehavior	CGF	2ab6498	2ab6014	viewAligned; limit~alwaysByOne	^ChatGPTFamily
+View.scrollTargetBehavior	CGF	34af0e8	34aed3c	viewAligned; limit~automatic	^ChatGPTSubscriptions
+View.scrollTargetBehavior	CGF	4941be4	4941738	viewAligned; limit~always	^TibroCore
+View.scrollTargetBehavior	CGF	63e8408	63e83fc	forwarded; paging H at 61e9e04 after 61e9dd8	~^ChatGPTMessages
+View.scrollTargetBehavior	CGF	65be1cc	65bdc54	viewAligned; limit~automatic	~ChatGPTMercury.ProductHeroCarouselView
+View.scrollTargetBehavior	CGF	6bb8ef4	6bb8c18	viewAligned; limit~automatic	^ChatGPTMessageRowUI
+View.scrollTargetBehavior	CGF	6ceadec	6cea558	viewAligned; always if w0 & 1 at 6cead54 else automatic	^ChatGPTPlaces
 View.scrollTargetLayout	CGF	53e7e8	53e694	true	^ChatGPTBazaar
 View.scrollTargetLayout	CGF	53fb34	53fa1c	true	^ChatGPTBazaar
 View.scrollTargetLayout	CGF	6a3838	6a3684	true	^ChatGPTBirthday

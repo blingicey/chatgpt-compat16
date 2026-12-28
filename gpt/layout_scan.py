@@ -222,7 +222,10 @@ SPECIAL = {
     0x1eb8e58:'paging after clip; conditional leading/trailing initialOffset',
     0x1ec1394:'paging after bounce basedOnSize H; id center',
     0x1ecdbdc:'paging after bounce basedOnSize H; position center',
-    0xb78e90:'id; paging H',
+    0x6ceadec:'viewAligned; always if w0 & 1 at 6cead54 else automatic',
+    0x6ceaec4:'id; leading if w0 & 1 at 6ceae60 else center',
+    0x3a2f22c:'position; top if w8 != 0 at 3a2f1d4 else center',
+    0xb78e90:'id; anchor=nil; paging H',
     0x1eb8f68:'id; center',
     0x1ec142c:'id; center',
     0x1ecdcac:'position; center',
@@ -382,6 +385,40 @@ def safe_insets(m, p, events):
     return f'all({value:g})'
 
 
+# Four B tails accept the axis through different registers. Keep their
+# callers separate even when two use the same behavior and the same axis.
+BOUNCE_TAILS = {
+    0x206a770: (1, (0x1ec1340,0x1ecc98c,0x1ecdb48)),
+    0x3ca9988: (20, (0x395ccf4,0x39f4910)),
+    0x4beb8b8: (26, (0x47f733c,0x487aae4,0x48eeba8)),
+    0x4bfa728: (1, (0x494ae28,0x4a16740,0x4a16ebc)),
+}
+
+
+def bounce_axis(m, begin, end, axis):
+    if axis != '?':
+        return axis
+    for pc in range(max(begin,end-52),end,4):
+        w = m.u(pc)
+        if w>>26 == 0b100101 and branch(pc,w)==0x5101c0:
+            assert m.u(pc+4) & 0x7fffffff == 0x2a0003e1  # mov w1,w0 or x1,x0
+            return m.sequence(0x5101c0,0x510200)[0][0]
+    return '?'
+
+
+def bounce_tail(m, start, p):
+    reg, callers = BOUNCE_TAILS[p]
+    values = []
+    for pc in callers:
+        assert branch(pc,m.u(pc)) == start
+        regs, events = m.sequence(pc-144,pc)
+        value = bounce_axis(m,pc-144,pc,regs[reg])
+        assert value in ('horizontal','vertical'), hex(pc)
+        assert any('20ScrollBounceBehaviorV11basedOnSize' in e for e in events), hex(pc)
+        values.append(f'{value}@{pc:x}')
+    return f'forward x{reg}; '+', '.join(values)+'; policy~basedOnSize'
+
+
 def decode(m, tag, p, start, target, sym):
     if tag == 'CGF' and target == 'SafeAreaPaddingModifier' and '5edges6insets' in sym:
         r,events = m.sequence(start,p)
@@ -394,7 +431,7 @@ def decode(m, tag, p, start, target, sym):
     if not re.search(r'containerRelativeFrame|contentMargins|scrollClipDisabled|safeAreaBar|'
                      r'GlassEffectContainer|SafeAreaPadding|presentationSizing|presentationCornerRadius|'
                      r'listSectionSpacing|toolbarTitleDisplayMode|toolbarVisibility|toolbarBackgroundVisibility|'
-                     r'defaultScrollAnchor|scrollTargetLayout|scrollBounceBehavior|labelsVisibility|'
+                     r'defaultScrollAnchor|scrollTargetLayout|scrollBounceBehavior|labelsVisibility|scrollPosition|scrollTargetBehavior|'
                      r'GeometryProxyVAAE14contentMargins|ViewThatFits|scrollIndicatorsFlash',sym):
         return ''
     r,events = m.sequence(start,p)
@@ -451,10 +488,25 @@ def decode(m, tag, p, start, target, sym):
                         if re.search('ListSectionSpacingV[0-9]+[a-z]',s))) or '?'
     if 'toolbarTitleDisplayMode' in sym:
         return 'mode~'+last('23ToolbarTitleDisplayModeV')
+    if 'scrollPosition' in sym:
+        kind = 'id' if target.endswith('.id') else 'position'
+        if r[3] == 1:
+            return kind+'; anchor=nil'
+        return kind+'; anchor~'+last('9UnitPointV')
+    if 'scrollTargetBehavior' in sym:
+        if p == 0x63e8408:
+            assert branch(0x61e9e04,m.u(0x61e9e04)) == start
+            assert '26PagingScrollTargetBehaviorV' in m.stubs[m.dest(0x61e9dd8)]
+            return 'forwarded; paging H at 61e9e04 after 61e9dd8'
+        assert any('31ViewAlignedScrollTargetBehaviorV05limitG0' in s for s in events)
+        return 'viewAligned; limit~'+last('31ViewAlignedScrollTargetBehaviorV05LimitG0V')
     if 'defaultScrollAnchor' in sym:
         return f'getter~{last("9UnitPointV")}; role~{last("16ScrollAnchorRoleV")}'
     if 'scrollBounceBehavior' in sym:
-        return f'axes={name(r[1])}; policy~{last("20ScrollBounceBehaviorV")}'
+        if tag == 'CGF' and p in BOUNCE_TAILS:
+            return bounce_tail(m,start,p)
+        axis = 'axes='+name(bounce_axis(m,start,p,r[1]) if tag=='CGF' else r[1])
+        return f'{axis}; policy~{last("20ScrollBounceBehaviorV")}'
     if 'ViewThatFits' in sym:
         return 'axes='+name(r[0])
     if 'Visibility' in sym:
