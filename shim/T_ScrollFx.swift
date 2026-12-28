@@ -50,18 +50,18 @@ private struct CCSpaceColumn<V: View>: View {
 public func cc_selftest_scrollspace() {
     let log = CCRoundLog("scrollspace", afterHost: true, timeout: 45), notes = CCSpaceNotes()
     guard let w = log.host(EmptyView(), staged: true, ready: { _ in }) else { return }
-    func near(_ a: CGRect?, _ b: CGRect?) -> Bool {
+    @MainActor func near(_ a: CGRect?, _ b: CGRect?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
         return abs(a.minX - b.minX) < 0.51 && abs(a.minY - b.minY) < 0.51 && abs(a.width - b.width) < 0.51 && abs(a.height - b.height) < 0.51
     }
-    func run(_ i: Int) {
+    @MainActor func run(_ i: Int) {
         guard let (name, view) = ccSpaceCase(i, notes) else { log.done(); return }
         notes.last = [:]
         w.rootViewController = UIHostingController(rootView: view)
         log.afterInitialLayout(in: w) {
             let all = ccScrolls(w).filter { NSStringFromClass(type(of: $0)).contains("HostingScrollView") }
             let outer = all.first, inner = all.count > 1 ? all.last : nil
-            func look(_ step: String, y: CGFloat, x: CGFloat) {
+            @MainActor func look(_ step: String, y: CGFloat, x: CGFloat) {
                 guard let got = notes.last[1], let global = got[0] else { log.check(false, "\(name).\(step)", "values", "none"); return }
                 let box = CCWindowBox.all(w)[1]?.rect
                 log.check(near(global, box), "\(name).\(step).global", "\(box ?? .null)", "\(global)")
@@ -128,12 +128,12 @@ public func cc_selftest_scrolltransition() {
         ("plain", .interactive, 0, [(0, [0.00, 0.00, 0.00, 0.00, 76.82, 100.00]), (23, [-30.56, 0.00, 0.00, 0.00, 16.68, 100.00]), (46, [-88.79, 0.00, 0.00, 0.00, 0.00, 100.00])]),
     ]
     guard let w = log.host(EmptyView(), staged: true, ready: { _ in }) else { return }
-    func shifts() -> [CGFloat] {
+    @MainActor func shifts() -> [CGFloat] {
         let b = CCWindowBox.all(w)
         return (0..<6).map { i in guard let a = b[100 + i]?.rect, let e = b[200 + i]?.rect else { return .nan }; return e.midY - a.midY }
     }
-    func text(_ v: [CGFloat]) -> String { v.map { String(format: "%.2f", $0) }.joined(separator: " ") }
-    func run(_ i: Int) {
+    @MainActor func text(_ v: [CGFloat]) -> String { v.map { String(format: "%.2f", $0) }.joined(separator: " ") }
+    @MainActor func run(_ i: Int) {
         guard i < cases.count else { log.done(); return }
         let (name, config, margin, steps) = cases[i], count = CCStripCount()
         w.rootViewController = UIHostingController(rootView: CCStripScreen(config: config, margin: margin, count: count))
@@ -141,7 +141,7 @@ public func cc_selftest_scrolltransition() {
         ccAfterCommit(w, when: { !(CCWindowBox.all(w)[200]?.bounds.isEmpty ?? true) }) {
             let v = shifts()
             log.check(zip(v, steps[0].1).allSatisfy { abs($0 - $1) < 0.6 }, "\(name).first", text(steps[0].1), text(v))
-            func step(_ k: Int) {
+            @MainActor func step(_ k: Int) {
                 guard k < steps.count else {
                     log.check((0..<6).allSatisfy { count.appeared[$0] == 1 }, "\(name).once", "1 each", "\(count.appeared.filter { $0.key < 6 })")
                     run(i + 1); return
@@ -196,7 +196,7 @@ public func cc_selftest_scrollsticky() {
     guard let w = log.host(EmptyView(), staged: true, ready: { _ in }) else { return }
     log.afterInitialLayout(in: w) {
         w.rootViewController = UIHostingController(rootView: CCStickyScreen(count: count))
-        func top() -> CGFloat { ccScrolls(w).first.map { $0.convert($0.bounds, to: nil).inset(by: $0.adjustedContentInset).minY } ?? -1 }
+        @MainActor func top() -> CGFloat { ccScrolls(w).first.map { $0.convert($0.bounds, to: nil).inset(by: $0.adjustedContentInset).minY } ?? -1 }
         ccAfterCommit(w, when: { !(CCWindowBox.all(w)[5]?.bounds.isEmpty ?? true) }) {
             let y = CCWindowBox.all(w)[5]?.rect.minY ?? -1
             log.check(abs(y - top() - 20) < 0.6, "first", "\(top() + 20)", "\(y)")
