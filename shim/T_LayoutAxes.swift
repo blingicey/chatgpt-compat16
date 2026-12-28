@@ -5,7 +5,7 @@ import UIKit
 private struct CCFrameAxes: View {
     @ViewBuilder private func lane(_ control: Bool) -> some View {
         let k = control ? 100 : 0
-        ScrollView(.horizontal, showsIndicators: false) {
+        let strip = ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(0..<3, id: \.self) { i in
                     let tile = Color.teal.frame(height: 26).background(CCWindowMark(k+i))
@@ -13,8 +13,15 @@ private struct CCFrameAxes: View {
                     else { tile.containerRelativeFrame(.horizontal) { l, _ in l * 0.7 } }
                 }
             }
-        }.contentMargins(.horizontal, 12, for: CCContentMarginPlacement.scrollContent)
-            .frame(width: 264, height: 42)
+        }
+        Group {
+            if control {
+                strip.safeAreaInset(edge: .leading, spacing: 0) { Color.clear.frame(width: 12, height: 0) }
+                     .safeAreaInset(edge: .trailing, spacing: 0) { Color.clear.frame(width: 12, height: 0) }
+            } else {
+                strip.contentMargins(.horizontal, 12, for: CCContentMarginPlacement.scrollContent)
+            }
+        }.frame(width: 264, height: 42)
         ScrollView {
             let item = Color.gray.frame(width: 42, height: 16).background(CCWindowMark(k+3))
             if control { item.frame(width: 210, height: 64, alignment: .top).background(CCWindowMark(k+4)) }

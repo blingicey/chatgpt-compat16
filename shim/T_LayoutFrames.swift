@@ -64,47 +64,65 @@ private struct CCRelativeRows: View {
     @ObservedObject var model: CCFrameInputs
     // OverviewCardShelf: Group -> HStack -> paired subviews, capped to the
     // available viewport. Only the reference knows the enclosing width.
-    private func shelf(_ native: Bool) -> some View {
-        let k = native ? 100 : 0
-        let strip = ScrollView(.horizontal) {
-            Group(subviews: ForEach(0..<5, id: \.self) { i in
-                Color.blue.frame(height: 18).background(CCWindowMark(k+i))
-            }) { children in
+    @ViewBuilder private func shelf(_ native: Bool) -> some View {
+        if native {
+            ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach([0,2,4], id: \.self) { i in
-                        let slice = children[i..<min(i+2, children.endIndex)]
-                        let column = VStack(spacing: 4) { ForEach(slice) { $0 } }
-                        if native {
-                            column.frame(width: min(model.width, 256))
-                        } else {
-                            column.containerRelativeFrame(.horizontal) { width, _ in min(width, 256) }
+                        VStack(spacing: 4) {
+                            ForEach(i..<min(i+2, 5), id: \.self) { j in
+                                Color.blue.frame(height: 18).background(CCWindowMark(100+j))
+                            }
+                        }.frame(width: min(model.width, 256))
+                    }
+                }
+            }
+            .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+            .frame(width: model.width, height: 52)
+        } else {
+            ScrollView(.horizontal) {
+                Group(subviews: ForEach(0..<5, id: \.self) { i in
+                    Color.blue.frame(height: 18).background(CCWindowMark(i))
+                }) { children in
+                    HStack(spacing: 8) {
+                        ForEach([0,2,4], id: \.self) { i in
+                            let slice = children[i..<min(i+2, children.endIndex)]
+                            VStack(spacing: 4) { ForEach(slice) { $0 } }
+                                .containerRelativeFrame(.horizontal) { width, _ in min(width, 256) }
                         }
                     }
                 }
             }
+            .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+            .scrollClipDisabled()
+            .contentMargins(.bottom, 0, for: CCContentMarginPlacement.scrollContent)
+            .frame(width: model.width, height: 52)
         }
-        .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
-        return Group {
-            if native { strip }
-            else {
-                strip.scrollClipDisabled()
-                    .contentMargins(.bottom, 0, for: CCContentMarginPlacement.scrollContent)
-            }
-        }.frame(width: model.width, height: 52)
     }
 
-    private func pages(_ native: Bool) -> some View {
-        let k = native ? 110 : 10
-        return ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 0) {
-                ForEach(0..<20, id: \.self) { i in
-                    let tile = Color.green.frame(height: 30).background(CCWindowMark(k+i))
-                    if native { tile.frame(width: model.width) }
-                    else { tile.containerRelativeFrame(.horizontal) }
+    @ViewBuilder private func pages(_ native: Bool) -> some View {
+        if native {
+            // Keep the control independent of the pager, including its
+            // proposal timing. The only width input here is the test model.
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(0..<20, id: \.self) { i in
+                        Color.green.frame(height: 30).background(CCWindowMark(110+i))
+                            .frame(width: model.width)
+                    }
                 }
-            }.scrollTargetLayout()
-        }.scrollTargetBehavior(CCPagingScrollTargetBehavior())
-            .frame(width: model.width, height: 40)
+            }.frame(width: model.width, height: 40)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(0..<20, id: \.self) { i in
+                        Color.green.frame(height: 30).background(CCWindowMark(10+i))
+                            .containerRelativeFrame(.horizontal)
+                    }
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(CCPagingScrollTargetBehavior())
+                .frame(width: model.width, height: 40)
+        }
     }
 
     private func split(_ native: Bool) -> some View {

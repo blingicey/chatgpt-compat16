@@ -11,11 +11,12 @@ private struct CCClipRows: View {
     @ObservedObject var inputs: CCClipInputs
     private func row(_ k: Int) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
+            let cards = HStack(spacing: 0) {
                 Color.blue.frame(width: 130, height: 32)
                     .background(CCWindowMark(k)).offset(x: -24)
                 Color.gray.frame(width: 420, height: 32)
-            }.scrollTargetLayout()
+            }
+            if k == 1 { cards.scrollTargetLayout() } else { cards }
         }
     }
     var body: some View {
