@@ -3,7 +3,15 @@ STATE: WORKING
 已从本地提交图确认。主线 a3d7d94、7f5b21d 已另改弹层和包装分页，不用本分支的旧实现覆盖。下列测量只对应所列版本。
 833a5ab 撤回 d7e1a78 的 ForEach 试验。这两个提交均不摘取。产品实现与 69c1ff8 相同，宿主测试与 234f00b 相同。
 
-719e4fa 的 layout12164 原有组 212 项通过，扩展后 361 项通过、5 项未通过。16.1、16.2 待回传。layout13164 仅复核撤回后的独立对照。
+重排结论
+- 16.2 的 layout11162（234f00b，run 52218543625）有 362 项通过、4 项失败。T_LayoutFrames.swift:103–115 对照只用原生 ScrollView、LazyHStack 和 .frame(width: model.width)。初始宽 240 时 contentSize.width 都为 4800，变为 300 时都为 4860。移至 1800 并再等 0.65 s，移至 3300，两个位置均是实现 4860 对原生 4974，可见框和偏移相同。最后分别移至各自末端，窗口左缘 296.67 对 45，偏移 4560 对 4674，最终总宽均为 5112。纯原生对照也有估算长度，不能解释两条曲线的全部差异。
+- layout10164（22558fb，run 52218119629）另测五条路径。T_LayoutProbe.swift:133–169 的 GeometryReader 直接向行的 .frame(width:) 传宽，读数跟原生一致。通过环境传宽的两条都偏离。带 scrollPosition(id:) 的条末页左缘相同，但 offset 为 4768 对 4674、总宽为 5068 对 4974。固定宽商品图真实修饰链 0 → 6 → 0 三版各 10 项通过。未复现真机旋转。
+- 如复查，先在独立试验中以 T_LayoutProbe.swift:146、158 为对照，将同一几何宽度直接交给行最外层的系统 frame，同时保留原数据、ID 和 scrollPosition 监听。定位本分支 SwiftUIView.swift:201、238，主线 f81987f 的 SwiftUIView.swift:217、258 和 Scroll.swift:1139、1200。尚未证明此组合能修好。d7e1a78 只给行内 modifier 写宽，16.4 仍有 5 项失败，已由 833a5ab 撤回。
+
+未覆盖的风险
+- A. T_LayoutClip.swift:75–86 证明两名请求者释放一名、全部关闭及再次开启时的裁剪范围、对象身份与偏移。Scroll.swift:347–362 在同窗仍保留原 UIScrollView，若旧视口仍在窗口而新视口接管同一位置，存在复用风险。未实测替换视口、移出后恢复或图书库与搜索栏的遮挡，不判失败也不判通过。
+- B. 主线 f81987f 的 Scroll.swift:1466–1488、Tabs18.swift:113 通过外层和页面各自的安全区状态计算差额。本分支无此改动。未用 CADisplayLink 逐帧测量键盘过渡，最大点差与持续帧数均未知。
+- gpt/LAYOUT.md 分列 22 处相对尺寸的模块和祖先。确认 b79a7c、61eb0a8 属于 LazyHStack 内容，4d9fa1c、4d9fe58 属于 LazyVStack 内容。未实测 200 行纵向往返。未测主线后续改动，也没有将小宿主数据外推到真机或 17/18。
 
 基线 wip/s18 8d5eeba。只在 wip/layout 操作，所有模拟器均为隔离小宿主。报告 gpt/LAYOUT.md，调用清单 gpt/layout_calls.tsv 和 gpt/layout_support.tsv。两套离线扫描逐地址复核 187 目标、447 符号、12,630 个直接调用，另有 1,671 个 NULL 调用，合计 14,301 个。另表 424 个依赖调用。未改负责人保留的两个边距修饰器和 T_Margins.swift。
 
