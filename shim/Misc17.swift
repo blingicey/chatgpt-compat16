@@ -323,10 +323,10 @@ public struct CCSafeAreaPaddingModifier: ViewModifier {
     public func body(content: Content) -> some View {
         let i = insets ?? EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
         content
-            .safeAreaInset(edge: .top, spacing: 0) { ccSpacer16(height: edges.contains(.top) ? i.top : 0) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ccSpacer16(height: edges.contains(.bottom) ? i.bottom : 0) }
-            .safeAreaInset(edge: .leading, spacing: 0) { ccSpacer16(width: edges.contains(.leading) ? i.leading : 0) }
-            .safeAreaInset(edge: .trailing, spacing: 0) { ccSpacer16(width: edges.contains(.trailing) ? i.trailing : 0) }
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: edges.contains(.top) ? i.top : 0) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: edges.contains(.bottom) ? i.bottom : 0) }
+            .safeAreaInset(edge: .leading, spacing: 0) { Color.clear.frame(width: edges.contains(.leading) ? i.leading : 0) }
+            .safeAreaInset(edge: .trailing, spacing: 0) { Color.clear.frame(width: edges.contains(.trailing) ? i.trailing : 0) }
     }
 }
 
