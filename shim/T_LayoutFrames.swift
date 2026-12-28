@@ -150,6 +150,8 @@ public func cc_selftest_layoutframes() {
                 ccCompareWindow(log, "\(phase).\(k)", b[k]?.rect, b[k+100]?.rect,
                                 dy: k < 10 ? -60 : k == 50 ? -76 : -48)
             }
+            let ports = [10,110].compactMap { b[$0]?.scroll }
+            log.trace("\(phase) sizes=\(ports.map { [$0.contentOffset.x,$0.contentSize.width,$0.bounds.width] }) keys=\(b.keys.sorted())")
             return b
         }
         log.afterInitialLayout(in: w) {
