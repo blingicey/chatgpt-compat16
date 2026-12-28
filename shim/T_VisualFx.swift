@@ -98,18 +98,26 @@ private struct CCFxPinned: View {
         }
     }
 }
-@MainActor private final class CCFxWatch: NSObject {
-    let window: UIWindow, seconds: Double, done: ([[Int: CGRect]]) -> Void
+/// Reads the views after every commit: what is on screen until the next one. A display link would read them between the
+/// scroll view's step and the layout that follows it in the same frame.
+@MainActor private final class CCFxWatch {
     private var rows: [[Int: CGRect]] = []
-    private let start = CACurrentMediaTime()
-    init(_ w: UIWindow, seconds: Double, done: @escaping ([[Int: CGRect]]) -> Void) {
-        window = w; self.seconds = seconds; self.done = done; super.init()
-        CADisplayLink(target: self, selector: #selector(tick(_:))).add(to: .main, forMode: .common)
-    }
-    @objc private func tick(_ link: CADisplayLink) {
-        let b = CCWindowBox.all(window).filter { $0.value.window != nil && !$0.value.bounds.isEmpty }.mapValues(\.rect)
-        if !b.isEmpty { rows.append(b) }
-        if CACurrentMediaTime() - start > seconds { link.invalidate(); done(rows) }
+    init(_ window: UIWindow, seconds: Double, done: @escaping @MainActor ([[Int: CGRect]]) -> Void) {
+        let start = CACurrentMediaTime()
+        // Core Animation commits in an observer of order 2000000.
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 2_000_001) { o, _ in
+            MainActor.assumeIsolated {
+                let b = CCWindowBox.all(window).filter { $0.value.window != nil && !$0.value.bounds.isEmpty }.mapValues(\.rect)
+                if !b.isEmpty, b != self.rows.last { self.rows.append(b) }
+                guard CACurrentMediaTime() - start > seconds else { return }
+                CFRunLoopObserverInvalidate(o)
+                let rows = self.rows
+                DispatchQueue.main.async { done(rows) }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+        // Keeps the run loop turning after the movement has ended.
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.05) {}
     }
 }
 @MainActor @_cdecl("cc_selftest_visualfxframes")
@@ -124,6 +132,7 @@ public func cc_selftest_visualfxframes() {
             s.setContentOffset(CGPoint(x: 0, y: 500), animated: true)
             _ = CCFxWatch(w, seconds: 1.2) { rows in
                 let y = rows.compactMap { $0[5]?.minY }, moved = Set(rows.compactMap { $0[1]?.minY }).count
+                for r in rows where abs((r[5]?.minY ?? 300) - 300) >= 1 { log.trace("  off y=\(r[5]?.minY ?? -1) row=\(r[1]?.minY ?? -1)") }
                 log.trace("scroll frames=\(y.count) positions=\(moved) min=\(y.min() ?? -1) max=\(y.max() ?? -1)")
                 log.check(moved > 5, "moving", "more than 5 positions", "\(moved)")
                 log.check(!y.isEmpty && y.allSatisfy { abs($0 - 300) < 1 }, "pinned", "300 on every frame", "\(y.min() ?? -1)...\(y.max() ?? -1)")
