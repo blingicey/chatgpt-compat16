@@ -140,7 +140,7 @@ public func cc_selftest_margins() {
     func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.6 }
     let model = MarginStage()
     _ = log.host(MarginRoot(stage: model, strip: { strip = $0 }, sizes: { sizes = $0 }), staged: true) { w in
-        func frame(_ name: String) -> CGRect? { marked(name, in: w).map { $0.convert($0.bounds, to: nil) } }
+        @MainActor func frame(_ name: String) -> CGRect? { marked(name, in: w).map { $0.convert($0.bounds, to: nil) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             snapshot(w, "library")
             let bar = w.safeAreaInsets.top + 44
