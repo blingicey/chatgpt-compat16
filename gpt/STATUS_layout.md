@@ -9,6 +9,7 @@ STATE: WORKING
 - 如复查，先在独立试验中以 T_LayoutProbe.swift:146、158 为对照，将同一几何宽度直接交给行最外层的系统 frame，同时保留原数据、ID 和 scrollPosition 监听。定位本分支 SwiftUIView.swift:201、238，主线 f81987f 的 SwiftUIView.swift:217、258 和 Scroll.swift:1139、1200。尚未证明此组合能修好。d7e1a78 只给行内 modifier 写宽，16.4 仍有 5 项失败，已由 833a5ab 撤回。
 
 未覆盖的风险
+- 会话浮层候选 CGF 197b75c、197b7a8 分别取 −d1、−d3（197b724、197b770）。当原值为正时，主线 f81987f 的 Misc17.swift:361–362 和 Scroll.swift:1443–1444 会将负宽截为 0，spacing 也是 0。未在设备上验证是否触发。按分工未改该修饰器。
 - A. T_LayoutClip.swift:75–86 证明两名请求者释放一名、全部关闭及再次开启时的裁剪范围、对象身份与偏移。Scroll.swift:347–362 在同窗仍保留原 UIScrollView，若旧视口仍在窗口而新视口接管同一位置，存在复用风险。未实测替换视口、移出后恢复或图书库与搜索栏的遮挡，不判失败也不判通过。
 - B. 主线 f81987f 的 Scroll.swift:1466–1488、Tabs18.swift:113 通过外层和页面各自的安全区状态计算差额。本分支无此改动。未用 CADisplayLink 逐帧测量键盘过渡，最大点差与持续帧数均未知。
 - gpt/LAYOUT.md 分列 22 处相对尺寸的模块和祖先。确认 b79a7c、61eb0a8 属于 LazyHStack 内容，4d9fa1c、4d9fe58 属于 LazyVStack 内容。未实测 200 行纵向往返。未测主线后续改动，也没有将小宿主数据外推到真机或 17/18。

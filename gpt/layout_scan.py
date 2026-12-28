@@ -80,6 +80,8 @@ class Reader:
             return '?'
         def call(q):
             sym = self.stubs.get(q, '')
+            if '10EdgeInsetsV4_all' in sym and isinstance(val(32), float):
+                events.append(f'inset:{val(32):g}')
             if sym.startswith('_$s7SwiftUI'):
                 events.append(sym[11:])
             if '4AxisO3SetV8rawValue' in sym:
@@ -226,11 +228,10 @@ SPECIAL = {
     0x1ecdcac:'position; center',
     0xb798b4:'true; LazyHStack(center)',
 
-    0xcaef4:'edges=bottom; insets indirect',
-    0x2063460:'edges=all at 1e76d90,1e76f5c,1e77050 via 205df54; insets indirect',
-    0x28f1f28:'edges=top or []; insets indirect',
-    0x92e49b8:'edges=argument x0; insets indirect',
-    0x16e8d30:'edges=[fp-238]; dynamic EdgeInsets; scrollContent',
+    0xcaef4:'edges=bottom',
+    0x2063460:'edges=all at 1e76d90,1e76f5c,1e77050 via 205df54',
+    0x28f1f28:'edges=top or []',
+    0x92e49b8:'edges=argument x0',
     0x434f3c:'edges=top; 12 at 37b73c, 16 at 37c754; scrollContent',
     0x5fd3728:'edges=horizontal or []; 20; scrollContent',
     0x27fc238:'grouped form; compact',
@@ -323,7 +324,69 @@ def length(v, flag):
     return f'{num:g}' if num == 0 or 0.0001 < abs(num) < 1e5 else '?'
 
 
+# EdgeInsets components in declaration order (top, leading, bottom, trailing).
+# For SafeAreaPadding the Optional is indirect. Trace _all through short
+# helpers as well as direct calls. Do not substitute zero for Optional.none.
+SAFE_INPUTS = {
+    0x13c803c: 'incoming d0..d3 copied at 13c7fd8..7fe4',
+    0x1479b0c: 'all(result(147a920))',
+    0x14dab6c: 'all([fp-160]+39) at 14dab3c..48',
+    0x2063460: 'forwarded at [fp-128]',
+    0x2283818: 'all(d8 or d0 at 22837e0)',
+    0x28f1f28: 'nil (flag at 28f1f14)',
+    0x504f138: 'all([x25+24]+40) at 504f100..10c',
+    0x5512524: 'all(result(55127e4))',
+    0x5e100ec: '0,0,0,0 if w23==0 else x26,x27,x22,x28 at 5e100a8..bc',
+    0x5edb7f8: 'nil (flag at 5edb7e4)',
+    0x63f8554: 'result(63f8e30) copied through 233870 and 650f54c',
+    0x6408c90: 'result(640a3e8) copied through 233870 and 650f54c',
+    0x65be0c0: 'all(d1 at 59923c4 via 65be07c)',
+    0x65be10c: 'all([x1+8] at 5995e90 via 65be0d4)',
+    0x6ceae44: '0,d0,0,d1 from 6cec800 at 6ceae10',
+    0x876dd1c: 'all(result(876df24))',
+    0x92ba278: 'optional [fp-152] after 933ae70 at 92ba23c',
+    0x92e49b8: 'nil or all(x26) at 92e4980..99c',
+}
+CONTENT_INSETS = {
+    0x9b7728: '0,16,0,16 or [fp-176..-152] at 9b76b4..c4 or 0,x0,0,x0 at 9b76cc..d8',
+    0x16e8d30: '[x19+680,+688,+696,+704] at 16e8ce4..cf0',
+    0x23df5dc: 'GeometryProxy.safeAreaInsets at 23df588 via 233870 and 235630',
+    0x92ba36c: 'd11,d10,d9,d8 from sp+128/+16 or fp-152/-136 at 92ba2e4..2f4',
+    0x92ba500: '0,base+result(93f5300),0,base+result(93f7d1c) at 92ba490..4a8',
+    0x955a1b8: '[x8+0,+8,+16,+24] at 955a194..198 via 235630',
+}
+
+
+def safe_insets(m, p, events):
+    if p in SAFE_INPUTS:
+        return SAFE_INPUTS[p]
+    if p in (0x197b75c,0x197b7a8):
+        addr,reg = (0x197b724,1) if p==0x197b75c else (0x197b770,3)
+        assert m.u(addr) == (0x1e614000 | (reg<<5) | 8)  # fneg d8, dN
+        assert m.dest(p-28) == 0x283030 and '10EdgeInsetsV4_all' in m.stubs[m.dest(0x283034)]
+        return f'all(-result(c8ed3c).d{reg}) at {addr:x}'
+    if p==0x2689b88:
+        # Load a pair of doubles, then fmov v1.2d, #20 and store q0,q1.
+        w = m.u(0x2689b6c)
+        assert w & 0xffc003ff == 0x3dc00100
+        loc = adr(0x2689b68,m.u(0x2689b68)) + 16*(w>>10 & 4095)
+        pair = [fp(m.image.u64(loc+j)) for j in (0,8)]
+        assert pair==[32,20] and m.u(0x2689b70)==0x6f01f681
+        return '32,20,20,20 at 2689b6c..74'
+    if p==0xcaef4:
+        value = m.sequence(0xcaecc,0xcaed4)[0][32]
+    else:
+        entries = [v[6:] for v in events if v.startswith('inset:')]
+        assert entries, hex(p)
+        value = float(entries[-1])
+    return f'all({value:g})'
+
+
 def decode(m, tag, p, start, target, sym):
+    if tag == 'CGF' and target == 'SafeAreaPaddingModifier' and '5edges6insets' in sym:
+        r,events = m.sequence(start,p)
+        edges = SPECIAL[p].split(';')[0] if p in SPECIAL else 'edges='+str(r[0])
+        return edges+'; '+safe_insets(m,p,events)
     if tag == 'CGF' and p in SPECIAL:
         return SPECIAL[p]
     if sym.endswith(('VMa','OMa')):
@@ -367,6 +430,10 @@ def decode(m, tag, p, start, target, sym):
     if 'contentMargins' in sym:
         edge = name(r[0])
         value = length(r[1],r[2]) if 'CGFloatVSg' in sym else ','.join(length(x,0) for x in r[32:36])
+        if tag == 'CGF' and p in CONTENT_INSETS:
+            value = CONTENT_INSETS[p]
+            if p==0x16e8d30:
+                edge = '[fp-238]'
         if target == 'View.contentMargins.length' and value == '?':
             value = (LENGTH_INPUTS if tag == 'CGF' else XPLAT_LENGTH_INPUTS).get(p, '?')
         return f'edges={edge}; {value}; {last("22ContentMarginPlacementV")}'

@@ -11132,48 +11132,48 @@ PlaceholderContentView	CGF	7dd4068	7dd404c	metadata	^ChatGPTMessageInputUI
 PlainTextEditorStyle	CGF	267aa40	267a9f4	metadata	^ChatGPTProjects
 PlainTextEditorStyle	CGF	267abe4	267a9f4		^ChatGPTProjects
 PlainTextEditorStyle	CGF	2705cd4	2705c14	metadata	^ChatGPTProjects
-SafeAreaPaddingModifier	CGF	caef4	ca880	edges=bottom; insets indirect	~ChatGPT.PostPurchaseUpgradeLoadingOverlay
-SafeAreaPaddingModifier	CGF	c31e38	c31a98	edges=bottom; insets indirect	~ChatGPTCommerceUI.VirtualTryOnCameraControlsOverlay
+SafeAreaPaddingModifier	CGF	caef4	ca880	edges=bottom; all(88)	~ChatGPT.PostPurchaseUpgradeLoadingOverlay
+SafeAreaPaddingModifier	CGF	c31e38	c31a98	edges=bottom; all(16)	~ChatGPTCommerceUI.VirtualTryOnCameraControlsOverlay
 SafeAreaPaddingModifier	CGF	13c7714	13c7618	metadata	?
 SafeAreaPaddingModifier	CGF	13c7ff0	13c7fac	metadata	~SwiftUIStyleguide.FloatingSearchBarModifier
-SafeAreaPaddingModifier	CGF	13c803c	13c7fac	edges=all; insets indirect	~SwiftUIStyleguide.FloatingSearchBarModifier
-SafeAreaPaddingModifier	CGF	1479b0c	1479768	edges=top; insets indirect	~ChatGPTCustomInstructions.PersonalityOnboardingContentView
-SafeAreaPaddingModifier	CGF	14dab6c	14da740	edges=bottom; insets indirect	^ChatGPTCustomize
-SafeAreaPaddingModifier	CGF	173beec	173bd5c	edges=horizontal; insets indirect	~ChatGPTGuidedOnboardingConversation.StarterPromptInputView
-SafeAreaPaddingModifier	CGF	197b75c	197b630	edges=leading; insets indirect	~ChatGPTConversation.ConversationOverlaySection
-SafeAreaPaddingModifier	CGF	197b7a8	197b630	edges=trailing; insets indirect	~ChatGPTConversation.ConversationOverlaySection
-SafeAreaPaddingModifier	CGF	2063460	2063458	edges=all at 1e76d90,1e76f5c,1e77050 via 205df54; insets indirect	~ChatGPTImageGen.ImageGenContentView
-SafeAreaPaddingModifier	CGF	2283818	22833c8	edges=top; insets indirect	~^ChatGPTLogin
-SafeAreaPaddingModifier	CGF	2685364	2684fdc	edges=vertical; insets indirect	^ChatGPTProjects
-SafeAreaPaddingModifier	CGF	2685b74	2685a98	edges=horizontal; insets indirect	^ChatGPTProjects
-SafeAreaPaddingModifier	CGF	2685ba8	2685a98	edges=bottom; insets indirect	^ChatGPTProjects
-SafeAreaPaddingModifier	CGF	2689b88	2689ad0	edges=all; insets indirect	~ChatGPTProjects.DuplicateFileUploadConfirmationSheet
-SafeAreaPaddingModifier	CGF	269bc24	269bb58	edges=all; insets indirect	~ChatGPTProjects.ProjectAddConnectorScopeSheetContent
-SafeAreaPaddingModifier	CGF	26b083c	26b06a4	edges=vertical; insets indirect	~ChatGPTProjects.ProjectTextFileCreatorScreenContent
-SafeAreaPaddingModifier	CGF	28f1f28	28f1d2c	edges=top or []; insets indirect	^ChatGPTSettings
-SafeAreaPaddingModifier	CGF	2a36044	2a35c80	edges=horizontal; insets indirect	~ChatGPTCredits.WalletView
-SafeAreaPaddingModifier	CGF	2d1bc44	2d1bb64	edges=bottom; insets indirect	~ChatGPTSharing.ChatGPTSendSection
-SafeAreaPaddingModifier	CGF	30c5df0	30c5d80	edges=horizontal; insets indirect	~ChatGPTFileLibrary.DirectoryListContent
-SafeAreaPaddingModifier	CGF	35a8b4c	35a8944	edges=bottom; insets indirect	~ChatGPTTrustedContact.TrustedContactInvitationConfirmationView
-SafeAreaPaddingModifier	CGF	504f138	504efdc	edges=bottom; insets indirect	~ChatGPTMedia.VideoLightboxLoopingPlayer
-SafeAreaPaddingModifier	CGF	54ef7b0	54ef400	edges=leading; insets indirect	~ChatGPTWallet.OrbitNativeWalletContent
-SafeAreaPaddingModifier	CGF	5512524	55123f4	edges=bottom; insets indirect	~ChatGPTWallet.WalletNativeCardKeyboardInset
-SafeAreaPaddingModifier	CGF	5e100ec	5e0ffb4	edges=all; insets indirect	~ChatGPTConversationNavigationUI.HorizontalSafeAreaCenteringModifier
-SafeAreaPaddingModifier	CGF	5edb7f8	5edb78c	edges=top; insets indirect	~ChatGPTEcosystem.EcosystemMessageRowScreenContent
-SafeAreaPaddingModifier	CGF	63f8554	63f81c8	edges=all; insets indirect	~ChatGPTMessageWidgets.ExploreMoreWidget
+SafeAreaPaddingModifier	CGF	13c803c	13c7fac	edges=all; incoming d0..d3 copied at 13c7fd8..7fe4	~SwiftUIStyleguide.FloatingSearchBarModifier
+SafeAreaPaddingModifier	CGF	1479b0c	1479768	edges=top; all(result(147a920))	~ChatGPTCustomInstructions.PersonalityOnboardingContentView
+SafeAreaPaddingModifier	CGF	14dab6c	14da740	edges=bottom; all([fp-160]+39) at 14dab3c..48	^ChatGPTCustomize
+SafeAreaPaddingModifier	CGF	173beec	173bd5c	edges=horizontal; all(24)	~ChatGPTGuidedOnboardingConversation.StarterPromptInputView
+SafeAreaPaddingModifier	CGF	197b75c	197b630	edges=leading; all(-result(c8ed3c).d1) at 197b724	~ChatGPTConversation.ConversationOverlaySection
+SafeAreaPaddingModifier	CGF	197b7a8	197b630	edges=trailing; all(-result(c8ed3c).d3) at 197b770	~ChatGPTConversation.ConversationOverlaySection
+SafeAreaPaddingModifier	CGF	2063460	2063458	edges=all at 1e76d90,1e76f5c,1e77050 via 205df54; forwarded at [fp-128]	~ChatGPTImageGen.ImageGenContentView
+SafeAreaPaddingModifier	CGF	2283818	22833c8	edges=top; all(d8 or d0 at 22837e0)	~^ChatGPTLogin
+SafeAreaPaddingModifier	CGF	2685364	2684fdc	edges=vertical; all(24)	^ChatGPTProjects
+SafeAreaPaddingModifier	CGF	2685b74	2685a98	edges=horizontal; all(20)	^ChatGPTProjects
+SafeAreaPaddingModifier	CGF	2685ba8	2685a98	edges=bottom; all(32)	^ChatGPTProjects
+SafeAreaPaddingModifier	CGF	2689b88	2689ad0	edges=all; 32,20,20,20 at 2689b6c..74	~ChatGPTProjects.DuplicateFileUploadConfirmationSheet
+SafeAreaPaddingModifier	CGF	269bc24	269bb58	edges=all; all(20)	~ChatGPTProjects.ProjectAddConnectorScopeSheetContent
+SafeAreaPaddingModifier	CGF	26b083c	26b06a4	edges=vertical; all(24)	~ChatGPTProjects.ProjectTextFileCreatorScreenContent
+SafeAreaPaddingModifier	CGF	28f1f28	28f1d2c	edges=top or []; nil (flag at 28f1f14)	^ChatGPTSettings
+SafeAreaPaddingModifier	CGF	2a36044	2a35c80	edges=horizontal; all(24)	~ChatGPTCredits.WalletView
+SafeAreaPaddingModifier	CGF	2d1bc44	2d1bb64	edges=bottom; all(12)	~ChatGPTSharing.ChatGPTSendSection
+SafeAreaPaddingModifier	CGF	30c5df0	30c5d80	edges=horizontal; all(0)	~ChatGPTFileLibrary.DirectoryListContent
+SafeAreaPaddingModifier	CGF	35a8b4c	35a8944	edges=bottom; all(8)	~ChatGPTTrustedContact.TrustedContactInvitationConfirmationView
+SafeAreaPaddingModifier	CGF	504f138	504efdc	edges=bottom; all([x25+24]+40) at 504f100..10c	~ChatGPTMedia.VideoLightboxLoopingPlayer
+SafeAreaPaddingModifier	CGF	54ef7b0	54ef400	edges=leading; all(20)	~ChatGPTWallet.OrbitNativeWalletContent
+SafeAreaPaddingModifier	CGF	5512524	55123f4	edges=bottom; all(result(55127e4))	~ChatGPTWallet.WalletNativeCardKeyboardInset
+SafeAreaPaddingModifier	CGF	5e100ec	5e0ffb4	edges=all; 0,0,0,0 if w23==0 else x26,x27,x22,x28 at 5e100a8..bc	~ChatGPTConversationNavigationUI.HorizontalSafeAreaCenteringModifier
+SafeAreaPaddingModifier	CGF	5edb7f8	5edb78c	edges=top; nil (flag at 5edb7e4)	~ChatGPTEcosystem.EcosystemMessageRowScreenContent
+SafeAreaPaddingModifier	CGF	63f8554	63f81c8	edges=all; result(63f8e30) copied through 233870 and 650f54c	~ChatGPTMessageWidgets.ExploreMoreWidget
 SafeAreaPaddingModifier	CGF	640469c	6404498	metadata	~ChatGPTMessageWidgets.ProductsInlineGridView
 SafeAreaPaddingModifier	CGF	6404990	6404780	metadata	^ChatGPTMessageWidgets
 SafeAreaPaddingModifier	CGF	64050f4	6404ef4	metadata	^ChatGPTMessageWidgets
-SafeAreaPaddingModifier	CGF	6408c90	64088e8	edges=all; insets indirect	~ChatGPTMessageWidgets.ProductsWidgetContent
+SafeAreaPaddingModifier	CGF	6408c90	64088e8	edges=all; result(640a3e8) copied through 233870 and 650f54c	~ChatGPTMessageWidgets.ProductsWidgetContent
 SafeAreaPaddingModifier	CGF	6501c4c	6501a3c	metadata	^ChatGPTMessageWidgets
-SafeAreaPaddingModifier	CGF	65be0c0	65bdc54	edges=leading; insets indirect	~ChatGPTMercury.ProductHeroCarouselView
-SafeAreaPaddingModifier	CGF	65be10c	65bdc54	edges=trailing; insets indirect	~ChatGPTMercury.ProductHeroCarouselView
-SafeAreaPaddingModifier	CGF	6ceae44	6cea558	edges=all; insets indirect	^ChatGPTPlaces
-SafeAreaPaddingModifier	CGF	876dd1c	876dc0c	edges=bottom; insets indirect	~ChatGPTPresentation.KeyboardSafeAreaInsetPreservationModifier
-SafeAreaPaddingModifier	CGF	92ba278	92ba1b4	edges=horizontal; insets indirect	~SwiftUIStyleguide.DuoContentColumn
+SafeAreaPaddingModifier	CGF	65be0c0	65bdc54	edges=leading; all(d1 at 59923c4 via 65be07c)	~ChatGPTMercury.ProductHeroCarouselView
+SafeAreaPaddingModifier	CGF	65be10c	65bdc54	edges=trailing; all([x1+8] at 5995e90 via 65be0d4)	~ChatGPTMercury.ProductHeroCarouselView
+SafeAreaPaddingModifier	CGF	6ceae44	6cea558	edges=all; 0,d0,0,d1 from 6cec800 at 6ceae10	^ChatGPTPlaces
+SafeAreaPaddingModifier	CGF	876dd1c	876dc0c	edges=bottom; all(result(876df24))	~ChatGPTPresentation.KeyboardSafeAreaInsetPreservationModifier
+SafeAreaPaddingModifier	CGF	92ba278	92ba1b4	edges=horizontal; optional [fp-152] after 933ae70 at 92ba23c	~SwiftUIStyleguide.DuoContentColumn
 SafeAreaPaddingModifier	CGF	92e452c	92e4468	metadata	~SwiftUIStyleguide.OAISheet
 SafeAreaPaddingModifier	CGF	92e4944	92e4908	metadata	~SwiftUIStyleguide.OAISheet
-SafeAreaPaddingModifier	CGF	92e49b8	92e4908	edges=argument x0; insets indirect	~SwiftUIStyleguide.OAISheet
+SafeAreaPaddingModifier	CGF	92e49b8	92e4908	edges=argument x0; nil or all(x26) at 92e4980..99c	~SwiftUIStyleguide.OAISheet
 SafeAreaPaddingModifier	CGF	9322198	93220cc	metadata	~SwiftUIStyleguide.FloatingSearchBarModifier
 SafeAreaPaddingModifier	CGF	93808b4	9380838	metadata	^SwiftUIStyleguide
 SafeAreaPaddingModifier	CGF	93e51cc	93e5190	metadata	^SwiftUIStyleguide
@@ -12060,13 +12060,13 @@ View.containerRelativeFrame.closure	CGF	655fcd4	655fc14	H; center; 0.7L [6554ad4
 View.containerRelativeFrame.closure	CGF	7ce3eac	7ce3ce8	V; bottom; L * result(55f8e74) [7dc7624]	^ChatGPTMessageInputUI
 View.containerRelativeFrame.count	CGF	1479f8c	1479d68	H; center; count=2; span=1; spacing=12.0	^ChatGPTCustomInstructions
 View.containerRelativeFrame.count	CGF	23d5f30	23d5de8	H; center; count=[x24+8]; span=1; spacing=[x24+16]	~^ChatGPTNovaRoot
-View.contentMargins.insets	CGF	9b7728	9b7554	edges=horizontal; 0,?,0,?; scrollContent	~ChatGPTCodex.CodexRemoteHostFilterRow
+View.contentMargins.insets	CGF	9b7728	9b7554	edges=horizontal; 0,16,0,16 or [fp-176..-152] at 9b76b4..c4 or 0,x0,0,x0 at 9b76cc..d8; scrollContent	~ChatGPTCodex.CodexRemoteHostFilterRow
 View.contentMargins.insets	CGF	c678c4	c67650	edges=top; 12,0,12,0; scrollContent	~ChatGPTOrders.OrdersContentView
-View.contentMargins.insets	CGF	16e8d30	16e85ac	edges=[fp-238]; dynamic EdgeInsets; scrollContent	~ChatGPTGlobalSearchUI.GlobalSearchPageScroll
-View.contentMargins.insets	CGF	23df5dc	23df1f8	edges=vertical; ?,?,?,?; scrollIndicators	^ChatGPTNovaRoot
-View.contentMargins.insets	CGF	92ba36c	92ba1b4	edges=horizontal; ?,?,?,?; scrollContent	~SwiftUIStyleguide.DuoContentColumn
-View.contentMargins.insets	CGF	92ba500	92ba3cc	edges=horizontal; 0,?,0,?; scrollContent	~SwiftUIStyleguide.DuoContentColumn
-View.contentMargins.insets	CGF	955a1b8	955a01c	edges=all; ?,?,?,?; scrollContent	~SwiftUIToolbelt.FittedScrollView
+View.contentMargins.insets	CGF	16e8d30	16e85ac	edges=[fp-238]; [x19+680,+688,+696,+704] at 16e8ce4..cf0; scrollContent	~ChatGPTGlobalSearchUI.GlobalSearchPageScroll
+View.contentMargins.insets	CGF	23df5dc	23df1f8	edges=vertical; GeometryProxy.safeAreaInsets at 23df588 via 233870 and 235630; scrollIndicators	^ChatGPTNovaRoot
+View.contentMargins.insets	CGF	92ba36c	92ba1b4	edges=horizontal; d11,d10,d9,d8 from sp+128/+16 or fp-152/-136 at 92ba2e4..2f4; scrollContent	~SwiftUIStyleguide.DuoContentColumn
+View.contentMargins.insets	CGF	92ba500	92ba3cc	edges=horizontal; 0,base+result(93f5300),0,base+result(93f7d1c) at 92ba490..4a8; scrollContent	~SwiftUIStyleguide.DuoContentColumn
+View.contentMargins.insets	CGF	955a1b8	955a01c	edges=all; [x8+0,+8,+16,+24] at 955a194..198 via 235630; scrollContent	~SwiftUIToolbelt.FittedScrollView
 View.contentMargins.length	CGF	2e279c	2e21f0	edges=top; 12; scrollContent	~ChatGPTAccount.PostLoginWorkspaceSelectionContent
 View.contentMargins.length	CGF	2e2808	2e21f0	edges=bottom; 20; scrollContent	~ChatGPTAccount.PostLoginWorkspaceSelectionContent
 View.contentMargins.length	CGF	2e2864	2e21f0	edges=bottom; 20; scrollIndicators	~ChatGPTAccount.PostLoginWorkspaceSelectionContent

@@ -99,6 +99,14 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 |GlassEffectContainer|CGF 13 处，另一镜像 1 处。可辨认 nil、0、8、16 和动态间距|玻璃效果参数不当作普通栈间距|
 |Section.create(isExpanded:…)|CGF 187 处，XPLAT 1 处|弱工厂和强 Section 元数据分开。16 上内联构造仍依赖四字段顺序|
 
+#### 间距实参补查
+
+安全区修饰器的 34 个构造点均以间接地址传入可选 EdgeInsets。清单按 top、leading、bottom、trailing 记录，all(n) 表示四项先均设为 n，再按边集合取值。13 处确定为等长常数，0、8、12、16、32、88 各 1 处，20 有 3 处，24 有 4 处。30c5df0 的文件库目录候选明确为 horizontal 和 0。2689b88 的四项分别为 32、20、20、20。28f1f28 与 5edb7f8 的可选标志为 nil，另有 18 处为条件值、字段、函数结果或上游转发。不能从 nil 推出应用要求 16 pt。
+
+会话浮层候选 CGF 197b75c、197b7a8 分别取 −d1、−d3（197b724、197b770）。当原值为正时，主线 f81987f 的 Misc17.swift:361–362 和 Scroll.swift:1443–1444 会将负宽截为 0，spacing 也是 0。未在设备上验证是否触发。按分工未改该修饰器。 两个取负点均经 283030 将 d8 复制给 d0，再调用 EdgeInsets._all。应区分允许负值的 spacing 和不接受负宽的占位框。这里仅核实参数与源码的关系，不能据此认定存在可见回归。
+
+contentMargins 的 EdgeInsets 重载有 6 处 scrollContent、1 处 scrollIndicators。c678c4 虽传 12、0、12、0，边集合仅取 top。23df5dc 将 GeometryProxy.safeAreaInsets 的上下边交给指示器，不能再给内容加一遍。其余字段和分支见逐调用清单。
+
 ### 列表、导航栏和分区
 
 * View.listSectionSpacing 的直接调用共 6 处。27fc238 为 grouped form 的 compact。2c254f4 为 grouped form 的 custom(24) 或默认选择。3cec39c 的 plain list 和 878b104、878b35c 为 custom(0)。878bae0 为动态间距。原生列表是否读取自有环境键需要分开判断。应用按双修饰器的固定类型布局读取和释放返回值，不能直接换用 16 上的同名符号。layoutspacing 对比无标题 plain 分区与连续行。这个对照不验证分组表单的节间留白。
@@ -143,7 +151,7 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 4. 22558fb 加入同窗诊断。234f00b 保留上述 9 项检查，参考分页条只用 ScrollView、LazyHStack 和显式宽度。参考货架改用直接分列，参考边距只用系统 safeAreaInset，裁剪参照条也去掉目标布局修饰器。修复判据以独立原生对照为准。
 5. layout09161 在 69c1ff8 仍有 5 项失败，layout09162、layout09164 各有 4 项。三版原有 24 组各 212 项均通过。layout11162 的纯原生对照与旧参照在该例测得相同的末页左缘 45，仍有 4 项失败。去掉对照条的兼容修饰器本身没有消除偏差。
 6. [layoutstudy](../shim/T_LayoutProbe.swift) 是额外的独立诊断，不计入 35 组。layout10164 记录 29 项通过、11 项失败。五条纯色条初始宽度均为 4800，变宽后均为 4860。偏移到 1800 时，原生显式宽度和从 GeometryReader 直接给行构造器传宽均为 4974，两种环境传宽和带位置绑定的条均为 4860。末端时两种环境传宽的左缘为 296.67，另外三条均为 45。带位置绑定的条尽管左缘相同，内容总宽仍为 5068 对 4974。这些是不同投递方式的观察，不据此认定 SwiftUI 内部算法。
-7. d7e1a78 针对启用 scrollTargetLayout 的横向懒栈，在能识别出直接相对行的 ForEach 上把宽度写入构造的行值，保留数据集合和 ID 路径。该路径仍使用最近的分页容器。复杂包装、非直接行或没有该容器的链条仍依赖之前的回退。此处必须同时核对末页坐标、滚动偏移与系统懒栈的估算总宽。
+7. d7e1a78 曾对能识别的横向 ForEach 直接行把宽度写入行内修饰器，保留原数据和 ID 路径。layout12164 仍有 5 项失败。833a5ab 已完整撤回这次试验，保留各段断言。该试验不等同于把宽度直接作为系统 frame 的实参。
 
 ### 理想值、伸缩、对齐线和间距
 
