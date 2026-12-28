@@ -150,9 +150,11 @@ private struct CCReportViewport: ViewModifier {
 // measurement. The parent is proposed that width before a horizontal
 // ScrollView replaces it with nil. Only retain it within this one pager.
 private final class CCPageProposal {
-    var width: CGFloat?
-    init(_ initial: CGFloat? = nil) { width = initial }
+    private(set) var width: CGFloat?
+    let resolved: CGFloat?
+    init(_ initial: CGFloat? = nil) { width = initial; resolved = initial }
     func offer(_ value: CGFloat?) {
+        guard resolved == nil else { return }
         if let value, value.isFinite, value > 0 { width = value }
     }
 }
@@ -170,11 +172,20 @@ private struct CCMeasurePager: Layout {
     let hint: CCPageProposal
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         hint.offer(proposal.width)
-        return subviews[0].sizeThatFits(proposal)
+        var current = proposal
+        // Measure and place the scroll view with the *same* width as its
+        // rows. A wider viewport containing old narrow cells makes iOS 16
+        // realize an extra cell and biases the offscreen length estimate.
+        if let width = hint.resolved { current.width = width }
+        var size = subviews[0].sizeThatFits(current)
+        if let w = proposal.width, w.isFinite { size.width = w }
+        return size
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         hint.offer(bounds.width)
-        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+        var current = proposal
+        if let width = hint.resolved { current.width = width }
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: current)
     }
     func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing { subviews[0].spacing }
 }
@@ -191,7 +202,7 @@ struct CCProvidePageWidth<Base: View>: View {
     let base: Base
     @State private var hint = CCPageProposal()
     private func resize(_ width: CGFloat) {
-        guard width.isFinite, width > 0 else { return }
+        guard width.isFinite, width > 0, width != hint.resolved else { return }
         hint = CCPageProposal(width)
     }
     var body: some View {
@@ -200,7 +211,8 @@ struct CCProvidePageWidth<Base: View>: View {
                 // Invalidate the whole page set together on rotation. A
                 // per-row update alone leaves stale LazyHStack estimates.
                 .background(GeometryReader { proxy in
-                    Color.clear.onChange(of: proxy.size.width, perform: resize)
+                    Color.clear.onAppear { resize(proxy.size.width) }
+                        .onChange(of: proxy.size.width, perform: resize)
                 })
         } else {
             base
