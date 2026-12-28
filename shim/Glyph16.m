@@ -19,13 +19,14 @@ static id property(id obj, NSString *name) {
 static BOOL isOurs(NSString *name) {
     return [name hasPrefix:@"OpenAI/Symbols/"] || [name isEqualToString:@"BalloonedSparkle"] || [name isEqualToString:@"UpgradeBlossom"];
 }
-// The hundred design units of a symbol's height are its canvas, in points at the reference size: 17 for a small symbol,
-// 21.692 for a medium one and 28.333 for a large one.
-static CGSize canvasSize(id g) {
+// Points at the reference size for the hundred design units of a symbol: 17 for a small one, 21.692 for a medium and 28.333
+// for a large one. The canvas is at least that high; an outline that leaves the design square enlarges it a little.
+static CGFloat designSide(id g) {
     NSValue *canvas=property(g,@"referenceCanvasSize");
-    if (![canvas isKindOfClass:NSValue.class] || strcmp(canvas.objCType,@encode(CGSize))) return CGSizeZero;
+    if (![canvas isKindOfClass:NSValue.class] || strcmp(canvas.objCType,@encode(CGSize))) return 0;
     CGSize size=canvas.CGSizeValue;
-    return size.width>10 && size.width<50 && size.height>10 && size.height<50 ? size : CGSizeZero;
+    if (!(size.width>10 && size.width<50 && size.height>16.9 && size.height<50)) return 0;
+    return size.height<20 ? 17 : size.height<25 ? 21.692 : 28.3333;
 }
 
 static BOOL candidate(id g) {
@@ -106,11 +107,11 @@ static id layers(id g, SEL sel, int mode) {
         // Layer coordinates at reference size are independent of display scale.
         // The glyph's y=0 is its baseline. CoreUI on 16 draws from the upper
         // left of the reference canvas. Keep the same origin across layers.
-        CGSize sz=canvasSize(g);
-        if (!sz.height) return original;
-        CGFloat factor=sz.height/100;
+        CGFloat factor=designSide(g)/100;
+        if (!factor) return original;
+        // The square is 85.2295 units above the baseline, and the canvas holds it together with the outline.
         CGAffineTransform t=CGAffineTransformMake(factor,0,0,factor,
-            sz.width*.5-50*factor,sz.height*.5+35.23*factor);
+            MAX(0,-CGRectGetMinX(bbox))*factor,MAX(85.2295,-CGRectGetMinY(bbox))*factor);
         id out=scaledLayers(original,0,&t);
         if (out && out!=original) objc_setAssociatedObject(g,&layerKeys[mode],@[original,out],OBJC_ASSOCIATION_RETAIN);
         return out ?: original;
@@ -131,7 +132,7 @@ static CGPathRef correctedPath(id g, SEL sel) {
         if (!candidate(g)) return p;
         double pt = [property(g,@"pointSize") doubleValue];
         CGRect r = CGPathGetPathBoundingBox(p);
-        CGFloat scale=designScale(g), factor=scale*canvasSize(g).height/17;
+        CGFloat scale=designScale(g), factor=scale*designSide(g)/17;
         if (!factor || !(pt>0)) return p;
         CGFloat unit=scale*100/pt;
         if (!designBounds(CGRectApplyAffineTransform(r,CGAffineTransformMakeScale(unit,unit)))) return p;
@@ -364,7 +365,7 @@ static void recordInk(NSData *sheetData, NSMutableString *log) {
         }
         if (n>8) nonempty++;
         if (i==0) {
-            int diameter=34*(j+1);
+            int diameter=43*(j+1);      // a medium symbol fills 21.7 of its 17 points
             if (x1-x0>=diameter*.8 && y1-y0>=diameter*.8 &&
                 x1-x0<=diameter*1.2 && y1-y0<=diameter*1.2 &&
                 abs(x0+x1)<=diameter*.3 && abs(y0+y1)<=diameter*.3) centered++;

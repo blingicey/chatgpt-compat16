@@ -39,11 +39,11 @@ static CGSize pathShare(NSString *name, NSBundle *bundle, double size, long scal
         NSSelectorFromString(@"initWithName:fromBundle:error:"), @"Assets", bundle, NULL);
     id glyph = ((id (*)(id, SEL, id, double, long, long, long, long, double, id))objc_msgSend)([catalog autorelease],
         NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:"),
-        name, 2, 1, 0, scale, 4, size, nil);
+        name, 1, 1, 0, scale, 4, size, nil);
     CGPathRef path = glyph ? ((CGPathRef (*)(id, SEL))objc_msgSend)(glyph, NSSelectorFromString(@"CGPath")) : NULL;
     if (!path) return CGSizeZero;
     CGRect box = CGPathGetPathBoundingBox(path);
-    return CGSizeMake(box.size.width / size / 2, box.size.height / size / 2);
+    return CGSizeMake(box.size.width / size, box.size.height / size);
 }
 static void compare(NSString *name, NSBundle *bundle) {
     for (long scale = UIImageSymbolScaleSmall; scale <= UIImageSymbolScaleLarge; scale++) {
@@ -96,6 +96,9 @@ __attribute__((visibility("default"))) void cc_selftest_icons16(void) {
     failures = 0;
     NSMutableArray *icons = [NSMutableArray array];
     add(icons, NSBundle.mainBundle, @"OpenAI/Symbols/%@", @[@"square-and-pencil", @"microphone", @"voice"]);
+    NSBundle *assets = [NSBundle bundleWithPath:[NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"ChatGPT.framework/Assets_Assets.bundle"]];
+    // The outlines of these leave the design square.
+    add(icons, assets, @"OpenAI/Symbols/%@", @[@"reddit", @"arrow-pointer-click", @"bolt-on-bolt"]);
     NSString *frameworks = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"ChatGPT.framework"];
     NSBundle *talk = [NSBundle bundleWithPath:[frameworks stringByAppendingPathComponent:@"ChatGPTConversation_ChatGPTConversation.bundle"]];
     NSBundle *orbit = [NSBundle bundleWithPath:[frameworks stringByAppendingPathComponent:@"TibroCore_TibroCore.bundle"]];
