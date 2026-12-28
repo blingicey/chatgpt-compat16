@@ -19,6 +19,8 @@ private final class LPModel: ObservableObject {
     @Published var selecting = false
     @Published var editing = false
     @Published var path: [Int] = []
+    var leaves = [AnyView]()
+    var mounted = Set<Int>()
 }
 
 private struct LPMark: UIViewRepresentable {
@@ -261,7 +263,11 @@ private struct LPCollection: View {
             } else {
                 LPTabs(model: model, mode: mode).lp("strip")
             }
-            LPResults(key: key, mode: mode, selecting: model.selecting)
+            if model.leaves.isEmpty {
+                LPResults(key: key, mode: mode, selecting: model.selecting)
+            } else {
+                LPRealContent(model: model, key: key)
+            }
         }
         .frame(width: width)
         .frame(minHeight: max(0, height - overlap), alignment: .top)
@@ -329,8 +335,9 @@ private struct LPCompat: View {
             .id(0)
             .contentMargins(.top, nil, for: CCContentMarginPlacement.scrollContent)
             .background(Color(uiColor: .systemBackground))
-            .ignoresSafeArea(.container, edges: .bottom)
-            .contentMargins(.bottom, overlap, for: CCContentMarginPlacement.scrollContent)
+            // 9322dc8 returns zero before iOS 26. VersionedView takes
+            // the safeAreaInset fallback at 9595e4c on iOS 16.
+            .contentMargins(.bottom, 0, for: CCContentMarginPlacement.scrollContent)
             .contentMargins(.bottom, nil, for: CCContentMarginPlacement.scrollIndicators)
             .background(CCObsPumpView())
     }
@@ -394,18 +401,23 @@ private struct LPRoot: View {
     @ObservedObject var model: LPModel
     let mode: LPMode
     let home: CGFloat
+    @ViewBuilder private var controls: some View {
+        if model.selecting {
+            Button("移到文件夹") {}.frame(maxWidth: .infinity).frame(height: 48)
+                .background(.regularMaterial).lp("actions").padding(.bottom, 8)
+        } else {
+            LPField(model: model, mode: mode)
+        }
+    }
     var body: some View {
         NavigationStack(path: $model.path) {
             Group {
-                if mode.compat { LPCompat(model: model, overlap: home + 56) }
-                else { LPNative(model: model, overlap: home + 56) }
-            }
-            .overlay(alignment: .bottom) {
-                if model.selecting {
-                    Button("移到文件夹") {}.frame(maxWidth: .infinity).frame(height: 48)
-                        .background(.regularMaterial).lp("actions").padding(.bottom, 8)
+                if mode.compat {
+                    LPCompat(model: model, overlap: 0)
+                        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
                 } else {
-                    LPField(model: model, mode: mode)
+                    LPNative(model: model, overlap: home + 56)
+                        .overlay(alignment: .bottom) { controls }
                 }
             }
             .navigationTitle("资料空间")
@@ -654,6 +666,87 @@ public func cc_selftest_libpage() {
     }
     _ = log.host(EmptyView(), staged: true) { w in
         log.afterInitialLayout(in: w) { LPDriver(log, w).start() }
+    }
+}
+
+// Unlike the PNG host this runs inside the offline 342 simulator process.
+// The existing whitelist and full field checks are shared with spacepath.
+private struct LPRealContent: View {
+    let model: LPModel
+    let key: LPKey
+    private func leaf(_ i: Int, _ height: CGFloat) -> some View {
+        model.leaves[i].frame(height: height).clipped().lp("leaf\(i)")
+            .onAppear { model.mounted.insert(i) }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch key {
+            case .suggested:
+                HStack(spacing: 16) {
+                    leaf(2, 136).frame(width: 163)
+                    leaf(7, 136).frame(width: 163)
+                }
+                HStack(spacing: 16) {
+                    leaf(4, 40).frame(width: 40)
+                    Text("Fixture.pdf")
+                }.padding(.vertical, 12)
+            case .favourites:
+                leaf(0, 140)
+                leaf(1, 140)
+            case .images:
+                leaf(3, 140)
+                leaf(8, 120).frame(width: 163)
+            case .all:
+                HStack(spacing: 16) { leaf(5, 44); leaf(6, 44) }
+            }
+        }.padding(.horizontal, 16)
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_libpageapp")
+public func cc_selftest_libpageapp() {
+    let log = CCRoundLog("libpageapp", afterHost: true, timeout: 40)
+    guard getenv("CC_SIM_OFFLINE") != nil, getenv("CC_TEST_HOST") == nil else {
+        log.check(false, "process", "offline 342", "not available")
+        log.done()
+        return
+    }
+    let p = LPModel()
+    p.leaves = ccSpaceAppLeaves(log)
+    guard p.leaves.count == 9 else {
+        log.check(false, "leaves", "nine verified instances", "count=\(p.leaves.count)")
+        log.done()
+        return
+    }
+    _ = log.host(LPRoot(model: p, mode: .shim, home: 34), staged: true) { w in
+        let probe = LPDriver(log, w)
+        probe.model = p
+        let ids = [[2,7,4], [0,1], [3,8], [5,6]]
+        @MainActor func run(_ i: Int) {
+            guard !w.isHidden else { return }
+            guard i < ids.count else {
+                log.check(p.mounted.count == 9, "mounted", "nine appearances", "count=\(p.mounted.count)")
+                log.done()
+                return
+            }
+            p.tab = LPKey.allCases[i]
+            @MainActor func poll(_ left: Int) {
+                guard !w.isHidden else { return }
+                let visible = ids[i].filter { id in
+                    guard p.mounted.contains(id), let r = probe.frame("leaf\(id)") else { return false }
+                    return !r.intersection(w.bounds).isEmpty
+                }
+                let ok = probe.tabs?.selectedIndex == i && visible.count == ids[i].count
+                if ok || left == 0 {
+                    log.check(ok, "page\(i)", "selected with leaves on screen", "count=\(visible.count)")
+                    run(i + 1)
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { poll(left - 1) }
+                }
+            }
+            log.afterInitialLayout(in: w) { poll(40) }
+        }
+        log.afterInitialLayout(in: w) { run(0) }
     }
 }
 #endif

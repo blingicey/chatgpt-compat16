@@ -98,7 +98,9 @@ codesign -f -s - --entitlements $W/sim_ent.plist "$APP_DIR" 2>&1 | tail -2
 codesign -d --entitlements :- "$APP_DIR" > /dev/null 2>&1
 
 run_app() (
-UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
+device="iPhone 14"
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then device="iPhone 11 Pro Max"; fi
+UDID=$(xcrun simctl create t16 "$device" "$SIM_ID") || exit 1
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null || exit 1
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
@@ -221,6 +223,11 @@ elif [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
   # results. Preserve either failure and collect the other suite as well.
   status=0
   run_app || status=1
+  if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then
+    HOST_GROUP=libpage WAIT=115 EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=libpage' \
+      bash tools/test_host.sh || status=1
+    exit "$status"
+  fi
   HOST_GROUP=space WAIT=230 \
     EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=search16,tabs,style16,repr16,library16,spacegraph,spacecontrol,spaceremount,spacepath,spacemenu,spaceshelf,spacefield,space16,spacenative,tabstyle,tabstylesys' \
     bash tools/test_host.sh || status=1
