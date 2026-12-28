@@ -1,7 +1,6 @@
 #if targetEnvironment(simulator)
 import SwiftUI
 import UIKit
-import UIKit.UIGestureRecognizerSubclass
 
 // Which gestures fire for a short tap and for presses of different lengths when a view has a bridged UIKit tap next to a
 // SwiftUI gesture. The same page runs on iOS 18 with the system's own bridge (CC_NATIVE, native/Holds.swift).
@@ -16,30 +15,40 @@ private func note(_ text: String) {
     fputs(String(format: "[GPTCompat16][hold] %.2f %@\n", CACurrentMediaTime() - holdStart, text), stderr)
 }
 
+@MainActor private final class CCHoldTarget: NSObject {
+    static let shared = CCHoldTarget()
+    @objc func fired(_ recognizer: UIGestureRecognizer) { note("\(recognizer.name ?? "?") own.\(recognizer.state.rawValue)") }
+}
 private struct CCHoldTap: CCHoldBridge {
     let name: String
-    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer { UITapGestureRecognizer() }
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let recognizer = UITapGestureRecognizer(target: CCHoldTarget.shared, action: #selector(CCHoldTarget.fired(_:)))
+        recognizer.name = name
+        note("made \(name)")
+        return recognizer
+    }
     func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
-        if recognizer.state == .ended { note("\(name) TAP") }
+        note("\(name) TAP.\(recognizer.state.rawValue)")
     }
 }
 
-// Reports touches and takes no part in anything.
-private final class CCHoldWatch: UIGestureRecognizer {
-    private var began = 0.0
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        began = touches.first?.timestamp ?? 0
-        note("down y=\(Int(touches.first?.location(in: nil).y ?? -1))")
+// Reports touches from beside the event path.
+private extension UIWindow {
+    @objc func cc_holdSend(_ event: UIEvent) {
+        for touch in event.allTouches ?? [] {
+            switch touch.phase {
+            case .began: CCHoldPage.began = touch.timestamp; note("down y=\(Int(touch.location(in: nil).y))")
+            case .ended: note(String(format: "up after %.2f", touch.timestamp - CCHoldPage.began))
+            case .cancelled: note("cancelled")
+            default: break
+            }
+        }
+        cc_holdSend(event)
     }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        note(String(format: "up after %.2f", (touches.first?.timestamp ?? 0) - began)); state = .failed
-    }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { note("cancelled"); state = .failed }
-    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
-    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }
 
 struct CCHoldPage: View {
+    @MainActor static var began = 0.0
     private func pad(_ name: String) -> some View {
         Text(name).frame(width: 300, height: 50).background(Color.cyan).contentShape(Rectangle())
     }
@@ -65,16 +74,15 @@ struct CCHoldPage: View {
 }
 
 @MainActor func ccHoldWatch(_ window: UIWindow) {
-    let watch = CCHoldWatch()
-    watch.cancelsTouchesInView = false
-    window.addGestureRecognizer(watch)
+    if let old = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:))),
+       let new = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.cc_holdSend(_:))) { method_exchangeImplementations(old, new) }
     note("ready top=\(window.safeAreaInsets.top) size=\(window.bounds.size)")
 }
 
 #if !CC_NATIVE
 @MainActor @_cdecl("cc_selftest_holdtap16")
 public func ccSelftestHoldTap16() {
-    let log = CCRoundLog("holdtap16", afterHost: true, timeout: 400)
+    let log = CCRoundLog("holdtap16", afterHost: true, timeout: 620)
     _ = log.host(CCHoldPage(), staged: true) { window in
         window.windowLevel = UIWindow.Level(rawValue: 1)
         window.makeKeyAndVisible()

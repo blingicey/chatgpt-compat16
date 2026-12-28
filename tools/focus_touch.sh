@@ -130,12 +130,13 @@ SCHEME
 
 # One runner process group, separate from the relay shell, simctl and fixture.
 # Xcode's destination timeout alone does not bound test-manager startup.
-rc=0
 limit=280      # starting the test runner alone can take more than two minutes on iOS 16.0
+run_touches() {
+rc=0
 TOUCH_LIMIT=$limit python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
   -project "$project" -scheme FocusTouch -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 30 \
-  -derivedDataPath "$tmp/Derived" -resultBundlePath "$tmp/Result.xcresult" \
+  -derivedDataPath "$tmp/Derived" -resultBundlePath "$tmp/Result$1.xcresult" \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
   -disableAutomaticPackageResolution -skipPackageUpdates <<'RUN' || rc=$?
 import os, signal, subprocess, sys, time
@@ -162,6 +163,13 @@ with open(sys.argv[1], 'wb') as log, open(sys.argv[2], 'a') as out:
     print(f"runner_seconds={time.monotonic()-start:.1f}", file=out)
 sys.exit(rc)
 RUN
+}
+run_touches 1
+# The first start of the runner on a new simulator can fail or hang before any touch. Then nothing has happened yet.
+if [[ "$rc" != 0 ]] && ! grep -Eq "Test Case .+ started" "$tmp/runner.log"; then
+  echo "runner did not start, once more" >> "$out"
+  run_touches 2
+fi
 echo "xcodebuild=$rc" >> "$out"
 for event in foreground target_ready tap_returned keyboard_visible hold_returned button_returned cancel_returned scroll_returned scroll_missing drag_returned sheet_gone dismiss_missing fixture_not_foreground \
     target_missing target_ambiguous target_not_hittable keyboard_already_present target_offscreen keyboard_missing; do

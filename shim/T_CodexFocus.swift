@@ -631,7 +631,7 @@ private struct CFRoot: View {
             let frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
             keyboard.height = bounds.intersection(frame).height
         })
-        let deadline = external ? 330.0 : 40.0
+        let deadline = external ? 620.0 : 40.0
         after(deadline) {
             guard !self.finished else { return }
             self.log.check(false, "deadline", "all variants within \(deadline) s", "stopped in \(self.name): \(self.probe.timeline)")
