@@ -16,6 +16,7 @@ for group in "${groups[@]}"; do
     offline) wait_s=52; dump=46; tests='layout16,offline16 CC_SIM_OFFLINE=1' ;;
     focus) wait_s=60; dump=54; tests=focusdiag ;;
     space) wait_s=50; dump=45; tests=space16 ;;
+    margins) wait_s=36; dump=31; tests=margins ;;
     entry) wait_s=45; dump=40; tests=entry ;;
     controls) wait_s=24; dump=20; tests=controltouch ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
