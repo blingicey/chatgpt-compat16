@@ -11,7 +11,9 @@ typealias CCHoldBridge = CCUIGestureRecognizerRepresentable
 #endif
 
 private let holdStart = CACurrentMediaTime()
+nonisolated(unsafe) private var counts: [String: Int] = [:]
 private func note(_ text: String) {
+    counts[text, default: 0] += 1
     fputs(String(format: "[GPTCompat16][hold] %.2f %@\n", CACurrentMediaTime() - holdStart, text), stderr)
 }
 
@@ -89,6 +91,30 @@ public func ccSelftestHoldTap16() {
         log.afterInitialLayout(in: window) {
             ccHoldWatch(window)
             log.check(window.isKeyWindow, "hold.ready", "key window", "\(window.bounds.size)")
+            // Each of the first six rows gets a tap and presses of 0.7, 1.1 and 1.6 s. The expected numbers are iOS 18's.
+            // Not the same there: "both" reports the taps after its presses too, and a bridged tap around a button or a
+            // SwiftUI tap stays silent. SwiftUI on iOS 16 has a single recognizer for all of these.
+            @MainActor func finish() {
+                func n(_ name: String) -> Int { counts[name, default: 0] }
+                for row in ["first", "later", "inner"] {
+                    log.check(n("\(row) TAP.3") == 1 && n("\(row) hold") == 3, "hold.\(row)", "one tap, three long presses",
+                              "taps=\(n("\(row) TAP.3")) holds=\(n("\(row) hold"))")
+                }
+                log.check(n("both hold") == 3 && n("both TAP.3") >= 1, "hold.both", "three long presses", "taps=\(n("both TAP.3"))")
+                log.check(n("drag TAP.3") == 3 && n("drag drag") == 4, "hold.drag", "taps beside a drag from the first moment",
+                          "taps=\(n("drag TAP.3")) drags=\(n("drag drag"))")
+                log.check(n("plain TAP.3") == 3, "hold.plain", "taps up to 1.5 s", "taps=\(n("plain TAP.3"))")
+                log.check(n("button action") == 1 && n("tapped own") == 1, "hold.inside", "the inner actions",
+                          "button=\(n("button action")) tap=\(n("tapped own")) bridged=\(n("button TAP.3")),\(n("tapped TAP.3"))")
+                log.check(n("menu TAP.3") == 1, "hold.menu", "one tap, none after the menu", "taps=\(n("menu TAP.3"))")
+                log.done()
+            }
+            @MainActor func poll() {
+                guard !window.isHidden else { return }
+                if counts["end"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { finish() } }
+                else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { poll() } }
+            }
+            poll()
         }
     }
 }

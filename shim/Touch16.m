@@ -62,7 +62,10 @@ static BOOL ccEndsOnControl(UIGestureRecognizer *recognizer) {
         if ([view isKindOfClass:UIControl.class] && ccHasAction((UIControl *)view)) return YES;
     return NO;
 }
+extern void cc16_gesture_recognized(UIView *view);       // GestureRepresentable.swift
 static void ccSetState(UIGestureRecognizer *self, SEL command, UIGestureRecognizerState state) {
+    if (!CC_ORIGINAL && self.view && self.state == UIGestureRecognizerStatePossible &&
+        (state == UIGestureRecognizerStateBegan || state == UIGestureRecognizerStateEnded)) cc16_gesture_recognized(self.view);
     BOOL tap = state == UIGestureRecognizerStateEnded && self.state == UIGestureRecognizerStatePossible;
     if (!CC_ORIGINAL && (tap || state == UIGestureRecognizerStateBegan))
         self.cancelsTouchesInView = !(tap && ccEndsOnControl(self));
