@@ -138,6 +138,15 @@ static void each_argument(Ptr type, void (*visit)(Ptr, void *), void *context) {
     } else if (t[0] == 0x304 || t[0] == 0x306) visit((Ptr)t[1], context);
 }
 
+// ChatFeatures, its Item, and ExactlyOne: the types with a parameter pack that were adapted, or a type made of them.
+static void look_for_adapted(Ptr type, void *found);
+static int has_adapted(Ptr type) { int found = 0; look_for_adapted(type, &found); return found; }
+static void look_for_adapted(Ptr type, void *found) {
+    Ptr d = descriptor_of(type);
+    if (d == base + 0x425eed8 || d == base + 0x425ef50 || d == base + 0x4233dfc) *(int *)found = 1;
+    if (!*(int *)found) each_argument(type, look_for_adapted, found);
+}
+
 // ---- identity that is the same in every child
 
 enum { MemoCount = 1 << 20 };
@@ -335,7 +344,6 @@ static void check_fields(Ptr type, const uint8_t *d, uint64_t h, Work *w) {
 }
 
 extern int cc_names_nameable(Class);
-extern bool cc_type_nameable(Ptr);
 static void visit(Ptr type, Work *w) {
     uint64_t h = identity(type);
     const uint8_t *d = descriptor_of(type);
@@ -544,7 +552,7 @@ static void finish(int deaths) {
             Ptr d = descriptor_of(t);
             if (d == hosting_descriptor) each_argument(t, remember_host, NULL);
             // The view that is hosted when the drawer opens after sign-in, and what else has the adapted types.
-            else if (d == base + 0x424ceac || (d && !is_class(t) && ours(d) && !cc_type_nameable(t))) remember_host(t, NULL);
+            else if (d == base + 0x424ceac || (d && !is_class(t) && has_adapted(t))) remember_host(t, NULL);
             visit(t, &w);
         }
     }
@@ -568,7 +576,7 @@ static void finish(int deaths) {
         Ptr view = dlsym(RTLD_DEFAULT, "$s7SwiftUI4ViewMp");
         int panes = 0, opened = 0;
         for (size_t i = 0; i < hosts.count && panes < 20; i++) {
-            Ptr witness = cc_type_nameable(hosts.item[i]) ? NULL : sys_conforms(hosts.item[i], view);
+            Ptr witness = has_adapted(hosts.item[i]) ? sys_conforms(hosts.item[i], view) : NULL;
             if (!witness) continue;
             Response pane = ((Response (*)(uintptr_t, Ptr, Ptr))near(root + 12))(0, hosts.item[i], witness);
             char text[MaxName];

@@ -136,5 +136,4 @@ __attribute__((constructor)) static void ccInstallClassNamer(void) {
 // Tests: the namer the Swift runtime installed, and whether a class would be renamed.
 const char *cc_names_original(Class cls) { return ccOriginalNamer ? ccOriginalNamer(cls) : NULL; }
 int cc_names_nameable(Class cls) { return ccNameable((const uintptr_t *)cls, 0); }
-bool cc_type_nameable(const void *type) { return ccNameable(type, 0); }
 #endif
