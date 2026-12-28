@@ -209,15 +209,60 @@ public struct CCAutomaticPresentationSizing: CCPresentationSizing, Sendable {
 }
 extension CCPresentationSizing {
     public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some CCPresentationSizing { self }
-    public func fitted(horizontal: Bool, vertical: Bool) -> some CCPresentationSizing { self }
+    public func fitted(horizontal: Bool, vertical: Bool) -> some CCPresentationSizing {
+        CCFittedAxes(base: self, horizontal: horizontal, vertical: vertical)
+    }
 }
 extension CCPresentationSizing where Self == CCFormPresentationSizing { public static var form: CCFormPresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCPagePresentationSizing { public static var page: CCPagePresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCFittedPresentationSizing { public static var fitted: CCFittedPresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCAutomaticPresentationSizing { public static var automatic: CCAutomaticPresentationSizing { .init() } }
 
+// The app also combines .form with .fitted(horizontal: false, vertical: true).
+// Keep the base and its sizing witness. Only the fitted height is expressible
+// by a compact-width iOS 16 sheet detent.
+private protocol CCVerticalFit {
+    var vertical: Bool { get }
+}
+private struct CCFittedAxes<Base: CCPresentationSizing>: CCPresentationSizing, CCVerticalFit {
+    let base: Base
+    let horizontal: Bool
+    let vertical: Bool
+    func proposedSize(for root: CCPresentationSizingRoot, context: CCPresentationSizingContext) -> ProposedViewSize {
+        let original = base.proposedSize(for: root, context: context)
+        return ProposedViewSize(width: horizontal ? nil : original.width,
+                                height: vertical ? nil : original.height)
+    }
+}
+
+private struct CCMeasuredSheetHeight: ViewModifier {
+    @State private var measured: CGFloat?
+    private func accept(_ height: CGFloat) {
+        guard height.isFinite, height > 0, measured != height else { return }
+        measured = height
+    }
+    func body(content: Content) -> some View {
+        // A background receives the panel's resolved size. Do not turn a
+        // flexible photo grid into its 10-pt ideal by forcing fixedSize.
+        content.background {
+            GeometryReader { proxy in
+                let h = proxy.size.height
+                Color.clear.onAppear { accept(h) }.onChange(of: h, perform: accept)
+            }
+        }
+        .presentationDetents([measured.map { .height($0) } ?? .large])
+    }
+}
+
 extension View {
-    public func presentationSizing<S: CCPresentationSizing>(_ sizing: S) -> some View { self }
+    @ViewBuilder public func presentationSizing<S: CCPresentationSizing>(_ sizing: S) -> some View {
+        if sizing is CCFittedPresentationSizing || (sizing as? CCVerticalFit)?.vertical == true {
+            modifier(CCMeasuredSheetHeight())
+        } else {
+            // Leave explicit detents (including ModelConfiguration) alone.
+            self
+        }
+    }
 }
 
 // MARK: - ContentUnavailableView
