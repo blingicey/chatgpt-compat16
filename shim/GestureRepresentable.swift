@@ -87,21 +87,14 @@ final class CCGestureAnchorView: UIView, UIGestureRecognizerDelegate {
     // iOS 18: once a SwiftUI long press of the same place has been recognized, lifting the finger is no tap any more.
     // Here both are recognized side by side, because the hosting view has one recognizer for all of SwiftUI's gestures.
     // One that is recognized while the finger has been resting for a while is a long press; a drag that starts at once
-    // (for a pressed look) or a button that acts when the finger leaves is not.
-    func dropHeldTap(on view: UIView) {
-        guard host === view, let tap = recognizer as? UITapGestureRecognizer, tap.state == .possible, tap.isEnabled,
+    // (for a pressed look) or a button that acts when the finger leaves is not. Asked by Touch16.m for the same finger.
+    @objc func cc16_isHeldTap(with source: UIGestureRecognizer) -> Bool {
+        guard let tap = recognizer as? UITapGestureRecognizer, tap.state == .possible, tap.isEnabled, tap.numberOfTouches == 1,
               let touch, touch.phase != .ended, touch.phase != .cancelled,
-              ProcessInfo.processInfo.systemUptime - began > 0.3 else { return }
-        tap.isEnabled = false       // drops the current touch only
-        tap.isEnabled = true
+              let users = touch.gestureRecognizers, users.contains(source), users.contains(tap) else { return false }
+        return ProcessInfo.processInfo.systemUptime - began > 0.3
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-}
-
-// Touch16.m: a SwiftUI gesture of this hosting view was recognized.
-@MainActor @_cdecl("cc16_gesture_recognized")
-public func cc16GestureRecognized(_ view: UIView) {
-    for recognizer in view.gestureRecognizers ?? [] { (recognizer.delegate as? CCGestureAnchorView)?.dropHeldTap(on: view) }
 }
 
 struct CCGestureHost<R: CCUIGestureRecognizerRepresentable>: UIViewRepresentable {

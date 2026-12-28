@@ -62,15 +62,27 @@ static BOOL ccEndsOnControl(UIGestureRecognizer *recognizer) {
         if ([view isKindOfClass:UIControl.class] && ccHasAction((UIControl *)view)) return YES;
     return NO;
 }
-extern void cc16_gesture_recognized(UIView *view);       // GestureRepresentable.swift
+@interface NSObject (CCGestureAnchor)
+- (BOOL)cc16_isHeldTapWith:(UIGestureRecognizer *)source;       // GestureRepresentable.swift
+@end
 static void ccSetState(UIGestureRecognizer *self, SEL command, UIGestureRecognizerState state) {
-    if (!CC_ORIGINAL && self.view && self.state == UIGestureRecognizerStatePossible &&
-        (state == UIGestureRecognizerStateBegan || state == UIGestureRecognizerStateEnded)) cc16_gesture_recognized(self.view);
+    NSMutableArray *held = nil;
+    if (!CC_ORIGINAL && self.state == UIGestureRecognizerStatePossible && self.numberOfTouches == 1 &&
+        (state == UIGestureRecognizerStateBegan || state == UIGestureRecognizerStateEnded)) {
+        for (UIGestureRecognizer *other in self.view.gestureRecognizers) {
+            NSObject *anchor = (NSObject *)other.delegate;
+            if (![anchor respondsToSelector:@selector(cc16_isHeldTapWith:)] || ![anchor cc16_isHeldTapWith:self]) continue;
+            if (!held) held = [NSMutableArray array];
+            [held addObject:other];
+        }
+    }
     BOOL tap = state == UIGestureRecognizerStateEnded && self.state == UIGestureRecognizerStatePossible;
     if (!CC_ORIGINAL && (tap || state == UIGestureRecognizerStateBegan))
         self.cancelsTouchesInView = !(tap && ccEndsOnControl(self));
     struct objc_super parent = {self, class_getSuperclass(objc_getClass("SwiftUI.UIKitGestureRecognizer"))};
     ((void (*)(struct objc_super *, SEL, UIGestureRecognizerState))objc_msgSendSuper)(&parent, command, state);
+    if (!held || (self.state != UIGestureRecognizerStateBegan && self.state != UIGestureRecognizerStateEnded)) return;
+    for (UIGestureRecognizer *other in held) { other.enabled = NO; other.enabled = YES; }       // drops the current touch only
 }
 
 // MARK: - Pictures with a scale below 1
