@@ -137,9 +137,10 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
-if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web)$ ]]; then
+if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web|types)$ ]]; then
   cases=(chat load)
   if [[ "${BASH_REMATCH[1]}" == web ]]; then cases=(web); fi
+  if [[ "${BASH_REMATCH[1]}" == types ]]; then cases=(types); export SIMCTL_CHILD_OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES; fi
   if [[ "${BASH_REMATCH[1]}" == all ]]; then cases+=(empty query plot values views web rows cursor); fi
   # A fresh process per metadata family. Keep these out of the three
   # uninstrumented lifecycle cases, and never tap or supply app data.
@@ -158,6 +159,7 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web)$ 
     entered=-1
     limit=75
     if [[ "$kind" == web ]]; then limit=180; fi
+    if [[ "$kind" == types ]]; then limit=2400; fi
     for ((t=0; t<90+limit; ++t)); do
       sleep 1
       if (( entered<0 )) && grep -qF '[GPTCompat16] loaded' "$raw/stderr.txt" 2>/dev/null; then

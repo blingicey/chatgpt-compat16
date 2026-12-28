@@ -178,6 +178,11 @@ static void probe_loaded(void *mode) {
     pthread_once(&setup,configure);
     check_case("main-layout",base && cards);
     if (!base || !cards) return;
+    if (!strcmp(mode,"types")) {
+        extern void cc_sweep_types(void);
+        cc_sweep_types();
+        return;
+    }
     if (!strcmp(mode,"web")) {
         extern void cc_web_app_probe(void);
         cc_web_app_probe();

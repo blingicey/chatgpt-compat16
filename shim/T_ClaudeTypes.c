@@ -1,0 +1,521 @@
+// Simulator-only sweep of the types Claude can reach on an old Swift runtime.
+//
+// Every type name the application can look up, and every non-generic type it declares, is resolved in the real
+// application process. From each of them the sweep follows generic arguments, stored fields and the associated
+// types of system protocols (View.Body, UIViewControllerRepresentable.UIViewControllerType, ...), and does what
+// the system does with them on iOS 16:
+//   name    ask the Objective-C runtime for the name of a class generic over the type (UIKit does, setView:)
+//   assoc   resolve associated types with the system runtime, not with this library's lookups
+//   field   resolve the types of stored properties with the system runtime (SwiftUI does, for dynamic properties)
+// Only metadata is touched. No value of an application type is created here and nothing is called on one.
+// The work runs in forked children: a type that brings the process down is reported and skipped.
+#include <TargetConditionals.h>
+#if TARGET_OS_SIMULATOR
+#include <dispatch/dispatch.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
+#include <objc/runtime.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+typedef const void *Ptr;
+typedef struct { Ptr type; uintptr_t state; } Response;
+#define LOG(...) fprintf(stderr, "[GPTCompat16][pack] " __VA_ARGS__)
+
+static const char *base, *self_image;
+static size_t base_size, self_size;
+static Ptr (*sys_conforms)(Ptr, Ptr);
+static Response (*sys_assoc)(uintptr_t, Ptr, Ptr, Ptr, Ptr);
+static Ptr (*sys_assoc_conf)(Ptr, Ptr, Ptr, Ptr, Ptr);
+static Ptr (*sys_type)(const char *, size_t, Ptr, Ptr const *);
+static Response (*array_storage)(uintptr_t, Ptr);
+static Ptr hosting_descriptor;
+extern Ptr swift_getTypeByMangledNameInContext(const char *, size_t, Ptr, Ptr const *);   // this library's
+
+enum { SeenBits = 21, SeenCount = 1 << SeenBits, MaxSkip = 512, MaxName = 1500 };
+typedef struct {
+    uint64_t seen[SeenCount];
+    uint64_t skip[MaxSkip];
+    int skips;
+    volatile uint64_t beat, current;
+    volatile int seed, stage;
+    volatile long types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
+    char spelled[MaxName];
+} Shared;
+static Shared *S;
+static const char *const stageName[] = {"walk", "name", "class-name", "assoc", "assoc-conformance", "field", "seed"};
+
+static int32_t rel(Ptr p) { int32_t v; memcpy(&v, p, 4); return v; }
+static uint32_t u32(Ptr p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint16_t u16(Ptr p) { uint16_t v; memcpy(&v, p, 2); return v; }
+static const char *near(Ptr p) { int32_t v = rel(p); return v ? (const char *)p + v : NULL; }
+static const char *near_indirect(Ptr p) {
+    int32_t v = rel(p);
+    if (!v) return NULL;
+    const char *t = (const char *)p + (v & ~1);
+    return v & 1 ? *(const char *const *)t : t;
+}
+static int in(Ptr p, const char *b, size_t n) { return (const char *)p >= b && (const char *)p < b + n; }
+static int ours(Ptr descriptor) { return in(descriptor, base, base_size) || in(descriptor, self_image, self_size); }
+
+// ---- metadata
+
+static int is_class(Ptr type) { return *(const uintptr_t *)type > 0x7FF; }
+static Ptr descriptor_of(Ptr type) {
+    const uintptr_t *t = type;
+    if (is_class(type)) {
+        while (t && (t[4] & 3) && !t[8]) t = (const uintptr_t *)t[1];
+        return t && (t[4] & 3) ? (Ptr)t[8] : NULL;
+    }
+    switch (t[0]) {
+    case 0x200: case 0x201: case 0x202: case 0x203: case 0x204: return (Ptr)t[1];
+    default: return NULL;
+    }
+}
+static Ptr const *arguments_of(Ptr type, const uint8_t *d) {
+    if (!d || !(u32(d) & 0x80)) return NULL;
+    unsigned kind = u32(d) & 31;
+    if (kind == 16) {
+        long at;
+        if (u32(d) & (1u << 29)) {
+            const intptr_t *bounds = (const void *)near(d + 24);
+            if (!bounds || !bounds[0]) return NULL;
+            at = bounds[0] / 8;
+        } else at = (long)u32(d + 28) - (long)u32(d + 32);
+        return (Ptr const *)type + at;
+    }
+    return kind == 17 || kind == 18 ? (Ptr const *)type + 2 : NULL;
+}
+// Calls back once per generic argument that is a type. The pack elements of the adapted feature types follow.
+static void each_argument(Ptr type, void (*visit)(Ptr, void *), void *context) {
+    const uint8_t *d = descriptor_of(type);
+    Ptr const *args = arguments_of(type, d);
+    if (args) {
+        const uint8_t *h = d + ((u32(d) & 31) == 16 ? 52 : 36);
+        unsigned params = u16(h), next = 0, plain = !(u16(h + 6) & 3);
+        for (unsigned i = 0; plain && i < params && i < 64; i++) {
+            if ((h[8 + i] & 0x3F) || !(h[8 + i] & 0x80)) { plain = 0; break; }
+            visit(args[next++], context);
+        }
+        if (!plain && (uintptr_t)args[0] <= 6 && in(d, base, base_size)) {   // {count, elements, ...}
+            Ptr const *list = (Ptr const *)((uintptr_t)args[1] & ~(uintptr_t)1);
+            for (uintptr_t i = 0; i < (uintptr_t)args[0]; i++) visit(list[i], context);
+        }
+        return;
+    }
+    const uintptr_t *t = type;
+    if (is_class(type)) return;
+    if (t[0] == 0x301) for (uintptr_t i = 0; i < t[1] && i < 256; i++) visit((Ptr)t[3 + 2 * i], context);
+    else if (t[0] == 0x302) {
+        visit((Ptr)t[2], context);
+        for (uintptr_t i = 0; i < (t[1] & 0xFFFF) && i < 64; i++) visit((Ptr)t[3 + i], context);
+    } else if (t[0] == 0x304 || t[0] == 0x306) visit((Ptr)t[1], context);
+}
+
+// ---- identity that is the same in every child
+
+enum { MemoCount = 1 << 20 };
+static Ptr *memoKey;
+static uint64_t *memoValue;
+static uint64_t mix(uint64_t h, uint64_t v) { h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2); return h * 0xff51afd7ed558ccdull; }
+static uint64_t identity(Ptr type);
+static void mix_argument(Ptr type, void *h) { *(uint64_t *)h = mix(*(uint64_t *)h, identity(type)); }
+static uint64_t identity(Ptr type) {
+    if (!type) return 1;
+    size_t slot = ((uintptr_t)type >> 3) * 0x9E3779B1u & (MemoCount - 1);
+    for (int i = 0; i < 64; i++, slot = (slot + 1) & (MemoCount - 1)) {
+        if (memoKey[slot] == type) return memoValue[slot];
+        if (!memoKey[slot]) break;
+    }
+    const uintptr_t *t = type;
+    Ptr d = descriptor_of(type);
+    uint64_t h = mix(is_class(type) ? 7 : t[0], (uintptr_t)d);
+    if (!d) {
+        if (is_class(type) || t[0] == 0x300) h = mix(h, (uintptr_t)type);
+        else if (t[0] == 0x305) h = mix(h, t[1]);
+        else if (t[0] == 0x303) {
+            uint32_t flags = u32(t + 1), count = u32((const char *)t + 12);
+            h = mix(h, flags);
+            unsigned extra = (flags & 0x40000000) != 0;
+            for (uint32_t i = 0; i < count + extra && i < 64; i++) h = mix(h, t[2 + i]);
+        } else h = mix(h, t[1]);
+    }
+    each_argument(type, mix_argument, &h);
+    h |= 2;
+    if (!memoKey[slot]) { memoKey[slot] = type; memoValue[slot] = h; }
+    return h;
+}
+static int insert(uint64_t *set, uint64_t h) {                          // 1 when it was not there
+    size_t slot = h & (SeenCount - 1);
+    for (int i = 0; i < 256; i++, slot = (slot + 1) & (SeenCount - 1)) {
+        if (set[slot] == h) return 0;
+        if (!set[slot]) { set[slot] = h; return 1; }
+    }
+    return 0;
+}
+static int contains(const uint64_t *set, uint64_t h) {
+    size_t slot = h & (SeenCount - 1);
+    for (int i = 0; i < 256 && set[slot]; i++, slot = (slot + 1) & (SeenCount - 1)) if (set[slot] == h) return 1;
+    return 0;
+}
+
+// ---- spelling, for the report only
+
+typedef struct { char *out; size_t n; int depth, first; } Spell;
+static void add(Spell *s, const char *text) {
+    while (*text && s->n < MaxName - 8) s->out[s->n++] = *text++;
+    s->out[s->n] = 0;
+}
+static void spell(Ptr type, void *context);
+static void spell_argument(Ptr type, void *context) {
+    Spell *s = context;
+    if (!s->first) add(s, ", ");
+    s->first = 0;
+    spell(type, s);
+    s->first = 0;
+}
+static void spell(Ptr type, void *context) {
+    Spell *s = context;
+    if (!type) { add(s, "null"); return; }
+    if (s->depth > 14 || s->n > MaxName - 64) { add(s, "."); return; }
+    const uint8_t *d = descriptor_of(type);
+    if (d) add(s, near(d + 8));
+    else if (is_class(type)) add(s, "objc-class");
+    else {
+        char kind[24];
+        snprintf(kind, sizeof kind, "kind-%lx", (unsigned long)*(const uintptr_t *)type);
+        add(s, kind);
+    }
+    size_t mark = s->n;
+    add(s, "<");
+    s->depth++;
+    int first = s->first;
+    s->first = 1;
+    each_argument(type, spell_argument, s);
+    s->depth--;
+    if (s->first) { s->n = mark; s->out[mark] = 0; } else add(s, ">");
+    s->first = first;
+}
+
+// ---- conformances the application declares to system protocols
+
+typedef struct { const char *descriptor, *protocol; } Conformance;
+static Conformance *table;
+static size_t tableCount;
+static int by_descriptor(const void *a, const void *b) {
+    const Conformance *x = a, *y = b;
+    if (x->descriptor != y->descriptor) return x->descriptor < y->descriptor ? -1 : 1;
+    return x->protocol < y->protocol ? -1 : x->protocol > y->protocol;
+}
+static void load_conformances(const void *header) {
+    unsigned long n = 0;
+    const char *p = (const char *)getsectiondata(header, "__TEXT", "__swift5_proto", &n);
+    table = realloc(table, (tableCount + n / 4) * sizeof *table);
+    for (unsigned long i = 0; i + 4 <= n; i += 4) {
+        const char *c = p + i + rel(p + i);
+        const char *protocol = near_indirect(c);
+        unsigned kind = (u32(c + 12) >> 3) & 7;
+        const char *type = kind == 0 ? near(c + 4) : kind == 1 ? *(const char *const *)near(c + 4) : NULL;
+        if (!protocol || !type || ours(protocol)) continue;
+        table[tableCount++] = (Conformance){type, protocol};
+    }
+}
+
+// ---- the walk
+
+// A type counts as done (shared by all children) once it has been checked and its neighbours are queued. The
+// queue itself dies with a child, so the next one walks the seed it died in again: `again` passes through types
+// that are done, without checking or counting them twice.
+typedef struct { Ptr *item; uint64_t *queued; size_t count, room; int again, quiet; } Work;
+static void push(Ptr type, void *context) {
+    Work *w = context;
+    if (!type || !insert(w->queued, identity(type))) return;
+    if (w->count == w->room) w->item = realloc(w->item, (w->room = w->room ? w->room * 2 : 4096) * sizeof(Ptr));
+    w->item[w->count++] = type;
+}
+static int skipped(uint64_t h, int stage) {
+    uint64_t key = mix(h, (uint64_t)stage + 100);
+    for (int i = 0; i < S->skips; i++) if (S->skip[i] == key) return 1;
+    return 0;
+}
+static int enter(uint64_t h, int stage) {
+    if (skipped(h, stage)) return 0;
+    S->current = h;
+    S->stage = stage;
+    S->beat++;
+    return 1;
+}
+static int once(Ptr a, uint64_t b) { return insert(S->seen, mix(mix(3, (uintptr_t)a), b) | 2); }
+static size_t mangled_length(const char *s) {
+    size_t n = 0;
+    while (s[n]) { uint8_t c = s[n]; n += c >= 1 && c <= 0x17 ? 5 : c >= 0x18 && c <= 0x1F ? 9 : 1; }
+    return n;
+}
+
+static void check_associated(Ptr type, const uint8_t *d, uint64_t h, Work *w) {
+    Conformance key = {(const char *)d, NULL};
+    size_t lo = 0, hi = tableCount;
+    while (lo < hi) { size_t m = (lo + hi) / 2; if (table[m].descriptor < key.descriptor) lo = m + 1; else hi = m; }
+    for (size_t i = lo; i < tableCount && table[i].descriptor == key.descriptor; i++) {
+        const char *protocol = table[i].protocol;
+        if (i > lo && protocol == table[i - 1].protocol) continue;
+        uint32_t signature = u32(protocol + 12), count = u32(protocol + 16);
+        const char *requirement = protocol + 24 + 12 * signature, *requirements = requirement - 8;
+        int types = 0;
+        for (uint32_t r = 0; r < count; r++) types += (u32(requirement + 8 * r) & 15) == 7;
+        if (!types || !enter(h ^ (uintptr_t)protocol, 3)) continue;
+        Ptr witness = sys_conforms(type, protocol);
+        if (!witness) continue;                                        // conditional
+        Ptr single = NULL;
+        for (uint32_t r = 0; r < count; r++) {
+            if ((u32(requirement + 8 * r) & 15) != 7) continue;
+            Response got = sys_assoc(0, witness, type, requirements, requirement + 8 * r);
+            S->assocs += !w->quiet;
+            if (!got.type || got.state) {
+                if (w->quiet) continue;
+                S->badAssocs++;
+                LOG("sweep NULL associated type of %s in %s\n", near(protocol + 8), S->spelled);
+                continue;
+            }
+            single = got.type;
+            push(got.type, w);
+        }
+        if (types != 1 || !single || !enter(h ^ (uintptr_t)protocol, 4)) continue;
+        for (uint32_t r = 0; r < count; r++) {
+            if ((u32(requirement + 8 * r) & 15) != 8) continue;
+            if (!sys_assoc_conf(witness, type, single, requirements, requirement + 8 * r) && !w->quiet) {
+                S->badAssocs++;
+                LOG("sweep NULL associated conformance of %s in %s\n", near(protocol + 8), S->spelled);
+            }
+        }
+    }
+}
+
+static void check_fields(Ptr type, const uint8_t *d, uint64_t h, Work *w) {
+    const char *f = near(d + 16);
+    if (!f || !enter(h, 5)) return;
+    Ptr const *args = arguments_of(type, d);
+    uint32_t count = u32(f + 12), size = u16(f + 10);
+    for (uint32_t i = 0; i < count && size == 12; i++) {
+        const char *record = f + 16 + 12 * i, *name = near(record + 4);
+        if (!name) continue;                                           // enum case without a payload
+        Ptr t = sys_type(name, mangled_length(name), d, args);
+        S->fields += !w->quiet;
+        if (t) { push(t, w); continue; }
+        // What this library's own lookup finds, the application can use. The system still cannot see it.
+        t = swift_getTypeByMangledNameInContext(name, mangled_length(name), d, args);
+        if (t) push(t, w);
+        if (!w->quiet && once(d, i)) {
+            S->badFields++;
+            LOG("sweep NULL field %s.%s name=+0x%lx app=%d in %s\n", near(d + 8), near(record + 8),
+                (unsigned long)(name - base), t != NULL, S->spelled);
+        }
+    }
+}
+
+extern int cc_names_nameable(Class);
+static void visit(Ptr type, Work *w) {
+    uint64_t h = identity(type);
+    const uint8_t *d = descriptor_of(type);
+    int done = contains(S->seen, h);
+    if (done && !w->again) return;
+    w->quiet = done;
+    if (!done) {
+        S->types++;
+        Spell s = {S->spelled, 0, 0, 1};
+        spell(type, &s);
+        if (enter(h, 1)) {
+            Class c = (Class)array_storage(0, type).type;
+            S->names++;
+            S->renamed += !cc_names_nameable(c);
+            if (!class_getName(c)) LOG("sweep NULL name for %s\n", S->spelled);
+        }
+        if (d && is_class(type) && (u32(d) & 0x80) && enter(h, 2)) class_getName((Class)type);
+        S->hosts += d == hosting_descriptor;
+    }
+    enter(h, 0);
+    each_argument(type, push, w);
+    if (d && ours(d)) {
+        check_associated(type, d, h, w);
+        check_fields(type, d, h, w);
+    }
+    if (!done) insert(S->seen, h);
+}
+
+static size_t seeds, keys, declared;
+static const char *types_section;
+static Ptr seed_type(size_t i) {
+    if (i < keys) return ((Ptr (*)(uintptr_t))(base + 0x122e0))(i);    // the application's own lookup, no trap
+    const char *p = types_section + 4 * (i - keys);
+    const char *d = near_indirect(p);
+    unsigned kind = d ? u32(d) & 31 : 0;
+    if (kind < 16 || kind > 18 || (u32(d) & 0x80)) return NULL;
+    return ((Response (*)(uintptr_t))near(d + 12))(0).type;
+}
+
+static void child(size_t from, size_t to, int again) {
+    for (int s = 1; s < 32; s++) if (s != SIGKILL && s != SIGSTOP) signal(s, SIG_DFL);
+    task_set_exception_ports(mach_task_self(), EXC_MASK_ALL & ~EXC_MASK_RESOURCE, MACH_PORT_NULL,
+                             EXCEPTION_DEFAULT, THREAD_STATE_NONE);
+    memoKey = calloc(MemoCount, sizeof *memoKey);
+    memoValue = calloc(MemoCount, sizeof *memoValue);
+    Work w = {0};
+    w.queued = calloc(SeenCount, sizeof *w.queued);
+    for (size_t i = from; i < to; i++) {
+        w.again = again && i == from;
+        S->seed = (int)i;
+        if (!enter(i + 1, 6)) continue;
+        S->spelled[0] = 0;
+        Ptr type = seed_type(i);
+        if (!type) {
+            if (i < keys) {
+                S->nulls++;
+                Response name = ((Response (*)(uintptr_t))(base + 0x2c570))(i);
+                LOG("sweep NULL key %zx name=+0x%lx len=%lu\n", i, (unsigned long)((const char *)name.type - base),
+                    (unsigned long)name.state);
+            }
+            continue;
+        }
+        push(type, &w);
+        while (w.count) visit(w.item[--w.count], &w);
+    }
+    _exit(0);
+}
+
+extern int cc_mount_empty_host(Ptr);
+typedef struct { Ptr *item; size_t count; } Hosts;
+static Hosts hosts;
+static void remember_host(Ptr type, void *unused) {
+    const uintptr_t *t = type;
+    if (!is_class(type) && t[0] == 0x202) type = (Ptr)t[2];            // the hosted Optional's payload
+    for (size_t i = 0; i < hosts.count; i++) if (hosts.item[i] == type) return;
+    if (hosts.count < 4000) hosts.item[hosts.count++] = type;
+}
+static void finish(int deaths) {
+    LOG("sweep seeds=%zu keys=%zu declared=%zu types=%ld names=%ld renamed=%ld assoc=%ld fields=%ld hosts=%ld\n",
+        seeds, keys, declared, S->types, S->names, S->renamed, S->assocs, S->fields, S->hosts);
+    LOG("sweep deaths=%d null-keys=%ld null-fields=%ld null-assoc=%ld\n", deaths, S->nulls, S->badFields, S->badAssocs);
+    LOG("test sweep.deaths %s\n", deaths ? "FAIL" : "PASS");
+    LOG("test sweep.assoc %s\n", S->badAssocs ? "FAIL" : "PASS");
+    LOG("test sweep.size %s\n", S->names > 20000 && S->hosts > 0 ? "PASS" : "FAIL");
+    int failed = (deaths != 0) + (S->badAssocs != 0) + !(S->names > 20000 && S->hosts > 0);
+    // Second walk in this process, without the checks, to have the hosted types here. Then load the view of a
+    // real UIHostingController<View?> with nil for each of them: no application value, no body.
+    memoKey = calloc(MemoCount, sizeof *memoKey);
+    memoValue = calloc(MemoCount, sizeof *memoValue);
+    hosts.item = calloc(4000, sizeof(Ptr));
+    Work w = {0};
+    w.queued = calloc(SeenCount, sizeof *w.queued);
+    w.again = 1;
+    for (size_t i = 0; i < seeds; i++) {
+        if (skipped(i + 1, 6)) continue;
+        Ptr type = seed_type(i);
+        if (type) push(type, &w);
+        while (w.count) {
+            Ptr t = w.item[--w.count];
+            if (descriptor_of(t) == hosting_descriptor) each_argument(t, remember_host, NULL);
+            visit(t, &w);
+        }
+    }
+    LOG("sweep hosted types here: %zu\n", hosts.count);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        int mounted = 0;
+        for (size_t i = 0; i < hosts.count; i++) {
+            char text[MaxName];
+            Spell s = {text, 0, 0, 1};
+            spell(hosts.item[i], &s);
+            LOG("mount %zu %s\n", i, text);
+            mounted += cc_mount_empty_host(hosts.item[i]);
+        }
+        LOG("mounted %d of %zu\n", mounted, hosts.count);
+        LOG("test sweep.mount %s\n", hosts.count && mounted == (int)hosts.count ? "PASS" : "FAIL");
+        LOG("DONE types fail=%d\n", failed + !(hosts.count && mounted == (int)hosts.count));
+    });
+}
+
+static void *sweep(void *unused) {
+    size_t from = 0;
+    int deaths = 0, stalls = 0, again = 0;
+    double begin = (double)time(NULL);
+    while (from < seeds && deaths < MaxSkip - 1) {
+        size_t to = from + 6000 < seeds ? from + 6000 : seeds;
+        S->seed = (int)from;
+        S->stage = 6;
+        S->current = from + 1;
+        pid_t pid = fork();
+        if (pid == 0) child(from, to, again);
+        if (pid < 0) { LOG("fork failed %d\n", errno); break; }
+        int status = 0;
+        uint64_t beat = S->beat;
+        double quiet = (double)time(NULL);
+        int stalled = 0;
+        while (waitpid(pid, &status, WNOHANG) == 0) {
+            usleep(20000);
+            if (S->beat != beat) { beat = S->beat; quiet = (double)time(NULL); }
+            else if ((double)time(NULL) - quiet > 40) { kill(pid, SIGKILL); waitpid(pid, &status, 0); stalled = 1; break; }
+        }
+        LOG("sweep child %zu-%zu seed=%d types=%ld t=%.0f\n", from, to, S->seed, S->types, (double)time(NULL) - begin);
+        if (!stalled && WIFEXITED(status) && WEXITSTATUS(status) == 0) { from = to; stalls = again = 0; continue; }
+        if (stalled && stalls++ < 1) { from = (size_t)S->seed; again = 1; continue; }   // maybe a lock taken at fork time
+        stalls = 0;
+        deaths++;
+        LOG("sweep DIED signal=%d stage=%s seed=%x type=%s\n", WIFSIGNALED(status) ? WTERMSIG(status) : -1,
+            stageName[S->stage], S->seed, S->spelled);
+        S->skip[S->skips++] = mix(S->current, (uint64_t)S->stage + 100);
+        from = (size_t)S->seed;
+        again = 1;
+    }
+    finish(deaths);
+    return NULL;
+}
+
+__attribute__((visibility("hidden"))) void cc_sweep_types(void) {
+    base = (const char *)_dyld_get_image_header(0);
+    Dl_info me;
+    dladdr((void *)cc_sweep_types, &me);
+    self_image = me.dli_fbase;
+    getsegmentdata((const void *)base, "__TEXT", (unsigned long *)&base_size);
+    getsegmentdata((const void *)self_image, "__TEXT", (unsigned long *)&self_size);
+    void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_NOLOAD | RTLD_LAZY);
+    sys_conforms = dlsym(core, "swift_conformsToProtocol");
+    sys_assoc = dlsym(core, "swift_getAssociatedTypeWitness");
+    sys_assoc_conf = dlsym(core, "swift_getAssociatedConformanceWitness");
+    sys_type = dlsym(core, "swift_getTypeByMangledNameInContext");
+    array_storage = dlsym(core, "$ss23_ContiguousArrayStorageCMa");
+    hosting_descriptor = dlsym(RTLD_DEFAULT, "$s7SwiftUI19UIHostingControllerCMn");
+    unsigned long n = 0;
+    types_section = (const char *)getsectiondata((const void *)base, "__TEXT", "__swift5_types", &n);
+    if (!core || !sys_conforms || !sys_assoc || !sys_assoc_conf || !sys_type || !array_storage || !hosting_descriptor ||
+        u32(base + 0x3b79e9c) != 0x17a9c || u32(base + 0x122e0) != 0xd0026e08) {
+        LOG("sweep setup core=%d conforms=%d assoc=%d type=%d storage=%d host=%d count=%x code=%x\n", core != NULL,
+            sys_conforms != NULL, sys_assoc != NULL, sys_type != NULL, array_storage != NULL, hosting_descriptor != NULL,
+            u32(base + 0x3b79e9c), u32(base + 0x122e0));
+        LOG("DONE types fail=1\n");
+        return;
+    }
+    keys = 0x17a9c;
+    declared = n / 4;
+    seeds = keys + declared;
+    load_conformances(base);
+    load_conformances(self_image);
+    qsort(table, tableCount, sizeof *table, by_descriptor);
+    S = mmap(NULL, sizeof *S, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    LOG("sweep start keys=%zu declared=%zu conformances=%zu\n", keys, declared, tableCount);
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 16 << 20);
+    pthread_t t;
+    pthread_create(&t, &a, sweep, NULL);
+}
+#endif
