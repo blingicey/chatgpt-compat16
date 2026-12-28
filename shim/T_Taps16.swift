@@ -70,7 +70,7 @@ private struct CCTapsPage16: View {
 
 @MainActor @_cdecl("cc_selftest_taps16")
 public func ccSelftestTaps16() {
-    let log = CCRoundLog("taps16", afterHost: true, timeout: 160)
+    let log = CCRoundLog("taps16", afterHost: true, timeout: 280)
     let e = CCTapEvents16()
     ccOriginal(true)
     log.onDone = { ccOriginal(false) }

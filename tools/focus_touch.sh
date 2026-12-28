@@ -130,7 +130,9 @@ SCHEME
 # One runner process group, separate from the relay shell, simctl and fixture.
 # Xcode's destination timeout alone does not bound test-manager startup.
 rc=0
-python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
+limit=125
+if [[ "${3:-}" == taps16 ]]; then limit=230; fi      # a dozen touches in one test
+TOUCH_LIMIT=$limit python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
   -project "$project" -scheme FocusTouch -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 30 \
   -derivedDataPath "$tmp/Derived" -resultBundlePath "$tmp/Result.xcresult" \
@@ -138,13 +140,14 @@ python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
   -disableAutomaticPackageResolution -skipPackageUpdates <<'RUN' || rc=$?
 import os, signal, subprocess, sys, time
 start = time.monotonic()
+limit = int(os.environ["TOUCH_LIMIT"])
 with open(sys.argv[1], 'wb') as log, open(sys.argv[2], 'a') as out:
     child = subprocess.Popen(sys.argv[3:], stdout=log, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True)
     try:
-        rc = child.wait(timeout=125)
+        rc = child.wait(timeout=limit)
     except subprocess.TimeoutExpired:
-        print("timeout=125", file=out)
+        print(f"timeout={limit}", file=out)
         try:
             os.killpg(child.pid, signal.SIGTERM)
             child.wait(timeout=5)
