@@ -142,7 +142,7 @@ private struct CCRelativeRows: View {
 
 @MainActor @_cdecl("cc_selftest_layoutframes")
 public func cc_selftest_layoutframes() {
-    let log = CCRoundLog("layoutframes", afterHost: true), inputs = CCFrameInputs()
+    let log = CCRoundLog("layoutframes", afterHost: true, timeout: 25), inputs = CCFrameInputs()
     _ = log.host(CCRelativeRows(model: inputs), staged: true) { w in
         @MainActor func inspect(_ phase: String) -> [Int: CCWindowBox] {
             let b = CCWindowBox.all(w)
@@ -183,7 +183,39 @@ public func cc_selftest_layoutframes() {
                               "reuse.first", "300", "\(actual?.first?.width ?? -1)")
                     let x = actual?.scroll?.contentOffset.x ?? -1
                     log.check(abs(x-1800) < 0.51, "position", "1800", "\(x)")
-                    log.done()
+                    // The visible page and the lazy offscreen estimate can
+                    // settle on different frames. Inspect both, then scroll
+                    // again and go to each strip's own trailing boundary.
+                    @MainActor func compare(_ phase: String) {
+                        let marks = CCWindowBox.all(w)
+                        let reference = (110..<130).compactMap { marks[$0] }.min {
+                            abs($0.rect.midX-w.bounds.midX) < abs($1.rect.midX-w.bounds.midX)
+                        }
+                        let candidate = reference.flatMap { marks[$0.tag-100] }
+                        let stats = ports.map { [$0.contentOffset.x,$0.contentSize.width] }
+                        log.trace("\(phase) ports=\(stats) keys=\(marks.keys.sorted())")
+                        ccCompareWindow(log, phase+".frame", candidate?.rect, reference?.rect, dy: -48)
+                        let a = ports.first, b = ports.last
+                        log.check(ports.count == 2 && abs((a?.contentSize.width ?? -1)-(b?.contentSize.width ?? -2)) < 0.51,
+                                  phase+".width", "\(b?.contentSize.width ?? -1)", "\(a?.contentSize.width ?? -1)")
+                        log.check(ports.count == 2 && abs((a?.contentOffset.x ?? -1)-(b?.contentOffset.x ?? -2)) < 0.51,
+                                  phase+".offset", "\(b?.contentOffset.x ?? -1)", "\(a?.contentOffset.x ?? -1)")
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                        compare("settled")
+                        for s in ports { s.setContentOffset(CGPoint(x: 3300, y: 0), animated: false) }
+                        log.afterInitialLayout(in: w) {
+                            compare("next")
+                            for s in ports {
+                                let end = max(0, s.contentSize.width-s.bounds.width)
+                                s.setContentOffset(CGPoint(x: end, y: 0), animated: false)
+                            }
+                            log.afterInitialLayout(in: w) {
+                                compare("end")
+                                log.done()
+                            }
+                        }
+                    }
                 }
             }
         }
