@@ -113,4 +113,101 @@ public func cc_selftest_layoutprobe() {
         }
     }
 }
+
+private final class CCResizeModel: ObservableObject {
+    @Published var width: CGFloat = 240
+}
+private struct CCLaneWidthKey: EnvironmentKey {
+    static var defaultValue: CGFloat? { nil }
+}
+private extension EnvironmentValues {
+    var ccLaneWidth: CGFloat? {
+        get { self[CCLaneWidthKey.self] }
+        set { self[CCLaneWidthKey.self] = newValue }
+    }
+}
+private struct CCWidthFromParent: ViewModifier {
+    @Environment(\.ccLaneWidth) private var width
+    func body(content: Content) -> some View { content.frame(width: width) }
+}
+private struct CCResizeStudy: View {
+    @ObservedObject var model: CCResizeModel
+    @State private var position: Int?
+    private func tile(_ id: Int) -> some View {
+        Color.teal.frame(height: 30).background(CCWindowMark(id))
+    }
+    private func strip(_ key: Int, _ width: CGFloat?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 0) {
+                ForEach(0..<20, id: \.self) { i in
+                    let item = tile(key+i)
+                    if key == 0 { item.frame(width: model.width) }
+                    else if key == 100 || key == 300 { item.modifier(CCWidthFromParent()) }
+                    else { item.frame(width: width) }
+                }
+            }
+        }
+    }
+    var body: some View {
+        VStack(spacing: 10) {
+            strip(0,nil).frame(width: model.width, height: 40)
+            GeometryReader { geo in
+                strip(100,nil).environment(\.ccLaneWidth,geo.size.width)
+            }.frame(width: model.width, height: 40)
+            GeometryReader { geo in
+                strip(200,geo.size.width)
+            }.frame(width: model.width, height: 40)
+            strip(300,nil).environment(\.ccLaneWidth,model.width)
+                .frame(width: model.width, height: 40)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(0..<20, id: \.self) { i in
+                        tile(400+i).containerRelativeFrame(.horizontal)
+                    }
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(CCPagingScrollTargetBehavior()).scrollPosition(id: $position)
+                .frame(width: model.width, height: 40)
+        }
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_layoutstudy")
+public func cc_selftest_layoutstudy() {
+    let log = CCRoundLog("layoutstudy", afterHost: true, timeout: 60), model = CCResizeModel()
+    _ = log.host(CCResizeStudy(model: model), staged: true) { w in
+        let keys = [0,100,200,300,400]
+        @MainActor func compare(_ phase: String, _ ports: [UIScrollView]) {
+            let b = CCWindowBox.all(w)
+            let native = (0..<20).compactMap { b[$0] }.min {
+                abs($0.rect.midX-w.bounds.midX) < abs($1.rect.midX-w.bounds.midX)
+            }
+            log.trace("\(phase) stats=\(ports.map { [$0.contentOffset.x,$0.contentSize.width] }) keys=\(b.keys.sorted())")
+            for k in keys.dropFirst() {
+                let mark = native.flatMap { b[k+$0.tag] }
+                ccCompareWindow(log, "\(phase).\(k)", mark?.rect, native?.rect, dy: CGFloat(k/2))
+                let count = mark?.scroll?.contentSize.width ?? -1
+                let ref = native?.scroll?.contentSize.width ?? -2
+                log.check(abs(count-ref) < 0.51, "\(phase).size\(k)", "\(ref)", "\(count)")
+            }
+        }
+        log.afterInitialLayout(in: w) {
+            let boxes = CCWindowBox.all(w)
+            let ports = keys.compactMap { boxes[$0]?.scroll }
+            compare("mount", ports)
+            model.width = 300
+            @MainActor func move(_ i: Int) {
+                let pos = [0,1800,3300,-1][i]
+                for s in ports {
+                    let target = pos < 0 ? s.contentSize.width-s.bounds.width : CGFloat(pos)
+                    s.setContentOffset(CGPoint(x: target, y: 0), animated: false)
+                }
+                log.afterInitialLayout(in: w) {
+                    compare("jump\(i)", ports)
+                    if i == 3 { log.done() } else { move(i+1) }
+                }
+            }
+            log.afterInitialLayout(in: w) { move(0) }
+        }
+    }
+}
 #endif
