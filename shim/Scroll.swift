@@ -1570,8 +1570,13 @@ extension View {
         modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        let l = length ?? 16
-        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, EdgeInsets(top: l, leading: l, bottom: l, trailing: l)), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
+        // A nil vertical scroll-content margin leaves the system's top and
+        // bottom clearance in place. Adding the horizontal fallback here
+        // also moves the clipping boundary of an overlaid scrolling header.
+        let horizontal = length ?? 16
+        let vertical = length ?? (placement.kind == CCContentMarginPlacement.scrollContent.kind ? 0 : 16)
+        let values = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
+        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, values), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func contentMargins(_ length: CGFloat, for placement: CCContentMarginPlacement = .automatic) -> some View {
         modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))

@@ -102,7 +102,7 @@ private struct MarginLibrary: View {
             .clipped()
         }
         .id(0)
-        .contentMargins(.top, 0, for: CCContentMarginPlacement.scrollContent)
+        .contentMargins(.top, nil, for: CCContentMarginPlacement.scrollContent)   // nil with several pages (343bb68...343bba0)
     }
     var body: some View {
         NavigationStack {

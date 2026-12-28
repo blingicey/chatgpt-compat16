@@ -52,7 +52,7 @@ private struct GridFields<Item, H> {
     let actionHandler: H
 }
 
-@MainActor private func appLeaves(_ log: CCRoundLog, baseline: Bool = false) -> [AnyView] {
+@MainActor func ccSpaceAppLeaves(_ log: CCRoundLog, baseline: Bool = false) -> [AnyView] {
     func checked<T, V: View>(_ value: T, _ real: V.Type) -> AnyView? {
         guard let view = spaceCopy(value, as: real) else { return nil }
         return AnyView(view)
@@ -199,7 +199,7 @@ public func cc_selftest_spaceapp() {
     }
     verify(tab, 0xae5ba72, 0xae5ba5a, "space.map")
     verify(detail, 0xae517ac, 0xae51794, "detail.map")
-    exerciseSpaceTabs(tab, appLeaves(log), log)
+    exerciseSpaceTabs(tab, ccSpaceAppLeaves(log), log)
 }
 
 private enum HostTab: Hashable, CaseIterable { case suggested, favorites, images, all }
@@ -281,7 +281,7 @@ private struct NativeSpaceScreen<K: Hashable>: View {
 public func cc_selftest_spacepath() {
     let log = CCRoundLog("spacepath", afterHost: true, timeout: 40)
     if let tab = spaceType(0xae5144a) as? any (CaseIterable & Hashable).Type {
-        exerciseSpaceTabs(tab, appLeaves(log), log, path: true)
+        exerciseSpaceTabs(tab, ccSpaceAppLeaves(log), log, path: true)
     } else {
         exerciseSpaceTabs(HostTab.self, Array(repeating: AnyView(Color.gray), count: 9), log, path: true)
     }
@@ -415,6 +415,6 @@ public func cc_selftest_spacebase() {
         log.done()
         return
     }
-    exerciseSpaceTabs(tab, appLeaves(log, baseline: true), log, baseline: true)
+    exerciseSpaceTabs(tab, ccSpaceAppLeaves(log, baseline: true), log, baseline: true)
 }
 #endif

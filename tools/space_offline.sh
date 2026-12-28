@@ -7,7 +7,11 @@ bundle=$2
 result=$3
 raw=$(mktemp -d "$PWD/work/space.XXXXXXXX")
 export SIMCTL_CHILD_CC_SIM_OFFLINE=1 SIMCTL_CHILD_CC_DUMP_AT=100000
-export SIMCTL_CHILD_CC_SELFTEST=spacecontrol,spacebase,spaceapp,spacepath,library16,space16
+tests=spacecontrol,spacebase,spaceapp,spacepath,library16,space16
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then
+  tests=spacepath,libpageapp
+fi
+export SIMCTL_CHILD_CC_SELFTEST="$tests"
 xcrun simctl launch --stdout="$raw/out" --stderr="$raw/err" "$udid" "$bundle" > "$raw/launch"
 pid=$(awk 'NR==1 {print $NF}' "$raw/launch")
 [[ "$pid" =~ ^[1-9][0-9]*$ ]]
@@ -18,11 +22,13 @@ for ((i=0;i<75;++i)); do
   alive=0
   kill -0 "$pid" 2>/dev/null || break
   alive=1
-  if grep -q 'DONE spacepath ' "$raw/err" && grep -q 'DONE spacecontrol ' "$raw/err" && grep -q 'DONE spacebase ' "$raw/err" && grep -q 'DONE space16 ' "$raw/err" && grep -q 'DONE spaceapp ' "$raw/err" && grep -q 'DONE library16 ' "$raw/err"; then
-    break
-  fi
+  complete=1
+  for test in ${tests//,/ }; do
+    grep -q "DONE $test " "$raw/err" || complete=0
+  done
+  if (( complete )); then break; fi
 done
-python3 - "$data" "$result" "$raw/err" "$alive" <<'PY'
+python3 - "$data" "$result" "$raw/err" "$alive" "$tests" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -39,7 +45,7 @@ flags = {
     "diagnostics": not any(s in read(data / "Documents/GPTCompat16.log")
                            for s in ("uncaught ", "fatal signal=", "missing API:", "missing selector ")),
 }
-for test in ("spacecontrol", "spacebase", "spaceapp", "spacepath", "library16", "space16"):
+for test in sys.argv[5].split(","):
     lines = read(data / f"tmp/cc_out/selftest_{test}.txt")
     if test in ("spacecontrol", "spacebase", "spaceapp", "spacepath"):
         # Fixed fields only. No unfiltered strings from the app or the UI.
