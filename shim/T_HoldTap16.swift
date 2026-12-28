@@ -102,11 +102,11 @@ private func trace(_ text: String) {
         parts.append("\(other.name ?? "?"){state=\(other.state.rawValue) n=\(other.numberOfTouches) on=\(other.isEnabled) " +
                      "phase=\(touch.touch?.phase.rawValue ?? -1) age=\(String(format: "%.2f", now - touch.began)) " +
                      "users=\(users?.count ?? -1) source=\(users?.contains(source) ?? false) tap=\(users?.contains(other) ?? false) " +
-                     "held=\(anchor.cc16_isHeldTap(with: source))}")
+                     "pressed=\(anchor.pressed)}")
     }
     return parts.joined(separator: " ")
 }
-@MainActor private func ccTraceRecognizers() {
+@MainActor func ccTraceRecognizers() {
     guard let cls = objc_getClass("SwiftUI.UIKitGestureRecognizer") as? AnyClass else { trace("no class"); return }
     let set = NSSelectorFromString("setState:")
     if let method = class_getInstanceMethod(cls, set) {
@@ -133,15 +133,18 @@ private func trace(_ text: String) {
         }
         class_replaceMethod(cls, selector, imp_implementationWithBlock(block), method_getTypeEncoding(method))
     }
-    // The anchor has no opinion on "should begin"; here it is asked and says yes. Before the page exists: UIKit looks for
-    // the method when the delegate is set.
     let begin = NSSelectorFromString("gestureRecognizerShouldBegin:")
-    let block: @convention(block) (UIView, UIGestureRecognizer) -> Bool = { _, recognizer in
-        let source = recognizer.view?.gestureRecognizers?.first { NSStringFromClass(type(of: $0)).contains("UIKitGestureRecognizer") }
-        trace("begin? \(recognizer.name ?? "?") swiftui: \(source.map { ccDescribe($0) } ?? "none")")
-        return true
+    if let method = class_getInstanceMethod(CCGestureAnchorView.self, begin) {
+        typealias Function = @convention(c) (UIView, Selector, UIGestureRecognizer) -> Bool
+        let original = unsafeBitCast(method_getImplementation(method), to: Function.self)
+        let block: @convention(block) (UIView, UIGestureRecognizer) -> Bool = { anchor, recognizer in
+            let result = original(anchor, begin, recognizer)
+            let source = recognizer.view?.gestureRecognizers?.first { NSStringFromClass(type(of: $0)).contains("UIKitGestureRecognizer") }
+            trace("begin? \(recognizer.name ?? "?")=\(result) swiftui: \(source.map { ccDescribe($0) } ?? "none")")
+            return result
+        }
+        class_replaceMethod(CCGestureAnchorView.self, begin, imp_implementationWithBlock(block), method_getTypeEncoding(method))
     }
-    class_addMethod(CCGestureAnchorView.self, begin, imp_implementationWithBlock(block), "B@:@")
 }
 
 @MainActor @_cdecl("cc_selftest_holdtap16")

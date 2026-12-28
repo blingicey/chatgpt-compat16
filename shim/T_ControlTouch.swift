@@ -18,7 +18,9 @@ private struct CCControlTap16: CCUIGestureRecognizerRepresentable {
     typealias Coordinator = Void
     let events: CCControlEvents16
     func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
-        UITapGestureRecognizer(target: nil, action: nil)
+        let recognizer = UITapGestureRecognizer(target: nil, action: nil)
+        recognizer.name = "pad"
+        return recognizer
     }
     func handleUIGestureRecognizerAction(_ gesture: UITapGestureRecognizer, context: Context) {
         guard gesture.state == .ended else { return }
@@ -76,6 +78,7 @@ private struct CCControlPage16: View {
 public func ccSelftestControlTouch() {
     let log = CCRoundLog("controltouch", afterHost: true, timeout: 620)
     let events = CCControlEvents16()
+    ccTraceRecognizers()        // T_HoldTap16.swift
     _ = log.host(CCControlPage16(events: events), staged: true) { window in
         window.windowLevel = UIWindow.Level(rawValue: 1)
         window.makeKeyAndVisible()
@@ -87,6 +90,7 @@ public func ccSelftestControlTouch() {
                 log.done()
                 return
             }
+            ccHoldWatch(window)
             let y = scroll.contentOffset.y
             log.check(window.isKeyWindow && recognizer.view?.window === window &&
                       recognizer.delegate === anchor && anchor.bounds.width > 100,

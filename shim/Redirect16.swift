@@ -64,8 +64,9 @@ private struct CCLongPressPriority: ViewModifier {
                 .updating($held) { value, held, _ in
                     guard case .second = value, !held else { return }
                     held = true
-                    // Not from within SwiftUI's update.
-                    DispatchQueue.main.async { CCGestureAnchorView.longPressSucceeded() }
+                    let length = press.minimumDuration
+                    guard Thread.isMainThread else { return }
+                    MainActor.assumeIsolated { CCGestureAnchorView.longPressSucceeded(after: length) }
                 }, including: mask)
     }
 }

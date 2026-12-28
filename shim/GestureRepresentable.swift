@@ -66,9 +66,10 @@ final class CCGestureAnchorView: UIView, UIGestureRecognizerDelegate {
     var recognizer: UIGestureRecognizer?
     weak var host: UIView?
     private weak var touch: UITouch?
-    private var began: TimeInterval = 0
+    private var received: TimeInterval = 0      // when that touch came
+    private(set) var pressed = false            // a long press has it
 #if targetEnvironment(simulator)
-    var ccTraceTouch: (touch: UITouch?, began: TimeInterval)? { began > 0 ? (touch, began) : nil }      // T_HoldTap16.swift
+    var ccTraceTouch: (touch: UITouch?, began: TimeInterval)? { received > 0 ? (touch, received) : nil }     // T_HoldTap16.swift
 #endif
     override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; backgroundColor = .clear }
     required init?(coder: NSCoder) { nil }
@@ -84,30 +85,36 @@ final class CCGestureAnchorView: UIView, UIGestureRecognizerDelegate {
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard bounds.contains(touch.location(in: self)) else { return false }
-        self.touch = touch; began = touch.timestamp
+        self.touch = touch; received = ProcessInfo.processInfo.systemUptime; pressed = false
         Self.all.add(self)
         return true
     }
     // iOS 18: once a SwiftUI long press of the same place has succeeded, lifting the finger is no tap any more. Here both
     // are recognized side by side, because the hosting view has one recognizer (`source`) for all of SwiftUI's gestures.
-    // Whether the tap is waiting for the finger that `source` has, and the finger has been down for a while: a press of
-    // no length, which only tells that the finger came down, must not cost the tap.
-    @objc func cc16_isHeldTap(with source: UIGestureRecognizer) -> Bool {
-        guard let tap = recognizer as? UITapGestureRecognizer, tap.state == .possible, tap.isEnabled, tap.numberOfTouches == 1,
-              let touch, touch.phase != .ended, touch.phase != .cancelled,
-              let users = touch.gestureRecognizers, users.contains(source), users.contains(tap) else { return false }
-        return ProcessInfo.processInfo.systemUptime - began > 0.3
+    // Called when that one reports a success with the finger still down. A press of (almost) no length, which only tells
+    // that the finger came down, must not cost the tap.
+    @objc func cc16_longPressSucceeded(in source: UIGestureRecognizer) {
+        guard let tap = recognizer as? UITapGestureRecognizer, tap.state == .possible, let touch,
+              touch.phase != .ended, touch.phase != .cancelled,
+              let users = touch.gestureRecognizers, users.contains(source), users.contains(tap),
+              ProcessInfo.processInfo.systemUptime - received > 0.2 else { return }
+        pressed = true
     }
-    // For a long press that goes on after it has succeeded (Redirect16.swift), so that Touch16.m does not hear of it.
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if pressed, g === recognizer { return false }
+        return super.gestureRecognizerShouldBegin(g)
+    }
+    // For a long press that goes on after it has succeeded (Redirect16.swift), so that Touch16.m does not hear of it. The
+    // finger is the one that has been down for that long.
     private static let all = NSHashTable<CCGestureAnchorView>.weakObjects()
-    static func longPressSucceeded() {
+    static func longPressSucceeded(after duration: TimeInterval) {
+        let now = ProcessInfo.processInfo.systemUptime
         for anchor in all.allObjects {
-            guard let source = anchor.touch?.gestureRecognizers?.first(where: {
+            guard now - anchor.received > duration * 0.8, let source = anchor.touch?.gestureRecognizers?.first(where: {
                 ($0.state == .began || $0.state == .changed) && $0.numberOfTouches == 1 &&
                 NSStringFromClass(type(of: $0)).contains("UIKitGestureRecognizer")
-            }), anchor.cc16_isHeldTap(with: source) else { continue }
-            anchor.recognizer?.isEnabled = false        // drops the current touch only
-            anchor.recognizer?.isEnabled = true
+            }) else { continue }
+            anchor.cc16_longPressSucceeded(in: source)
         }
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
