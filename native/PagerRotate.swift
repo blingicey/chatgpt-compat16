@@ -26,12 +26,10 @@ struct Pager: View {
     var list: [(String, Pager)] = []
     init(_ w: UIWindow) { self.w = w; w.rootViewController = box; w.makeKeyAndVisible() }
     func start() {
-        for (b, bn) in [(0, "free"), (1, "paging"), (2, "aligned")] { for lazy in [true, false] { for (t, p) in [(false, false), (true, false), (true, true)] {
-            list.append(("\(bn) \(lazy ? "lazy" : "eager") \(t ? "target" : "-") \(p ? "position" : "-")", Pager(lazy: lazy, target: t, position: p, behavior: b, spacing: 0, margin: 0, model: Model(nil))))
-        } } }
-        list.append(("aligned lazy target position spacing", Pager(lazy: true, target: true, position: true, behavior: 2, spacing: 10, margin: 0, model: Model(nil))))
-        list.append(("aligned lazy target - margin", Pager(lazy: true, target: true, position: false, behavior: 2, spacing: 10, margin: 20, model: Model(nil))))
-        list.append(("aligned lazy target position margin", Pager(lazy: true, target: true, position: true, behavior: 2, spacing: 10, margin: 20, model: Model(nil))))
+        // The binding holds the page: set by the program ("set"), or there from the start ("start").
+        for (b, bn) in [(1, "paging"), (2, "aligned")] { for lazy in [true, false] { for start in [true, false] { for t in [true, false] {
+            list.append(("\(bn) \(lazy ? "lazy" : "eager") \(t ? "target" : "-") \(start ? "start" : "set")", Pager(lazy: lazy, target: t, position: true, behavior: b, spacing: 0, margin: 0, model: Model(start ? 3 : nil))))
+        } } } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.run(0) }
     }
     func run(_ i: Int) {
@@ -51,8 +49,7 @@ struct Pager: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { look("\(step) settled"); then() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            let step = 300 - 2 * pager.margin + pager.spacing
-            scrolls(host.view).first?.setContentOffset(CGPoint(x: 3 * step - pager.margin, y: 0), animated: false)
+            if pager.model.id == nil { pager.model.id = 3 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 look("before")
                 resize(700, "wide", animated: true) { resize(300, "back", animated: false) { self.run(i + 1) } }
