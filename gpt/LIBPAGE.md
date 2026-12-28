@@ -50,7 +50,26 @@ SpaceNavigation 在 2ff9250 传入 enabled=true，2ff9264 调用 933d988。933d9
 运行入口是 `shim/T_LibraryPage.swift`，仅编入模拟器。以 `sim.yml` 的 `app=chatgpt342`、不同的 `runtime` 与独立 `tag`，传 `CC_SIM_OFFLINE=1 CC_SPACE_OFFLINE=1 CC_LIBPAGE=1`。仅宿主时用 `CC_TEST_HOST=1 CC_SELFTEST=libpage`，等待 165 秒。
 
 * 原生组直接组合系统 TabView、ForEach、tag、tabItem 和导航，在滚动内容内留出标签与最后一行下方的空间，手算卡片列宽。兼容组使用同形 TabContent、tabBarOnly、LazyState、每页位置、活动页锚点、实测高度、内容及指示器边距、Group(subviews:) 分片、相对宽度与裁剪。相同合成内容、系统字体、图标及色彩只用于比较几何。没有加载应用图片、字体文件、文档或模型。普通字号取 large。
-* `native` 直接在列表底部加 56（搜索高 48 + 底部 8），系统已有 34，另把控件贴在底部。`inset` 组只把这一步换成跨原生 TabView 的 safeAreaInset，测推荐、全部、滚到底、空态。`shim` 测工作树内的真实替代实现。`sized` 另在同一列的 containerRelativeFrame 之后加固定宽 163，隔离列宽对整页的影响。它只作归因，不能替代 `shim` 的结果。
-* 除 `inset` 外，每轮依次到推荐、上滚 36、图像、返回推荐、全部、滚到底、回顶、选择、收藏空态、推入文件夹、返回、聚焦。滚动由 UIScrollView 驱动，兼容组先按 `T_ScrollIntent.swift` 调用已注册的拖动开始回调，以便 ScrollPosition 的用户滚动状态正常写回。切页与导航由绑定驱动，聚焦检查真实 UITextField 第一响应者。返回推荐时不重发滚动命令。根层以原生导航栏标题为标记，正文用透明 UIView 做 background，convert(bounds, to: window) 取得窗口矩形。横向溢出时记录未裁剪的原始 frame，另看 PNG 判断可见部分。
+* `native` 直接在列表底部加 56（搜索高 48 + 底部 8），系统已有 34，另把控件贴在底部。`inset` 组只把这一步换成跨原生 TabView 的 safeAreaInset，测推荐、全部、滚到底、空态。`shim` 测工作树内的真实替代实现。`sized` 另在同一列的 containerRelativeFrame 之后加固定宽 163，隔离列宽对整页的影响。它只作归因，不能替代 `shim` 的结果。`flush` 用固定列宽和显式上边距 0，测推荐、上滚、图像、返回。组合运行另外回归 margins、tabdescriptor、space16，等待 220 秒。
+* 除 `inset` 和 `flush` 外，每轮依次到推荐、上滚 36、图像、返回推荐、全部、滚到底、回顶、选择、收藏空态、推入文件夹、返回、聚焦。滚动由 UIScrollView 驱动，兼容组先按 `T_ScrollIntent.swift` 调用已注册的拖动开始回调，以便 ScrollPosition 的用户滚动状态正常写回。切页与导航由绑定驱动，聚焦检查真实 UITextField 第一响应者。返回推荐时不重发滚动命令。根层以原生导航栏标题为标记，正文用透明 UIView 做 background，convert(bounds, to: window) 取得窗口矩形。横向溢出时记录未裁剪的原始 frame，另看 PNG 判断可见部分。
 * `cc_out/libpage.tsv` 每行记录主题、组、状态、标记、x、y、宽高和相对同场系统组的最大绝对分量差，单位 pt。bottom 表示窗口底到控件顶，gap 表示滚到底后的首个遮挡边界与末行底的差。阈值 1 pt。PNG 只允许在独立合成宿主内渲染该窗口，渲染倍率 2×，不截系统键盘。真实离线进程禁用页面截图，只用 `tools/space_offline.sh` 导出白名单检查与数值。
-* 342 进程的 spacepath 验证真实枚举、导航及位置，libpageapp 在页头之下另行挂载已由 `T_SpaceTypes.c` 和 `T_SpaceApp.swift` 校验的九个实例。包括两种 LoadingItems、无预览的 FolderCardCover、空 ImageCreationsGrid、合成文件名 UploadFileIcon、两个计数的 SpaceTabFilterControl 和两种 NaturalMediaLayout。标记只验证容器进入当前窗口和出现回调。非空网格使用已知比例的本地色块，文件、文件夹、选择操作和搜索都用合成内容。本工作不声称进入已登录的 SpaceScreen。
+* 342 进程的 spacepath 验证真实枚举、导航及位置，libpageapp 在页头之下另行挂载已由 `T_SpaceTypes.c` 和 `T_SpaceApp.swift` 校验的九个实例。包括两种 LoadingItems、无预览的 FolderCardCover、空 ImageCreationsGrid、合成文件名 UploadFileIcon、两个计数的 SpaceTabFilterControl 和两种 NaturalMediaLayout。还检查容器进入当前窗口、出现回调和四页的首个实例位于页签和搜索框之间。非空网格使用已知比例的本地色块，文件、文件夹、选择操作和搜索都用合成内容。本工作不声称进入已登录的 SpaceScreen。
+
+## 窗口坐标基准与失败定位
+
+下表取 `lp05_161` 的 16.1 (20B72) 浅色手工对照。窗口 414 × 896，安全区上 44、下 34。每项为 (x, y, 宽, 高)，四舍五入到 0.01 pt。标题和胶囊宽度取决于合成文字及字号，实际文案不在日志中。
+
+| 场景 | 标记及窗口矩形 |
+|---|---|
+| 推荐初始 | 标题 (172.33, 55.67, 69.33, 20.33)，页签条 (0, 88, 414, 76)，四个胶囊 x = 16 / 90.67 / 165.33 / 240，y = 104，宽 66.67，高 44 |
+| 卡架和文件 | 卡片 x = 16 / 195 / 374，y = 206.33，宽高 163，第三张只露出一部分。首行 (0, 429.33, 414, 66)，图标 (16, 442.33, 40, 40) |
+| 上滚后与切回 | 原始首胶囊 (16, 68, 66.67, 44)，导航栏以下可见 (16, 88, 66.67, 24)，首行 y = 393.33 |
+| 图像 | (16, 206, 183, 183)、(215, 206, 183, 228.67)、(16, 405, 183, 244)、(215, 450.67, 183, 152.67) |
+| 全部 | 两个分区标题 y = 164 / 620，高 44。首行 (0, 208, 414, 66)，滚到底末行 y = 740，底边 806 |
+| 搜索与选择 | 常态 (32, 806, 350, 48)，离窗口底共 90。选择操作条 (0, 806, 414, 48)，首行勾选区 (16, 227.67, 27.33, 26.67)，文件图标 x = 59.33 |
+| 空态与文件夹 | 空态区 (0, 164, 414, 642)，文件夹标题 (181, 55.67, 52, 20.33)，首行 (0, 88, 414, 66) |
+
+1. **列宽。** 16.2 `lp03_162` 的 342b1c8 方形卡在基线公开 `containerRelativeFrame` 路径只有 10 × 10，第三列 x = 68，首行 y = 276.33。与手算偏差依次为 153、306、153。只加列宽的 `sized` 组恢复到表中位置。基线 `shim/SwiftUIView.swift` 的公开闭包重载返回 self。修复归 JOB LAYOUT，实际 `shim` 组不绕过该入口。
+2. **可见区域。** 16.1 `lp05_161` 在 `sized` 和 `shim` 两组中，原始胶囊与手工对照重合，上滚后受实际覆盖层裁剪，只剩 y = 104…112。仅把 `sized` 的上边距从 nil 换成 0 的 `flush` 组恢复到 88…112。上滚后再切页回来得到同样结果。基线的 `length ?? 16` 同时给了垂直和水平方向 16。此处的修复让 nil 的垂直 scrollContent 采用 16 系统已有的留白。显式数值、横向和其他 placement 保持原逻辑。
+3. **搜索框遮挡。** 16.4 `lp04_164` 及 16.1 `lp05_161` 的纯系统 `inset` 与 `sized` 均得到 adjustedContentInset.bottom = 34、末行底 862、搜索框顶 806，空态区高 698。与直接加 56 的手工对照相差 56。该结果来自 iOS 16 系统组合也能重现的行为。测试保留这组原始差值。
+4. **聚焦。** `lp04_164` 浅色原生组聚焦时首个样本 y = 500.309，其他五个聚焦样本 y = 494。没有仅据此推断原因。从 `lp06_162` 起另要求 UITextField 已成为第一响应者，且每 0.2 秒测得三个相同矩形，最多等 12 个间隔，未稳定也计失败。屏幕键盘高度由模拟器决定。
