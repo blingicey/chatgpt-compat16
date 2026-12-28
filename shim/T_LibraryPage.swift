@@ -11,8 +11,8 @@ private enum LPKey: Int, CaseIterable, Identifiable {
 }
 private struct LPPage: Identifiable { let id: LPKey }
 private enum LPMode: String, CaseIterable {
-    case native, inset, shim, sized
-    var compat: Bool { self == .shim || self == .sized }
+    case native, inset, shim, sized, flush
+    var compat: Bool { self == .shim || self == .sized || self == .flush }
 }
 private final class LPModel: ObservableObject {
     @Published var tab = LPKey.suggested
@@ -164,7 +164,7 @@ private struct LPShelf: View {
                                 .containerRelativeFrame(.horizontal) { size, _ in min(size, cardWidth) }
                                 // Separate isolation run for JOB LAYOUT. Never
                                 // force a width on the actual shim measurement.
-                                .frame(width: mode == .sized ? 163 : nil)
+                                .frame(width: (mode == .sized || mode == .flush) ? 163 : nil)
                         }
                     }
                 }
@@ -346,10 +346,10 @@ private struct LPCompat: View {
                         .opacity(anchor == nil ? 0 : 1)
                         .allowsHitTesting(y + stripHeight > 0)
                         .accessibilityHidden(y + stripHeight <= 0)
-                }.clipped()
+                }.clipped().lp("clip")
             }
             .id(0)
-            .contentMargins(.top, nil, for: CCContentMarginPlacement.scrollContent)
+            .contentMargins(.top, mode == .flush ? 0 : nil, for: CCContentMarginPlacement.scrollContent)
             .background(Color(uiColor: .systemBackground))
             // 9322dc8 returns zero before iOS 26. VersionedView takes
             // the safeAreaInset fallback at 9595e4c on iOS 16.
@@ -440,6 +440,7 @@ private struct LPRoot: View {
             }
             .navigationTitle("资料空间")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 24) {
@@ -528,7 +529,7 @@ private enum LPScene: String, CaseIterable {
         let root: UIView?
         if name == "title" { root = nav?.navigationBar }
         else if !model.path.isEmpty { root = nav?.topViewController?.viewIfLoaded }
-        else if ["strip", "search", "cancel", "actions"].contains(name) || name.hasPrefix("chip") {
+        else if ["clip", "strip", "search", "cancel", "actions"].contains(name) || name.hasPrefix("chip") {
             root = w
         } else { root = tabs?.selectedViewController?.viewIfLoaded }
         guard let root, let v = mark(name, root) else { return nil }
@@ -572,13 +573,26 @@ private enum LPScene: String, CaseIterable {
                 frames["gap"] = CGRect(x: 0, y: last.maxY, width: 0, height: search.minY - last.maxY)
             }
         }
-        let missing = scene.marks.filter { frames[$0] == nil }
+        // The offset chip can be partly above the clipped overlay. Record
+        // its visible portion below the navigation bar as a separate check.
+        var names = scene.marks
+        if let chip = frames["chip0"], let bar = nav?.navigationBar {
+            let barY = bar.convert(bar.bounds, to: w).maxY
+            let top = max(barY, mode.compat ? frame("clip")?.minY ?? .infinity : barY)
+            names.append("visibleChip")
+            if top.isFinite {
+                let start = max(top, chip.minY)
+                frames["visibleChip"] = CGRect(x: chip.minX, y: start, width: chip.width,
+                                               height: max(0, chip.maxY - start))
+            }
+        }
+        let missing = names.filter { frames[$0] == nil }
         let focus = field?.isFirstResponder == true
         log.check(onPage && missing.isEmpty && (scene != .search || focus), id + ".mounted",
                   "all window frames", "depth=\(depth) index=\(selected) focus=\(focus) missing=\(missing.joined(separator: ","))")
         var maxDelta: CGFloat = 0
         var worst = ""
-        for name in scene.marks {
+        for name in names {
             guard let r = frames[name] else { continue }
             let k = scene.rawValue + "." + name
             if mode == .native { reference[k] = r }
@@ -645,7 +659,8 @@ private enum LPScene: String, CaseIterable {
     }
     func run(_ index: Int, _ round: Int) {
         guard !w.isHidden else { return }
-        let steps = mode == .inset ? [LPScene.suggested, .all, .end, .empty] : LPScene.allCases
+        let steps = mode == .inset ? [LPScene.suggested, .all, .end, .empty] :
+            (mode == .flush ? [.suggested, .scroll, .images, .back] : LPScene.allCases)
         guard index < steps.count else {
             model.editing = false
             w.endEditing(true)
@@ -760,8 +775,19 @@ public func cc_selftest_libpageapp() {
                     return !r.intersection(w.bounds).isEmpty
                 }
                 let ok = probe.tabs?.selectedIndex == i && visible.count == ids[i].count
-                if ok || left == 0 {
+                let strip = probe.frame("strip") ?? .zero
+                let chip = probe.frame("chip0") ?? .zero
+                let search = probe.frame("search") ?? .zero
+                let top = probe.frame("leaf\(ids[i][0])")?.minY ?? -1
+                let aligned = abs(strip.height - 76) <= 1 && abs(chip.height - 44) <= 1 &&
+                    abs(chip.minX - 16) <= 1 && abs(chip.minY - strip.minY - 16) <= 1 &&
+                    abs(search.height - 48) <= 1 && abs(search.minX - 32) <= 1 &&
+                    abs(w.bounds.maxY - w.safeAreaInsets.bottom - 8 - search.maxY) <= 1 &&
+                    top >= strip.maxY - 1 && top < search.minY
+                if (ok && aligned) || left == 0 {
                     log.check(ok, "page\(i)", "selected with leaves on screen", "count=\(visible.count)")
+                    log.check(aligned, "bounds\(i)", "leaf between compact strip and search",
+                              "strip=\(strip) chip=\(chip) top=\(top) search=\(search)")
                     run(i + 1)
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { poll(left - 1) }
