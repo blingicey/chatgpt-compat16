@@ -1080,6 +1080,7 @@ private struct CCTargetProbe: UIViewRepresentable {
 
 private struct CCTargetRows: _VariadicView_MultiViewRoot {
     let listeners: [CCTargetConfiguration]
+    let pager: CCPageProposal?
     func body(children: _VariadicView.Children) -> some View {
         return ForEach(children) { child in
             let rows = listeners.compactMap { c -> CCTargetRow? in
@@ -1140,7 +1141,22 @@ extension ForEach: CCConditionalList where Content: View {
     @MainActor fileprivate func observedRows<Layout: _VariadicView_ViewRoot>(
         _ layout: Layout, _ rows: CCTargetRows
     ) -> AnyView? {
-        guard Content.self is any CCConditionalChild.Type else { return nil }
+        if let pager = rows.pager, Content.self is any CCPageCell.Type {
+            // Keep the original collection, ID key path and lazy layout.
+            // Capture the new width when constructing the row, before
+            // its environment-dependent body runs.
+            var pages = self
+            let makePage = content, width = pager.resolved
+            pages.content = { index in
+                let value = makePage(index)
+                return ((value as? any CCPageCell)?.ccSizedPage(width) as? Content) ?? value
+            }
+            if rows.listeners.isEmpty {
+                return AnyView(_VariadicView.Tree(layout) { pages })
+            }
+            return AnyView(_VariadicView.Tree(layout) { _VariadicView.Tree(rows) { pages } })
+        }
+        guard !rows.listeners.isEmpty, Content.self is any CCConditionalChild.Type else { return nil }
         typealias Path = KeyPath<Data.Element, ID>
         var identity: Path?
         for field in Mirror(reflecting: self).children {
@@ -1169,6 +1185,8 @@ extension ForEach: CCConditionalList where Content: View {
 
 private protocol CCTargetSection {}
 extension CCSection: CCTargetSection {}
+private protocol CCPageStack {}
+extension LazyHStack: CCPageStack {}
 private protocol CCTargetStack {}
 extension VStack: CCTargetStack {}
 extension HStack: CCTargetStack {}
@@ -1191,6 +1209,7 @@ extension _VariadicView.Tree: CCTargetTree where Root: _VariadicView_ViewRoot, C
         if let list = base as? any CCConditionalList, let tagged = list.observedRows(layout, rows) {
             return tagged
         }
+        if rows.listeners.isEmpty { return AnyView(self) }
         return AnyView(_VariadicView.Tree(layout) { _VariadicView.Tree(rows) { base } })
     }
 }
@@ -1201,6 +1220,7 @@ struct CCScrollTargets<Base: View>: View {
     let base: Base
     let enabled: Bool
     @Environment(\.ccTargetListeners) private var listeners
+    @Environment(\.ccPageProposal) private var viewport
     @MainActor private func rewrapped(_ rows: CCTargetRows) -> AnyView? {
         guard base is any CCTargetStack else { return nil }
         for field in Mirror(reflecting: base).children {
@@ -1212,9 +1232,11 @@ struct CCScrollTargets<Base: View>: View {
         return nil
     }
     var body: some View {
-        if enabled, !listeners.isEmpty {
-            let rows = CCTargetRows(listeners: listeners)
+        let pager = base is any CCPageStack ? viewport : nil
+        if enabled, !listeners.isEmpty || pager != nil {
+            let rows = CCTargetRows(listeners: listeners, pager: pager)
             if let stack = rewrapped(rows) { stack }
+            else if listeners.isEmpty { base }
             else { _VariadicView.Tree(rows) { base } }
         } else { base }
     }
