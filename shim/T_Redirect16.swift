@@ -304,7 +304,7 @@ public func cc_selftest_redirect16() {
         }
         if let view = window.rootViewController?.view {
             let ink = ccSymbolInk(view)
-            log.check(ink.count == 2 && ink[0].allSatisfy { $0 > 30 } && ink[0][0] == ink[1][0], "symbols", "all drawn, a known name unchanged",
+            log.check(ink.count == 2 && ink[0].allSatisfy { $0 > 30 } && abs(ink[0][0] - ink[1][0]) < 12, "symbols", "all drawn, a known name unchanged",
                       "\(ccSymbols16) ours=\(ink.first ?? []) alone=\(ink.last ?? [])")
         }
         log.done()

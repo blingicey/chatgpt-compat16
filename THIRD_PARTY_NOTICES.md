@@ -34,6 +34,6 @@ From Encore-Lite at 45d16b3: `Redirect16.swift` (from `shims/mobile/AttributedSu
 `shims/mobile/StaticArrays.c`), `Touch16.m` (from `shims/mobile/HostHitTest.m`, `ControlTaps.m` and `ImageAsset.m`),
 `LayoutStart16.m` (from `shims/mobile/DataSourceInvalidation.m`),
 `ListUpdates16.m` (from `shims/mobile/DiffableUpdates.m`), the kept traits in `Animation17.swift` (from
-`shims/missing/swiftui/Styles.swift`), `tools/flatten_symbols.py` (after `shims/mobile/SymbolTransforms.m`), and the tests
+`shims/missing/swiftui/Styles.swift`), and the tests
 `T_Redirect16.swift` and `T_LazySource16.m` (after `tests/mobile/SetAttributes.swift`, `tests/runtime/StaticArrays.swift`
 and `tests/uikit/LazyDataSource.m`).

@@ -15,10 +15,23 @@ static id property(id obj, NSString *name) {
     @try { return [obj valueForKey:name]; } @catch (id ex) { return nil; }
 }
 
+// The apps' symbols with annotated layers. Two of them are not in the common folder.
+static BOOL isOurs(NSString *name) {
+    return [name hasPrefix:@"OpenAI/Symbols/"] || [name isEqualToString:@"BalloonedSparkle"] || [name isEqualToString:@"UpgradeBlossom"];
+}
+// The hundred design units of a symbol's height are its canvas, in points at the reference size: 17 for a small symbol,
+// 21.692 for a medium one and 28.333 for a large one.
+static CGSize canvasSize(id g) {
+    NSValue *canvas=property(g,@"referenceCanvasSize");
+    if (![canvas isKindOfClass:NSValue.class] || strcmp(canvas.objCType,@encode(CGSize))) return CGSizeZero;
+    CGSize size=canvas.CGSizeValue;
+    return size.width>10 && size.width<50 && size.height>10 && size.height<50 ? size : CGSizeZero;
+}
+
 static BOOL candidate(id g) {
     if ([property(g,@"templateVersion") integerValue] != 7) return NO;
     NSString *name = objc_getAssociatedObject(g,&nameKey) ?: property(g,@"name");
-    if (![name isKindOfClass:NSString.class] || ![name hasPrefix:@"OpenAI/Symbols/"]) return NO;
+    if (![name isKindOfClass:NSString.class] || !isOurs(name)) return NO;
     return fabs([property(g,@"referencePointSize") doubleValue]-17) < .01;
 }
 
@@ -93,11 +106,9 @@ static id layers(id g, SEL sel, int mode) {
         // Layer coordinates at reference size are independent of display scale.
         // The glyph's y=0 is its baseline. CoreUI on 16 draws from the upper
         // left of the reference canvas. Keep the same origin across layers.
-        NSValue *canvas=property(g,@"referenceCanvasSize");
-        if (![canvas isKindOfClass:NSValue.class] || strcmp(canvas.objCType,@encode(CGSize))) return original;
-        CGSize sz=canvas.CGSizeValue;
-        if (!(sz.width>10 && sz.width<50 && sz.height>10 && sz.height<50)) return original;
-        CGFloat factor=17./100;
+        CGSize sz=canvasSize(g);
+        if (!sz.height) return original;
+        CGFloat factor=sz.height/100;
         CGAffineTransform t=CGAffineTransformMake(factor,0,0,factor,
             sz.width*.5-50*factor,sz.height*.5+35.23*factor);
         id out=scaledLayers(original,0,&t);
@@ -120,9 +131,9 @@ static CGPathRef correctedPath(id g, SEL sel) {
         if (!candidate(g)) return p;
         double pt = [property(g,@"pointSize") doubleValue];
         CGRect r = CGPathGetPathBoundingBox(p);
-        CGFloat factor=designScale(g);
+        CGFloat scale=designScale(g), factor=scale*canvasSize(g).height/17;
         if (!factor || !(pt>0)) return p;
-        CGFloat unit=factor*100/pt;
+        CGFloat unit=scale*100/pt;
         if (!designBounds(CGRectApplyAffineTransform(r,CGAffineTransformMakeScale(unit,unit)))) return p;
         CGAffineTransform t = CGAffineTransformMakeScale(factor,factor);
         CGPathRef fixed = CGPathCreateCopyByTransformingPath(p,&t);
@@ -139,7 +150,7 @@ static Lookup rawLookup;
 static id markedLookup(id obj, SEL selector, NSString *name, double scale, long idiom, long direction,
                        long size, long weight, double pt, id appearance) {
     id glyph = rawLookup(obj,selector,name,scale,idiom,direction,size,weight,pt,appearance);
-    if (glyph && [name isKindOfClass:NSString.class] && [name hasPrefix:@"OpenAI/Symbols/"])
+    if (glyph && [name isKindOfClass:NSString.class] && isOurs(name))
         objc_setAssociatedObject(glyph,&nameKey,name,OBJC_ASSOCIATION_COPY);
     return glyph;
 }

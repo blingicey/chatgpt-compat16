@@ -72,12 +72,6 @@ for kv in "${targets[@]}"; do
   python3 tools/patch_bin.py "$f" "$f.p" "$APP_DATA/genuine_$k.tsv" "$APP_DATA/relocated_$k.tsv" | tail -2 || exit 1
   mv "$f.p" "$f" || exit 1
 done
-# "rawicons" and CC_RAW_ICONS=1 show what iOS 16 makes of the symbols as they are.
-if [[ " ${EXTRA_ENV:-} " != *" CC_CLAUDE_PROBES=rawicons "* && " ${EXTRA_ENV:-} " != *" CC_RAW_ICONS=1 "* ]]; then
-  if [[ " ${EXTRA_ENV:-} " =~ \ CC_SYMBOL_RAISE=([0-9.]+)\  ]]; then export CC_SYMBOL_RAISE=${BASH_REMATCH[1]}; fi
-  if [[ " ${EXTRA_ENV:-} " == *" CC_CLAUDE_PROBES=flaticons "* ]]; then export CC_SYMBOL_RAISE=0; fi
-  for f in ${SYMBOL_CATALOGS:-}; do python3 tools/flatten_symbols.py "$APP_DIR/$f" || exit 1; done
-fi
 cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \
    build/iphonesimulator/libswiftSynchronization.dylib "$APP_DIR/Frameworks/"
 plists=("$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist)
@@ -149,12 +143,12 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
-if [[ "$APP" == claude && " ${EXTRA_ENV:-} " =~ \ CC_CLAUDE_PROBES=(core|all|web|types|icons|rawicons|flaticons)\  ]]; then
+if [[ "$APP" == claude && " ${EXTRA_ENV:-} " =~ \ CC_CLAUDE_PROBES=(core|all|web|types|icons)\  ]]; then
   cases=(chat load)
   if [[ "${BASH_REMATCH[1]}" == web ]]; then cases=(web); fi
   if [[ "${BASH_REMATCH[1]}" == types ]]; then cases=(types); export SIMCTL_CHILD_OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES; fi
   if [[ "${BASH_REMATCH[1]}" == all ]]; then cases+=(empty query plot values views web rows cursor icons); fi
-  if [[ "${BASH_REMATCH[1]}" == *icons ]]; then cases=(icons); fi
+  if [[ "${BASH_REMATCH[1]}" == icons ]]; then cases=(icons); fi
   # A fresh process per metadata family. Keep these out of the three
   # uninstrumented lifecycle cases, and never tap or supply app data.
   failed=0

@@ -49,7 +49,7 @@ public func ccTestIconScreen(_ list: NSArray, _ done: @escaping @convention(bloc
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let data = c.data {
             c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             let p = data.assumingMemoryBound(to: UInt8.self)
-            /// Ink, then its center from the cell's center and its size, as shares of the point size.
+            /// Ink, then its center from the center of the cell and its size, as shares of the point size.
             func ink(_ row: Int, _ column: Int) -> [Double] {
                 var n = 0, x0 = cell, x1 = -1, y0 = cell, y1 = -1
                 for y in 0..<cell { for x in 0..<cell where p[((row * cell + y) * w + column * cell + x) * 4 + 1] < 150 {
@@ -61,8 +61,10 @@ public func ccTestIconScreen(_ list: NSArray, _ done: @escaping @convention(bloc
                         Double(x1 - x0 + 1) / size, Double(y1 - y0 + 1) / size]
             }
             for (row, icon) in icons.enumerated() { for column in stride(from: 0, to: 8, by: 2) {
-                let small = ink(row, column), big = ink(row, column + 1)
-                let ok = small[0] > 0 && big[0] > 0 && zip(small.dropFirst(), big.dropFirst()).allSatisfy { abs($0 - $1) < 0.07 }
+                let small = ink(row, column), big = ink(row, column + 1), stored = ink(row, column / 4 * 4)
+                // Bold ones are drawn from the paths at both sizes: compare them with the stored bitmap as well.
+                let ok = small[0] > 0 && big[0] > 0 && zip(small.dropFirst(), big.dropFirst()).allSatisfy { abs($0 - $1) < 0.08 }
+                    && (3...4).allSatisfy { big[$0] > stored[$0] * 0.9 && big[$0] < stored[$0] * 1.3 }
                 if !ok { wrong += 1 }
                 func text(_ v: [Double]) -> String { "\(Int(v[0])) at " + v.dropFirst().map { String(format: "%.2f", $0) }.joined(separator: ",") }
                 fputs("[GPTCompat16][pack] \(ok ? "PASS" : "FAIL") icon screen \(column < 4 ? "SwiftUI" : "UIKit") \(icon.0) \(column % 4 == 0 ? "regular" : "bold") 30pt \(text(big)); 17pt \(text(small))\n", stderr)

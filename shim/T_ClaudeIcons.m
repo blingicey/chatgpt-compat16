@@ -1,18 +1,20 @@
 // The app's own symbols, measured inside the app (CC_CLAUDE_PROBE=icons): where the ink is, as a share of the point size.
-// Up to about 20 points iOS 16 uses the stored bitmaps, which are right; the sizes above must give the same place.
+// For regular symbols up to about 20 points iOS 16 uses the stored bitmaps, which are right. Everything else is drawn from
+// the paths and must give the same place and size, for each of the three scales.
 // Only numbers and names are written, no pictures. MRC.
 #import <TargetConditionals.h>
 #if TARGET_OS_SIMULATOR
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct { double x, y, w, h; int ink; double width, height; } CCInk;
-static CCInk measure(NSString *name, NSBundle *bundle, double size, UIImageSymbolWeight weight) {
+static CCInk measure(NSString *name, NSBundle *bundle, double size, UIImageSymbolWeight weight, UIImageSymbolScale scale) {
     CCInk r = {0};
     UIImage *image = [UIImage imageNamed:name inBundle:bundle withConfiguration:
-        [UIImageSymbolConfiguration configurationWithPointSize:size weight:weight scale:UIImageSymbolScaleMedium]];
+        [UIImageSymbolConfiguration configurationWithPointSize:size weight:weight scale:scale]];
     if (!image) return r;
     enum { SIDE = 256 };
     static unsigned char p[SIDE * SIDE * 4]; memset(p, 0, sizeof p);
@@ -31,21 +33,41 @@ static CCInk measure(NSString *name, NSBundle *bundle, double size, UIImageSymbo
     return r;
 }
 static int failures;
+// The size of the outline CoreUI gives for the glyph, as a share of the point size.
+static CGSize outline(NSString *name, NSBundle *bundle, double size, long scale) {
+    id catalog = ((id (*)(id, SEL, id, id, NSError **))objc_msgSend)([NSClassFromString(@"CUICatalog") alloc],
+        NSSelectorFromString(@"initWithName:fromBundle:error:"), @"Assets", bundle, NULL);
+    id glyph = ((id (*)(id, SEL, id, double, long, long, long, long, double, id))objc_msgSend)([catalog autorelease],
+        NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:"),
+        name, 2, 1, 0, scale, 4, size, nil);
+    CGPathRef path = glyph ? ((CGPathRef (*)(id, SEL))objc_msgSend)(glyph, NSSelectorFromString(@"CGPath")) : NULL;
+    if (!path) return CGSizeZero;
+    CGRect box = CGPathGetPathBoundingBox(path);
+    return CGSizeMake(box.size.width / size / 2, box.size.height / size / 2);
+}
 static void compare(NSString *name, NSBundle *bundle) {
-    const UIImageSymbolWeight weights[] = {UIImageSymbolWeightRegular, UIImageSymbolWeightBold};
-    for (int w = 0; w < 2; w++) {
-        CCInk small = measure(name, bundle, 17, weights[w]);
-        const double sizes[] = {24, 30, 40};
-        for (int i = 0; i < 3; i++) {
-            CCInk big = measure(name, bundle, sizes[i], weights[w]);
-            // Half a pixel at the small size is 0.03 of it.
-            BOOL ok = small.ink && big.ink && fabs(big.x - small.x) < 0.06 && fabs(big.y - small.y) < 0.06 &&
-                      fabs(big.w - small.w) < 0.07 && fabs(big.h - small.h) < 0.07;
-            if (!ok) failures++;
-            fprintf(stderr, "[GPTCompat16][pack] %s icon %s w%d %.0fpt ink=%d at %.3f,%.3f %.3fx%.3f of %.2fx%.2f; 17pt ink=%d at %.3f,%.3f %.3fx%.3f\n",
-                    ok ? "PASS" : "FAIL", name.UTF8String, w, sizes[i], big.ink, big.x, big.y, big.w, big.h, big.width, big.height,
-                    small.ink, small.x, small.y, small.w, small.h);
+    for (long scale = UIImageSymbolScaleSmall; scale <= UIImageSymbolScaleLarge; scale++) {
+        const CCInk small = measure(name, bundle, 17, UIImageSymbolWeightRegular, scale);
+        BOOL ok = small.ink > 0;
+        NSMutableString *text = [NSMutableString stringWithFormat:@"17pt %.2fx%.2f of %.2fx%.2f;", small.w, small.h, small.width, small.height];
+        const double sizes[] = {24, 40, 17, 30};
+        for (int i = 0; i < 4; i++) {
+            const BOOL bold = i > 1;
+            const CCInk big = measure(name, bundle, sizes[i], bold ? UIImageSymbolWeightBold : UIImageSymbolWeightRegular, scale);
+            // Half a pixel at the small size is 0.03 of it. A bold symbol may be larger, and its canvas with it.
+            const double x = big.x + big.w / 2 - big.width / 2 - (small.x + small.w / 2 - small.width / 2),
+                         y = big.y + big.h / 2 - big.height / 2 - (small.y + small.h / 2 - small.height / 2);
+            const BOOL good = big.ink && fabs(x) < 0.07 && fabs(y) < 0.07 && (bold ?
+                big.w > small.w * 0.9 && big.w < small.w * 1.3 && big.h > small.h * 0.9 && big.h < small.h * 1.3 :
+                fabs(big.w - small.w) < 0.08 && fabs(big.h - small.h) < 0.08);
+            ok = ok && good;
+            [text appendFormat:@" %@%.0f%s %.2fx%.2f off %.2f,%.2f;", good ? @"" : @"!", sizes[i], bold ? "b" : "", big.w, big.h, x, y];
         }
+        const CGSize path = outline(name, bundle, 30, scale);
+        const BOOL good = fabs(path.width - small.w) < 0.12 && fabs(path.height - small.h) < 0.12;
+        [text appendFormat:@" %@outline %.2fx%.2f", good ? @"" : @"!", path.width, path.height];
+        if (!ok || !good) failures++;
+        fprintf(stderr, "[GPTCompat16][pack] %s icon %s %c %s\n", ok && good ? "PASS" : "FAIL", name.UTF8String, " SML"[scale], text.UTF8String);
     }
 }
 // T_IconScreen.swift: the same names on screen, drawn by SwiftUI and by an image view.
