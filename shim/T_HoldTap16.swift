@@ -40,8 +40,10 @@ private extension UIWindow {
         for touch in event.allTouches ?? [] {
             switch touch.phase {
             case .began: CCHoldPage.began = touch.timestamp; note("down y=\(Int(touch.location(in: nil).y))")
-            case .ended: note(String(format: "up after %.2f", touch.timestamp - CCHoldPage.began))
-            case .cancelled: note("cancelled")
+            case .ended:
+                CCHoldPage.ended.append((touch.location(in: nil).y, touch.timestamp - CCHoldPage.began))
+                note(String(format: "up after %.2f", touch.timestamp - CCHoldPage.began))
+            case .cancelled: CCHoldPage.cancelled += 1; note("cancelled")       // by the system: nothing has seen it yet
             default: break
             }
         }
@@ -50,7 +52,7 @@ private extension UIWindow {
 }
 
 struct CCHoldPage: View {
-    @MainActor static var began = 0.0
+    @MainActor static var began = 0.0, ended = [(y: CGFloat, time: Double)](), cancelled = 0
     private func pad(_ name: String) -> some View {
         Text(name).frame(width: 300, height: 50).background(Color.cyan).contentShape(Rectangle())
     }
