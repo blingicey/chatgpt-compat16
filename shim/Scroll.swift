@@ -1783,7 +1783,10 @@ public struct CCScrollTransitionConfiguration {
     public static func interactive(timingCurve: CCUnitCurve = .easeInOut) -> CCScrollTransitionConfiguration { .init(kind: .interactive(timingCurve), threshold: .visible) }
     public static let interactive = CCScrollTransitionConfiguration(kind: .interactive(.easeInOut), threshold: .visible)
     public static let identity = CCScrollTransitionConfiguration(kind: .identity, threshold: .visible)
-    public func animation(_ animation: Animation) -> CCScrollTransitionConfiguration { .init(kind: .animated(animation), threshold: threshold) }
+    public func animation(_ animation: Animation) -> CCScrollTransitionConfiguration {
+        if case .interactive = kind { return self }     // still follows the finger; only the extra smoothing is left out
+        return .init(kind: .animated(animation), threshold: threshold)
+    }
     public func threshold(_ threshold: Threshold) -> CCScrollTransitionConfiguration { .init(kind: kind, threshold: threshold) }
 }
 
@@ -1805,7 +1808,7 @@ private struct CCNearScrollProbe: UIViewRepresentable {
         override func didMoveToWindow() { super.didMoveToWindow(); look() }
         override func layoutSubviews() { super.layoutSubviews(); look() }
         func look() {
-            guard window != nil else { return }
+            guard window != nil else { stop(); return }
             let near = CCNearScroll(around: self), ids = near.views.map { ObjectIdentifier($0) }
             guard !known || ids != seen else { return }
             known = true; seen = ids
@@ -1821,6 +1824,7 @@ private struct CCNearScrollProbe: UIViewRepresentable {
             }
             found?(near)
         }
+        func stop() { observations = []; known = false }
     }
     func makeUIView(context: Context) -> Probe {
         let v = Probe(frame: .zero)
@@ -1828,13 +1832,12 @@ private struct CCNearScrollProbe: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: Probe, context: Context) { v.found = found; v.changed = changed }
-    static func dismantleUIView(_ v: Probe, coordinator: ()) { v.found = nil; v.changed = nil }
+    static func dismantleUIView(_ v: Probe, coordinator: ()) { v.found = nil; v.changed = nil; v.stop() }
 }
 
 /// A modifier computed from the view's own geometry and, if it asks for them, from the scroll views around the view.
 /// `plain` stands in until those are known; it has the same type, so the content is created once.
 private struct CCGeometryEffect<M: ViewModifier>: ViewModifier {
-    final class Asked { var scroll = false }
     let plain: M
     var animation: Animation? = nil
     var step: ((GeometryProxy) -> Double)? = nil        // with an animation: what it runs for
@@ -1843,28 +1846,23 @@ private struct CCGeometryEffect<M: ViewModifier>: ViewModifier {
     @State private var near: CCNearScroll?
     @State private var changes = 0
     @State private var probes = false
-    @State private var asked = Asked()
     private func value<T>(_ make: (GeometryProxy) -> T) -> T? {
-        guard let proxy else { return nil }
-        let v = CCScrollSpaceUse.known(near) { make(proxy) }
-        if v == nil { asked.scroll = true }
-        return v
+        proxy.flatMap { p in CCScrollSpaceUse.known(near) { make(p) } }
     }
     func body(content: Content) -> some View {
-        let _ = changes
+        let _ = changes, now = value(make)
+        // No value although the geometry is there: the effect needs the scroll views. Look for them from now on.
+        let look = probes || proxy != nil && now == nil
         // Read the layout frame outside the visual transform. Measuring an
         // offset inside itself can feed the offset back into the next update.
         content.transformPreference(CCProxyKey.self) { $0 = CCProxyKey.defaultValue }
-            .modifier(value(make) ?? plain)
+            .modifier(now ?? plain)
             .animation(animation, value: step.flatMap { value($0) } ?? 0)
             .background(GeometryReader { p in
                 Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global), insets: p.safeAreaInsets))
             })
-            .background { if probes { CCNearScrollProbe(found: { near = $0 }, changed: { changes += 1 }) } }
-            .onPreferenceChange(CCProxyKey.self) { box in
-                if !probes, let p = box.proxy, asked.scroll || proxy == nil && CCScrollSpaceUse.known(nil, { make(p) }) == nil { probes = true }
-                proxy = box.proxy
-            }
+            .background { if look { CCNearScrollProbe(found: { near = $0; probes = true }, changed: { changes += 1 }) } }
+            .onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
     }
 }
 

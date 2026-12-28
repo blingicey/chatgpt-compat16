@@ -59,8 +59,8 @@ public func cc_selftest_scrollspace() {
         notes.last = [:]
         w.rootViewController = UIHostingController(rootView: view)
         log.afterInitialLayout(in: w) {
-            let all = ccScrolls(w).filter { NSStringFromClass(type(of: $0)).contains("HostingScrollView") }
-            let outer = all.first, inner = all.count > 1 ? all.last : nil
+            let all = ccScrolls(w), outer = all.first, inner = all.count > 1 ? all.last : nil
+            log.check(i == 6 || i == 8 || all.count == (i == 5 ? 2 : 1), "\(name).scrolls", "the scroll views", "\(all.count)")
             @MainActor func look(_ step: String, y: CGFloat, x: CGFloat) {
                 guard let got = notes.last[1], let global = got[0] else { log.check(false, "\(name).\(step)", "values", "none"); return }
                 let box = CCWindowBox.all(w)[1]?.rect
@@ -98,10 +98,11 @@ public func cc_selftest_scrollspace() {
 
 private struct CCStripScreen: View {
     let config: CCScrollTransitionConfiguration, margin: CGFloat, count: CCStripCount
+    var squares = 16
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
-                ForEach(0..<16, id: \.self) { i in
+                ForEach(0..<squares, id: \.self) { i in
                     Color.green.frame(width: 60, height: 60).background(CCRectBox(key: 100 + i))
                         .overlay(Color.black.frame(width: 10, height: 10).background(CCRectBox(key: 200 + i)).onAppear { count.appeared[i, default: 0] += 1 }
                             .frame(width: 60, height: 60)
@@ -110,6 +111,7 @@ private struct CCStripScreen: View {
             }
         }
         .contentMargins(.horizontal, margin, for: CCContentMarginPlacement.scrollContent)
+        .g16_scrollBounceBehavior(squares < 16 ? .basedOnSize : .automatic, axes: .horizontal)
         .frame(width: 300, height: 260)
     }
 }
@@ -125,32 +127,34 @@ public func cc_selftest_scrolltransition() {
         ("margin", centered, 40, [(0, [-62.16, -0.99, 37.84, 99.01, 100, 100]), (46, [-98.03, -33.19, 1.97, 66.81, 100, 100])]),
         ("linear", .interactive(timingCurve: .linear), 0, [(0, [0, 0, 0, 0, 66.67, 100]), (23, [-38.33, 0, 0, 0, 28.33, 100]), (46, [-76.67, 0, 0, 0, 0, 100])]),
         ("easein", .interactive(timingCurve: .easeIn), 0, [(0, [0.00, 0.00, 0.00, 0.00, 84.38, 100.00]), (23, [-55.07, 0.00, 0.00, 0.00, 42.31, 100.00]), (46, [-91.75, 0.00, 0.00, 0.00, 0.00, 100.00])]),
+        // Three squares: all of it fits, and it does not bounce.
+        ("short", centered, 0, [(0, [-76.82, -16.02, 2.45])]),
         ("plain", .interactive, 0, [(0, [0.00, 0.00, 0.00, 0.00, 76.82, 100.00]), (23, [-30.56, 0.00, 0.00, 0.00, 16.68, 100.00]), (46, [-88.79, 0.00, 0.00, 0.00, 0.00, 100.00])]),
     ]
     guard let w = log.host(EmptyView(), staged: true, ready: { _ in }) else { return }
     @MainActor func shifts() -> [CGFloat] {
         let b = CCWindowBox.all(w)
-        return (0..<6).map { i in guard let a = b[100 + i]?.rect, let e = b[200 + i]?.rect else { return .nan }; return e.midY - a.midY }
+        return (0..<6).filter { b[100 + $0] != nil }.map { i in guard let a = b[100 + i]?.rect, let e = b[200 + i]?.rect else { return .nan }; return e.midY - a.midY }
     }
     @MainActor func text(_ v: [CGFloat]) -> String { v.map { String(format: "%.2f", $0) }.joined(separator: " ") }
     @MainActor func run(_ i: Int) {
         guard i < cases.count else { log.done(); return }
         let (name, config, margin, steps) = cases[i], count = CCStripCount()
-        w.rootViewController = UIHostingController(rootView: CCStripScreen(config: config, margin: margin, count: count))
+        w.rootViewController = UIHostingController(rootView: CCStripScreen(config: config, margin: margin, count: count, squares: name == "short" ? 3 : 16))
         // What the first commit that shows the squares puts on screen.
         ccAfterCommit(w, when: { !(CCWindowBox.all(w)[200]?.bounds.isEmpty ?? true) }) {
             let v = shifts()
-            log.check(zip(v, steps[0].1).allSatisfy { abs($0 - $1) < 0.6 }, "\(name).first", text(steps[0].1), text(v))
+            log.check(v.count == steps[0].1.count && zip(v, steps[0].1).allSatisfy { abs($0 - $1) < 0.6 }, "\(name).first", text(steps[0].1), text(v))
             @MainActor func step(_ k: Int) {
                 guard k < steps.count else {
-                    log.check((0..<6).allSatisfy { count.appeared[$0] == 1 }, "\(name).once", "1 each", "\(count.appeared.filter { $0.key < 6 })")
+                    log.check((0..<steps[0].1.count).allSatisfy { count.appeared[$0] == 1 }, "\(name).once", "1 each", "\(count.appeared.filter { $0.key < 6 })")
                     run(i + 1); return
                 }
                 guard let s = ccScrolls(w).first else { log.check(false, "\(name).scroll", "a scroll view", "none"); run(i + 1); return }
                 s.contentOffset.x = -s.adjustedContentInset.left + steps[k].0
                 ccAfterCommit(w, when: { true }) {
                     let v = shifts()
-                    log.check(zip(v, steps[k].1).allSatisfy { abs($0 - $1) < 0.6 }, "\(name).\(Int(steps[k].0))", text(steps[k].1), text(v))
+                    log.check(v.count == steps[k].1.count && zip(v, steps[k].1).allSatisfy { abs($0 - $1) < 0.6 }, "\(name).\(Int(steps[k].0))", text(steps[k].1), text(v))
                     step(k + 1)
                 }
             }
@@ -176,6 +180,7 @@ public func cc_selftest_scrolltransition() {
 // A header that holds its place by the scroll view's space (image pages, Codex threads), on every commit.
 private struct CCStickyScreen: View {
     let count: CCFxOnce
+    @ObservedObject var later: CCFxLater
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -183,6 +188,9 @@ private struct CCStickyScreen: View {
                     Color.orange.frame(width: 120, height: 40).background(CCRectBox(key: 5)).onAppear { count.appeared += 1 }
                         .visualEffect { e, p in e.offset(y: 20 - p.frame(in: CCNamedCoordinateSpace.scrollView(axis: .vertical)).minY) }
                     Color.green.frame(width: 120, height: 40).background(CCRectBox(key: 6))
+                    // Asks for the scroll view's space only after a while, without any change of its own geometry.
+                    Color.blue.frame(width: 120, height: 40).background(CCRectBox(key: 7))
+                        .visualEffect { [on = later.on] e, p in e.offset(x: on ? p.frame(in: CCNamedCoordinateSpace.scrollView).minY / 10 : 0) }
                     Color.gray.frame(width: 10, height: 2400)
                 }
             }.navigationTitle("T").navigationBarTitleDisplayMode(.inline)
@@ -190,34 +198,44 @@ private struct CCStickyScreen: View {
     }
 }
 private final class CCFxOnce { var appeared = 0 }
+private final class CCFxLater: ObservableObject { @Published var on = false }
 @MainActor @_cdecl("cc_selftest_scrollsticky")
 public func cc_selftest_scrollsticky() {
-    let log = CCRoundLog("scrollsticky", afterHost: true, timeout: 25), count = CCFxOnce()
+    let log = CCRoundLog("scrollsticky", afterHost: true, timeout: 25), count = CCFxOnce(), later = CCFxLater()
     guard let w = log.host(EmptyView(), staged: true, ready: { _ in }) else { return }
     log.afterInitialLayout(in: w) {
-        w.rootViewController = UIHostingController(rootView: CCStickyScreen(count: count))
+        w.rootViewController = UIHostingController(rootView: CCStickyScreen(count: count, later: later))
         @MainActor func top() -> CGFloat { ccScrolls(w).first.map { $0.convert($0.bounds, to: nil).inset(by: $0.adjustedContentInset).minY } ?? -1 }
+        @MainActor func scroll() {
+            guard let s = ccScrolls(w).first else { log.check(false, "scroll", "a scroll view", "none"); log.done(); return }
+            var rows: [(CGFloat, CGFloat)] = []
+            let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 2_000_001) { _, _ in
+                MainActor.assumeIsolated {
+                    let b = CCWindowBox.all(w)
+                    if let a = b[5]?.rect.minY, let m = b[6]?.rect.minY, rows.last.map({ $0 != (a, m) }) ?? true { rows.append((a, m)) }
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+            s.setContentOffset(CGPoint(x: 0, y: 500), animated: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                CFRunLoopObserverInvalidate(o)
+                let want = top() + 20, off = rows.map { abs($0.0 - want) }.max() ?? 99
+                log.check(Set(rows.map(\.1)).count > 5, "moving", "more than 5 positions", "\(Set(rows.map(\.1)).count)")
+                log.check(off < 1, "holds", "\(want) on every commit", "worst \(off)")
+                log.check(count.appeared == 1, "once", "1", "\(count.appeared)")
+                log.done()
+            }
+        }
         ccAfterCommit(w, when: { !(CCWindowBox.all(w)[5]?.bounds.isEmpty ?? true) }) {
             let y = CCWindowBox.all(w)[5]?.rect.minY ?? -1
             log.check(abs(y - top() - 20) < 0.6, "first", "\(top() + 20)", "\(y)")
             log.afterInitialLayout(in: w) {
-                guard let s = ccScrolls(w).first else { log.check(false, "scroll", "a scroll view", "none"); log.done(); return }
-                var rows: [(CGFloat, CGFloat)] = []
-                let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 2_000_001) { _, _ in
-                    MainActor.assumeIsolated {
-                        let b = CCWindowBox.all(w)
-                        if let a = b[5]?.rect.minY, let m = b[6]?.rect.minY, rows.last.map({ $0 != (a, m) }) ?? true { rows.append((a, m)) }
-                    }
-                }
-                CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
-                s.setContentOffset(CGPoint(x: 0, y: 500), animated: true)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    CFRunLoopObserverInvalidate(o)
-                    let want = top() + 20, off = rows.map { abs($0.0 - want) }.max() ?? 99
-                    log.check(Set(rows.map(\.1)).count > 5, "moving", "more than 5 positions", "\(Set(rows.map(\.1)).count)")
-                    log.check(off < 1, "holds", "\(want) on every commit", "worst \(off)")
-                    log.check(count.appeared == 1, "once", "1", "\(count.appeared)")
-                    log.done()
+                @MainActor func shift() -> CGFloat { let b = CCWindowBox.all(w); return (b[7]?.rect.midX ?? -99) - (b[6]?.rect.midX ?? 0) }
+                log.check(abs(shift()) < 0.6, "later.before", "0", "\(shift())")
+                later.on = true
+                ccAfterCommit(w, when: { true }) {
+                    log.check(abs(shift() - 10) < 0.6, "later.after", "10", "\(shift())")
+                    scroll()
                 }
             }
         }

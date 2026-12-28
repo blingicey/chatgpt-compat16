@@ -36,7 +36,7 @@ enum CCScrollSpace: String {
 }
 
 /// The SwiftUI scroll views around a view, innermost first. As on iOS 18, a List is not one, and neither is anything
-/// outside the view's own hosting view.
+/// outside the view's own hosting view: SwiftUI content in a UIKit scroll view always has a hosting view of its own.
 final class CCNearScroll {
     private struct Weak { weak var view: UIScrollView? }
     private let all: [Weak]
@@ -44,9 +44,8 @@ final class CCNearScroll {
         var found: [Weak] = [], next = view.superview
         while let v = next {
             if v is UITableView || v is UICollectionView { break }
-            let name = NSStringFromClass(type(of: v))
-            if let s = v as? UIScrollView, name.contains("HostingScrollView") { found.append(Weak(view: s)) }
-            else if name.contains("_UIHostingView") { break }
+            if let s = v as? UIScrollView { found.append(Weak(view: s)) }
+            else if NSStringFromClass(type(of: v)).contains("_UIHostingView") { break }
             next = v.superview
         }
         all = found
@@ -57,7 +56,9 @@ final class CCNearScroll {
         var a: Axis.Set = []
         if s.alwaysBounceVertical || s.contentSize.height + i.top + i.bottom > s.bounds.height + 1 { a.insert(.vertical) }
         if s.alwaysBounceHorizontal || s.contentSize.width + i.left + i.right > s.bounds.width + 1 { a.insert(.horizontal) }
-        return a.isEmpty ? .vertical : a
+        guard a.isEmpty else { return a }
+        // Everything fits and nothing bounces. SwiftUI hugs the content across the axis, so the free space is along it.
+        return s.bounds.width - i.left - i.right - s.contentSize.width > 1 ? .horizontal : .vertical
     }
     func view(_ space: CCScrollSpace) -> UIScrollView? {
         switch space {
