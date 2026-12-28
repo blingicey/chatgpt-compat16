@@ -12,10 +12,10 @@ from layout_scan import scan
 # Match the complete COVER target name. Geometry codes are defined above the
 # generated table. Each reason is for a specific shim, not an OS equivalence claim.
 RULES = [
-    (r'View.containerRelativeFrame.*','相对','原样返回遗漏轴长度。见视口实验及逐点参数。'),
-    (r'View.scrollClipDisabled','裁剪','保持视口与内容布局，裁剪差异见实测。'),
+    (r'View.containerRelativeFrame.*','相对','已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。'),
+    (r'View.scrollClipDisabled','裁剪','已按视口恢复越界显示，最后一个请求释放时恢复原裁剪。见实测。'),
     (r'View.contentMargins.*|SafeAreaPaddingModifier','边距','安全区模拟有正交轴扩张风险，负责人负责。'),
-    (r'View.presentationSizing','弹层','原样返回丢失适配高度。见弹层实测。'),
+    (r'View.presentationSizing','弹层','已将拟合高度转为系统 detent，page 与显式选择保留，见弹层实测。'),
     (r'View.presentation(CompactAdaptation.*|CornerRadius|ContentInteraction|BackgroundInteraction|Background)',
      '弹层','16.4 可用时走系统。早期后端按能力降级，圆角和交互不加内容框，紧凑适配未证。'),
     (r'View.popover.*','弹层','系统 popover，箭头使用 top，适配为 sheet 后按系统可用区排版。'),
