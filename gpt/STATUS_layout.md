@@ -5,3 +5,4 @@ STATE: WORKING
 layout02162 实测页宽 10 对 240，卡片溢出可见宽 106 对 130，sheet 高 787 对 242/302，layouttabs 8/8。layoutgroups 在 24.4 s 后仅输出超时。翻页对照在系统重算懒行宽度时实际挂载键为 117、118，改以系统实际键核验复用。
 
 layout02 三版 layoutframes 4/23、layoutaxes 3/5、layoutclip 15/4、layouttabs 8/0，数字为通过/失败。16.4 layoutgroups 9/0、layoutsheet 7/4。16.1 分区 28.36s 触发 7.7s 超时，弹层第一次未挂载，不计入几何。普通延后读宽对照 layoutprobe 三版均未捕捉到键 0。layout03 三版候选运行中，均为 f05872d。
+8072d91 添加商品图分页、plain 行距、form.fitted 和旧空实现负对照。layout03162 的裁剪 19/0、分组 9/0、标签 8/0、relativeframe 8/0、spaceshelf 5/0。初次四项和调整宽度均对齐。layoutframes 24/3，重用时页不对应。layoutaxes 7/1，双轴外框 42×64 对 210×64，候选 b68fbd3 待测。layoutsheet 初次原生面板未挂载，layoutprobe 诊断对照未通过。三库导出分别 5505/76/39，移除 0 缺失 0，原有 304 个空数据项集合不变。
