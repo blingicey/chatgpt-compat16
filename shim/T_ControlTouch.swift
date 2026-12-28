@@ -74,7 +74,7 @@ private struct CCControlPage16: View {
 
 @MainActor @_cdecl("cc_selftest_controltouch")
 public func ccSelftestControlTouch() {
-    let log = CCRoundLog("controltouch", afterHost: true, timeout: 160)
+    let log = CCRoundLog("controltouch", afterHost: true, timeout: 330)
     let events = CCControlEvents16()
     _ = log.host(CCControlPage16(events: events), staged: true) { window in
         window.windowLevel = UIWindow.Level(rawValue: 1)

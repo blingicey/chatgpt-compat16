@@ -44,9 +44,13 @@ static void inspect(Check *r, const char *name, const void *const *wt, unsigned 
     // Never substitute a runtime table for the generated public buffers.
     if ((mc[3] & 0x20000) && mc[2] &&
         (const char *)&mc[2] + mc[2] == (const char *)wt &&
-        !strncmp(name, "_$s11GPTCompat16", sizeof("_$s11GPTCompat16")-1)) {
-        if ((mc[3] & 0x38) || !mc[1]) return problem(r, name, 0, "type reference");
+        strstr(name, "11GPTCompat16")) {
+        // Ours for a type of the system too, e.g. Date.FormatStyle: the type is then named through a pointer. The apps
+        // import such a conformance by its record, never by this table.
+        const uint32_t reference = (mc[3] >> 3) & 7;
+        if (reference > 1 || !mc[1]) return problem(r, name, 0, "type reference");
         const int32_t *desc = (const void *)((const char *)&mc[1] + mc[1]);
+        if (reference) desc = *(const int32_t *const *)desc;
         if (!in_image(desc) || (desc[0] & 0x80) || !desc[3])
             return problem(r, name, 0, "type requires metadata arguments");
         MetadataResponse (*accessor)(uintptr_t) =

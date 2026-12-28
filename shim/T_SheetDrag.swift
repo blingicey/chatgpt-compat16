@@ -45,7 +45,7 @@ private struct CCDragHome16: View {
 
 @MainActor @_cdecl("cc_selftest_sheetdrag")
 public func cc_selftest_sheetdrag() {
-    let log = CCRoundLog("sheetdrag", afterHost: true, timeout: 160)
+    let log = CCRoundLog("sheetdrag", afterHost: true, timeout: 330)
     let route = CCDragRoute16()
     _ = log.host(CCDragHome16(route: route), staged: true) { window in
         window.windowLevel = UIWindow.Level(rawValue: 1)

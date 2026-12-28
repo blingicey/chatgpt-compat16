@@ -130,8 +130,7 @@ SCHEME
 # One runner process group, separate from the relay shell, simctl and fixture.
 # Xcode's destination timeout alone does not bound test-manager startup.
 rc=0
-limit=125
-if [[ "${3:-}" == taps16 ]]; then limit=230; fi      # a dozen touches in one test
+limit=280      # starting the test runner alone can take more than two minutes on iOS 16.0
 TOUCH_LIMIT=$limit python3 - "$tmp/runner.log" "$out" xcodebuild test -jobs 2 \
   -project "$project" -scheme FocusTouch -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 30 \
