@@ -40,6 +40,7 @@ static Response (*sys_assoc)(uintptr_t, Ptr, Ptr, Ptr, Ptr);
 static Ptr (*sys_assoc_conf)(Ptr, Ptr, Ptr, Ptr, Ptr);
 static Ptr (*sys_type)(const char *, size_t, Ptr, Ptr const *);
 static Response (*array_storage)(uintptr_t, Ptr);
+static Response (*sys_state)(uintptr_t, Ptr);
 static Ptr hosting_descriptor;
 extern Ptr swift_getTypeByMangledNameInContext(const char *, size_t, Ptr, Ptr const *);   // this library's
 
@@ -50,7 +51,7 @@ typedef struct {
     int skips;
     volatile uint64_t beat, current;
     volatile int seed, stage;
-    volatile long types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
+    volatile long tables, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
     char spelled[MaxName];
 } Shared;
 static Shared *S;
@@ -353,6 +354,12 @@ static void visit(Ptr type, Work *w) {
     if (!done) insert(S->seen, h);
 }
 
+// The table behind the application's lookup holds mangled types and, marked by the first byte, things that are
+// not types: witness tables (0x11, 0x15) and conformances of opaque types (0x12). 0x14 0..4 names another key.
+static int key_is_type(size_t i) {
+    const uint8_t *p = ((Response (*)(uintptr_t))(base + 0x2c570))(i).type;
+    return !(p[0] == 0x11 || p[0] == 0x12 || p[0] == 0x15 || (p[0] == 0x14 && p[1] < 5));
+}
 static size_t seeds, keys, declared;
 static const char *types_section;
 static Ptr seed_type(size_t i) {
@@ -387,6 +394,8 @@ static void child(size_t from, size_t to, int again) {
             }
             continue;
         }
+        if (i < keys && !key_is_type(i)) { S->tables++; continue; }
+        type = sys_state(0, type).type;                                // the lookup accepts unfinished metadata
         push(type, &w);
         while (w.count) visit(w.item[--w.count], &w);
     }
@@ -403,8 +412,8 @@ static void remember_host(Ptr type, void *unused) {
     if (hosts.count < 4000) hosts.item[hosts.count++] = type;
 }
 static void finish(int deaths) {
-    LOG("sweep seeds=%zu keys=%zu declared=%zu types=%ld names=%ld renamed=%ld assoc=%ld fields=%ld hosts=%ld\n",
-        seeds, keys, declared, S->types, S->names, S->renamed, S->assocs, S->fields, S->hosts);
+    LOG("sweep seeds=%zu keys=%zu declared=%zu tables=%ld types=%ld names=%ld renamed=%ld assoc=%ld fields=%ld hosts=%ld\n",
+        seeds, keys, declared, S->tables, S->types, S->names, S->renamed, S->assocs, S->fields, S->hosts);
     LOG("sweep deaths=%d null-keys=%ld null-fields=%ld null-assoc=%ld\n", deaths, S->nulls, S->badFields, S->badAssocs);
     LOG("test sweep.deaths %s\n", deaths ? "FAIL" : "PASS");
     LOG("test sweep.assoc %s\n", S->badAssocs ? "FAIL" : "PASS");
@@ -421,7 +430,7 @@ static void finish(int deaths) {
     for (size_t i = 0; i < seeds; i++) {
         if (skipped(i + 1, 6)) continue;
         Ptr type = seed_type(i);
-        if (type) push(type, &w);
+        if (type && (i >= keys || key_is_type(i))) push(sys_state(0, type).type, &w);
         while (w.count) {
             Ptr t = w.item[--w.count];
             if (descriptor_of(t) == hosting_descriptor) each_argument(t, remember_host, NULL);
@@ -492,11 +501,12 @@ __attribute__((visibility("hidden"))) void cc_sweep_types(void) {
     sys_assoc = dlsym(core, "swift_getAssociatedTypeWitness");
     sys_assoc_conf = dlsym(core, "swift_getAssociatedConformanceWitness");
     sys_type = dlsym(core, "swift_getTypeByMangledNameInContext");
+    sys_state = dlsym(core, "swift_checkMetadataState");
     array_storage = dlsym(core, "$ss23_ContiguousArrayStorageCMa");
     hosting_descriptor = dlsym(RTLD_DEFAULT, "$s7SwiftUI19UIHostingControllerCMn");
     unsigned long n = 0;
     types_section = (const char *)getsectiondata((const void *)base, "__TEXT", "__swift5_types", &n);
-    if (!core || !sys_conforms || !sys_assoc || !sys_assoc_conf || !sys_type || !array_storage || !hosting_descriptor ||
+    if (!core || !sys_conforms || !sys_assoc || !sys_assoc_conf || !sys_type || !array_storage || !sys_state || !hosting_descriptor ||
         u32(base + 0x3b79e9c) != 0x17a9c || u32(base + 0x122e0) != 0xd0026e08) {
         LOG("sweep setup core=%d conforms=%d assoc=%d type=%d storage=%d host=%d count=%x code=%x\n", core != NULL,
             sys_conforms != NULL, sys_assoc != NULL, sys_type != NULL, array_storage != NULL, hosting_descriptor != NULL,
