@@ -715,9 +715,10 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
                     let old = b.width, width = s.bounds.width
                     guard width > 0, width != old else { return }
                     b.width = width
-                    guard old > 0, !s.isTracking, !s.isDragging, !s.isDecelerating, s.contentSize.width > old + 1,
-                          s.contentSize.height <= s.bounds.height + 1, b.reader.listener.probes.count > 0 else { return }
-                    issue(binding.wrappedValue)
+                    let page = old > 0 ? (s.contentOffset.x / old).rounded() : 0
+                    guard page > 0, abs(s.contentOffset.x - page * old) < 1, binding.wrappedValue != nil, s.isPagingEnabled,
+                          !s.isTracking, !s.isDragging, !s.isDecelerating, b.reader.listener.probes.count > 0 else { return }
+                    s.contentOffset.x = page * width        // before the row is laid out anew (CCScrollTargets) around it
                 }
                 b.reader.install(hook, anchor: anchor, begin: {
                     b.command &+= 1
