@@ -147,6 +147,8 @@ private struct CCRepeatPage16: View {
             Button { e.fire(2) } label: { pad("Send") }.overlay(CCDecline16())
             pad("Bridge").gesture(CCRepeatTap16())
             Button { e.fire(4) } label: { pad("End") }
+            ScrollView { VStack(spacing: 0) { ForEach(0..<400) { Text("Row \($0)").frame(width: 300, height: 40) } } }
+                .frame(width: 300, height: 200)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

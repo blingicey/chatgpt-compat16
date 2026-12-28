@@ -24,6 +24,15 @@ final class RepeatTouch: XCTestCase {
             for index in 0..<4 { row(index).tap(); Thread.sleep(forTimeInterval: 0.3) }
         }
         print("CCTOUCH_hold_returned")
+        // The first tap after a scroll, while the list may still be moving.
+        @MainActor func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x / screen.width, dy: y / screen.height))
+        }
+        for index in 0..<20 {
+            at(195, 520).press(forDuration: 0.05, thenDragTo: at(195, 380))
+            row(index % 4).tap()
+        }
+        print("CCTOUCH_scroll_returned")
         row(4).tap()
         print("CCTOUCH_tap_returned")
         guard app.state == .runningForeground else { return XCTFail("CCTOUCH_fixture_not_foreground") }
