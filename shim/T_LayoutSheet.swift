@@ -4,7 +4,7 @@ import UIKit
 
 private final class CCSizeInputs: ObservableObject {
     @Published var shown = false
-    @Published var native = true
+    @Published var variant = 0
     @Published var height: CGFloat = 180
 }
 
@@ -14,8 +14,13 @@ private struct CCSizeContents: View {
         let panel = VStack(spacing: 0) {
             Color.blue.frame(height: inputs.height).background(CCWindowMark(61))
         }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 14)
-        if inputs.native {
+        if inputs.variant < 0 {
+            // Negative control: exact result of the original identity shim.
+            panel
+        } else if inputs.variant == 0 {
             panel.presentationDetents([.height(inputs.height + 28)])
+        } else if inputs.variant == 2 {
+            panel.presentationSizing(CCFormPresentationSizing().fitted(horizontal: false, vertical: true))
         } else {
             panel.presentationSizing(CCFittedPresentationSizing())
         }
@@ -35,7 +40,15 @@ private struct CCSizeRoute: View {
 // sheet that incorrectly occupies the entire screen.
 @MainActor @_cdecl("cc_selftest_layoutsheet")
 public func cc_selftest_layoutsheet() {
-    let log = CCRoundLog("layoutsheet", afterHost: true, timeout: 9), state = CCSizeInputs()
+    ccCompareSheet("layoutsheet", modes: [0,1])
+}
+@MainActor @_cdecl("cc_selftest_layoutform")
+public func cc_selftest_layoutform() {
+    ccCompareSheet("layoutform", modes: [0,-1,2])
+}
+
+@MainActor private func ccCompareSheet(_ name: String, modes: [Int]) {
+    let log = CCRoundLog(name, afterHost: true, timeout: 25), state = CCSizeInputs()
     _ = log.host(CCSizeRoute(inputs: state), staged: true) { w in
         var baseline = [Int:(CGRect,CGRect)]()
         var original: CCWindowBox?
@@ -43,7 +56,7 @@ public func cc_selftest_layoutsheet() {
             guard !w.isHidden else { return }
             let growing = index % 2 == 1
             if !growing {
-                state.native = index < 2
+                state.variant = modes[index / 2]
                 state.height = 180
                 state.shown = true
             } else { state.height = 240 }
@@ -59,19 +72,24 @@ public func cc_selftest_layoutsheet() {
                           "panel\(index)", "\(state.height)", "\(frame) \(inner)")
                 if !growing { original = box }
                 else { log.check(original === box, "identity\(index)", "same child", "\(original === box)") }
-                if state.native { baseline[index] = (frame, inner) }
-                else {
-                    ccCompareWindow(log, "sheet\(index)", frame, baseline[index-2]?.0)
-                    ccCompareWindow(log, "content\(index)", inner, baseline[index-2]?.1)
+                if state.variant == 0 { baseline[index] = (frame, inner) }
+                else if state.variant < 0 {
+                    let ref = baseline[index%2]?.0 ?? .zero
+                    log.trace("identity body sheet=\(frame) control=\(ref)")
+                    log.check(!ref.isEmpty && frame.height > ref.height + 1, "negative\(index)",
+                              "larger than \(ref.height)", "\(frame.height)")
+                } else {
+                    ccCompareWindow(log, "sheet\(index)", frame, baseline[index%2]?.0)
+                    ccCompareWindow(log, "content\(index)", inner, baseline[index%2]?.1)
                 }
-                if index == 3 {
+                if index+1 == modes.count*2 {
                     if let a = baseline[0]?.0, let b = baseline[1]?.0 {
                         log.check(abs(b.height-a.height-60) < 0.51, "control", "delta 60", "\(b.height-a.height)")
                     }
                     log.done()
-                } else if index == 1 {
+                } else if growing {
                     state.shown = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { step(2) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { step(index+1) }
                 } else { step(index+1) }
             }
         }

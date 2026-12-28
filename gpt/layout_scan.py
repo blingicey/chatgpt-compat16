@@ -82,6 +82,9 @@ class Reader:
             sym = self.stubs.get(q, '')
             if sym.startswith('_$s7SwiftUI'):
                 events.append(sym[11:])
+            if '4AxisO3SetV8rawValue' in sym:
+                events.append('axisRawValue')
+                return
             for j in [*range(18), *range(32,40), *range(48,64)]:
                 r.pop(j, None)
             r[0] = label(sym)
@@ -130,6 +133,20 @@ class Reader:
                         r[d] = ('stack',n,off)
                     else:
                         r[d] = a+off if isinstance(a,int) else '?'
+                elif w & 0xffffffe0 == 0x6f00e400:
+                    r[32+d] = 0.0
+                elif w & 0x7fe0fc00 in (0x2a000000,0x0a000000):
+                    a,b = val(n),val(m)
+                    bits = {'horizontal':1,'vertical':2,'horizontal+vertical':3}
+                    if a in bits or b in bits:
+                        l,h = bits.get(a,a),bits.get(b,b)
+                        if l in range(4) and h in range(4):
+                            r[d] = {0:0,1:'horizontal',2:'vertical',3:'horizontal+vertical'}[
+                                l|h if w & 0x20000000 else l&h]
+                        else:
+                            r[d] = '?'
+                    else:
+                        r[d] = '?'
                 elif w & 0xffe0fc00 == 0x4ea01c00:
                     r[d+32] = val(n+32) if m == n else '?'
                 elif w & 0xfffffc00 == 0x9e670000:
@@ -191,6 +208,36 @@ class Reader:
 # Conditional moves, captures and short local closures checked at the
 # indicated PCs in 342. Neither an SDK default nor a guessed screen size.
 SPECIAL = {
+    0x24c5cf8:'container; edges=horizontal or [] (tbz 24c5cb4); alignment=nil',
+    0x3cec700:'container; edges=[self + offset(metadata+36)]; alignment=nil',
+    0x29e4664:'mode~inline via 282ee14,282fc30',
+    0x2f6d578:'mode~inline via 2f441e8,2f44420',
+    0x150b244:'mode forwarded at 149aab8,14cfaec,14d95a0',
+    0x259d69c:'mode forwarded in x26 at 24ca264,24ca420,24ca5dc',
+    0xb78dd4:'paging, H ScrollView, id, indicators hidden, bounce basedOnSize H',
+    0x1eb8e58:'paging after clip; conditional leading/trailing initialOffset',
+    0x1ec1394:'paging after bounce basedOnSize H; id center',
+    0x1ecdbdc:'paging after bounce basedOnSize H; position center',
+    0xb78e90:'id; paging H',
+    0x1eb8f68:'id; center',
+    0x1ec142c:'id; center',
+    0x1ecdcac:'position; center',
+    0xb798b4:'true; LazyHStack(center)',
+
+    0xcaef4:'edges=bottom; insets indirect',
+    0x2063460:'edges=all at 1e76d90,1e76f5c,1e77050 via 205df54; insets indirect',
+    0x28f1f28:'edges=top or []; insets indirect',
+    0x92e49b8:'edges=argument x0; insets indirect',
+    0x16e8d30:'edges=[fp-238]; dynamic EdgeInsets; scrollContent',
+    0x434f3c:'edges=top; 12 at 37b73c, 16 at 37c754; scrollContent',
+    0x5fd3728:'edges=horizontal or []; 20; scrollContent',
+    0x27fc238:'grouped form; compact',
+    0x2c254f4:'grouped form; custom(24) or default',
+    0x3cec39c:'plain list; custom(0)',
+    0x878b104:'custom(0)',
+    0x878b35c:'custom(0)',
+    0x878bae0:'custom(dynamic)',
+
     0xb9aac8:'dynamic [fp-204]',
     0x1d9dd94:'dynamic byte [x19+9]',
     0x1ecd3bc:'result(1e253a0) & 1',
