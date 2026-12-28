@@ -72,8 +72,8 @@ for kv in "${targets[@]}"; do
   python3 tools/patch_bin.py "$f" "$f.p" "$APP_DATA/genuine_$k.tsv" "$APP_DATA/relocated_$k.tsv" | tail -2 || exit 1
   mv "$f.p" "$f" || exit 1
 done
-# "rawicons" shows what iOS 16 makes of the symbols as they are.
-if [[ " ${EXTRA_ENV:-} " != *" CC_CLAUDE_PROBES=rawicons "* ]]; then
+# "rawicons" and CC_RAW_ICONS=1 show what iOS 16 makes of the symbols as they are.
+if [[ " ${EXTRA_ENV:-} " != *" CC_CLAUDE_PROBES=rawicons "* && " ${EXTRA_ENV:-} " != *" CC_RAW_ICONS=1 "* ]]; then
   for f in ${SYMBOL_CATALOGS:-}; do python3 tools/flatten_symbols.py "$APP_DIR/$f" || exit 1; done
 fi
 cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \

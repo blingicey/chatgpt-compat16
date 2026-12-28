@@ -41,6 +41,10 @@ class FlattenTests(unittest.TestCase):
             with self.assertRaises((ValueError, IndexError)):
                 self.path(bad)
 
+    def test_own_transform(self):
+        text = SVG.replace('<path ', '<path class="a" transform="matrix(2 0 0 4 10 20)" ').format('M2 4')
+        self.assertIn(b'<path class="a" d="M6 17.8"/>', F.flatten(text.encode()))
+
     def test_no_transform(self):
         self.assertIsNone(F.flatten(SVG.replace(' transform="matrix(0.5 0 0 0.5 -1 -2)"', '').encode()))
         with self.assertRaises(ValueError):

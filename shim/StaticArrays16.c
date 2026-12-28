@@ -2,7 +2,7 @@
 //
 // Adapted from px86-dev/Encore-Lite shims/mobile/StaticArrays.c at 45d16b3 (GPL-3.0). Changes: tools/patch_bin.py binds the
 // class word of these objects to iOS 16's __EmptyArrayStorage, so that is what is looked for; only images that load this
-// library are read; only the __DATA_CONST,__const and __DATA,__const / __data sections; pages are made writable once.
+// library are read; only the __const sections; pages are made writable once.
 //
 // Swift 6 emits array literals of constants (["a", "b"], [1, 2, 3]) as statically initialized objects whose class is the
 // non-generic __StaticArrayStorage, which iOS 16 lacks. Ordinary array operations never look at the class, but bridging to
@@ -154,7 +154,7 @@ static void retypeStaticArrays(const struct mach_header *header, intptr_t slide)
         if (strncmp(seg->segname, "__DATA", 6)) continue;
         const struct section_64 *sect = (const void *)(seg + 1);
         for (uint32_t s = 0; s < seg->nsects; s++) {
-            if (strncmp(sect[s].sectname, "__const", 16) && strncmp(sect[s].sectname, "__data", 16)) continue;
+            if (strncmp(sect[s].sectname, "__const", 16)) continue;     // where compilers put them
             retypeSection((uint64_t *)(sect[s].addr + slide), sect[s].size / 8, storages(), &counts);
         }
     }

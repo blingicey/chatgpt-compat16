@@ -77,19 +77,33 @@ def move(path, sx, sy, tx, ty):
     return ''.join(out)
 
 
+def matrix(text):
+    a, b, c, d, e, f = map(float, re.split(r'[\s,]+', text.strip()))
+    if b or c or a <= 0 or d <= 0: raise ValueError('unexpected transform')
+    return a, d, e, f
+
+
 def flatten(svg):
-    """The document with its transform applied, or None if it has none."""
+    """The document with its transforms applied, or None if it has none."""
     text = svg.decode('utf-8')
     group = re.search(r'<g id="s"\s+transform="matrix\(([^)"]+)\)"', text)
     if not group: return None
-    a, b, c, d, e, f = map(float, re.split(r'[\s,]+', group[1].strip()))
     box = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', text)
-    if b or c or a <= 0 or d <= 0 or not box: raise ValueError('unexpected transform or canvas')
     head, body = text[:group.start()], text[group.end():]
-    if set(re.findall(r'<(\w+)', text)) != {'svg', 'g', 'path'} or text.count('transform=') != 1 or '<path' in head:
+    if not box or '<path' in head or 'transform' in head or not set(re.findall(r'<(\w+)', body)) <= {'g', 'path'}:
         raise ValueError('unexpected content')
+    a, d, e, f = matrix(group[1])
     f += RAISE * float(box[2])
-    body = re.sub(r'(\sd=")([^"]*)"', lambda m: m[1] + move(m[2], a, d, e, f) + '"', body)
+    def path(m):
+        tag, sx, sy, tx, ty = m[0], a, d, e, f
+        own = re.search(r'\s+transform="matrix\(([^)"]+)\)"', tag)
+        if own:                                     # a path's own transform comes first
+            sx, sy, tx, ty = matrix(own[1])
+            sx, sy, tx, ty = a*sx, d*sy, a*tx + e, d*ty + f
+            tag = tag[:own.start()] + tag[own.end():]
+        return re.sub(r'(\sd=")([^"]*)"', lambda m: m[1] + move(m[2], sx, sy, tx, ty) + '"', tag)
+    body = re.sub(r'<path\b[^>]*>', path, body)
+    if 'transform' in body: raise ValueError('unexpected transform')
     return (head + '<g id="s"' + body).encode('utf-8')
 
 

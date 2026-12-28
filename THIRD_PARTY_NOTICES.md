@@ -27,3 +27,12 @@ licence.
 Files in `shim/` adapted from Encore-Lite (af53e2a): `ClaudeLocalAuth.m` (from `shims/mobile/LocalAuthPolicy.m`),
 `URLParts16.swift` (from `shims/mobile/URL.swift`), `ClassNames16.c` (from `shims/missing/runtime/ClassNames.cpp`) and
 the URL cases in `T_ClaudeGap.swift` (from `tests/mobile/URLParts.swift`).
+
+From Encore-Lite at 45d16b3: `Redirect16.swift` (from `shims/mobile/AttributedSubstring.swift`, `SymbolImages.swift` and
+`TaskLocals.swift`, and `shims/subviews/GesturePriority.swift` and `ModelBinding.swift`), `TaskLocals16.c` (from
+`shims/mobile/TaskLocalValues.c`), `WeakReferences16.c` (from `shims/mobile/WeakReferences.c`), `StaticArrays16.c` (from
+`shims/mobile/StaticArrays.c`), `Touch16.m` (from `shims/mobile/HostHitTest.m`, `ControlTaps.m` and `ImageAsset.m`),
+`LayoutStart16.m` (from `shims/mobile/DataSourceInvalidation.m`), the kept traits in `Animation17.swift` (from
+`shims/missing/swiftui/Styles.swift`), `tools/flatten_symbols.py` (after `shims/mobile/SymbolTransforms.m`), and the tests
+`T_Redirect16.swift` and `T_LazySource16.m` (after `tests/mobile/SetAttributes.swift`, `tests/runtime/StaticArrays.swift`
+and `tests/uikit/LazyDataSource.m`).

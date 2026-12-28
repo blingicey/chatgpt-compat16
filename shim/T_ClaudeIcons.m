@@ -56,9 +56,28 @@ static void run(void *unused) {
                 compare([family stringByAppendingString:icon], NSBundle.mainBundle);
         NSString *maps = [NSBundle.mainBundle pathForResource:@"GooglePlaces_GooglePlacesSwiftTarget" ofType:@"bundle"];
         NSBundle *places = maps ? [NSBundle bundleWithPath:[maps stringByAppendingPathComponent:@"GooglePlacesSwift.bundle"]] : nil;
-        for (NSString *icon in @[@"warning_symbol", @"open_in_new_symbol", @"ev_station_symbol"]) if (places) compare(icon, places);
+        for (NSString *icon in @[@"warning", @"open_in_new", @"ev_station"])
+            if (places) compare([NSString stringWithFormat:@"google_symbols/%@_symbol", icon], places);
+        NSString *spark = [NSBundle.mainBundle pathForResource:@"ClaudeDesignSystem_ClaudeSparkSymbol" ofType:@"bundle"];
+        if (spark) compare(@"custom.claude.spark", [NSBundle bundleWithPath:spark]);
         fprintf(stderr, "[pack] DONE icons fail=%d\n", failures);
     }
+}
+// The same for ChatGPT's symbols, with those Glyph16.m corrects while the app runs for comparison.
+__attribute__((visibility("default"))) void cc_selftest_icons16(void) {
+    failures = 0;
+    for (NSString *icon in @[@"square-and-pencil", @"microphone", @"voice"])
+        compare([@"OpenAI/Symbols/" stringByAppendingString:icon], NSBundle.mainBundle);
+    NSString *frameworks = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"ChatGPT.framework"];
+    NSBundle *talk = [NSBundle bundleWithPath:[frameworks stringByAppendingPathComponent:@"ChatGPTConversation_ChatGPTConversation.bundle"]];
+    NSBundle *orbit = [NSBundle bundleWithPath:[frameworks stringByAppendingPathComponent:@"TibroCore_TibroCore.bundle"]];
+    if (talk) { compare(@"BalloonedSparkle", talk); compare(@"UpgradeBlossom", talk); }
+    if (orbit) compare(@"OrbitClockHide", orbit);
+    NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *line = [NSString stringWithFormat:@"%@ icons talk=%d orbit=%d\nDONE icons16 pass=%d fail=%d\n", failures ? @"FAIL" : @"PASS", talk != nil, orbit != nil, !failures, failures != 0];
+    [line writeToFile:[folder stringByAppendingPathComponent:@"selftest_icons16.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    fprintf(stderr, "[GPTCompat16][selftest:icons16] %s", line.UTF8String);
 }
 __attribute__((constructor)) static void schedule(void) {
     const char *mode = getenv("CC_CLAUDE_PROBE");
