@@ -2,7 +2,11 @@
 //
 // Adapted from px86-dev/Encore-Lite shims/mobile/StaticArrays.c at 45d16b3 (GPL-3.0). Changes: tools/patch_bin.py binds the
 // class word of these objects to iOS 16's __EmptyArrayStorage, so that is what is looked for; only images that load this
-// library are read; only the __const sections; pages are made writable once.
+// library are read; only the __const sections; the check of the
+// size, and addresses are not taken for numbers; pages are made writable once.
+//
+// The elements have to fit before the next such object: most arrays here hold smaller things (enumerations, Int32) or
+// structures, and with a wrong type an NSArray would read past them. An array that is not recognized stays as it was.
 //
 // Swift 6 emits array literals of constants (["a", "b"], [1, 2, 3]) as statically initialized objects whose class is the
 // non-generic __StaticArrayStorage, which iOS 16 lacks. Ordinary array operations never look at the class, but bridging to
@@ -59,27 +63,30 @@ static bool isStringArray(const uint64_t *elements, uint64_t count) {
     return true;
 }
 
-static ElementKind numericKind(const uint64_t *elements, uint64_t count) {
-    bool anyNonzero = false, allDouble = true, allSmallInt = true;
+// `exact`: the elements end where the next static array begins. Without that the words after the first may belong to
+// something else, behind an array of smaller elements: then all of those have to look like numbers someone wrote down.
+static ElementKind numericKind(const uint64_t *elements, uint64_t count, bool exact) {
+    bool anyNonzero = false, allDouble = true, allInt = true;
     for (uint64_t i = 0; i < count; i++) {
         const uint64_t v = elements[i];
-        if (!v) continue;
-        anyNonzero = true;
         const unsigned exponent = (unsigned)((v >> 52) & 0x7ff);
-        if (exponent < 0x3b0 || exponent > 0x440) allDouble = false;
         const int64_t signedValue = (int64_t)v;
-        if (signedValue > (1LL << 47) || signedValue < -(1LL << 47)) allSmallInt = false;
+        // An address is above 4 GB, and so is a word with two smaller numbers in it unless the second is zero.
+        if (signedValue >= (1LL << 31) || signedValue < -(1LL << 31)) allInt = false;
+        if (i && !exact && (!v || signedValue >= (1LL << 20) || signedValue < -(1LL << 20))) allInt = false;
+        if (!v) { if (i && !exact) allDouble = false; continue; }
+        anyNonzero = true;
+        if (exponent < 0x3b0 || exponent > 0x440) allDouble = false;
     }
     if (anyNonzero && allDouble) return kDouble;
-    if (allSmallInt) return kInt;
-    return kUnknown;
+    return allInt ? kInt : kUnknown;
 }
 
-// Elements of 4 bytes, for arrays numericKind does not know. All are plausible Floats, the padding is zero, and a pointer
-// follows (the next static object): the elements of an array of points or other structures would go on there.
-static bool isFloatArray(const uint64_t *elements, uint64_t count, uint64_t wordsLeft) {
+// Elements of 4 bytes, for arrays numericKind does not know. All are plausible Floats and the padding is zero. After them
+// comes the next array, or an address: the elements of an array of points or other structures would go on there.
+static bool isFloatArray(const uint64_t *elements, uint64_t count, size_t room) {
     const uint64_t words = (count + 1) / 2;
-    if (words >= wordsLeft) return false;
+    if (words > room) return false;
     const uint32_t *values = (const uint32_t *)elements;
     bool anyNonzero = false;
     for (uint64_t i = 0; i < count; i++) {
@@ -89,7 +96,20 @@ static bool isFloatArray(const uint64_t *elements, uint64_t count, uint64_t word
         anyNonzero = true;
     }
     if (!anyNonzero || ((count & 1) && values[count])) return false;
-    return elements[words] >= 0x100000000ULL && elements[words] < (1ULL << 40);
+    return words == room || (elements[words] >= 0x100000000ULL && elements[words] < (1ULL << 40));
+}
+
+// `room`: words up to the next static array, or to the end of the section.
+static ElementKind kindOf(const uint64_t *elements, uint64_t count, size_t room) {
+    // Twice, three times ... the size: structures, of which only the beginning looks like this.
+    #define STRUCTURES(words) (count > 1 && room > (words) && room % count == 0)
+    if (count * 2 <= room && isStringArray(elements, count) && !STRUCTURES(count * 2)) return kString;
+    if (count <= room) {
+        const bool exact = room == count || (room == count + 1 && !elements[count]);
+        const ElementKind kind = numericKind(elements, count, exact);
+        if (kind != kUnknown && !STRUCTURES(count)) return kind;
+    }
+    return isFloatArray(elements, count, room) ? kFloat : kUnknown;
 }
 
 static bool makeWritable(void *address) {
@@ -103,17 +123,15 @@ static bool makeWritable(void *address) {
 
 typedef struct { unsigned seen, typed[kKinds]; } Counts;
 static void retypeSection(uint64_t *words, size_t nwords, const void *const meta[kKinds], Counts *counts) {
-    for (size_t i = 0; i + kHeaderWords <= nwords; i++) {
-        if (words[i] != (uint64_t)(uintptr_t)emptyStorage) continue;
+    const uint64_t empty = (uint64_t)(uintptr_t)emptyStorage;
+    size_t next;
+    for (size_t i = 0; i + kHeaderWords < nwords; i = next) {
+        if (words[i] != empty) { next = i + 1; continue; }
+        for (next = i + kHeaderWords; next < nwords && words[next] != empty; ) next++;
         const uint64_t refcount = words[i + 1], count = words[i + 2], capacity = words[i + 3] >> 1;
-        if (!isImmortal(refcount) || count == 0 || count > capacity || capacity > (1u << 24)) continue;
+        if (!isImmortal(refcount) || count == 0 || count > capacity || capacity > (1u << 24)) { next = i + 1; continue; }
         counts->seen++;
-        const uint64_t *elements = words + i + kHeaderWords;
-        const size_t left = nwords - i - kHeaderWords;
-        ElementKind kind = kUnknown;
-        if (count * 2 <= left && isStringArray(elements, count)) kind = kString;
-        else if (count <= left) kind = numericKind(elements, count);
-        if (kind == kUnknown && isFloatArray(elements, count, left)) kind = kFloat;
+        const ElementKind kind = kindOf(words + i + kHeaderWords, count, next - i - kHeaderWords);
         if (kind == kUnknown || !meta[kind] || !makeWritable(&words[i])) continue;
         words[i] = (uint64_t)(uintptr_t)meta[kind];
         counts->typed[kind]++;

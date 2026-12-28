@@ -16,17 +16,21 @@ func ccNextThrowing<I: AsyncIteratorProtocol>(_ it: inout I) async throws -> I.E
 
 // MARK: - free functions
 
+@_silgen_name("cc16_group_ended") func ccGroupEnded()       // TaskLocals16.c
+
 public func withTaskGroup<ChildTaskResult: Sendable, GroupResult>(
     of childTaskResultType: ChildTaskResult.Type, returning returnType: GroupResult.Type,
     isolation: isolated (any Actor)?, body: (inout TaskGroup<ChildTaskResult>) async -> GroupResult) async -> GroupResult {
-    await _unsafeInheritExecutor_withTaskGroup(of: childTaskResultType, returning: returnType, body: body)
+    defer { ccGroupEnded() }
+    return await _unsafeInheritExecutor_withTaskGroup(of: childTaskResultType, returning: returnType, body: body)
 }
 
 public func withThrowingTaskGroup<ChildTaskResult: Sendable, GroupResult>(
     of childTaskResultType: ChildTaskResult.Type, returning returnType: GroupResult.Type,
     isolation: isolated (any Actor)?,
     body: (inout ThrowingTaskGroup<ChildTaskResult, any Error>) async throws -> GroupResult) async rethrows -> GroupResult {
-    try await _unsafeInheritExecutor_withThrowingTaskGroup(of: childTaskResultType, returning: returnType, body: body)
+    defer { ccGroupEnded() }
+    return try await _unsafeInheritExecutor_withThrowingTaskGroup(of: childTaskResultType, returning: returnType, body: body)
 }
 
 public func withTaskCancellationHandler<T>(operation: () async throws -> T, onCancel handler: @Sendable () -> Void,
@@ -155,7 +159,8 @@ public func withThrowingDiscardingTaskGroup<GroupResult>(
     returning returnType: GroupResult.Type,
     isolation: isolated (any Actor)?,
     body: (inout CCThrowingDiscardingTaskGroup<any Error>) async throws -> GroupResult) async throws -> GroupResult {
-    try await _unsafeInheritExecutor_withThrowingTaskGroup(of: Void.self, returning: returnType) { g in
+    defer { ccGroupEnded() }
+    return try await _unsafeInheritExecutor_withThrowingTaskGroup(of: Void.self, returning: returnType) { g in
         var d = unsafeBitCast(g, to: CCThrowingDiscardingTaskGroup<any Error>.self)
         let gate = CCGroupGate()
         g.addTask { await gate.wait() }
@@ -209,7 +214,8 @@ public func withDiscardingTaskGroup<GroupResult>(
     returning returnType: GroupResult.Type,
     isolation: isolated (any Actor)?,
     body: (inout CCDiscardingTaskGroup) async -> GroupResult) async -> GroupResult {
-    await _unsafeInheritExecutor_withTaskGroup(of: Void.self, returning: returnType) { g in
+    defer { ccGroupEnded() }
+    return await _unsafeInheritExecutor_withTaskGroup(of: Void.self, returning: returnType) { g in
         var handle = unsafeBitCast(g, to: CCDiscardingTaskGroup.self)
         let gate = CCGroupGate()
         g.addTask { await gate.wait() }

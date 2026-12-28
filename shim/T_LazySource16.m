@@ -96,18 +96,31 @@ __attribute__((visibility("default"))) void cc_selftest_lazysource16(void) {
         [away.view layoutIfNeeded]; [shown.view layoutIfNeeded];
         check(reloads > before && made == 0, [NSString stringWithFormat:@"told later asked=%d", reloads]);
         check([away.view numberOfItemsInSection:0] == 3 && [shown.view numberOfItemsInSection:0] == 3 && shown.view.visibleCells.count == 3, @"items");
-        // Not a check of ours: whether this system objects when an app animates a diffable list itself.
+        // An app animates a diffable list itself: as the system does it, and with ListUpdates16.m.
         UICollectionViewFlowLayout *flow = [[UICollectionViewFlowLayout new] autorelease];
         UICollectionView *list = [[[UICollectionView alloc] initWithFrame:CGRectMake(0, 300, 300, 300) collectionViewLayout:flow] autorelease];
         [list registerClass:UICollectionViewCell.class forCellWithReuseIdentifier:@"c"]; [window addSubview:list];
         UICollectionViewDiffableDataSource *diffable = [[UICollectionViewDiffableDataSource alloc] initWithCollectionView:list
             cellProvider:^UICollectionViewCell *(UICollectionView *v, NSIndexPath *p, id item) { return [v dequeueReusableCellWithReuseIdentifier:@"c" forIndexPath:p]; }];
-        NSDiffableDataSourceSnapshot *snapshot = [[NSDiffableDataSourceSnapshot new] autorelease];
-        [snapshot appendSectionsWithIdentifiers:@[@0]]; [snapshot appendItemsWithIdentifiers:@[@1, @2, @3]];
-        [diffable applySnapshot:snapshot animatingDifferences:NO]; [list layoutIfNeeded];
-        NSString *raised = @"no";
-        @try { [list performBatchUpdates:^{ flow.itemSize = CGSizeMake(90, 90); } completion:nil]; } @catch (NSException *e) { raised = e.reason ?: e.name; }
-        say([NSString stringWithFormat:@"note: a batch update of a diffable list raises=%@", raised]);
+        void (^apply)(NSArray *) = ^(NSArray *items) {
+            NSDiffableDataSourceSnapshot *snapshot = [[NSDiffableDataSourceSnapshot new] autorelease];
+            [snapshot appendSectionsWithIdentifiers:@[@0]]; [snapshot appendItemsWithIdentifiers:items];
+            [diffable applySnapshot:snapshot animatingDifferences:NO]; [list layoutIfNeeded];
+        };
+        NSString *(^animate)(CGFloat) = ^NSString *(CGFloat side) {
+            @try { [list performBatchUpdates:^{ flow.itemSize = CGSizeMake(side, side); [flow invalidateLayout]; } completion:nil]; }
+            @catch (NSException *e) { return e.reason ?: e.name; }
+            [list layoutIfNeeded];
+            return @"no";
+        };
+        apply(@[@1, @2, @3]);
+        cc16_test_set_original(YES); NSString *alone = animate(80); cc16_test_set_original(NO);
+        NSString *ours = animate(90);
+        CGSize side = [list layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]].size;
+        apply(@[@1, @2, @3, @4]);
+        check([ours isEqualToString:@"no"] && side.width == 90 && [list numberOfItemsInSection:0] == 4,
+              [NSString stringWithFormat:@"diffable raises=%@ side=%.0f items=%d; the system alone raises=%d", ours, side.width,
+               (int)[list numberOfItemsInSection:0], ![alone isEqualToString:@"no"]]);
         window.hidden = YES;
         say([NSString stringWithFormat:@"DONE lazysource16 pass=%d fail=%d", pass, fail]);
     });

@@ -42,7 +42,7 @@ static void compare(NSString *name, NSBundle *bundle) {
             BOOL ok = small.ink && big.ink && fabs(big.x - small.x) < 0.06 && fabs(big.y - small.y) < 0.06 &&
                       fabs(big.w - small.w) < 0.07 && fabs(big.h - small.h) < 0.07;
             if (!ok) failures++;
-            fprintf(stderr, "[pack] %s icon %s w%d %.0fpt ink=%d at %.3f,%.3f %.3fx%.3f of %.2fx%.2f; 17pt ink=%d at %.3f,%.3f %.3fx%.3f\n",
+            fprintf(stderr, "[GPTCompat16][pack] %s icon %s w%d %.0fpt ink=%d at %.3f,%.3f %.3fx%.3f of %.2fx%.2f; 17pt ink=%d at %.3f,%.3f %.3fx%.3f\n",
                     ok ? "PASS" : "FAIL", name.UTF8String, w, sizes[i], big.ink, big.x, big.y, big.w, big.h, big.width, big.height,
                     small.ink, small.x, small.y, small.w, small.h);
         }
@@ -60,7 +60,7 @@ static void run(void *unused) {
             if (places) compare([NSString stringWithFormat:@"google_symbols/%@_symbol", icon], places);
         NSString *spark = [NSBundle.mainBundle pathForResource:@"ClaudeDesignSystem_ClaudeSparkSymbol" ofType:@"bundle"];
         if (spark) compare(@"custom.claude.spark", [NSBundle bundleWithPath:spark]);
-        fprintf(stderr, "[pack] DONE icons fail=%d\n", failures);
+        fprintf(stderr, "[GPTCompat16][pack] DONE icons fail=%d\n", failures);
     }
 }
 // The same for ChatGPT's symbols, with those Glyph16.m corrects while the app runs for comparison.

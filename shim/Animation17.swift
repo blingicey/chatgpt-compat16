@@ -515,6 +515,10 @@ private final class CCEnvironmentTraits: @unchecked Sendable {
     static let shared = CCEnvironmentTraits()
     private let lock = NSLock()
     private var seen: [UIUserInterfaceStyle: UITraitCollection] = [:]
+    static var hasEnvironment: Bool {
+        let traits = UITraitCollection.current, key = "_environmentWrapper"
+        return traits.responds(to: NSSelectorFromString(key)) && traits.value(forKey: key) != nil
+    }
     func current(for style: UIUserInterfaceStyle) -> UITraitCollection {
         let traits = UITraitCollection.current, key = "_environmentWrapper"
         lock.lock(); defer { lock.unlock() }
@@ -522,6 +526,33 @@ private final class CCEnvironmentTraits: @unchecked Sendable {
         if traits.value(forKey: key) != nil { seen[style] = traits; return traits }
         return seen[style] ?? traits
     }
+}
+
+/// The color with these traits, for the kinds of Color that need no environment: a UIColor, a system color, and either of
+/// them with an opacity. SwiftUI's own way back to a UIColor takes the light one whenever there is no environment.
+func ccColorFromParts(_ value: Any, _ traits: UITraitCollection, depth: Int = 0) -> UIColor? {
+    if let color = value as? UIColor { return color.resolvedColor(with: traits) }
+    guard depth < 8 else { return nil }
+    let parts = Mirror(reflecting: value)
+    if parts.displayStyle == .enum, parts.children.isEmpty {
+        let system: [String: UIColor] = ["primary": .label, "secondary": .secondaryLabel, "tertiary": .tertiaryLabel,
+            "quaternary": .quaternaryLabel, "red": .systemRed, "orange": .systemOrange, "yellow": .systemYellow,
+            "green": .systemGreen, "mint": .systemMint, "teal": .systemTeal, "cyan": .systemCyan, "blue": .systemBlue,
+            "indigo": .systemIndigo, "purple": .systemPurple, "pink": .systemPink, "brown": .systemBrown, "gray": .systemGray]
+        return system[String(describing: value)]?.resolvedColor(with: traits)
+    }
+    var inner: Any?, opacity: Double?
+    for part in parts.children {
+        switch part.label {
+        case "provider", "base", "super": inner = part.value
+        case "opacity": opacity = part.value as? Double ?? (part.value as? CGFloat).map(Double.init)
+        default: return nil                         // something else: leave it to SwiftUI
+        }
+    }
+    if inner == nil, let above = parts.superclassMirror?.children.first(where: { $0.label == "base" }) { inner = above.value }
+    guard let inner, let color = ccColorFromParts(inner, traits, depth: depth + 1) else { return nil }
+    guard let opacity else { return color }
+    return color.withAlphaComponent(color.cgColor.alpha * CGFloat(opacity))
 }
 
 extension Color {
@@ -535,7 +566,8 @@ extension Color {
             CCEnvironmentTraits.shared.current(for: style),
             UITraitCollection(userInterfaceStyle: style),
             UITraitCollection(accessibilityContrast: environment.colorSchemeContrast == .increased ? .high : .normal)])
-        let ui = UIColor(self).resolvedColor(with: traits)
+        let ui = (CCEnvironmentTraits.hasEnvironment ? nil : ccColorFromParts(self, traits))
+            ?? UIColor(self).resolvedColor(with: traits)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         if !ui.getRed(&r, green: &g, blue: &b, alpha: &a) {
             var w: CGFloat = 0

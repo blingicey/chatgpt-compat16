@@ -9,3 +9,4 @@ _swift_task_localValuePush	_cc16_localPush
 _swift_task_localValuePop	_cc16_localPop
 _swift_unknownObjectWeakInit	_cc16_weakInit
 _swift_unknownObjectWeakAssign	_cc16_weakAssign
+_swift_taskGroup_destroy	_cc16_groupDestroy
