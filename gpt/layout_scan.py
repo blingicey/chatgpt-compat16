@@ -264,6 +264,45 @@ SPECIAL = {
     0x4d45908:'bottom (raw 1); center; spacing=nil',
     0x9595f10:'edge=x25; alignment from stack; spacing=x22/x24',
 }
+# Indirect CGFloat? lengths in 342. Locations refer to the register at
+# the load / conversion, not necessarily to its value at the final BL.
+# Numeric preconditions and the two geometry constants were checked at
+# the originating instructions (including Swift's outlined shuffles).
+LENGTH_INPUTS = {
+    0xd77670: '[x24+16] at d7763c',
+    0x1435170: '[fp-224]+16 at 1435134',
+    0x15fd9f0: '[x8+8]+16 at 15fd9b0',
+    0x16e75ec: 'result(16e7db0): 0 or result(16e8534)+optional result(16e8570)',
+    0x16e7664: 'result(16e7db0): 0 or result(16e8534)+optional result(16e8570)',
+    0x1ca26e0: '[x22+112] at 1ca26ac',
+    0x1ca274c: 'd14+[x22+fieldOffset] at 1ca2718',
+    0x1d9d49c: '16 or result(6f1738) per flag',
+    0x1f2fed8: '[fp-144] at 1f2fe8c',
+    0x26c98f4: '[x20+fieldOffset] at 26c98c0',
+    0x287e6bc: '0 or nil (flag at 287e524)',
+    0x28a0ea4: '16 or 0 with optional flag at 28a0e88',
+    0x28dc7b0: '16 or 0 with optional flag at 28dc794',
+    0x28dc864: '24 or 0 per flag from 29e15a4',
+    0x2ab6674: 'max(0,(GeometryProxy.width-220)/2) at 2ab6608..628',
+    0x2e4d390: '0 or 8 at 2e4d35c',
+    0x4941a7c: 'max(0,(GeometryProxy.width-48)/2) at 4941a18..a2c',
+    0x51f24e8: '[fp-96] at 51f24b4',
+    0x52cdc04: '[x22+56] or nil when zero at 52cdba4..bb4',
+    0x5495674: 'result(5495b74) including 0 or [x20+48]',
+    0x6bdf504: '[x20+16] at 6bdf4b8',
+    0x7710e14: '16 or result(6f1738) per flag',
+    0x7cc5534: '[x22+8]/2 via 49d430',
+    0x92d5a30: '16 or x21 at 92d59bc',
+    0x92f7d10: '21 or 24 at 92f7c9c',
+    0x9322960: 'result(9322dc8) including 0',
+    0x958490c: 'result(7c2bdd0) at 95848a8',
+    0x958496c: 'result(7c2bdd0) at 958492c',
+}
+XPLAT_LENGTH_INPUTS = {
+    0x9d6e4: '[x28+8] at 9d6a0',
+    0x9d77c: '[x28+8]+[x28+16] at 9d724',
+}
+
 CLOSURES = {
     0x307c930:'min(L,ScaledMetric)',
     0x3c680c4:'min(max(L-16,44),capture)',
@@ -328,6 +367,8 @@ def decode(m, tag, p, start, target, sym):
     if 'contentMargins' in sym:
         edge = name(r[0])
         value = length(r[1],r[2]) if 'CGFloatVSg' in sym else ','.join(length(x,0) for x in r[32:36])
+        if target == 'View.contentMargins.length' and value == '?':
+            value = (LENGTH_INPUTS if tag == 'CGF' else XPLAT_LENGTH_INPUTS).get(p, '?')
         return f'edges={edge}; {value}; {last("22ContentMarginPlacementV")}'
     if 'SafeAreaPadding' in sym:
         return f'edges={name(r[0])}; insets indirect'

@@ -4,6 +4,7 @@ import UIKit
 
 private final class CCClipInputs: ObservableObject {
     @Published var disabled = true
+    @Published var extra = true
 }
 
 private struct CCClipRows: View {
@@ -21,6 +22,7 @@ private struct CCClipRows: View {
         ScrollView {
             VStack(spacing: 28) {
                 row(1).scrollClipDisabled(inputs.disabled)
+                    .scrollClipDisabled(inputs.extra)
                     .scrollTargetBehavior(CCViewAlignedScrollTargetBehavior())
                     .fixedSize(horizontal: false, vertical: true)
                 row(2).fixedSize(horizontal: false, vertical: true)
@@ -45,7 +47,7 @@ public func cc_selftest_layoutclip() {
             }
             @MainActor func check(_ stage: String) {
                 let boxes = CCWindowBox.all(w)
-                control.clipsToBounds = !inputs.disabled
+                control.clipsToBounds = !inputs.disabled && !inputs.extra
                 ccCompareWindow(log, "\(stage).card", boxes[1]?.rect, boxes[2]?.rect, dy: -60)
                 ccCompareWindow(log, "\(stage).viewport", scroll.convert(scroll.bounds, to: w),
                                 control.convert(control.bounds, to: w), dy: -60)
@@ -74,11 +76,15 @@ public func cc_selftest_layoutclip() {
             control.contentOffset.x = 12
             inputs.disabled = false
             log.afterInitialLayout(in: w) {
-                check("restore")
-                inputs.disabled = true
+                check("oneOwner")
+                inputs.extra = false
                 log.afterInitialLayout(in: w) {
-                    check("repeat")
-                    log.done()
+                    check("restore")
+                    inputs.disabled = true
+                    log.afterInitialLayout(in: w) {
+                        check("repeat")
+                        log.done()
+                    }
                 }
             }
         }
