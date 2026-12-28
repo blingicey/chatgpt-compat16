@@ -60,7 +60,7 @@ typedef struct {
     int skips;
     volatile uint64_t beat, current;
     volatile int seed, stage;
-    volatile long tables, spelledNames, layouts, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
+    volatile long tables, spelledNames, unspellable, layouts, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
     char spelled[MaxName];
 } Shared;
 static Shared *S;
@@ -146,6 +146,21 @@ static void look_for_adapted(Ptr type, void *found) {
     if (d == base + 0x425eed8 || d == base + 0x425ef50 || d == base + 0x4233dfc) *(int *)found = 1;
     if (!*(int *)found) each_argument(type, look_for_adapted, found);
 }
+
+// iOS 16 has no spelling for a constrained existential (any P<T>, kind 0x307) and reads through null when one is an
+// element of a tuple or part of a function type: _swift_buildDemanglingForMetadata uses the element's node unchecked.
+// That is the system's own limit for every application there. Such a type conforms to nothing, so only an
+// unconstrained generic function could ask for its name. Everything else must be spelled.
+static void look_for_unspellable(Ptr type, void *found) {
+    const uintptr_t *t = type;
+    if (is_class(type) || (t[0] != 0x301 && t[0] != 0x302)) { each_argument(type, look_for_unspellable, found); return; }
+    uintptr_t count = t[0] == 0x301 ? t[1] : t[1] & 0xFFFF;
+    for (uintptr_t i = 0; i < count && i < 256; i++)
+        if (*(const uintptr_t *)t[t[0] == 0x301 ? 3 + 2 * i : 3 + i] == 0x307) *(int *)found = 1;
+    if (t[0] == 0x302 && *(const uintptr_t *)t[2] == 0x307) *(int *)found = 1;
+    if (!*(int *)found) each_argument(type, look_for_unspellable, found);
+}
+static int unspellable(Ptr type) { int found = 0; look_for_unspellable(type, &found); return found; }
 
 // ---- identity that is the same in every child
 
@@ -362,7 +377,8 @@ static void visit(Ptr type, Work *w) {
         }
         if (d && is_class(type) && (u32(d) & 0x80) && enter(h, 2)) class_getName((Class)type);
         S->hosts += d == hosting_descriptor;
-        if (enter(h, 7)) { S->spelledNames += sys_name(type, true).length > 0; sys_mangled(type); }
+        if (unspellable(type)) S->unspellable++;
+        else if (enter(h, 7)) { S->spelledNames += sys_name(type, true).length > 0; sys_mangled(type); }
         if (ag_layout && enter(h, 8)) S->layouts += ag_layout(type, 0x203, 0) != NULL;   // equatable always, on this thread
         if (enter(h, 9)) { sys_conforms(type, dynamic_property); sys_conforms(type, equatable); }
     }
@@ -528,7 +544,7 @@ static void remember_host(Ptr type, void *unused) {
 static void finish(int deaths) {
     LOG("sweep seeds=%zu keys=%zu declared=%zu tables=%ld types=%ld names=%ld renamed=%ld assoc=%ld fields=%ld hosts=%ld\n",
         seeds, keys, declared, S->tables, S->types, S->names, S->renamed, S->assocs, S->fields, S->hosts);
-    LOG("sweep spelled=%ld layouts=%ld\n", S->spelledNames, S->layouts);
+    LOG("sweep spelled=%ld unspellable-on-16=%ld layouts=%ld\n", S->spelledNames, S->unspellable, S->layouts);
     LOG("sweep deaths=%d null-keys=%ld null-fields=%ld null-assoc=%ld\n", deaths, S->nulls, S->badFields, S->badAssocs);
     LOG("test sweep.deaths %s\n", deaths ? "FAIL" : "PASS");
     LOG("test sweep.lookup %s\n", S->nulls ? "FAIL" : "PASS");
