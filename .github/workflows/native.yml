@@ -1,0 +1,14 @@
+name: native
+on: { push: { branches: ['wip/native*'], paths: ['native/**', '.github/workflows/native.yml'] } }
+concurrency: { group: "native-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  run:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app
+      - run: bash native/run.sh native/ScrollSpaces.swift
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: native, path: work/result }
