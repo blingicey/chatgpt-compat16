@@ -7,7 +7,7 @@
 //   name    ask the Objective-C runtime for the name of a class generic over the type (UIKit does, setView:)
 //   assoc   resolve associated types with the system runtime, not with this library's lookups
 //   spell   ask for the type's name and mangled name (_typeName, _mangledTypeName; SwiftUI does for identities)
-//   layout  have AttributeGraph work out how to compare values of the type (it does for every view value)
+//   layout  where AttributeGraph exports it, work out how to compare values of the type (as for every view value)
 //   dynamic look for conformances to DynamicProperty and Equatable
 //   field   resolve the types of stored properties with the system runtime (SwiftUI does, for dynamic properties)
 // Only metadata is touched. No value of an application type is created here and nothing is called on one.
@@ -60,7 +60,7 @@ typedef struct {
     int skips;
     volatile uint64_t beat, current;
     volatile int seed, stage;
-    volatile long tables, spelledNames, layouts, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
+    volatile long tables, spelledNames, unspellable, layouts, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
     char spelled[MaxName];
 } Shared;
 static Shared *S;
@@ -146,6 +146,21 @@ static void look_for_adapted(Ptr type, void *found) {
     if (d == base + 0x425eed8 || d == base + 0x425ef50 || d == base + 0x4233dfc) *(int *)found = 1;
     if (!*(int *)found) each_argument(type, look_for_adapted, found);
 }
+
+// iOS 16 has no spelling for a constrained existential (any P<T>, kind 0x307) and reads through null when one is an
+// element of a tuple or part of a function type: _swift_buildDemanglingForMetadata uses the element's node unchecked.
+// That is the system's own limit for every application there. Such a type conforms to nothing, so only an
+// unconstrained generic function could ask for its name. Everything else must be spelled.
+static void look_for_unspellable(Ptr type, void *found) {
+    const uintptr_t *t = type;
+    if (is_class(type) || (t[0] != 0x301 && t[0] != 0x302)) { each_argument(type, look_for_unspellable, found); return; }
+    uintptr_t count = t[0] == 0x301 ? t[1] : t[1] & 0xFFFF;
+    for (uintptr_t i = 0; i < count && i < 256; i++)
+        if (*(const uintptr_t *)t[t[0] == 0x301 ? 3 + 2 * i : 3 + i] == 0x307) *(int *)found = 1;
+    if (t[0] == 0x302 && *(const uintptr_t *)t[2] == 0x307) *(int *)found = 1;
+    if (!*(int *)found) each_argument(type, look_for_unspellable, found);
+}
+static int unspellable(Ptr type) { int found = 0; look_for_unspellable(type, &found); return found; }
 
 // ---- identity that is the same in every child
 
@@ -362,8 +377,9 @@ static void visit(Ptr type, Work *w) {
         }
         if (d && is_class(type) && (u32(d) & 0x80) && enter(h, 2)) class_getName((Class)type);
         S->hosts += d == hosting_descriptor;
-        if (enter(h, 7)) { S->spelledNames += sys_name(type, true).length > 0; sys_mangled(type); }
-        if (enter(h, 8)) S->layouts += ag_layout(type, 0x203, 0) != NULL;   // equatable always, on this thread
+        if (unspellable(type)) S->unspellable++;
+        else if (enter(h, 7)) { S->spelledNames += sys_name(type, true).length > 0; sys_mangled(type); }
+        if (ag_layout && enter(h, 8)) S->layouts += ag_layout(type, 0x203, 0) != NULL;   // equatable always, on this thread
         if (enter(h, 9)) { sys_conforms(type, dynamic_property); sys_conforms(type, equatable); }
     }
     enter(h, 0);
@@ -528,7 +544,7 @@ static void remember_host(Ptr type, void *unused) {
 static void finish(int deaths) {
     LOG("sweep seeds=%zu keys=%zu declared=%zu tables=%ld types=%ld names=%ld renamed=%ld assoc=%ld fields=%ld hosts=%ld\n",
         seeds, keys, declared, S->tables, S->types, S->names, S->renamed, S->assocs, S->fields, S->hosts);
-    LOG("sweep spelled=%ld layouts=%ld\n", S->spelledNames, S->layouts);
+    LOG("sweep spelled=%ld unspellable-on-16=%ld layouts=%ld\n", S->spelledNames, S->unspellable, S->layouts);
     LOG("sweep deaths=%d null-keys=%ld null-fields=%ld null-assoc=%ld\n", deaths, S->nulls, S->badFields, S->badAssocs);
     LOG("test sweep.deaths %s\n", deaths ? "FAIL" : "PASS");
     LOG("test sweep.lookup %s\n", S->nulls ? "FAIL" : "PASS");
@@ -648,7 +664,7 @@ __attribute__((visibility("hidden"))) void cc_sweep_types(void) {
     equatable = dlsym(core, "$sSQMp");
     ag_layout = dlsym(RTLD_DEFAULT, "AGPrefetchCompareValues");
     dynamic_property = dlsym(RTLD_DEFAULT, "$s7SwiftUI15DynamicPropertyMp");
-    if (!sys_name || !sys_mangled || !equatable || !ag_layout || !dynamic_property) {
+    if (!sys_name || !sys_mangled || !equatable || !dynamic_property) {
         LOG("sweep setup name=%d mangled=%d equatable=%d layout=%d dynamic=%d\n", sys_name != NULL, sys_mangled != NULL,
             equatable != NULL, ag_layout != NULL, dynamic_property != NULL);
         LOG("DONE types fail=1\n");
