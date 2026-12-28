@@ -20,6 +20,7 @@
 #include <objc/runtime.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +45,7 @@ static Response (*sys_state)(uintptr_t, Ptr);
 static Ptr hosting_descriptor;
 extern Ptr swift_getTypeByMangledNameInContext(const char *, size_t, Ptr, Ptr const *);   // this library's
 
-enum { SeenBits = 21, SeenCount = 1 << SeenBits, MaxSkip = 512, MaxName = 1500 };
+enum { SeenBits = 21, SeenCount = 1 << SeenBits, MaxSkip = 2048, MaxName = 1500 };
 typedef struct {
     uint64_t seen[SeenCount];
     uint64_t skip[MaxSkip];
@@ -326,6 +327,7 @@ static void check_fields(Ptr type, const uint8_t *d, uint64_t h, Work *w) {
 }
 
 extern int cc_names_nameable(Class);
+extern bool cc_type_nameable(Ptr);
 static void visit(Ptr type, Work *w) {
     uint64_t h = identity(type);
     const uint8_t *d = descriptor_of(type);
@@ -352,6 +354,77 @@ static void visit(Ptr type, Work *w) {
         check_fields(type, d, h, w);
     }
     if (!done) insert(S->seen, h);
+}
+
+// ---- records that need something newer than iOS 18
+//
+// The application was built for iOS 18 and up. Its lookup table also has records for iOS 26, behind availability
+// checks: they refer to weak symbols that are null on iOS 18 as well, and the lookup dies on them there, too.
+// `newer` follows a record and the records it refers to. The format is that of the decoder at +0x2c684:
+//   mangled type          bytes 0..2: another key; 0x0b.. and 0x80..: a symbol; the rest is text
+//   0x10 symbol length    0x11 symbol args    0x12, 0x13 symbol index args    0x14 arg    0x15 symbol
+//   arg                   0..4: key; 5: length, record; 6..8, 0x0f: two bytes; 9, 0x0a: symbol; else a symbol
+
+static uint8_t newerState[0x17a9c];                                    // 1 no, 2 yes, 3 being looked at
+static long newerCount;
+static uint32_t number(const uint8_t **p) {
+    uint32_t n = 0, shift = 0, c;
+    do { c = *(*p)++; n |= (c & 127) << shift; shift += 7; } while (c & 128);
+    return n;
+}
+static int null_symbol(const uint8_t **p) {
+    const uint8_t *q = *p;
+    uint32_t index;
+    if (q[0] < 0x80) { *p = q + 3; return 0; }                         // in the application
+    if (q[0] >= 0xF0) { index = ((q[0] & 15) << 16 | q[1] << 8 | q[2]) + 0x1060; *p = q + 3; }
+    else if (q[0] >= 0xE0) { index = ((q[0] & 15) << 8 | q[1]) + 0x60; *p = q + 2; }
+    else { index = q[0] & 0x7F; *p = q + 1; }
+    return index < 0x1347 && !((Ptr const *)(base + 0x49a2430))[index];
+}
+static int newer(size_t i);
+static int newer_record(const uint8_t *p, size_t n, size_t i) {
+    const uint8_t *end = p + n;
+    int kind = p[0], found = 0;
+    if (kind >= 0x10 && kind <= 0x15) {
+        p++;
+        if (kind != 0x14) found |= null_symbol(&p);
+        if (kind == 0x10 || kind == 0x12 || kind == 0x13) number(&p);
+        if (kind == 0x10 || kind == 0x15) return found;
+        while (p < end && !found) {
+            int c = *p;
+            if (c < 5) { p++; uint32_t k = number(&p); found |= newer(c & 1 ? i - k : k); }
+            else if (c == 5) { p++; uint32_t k = number(&p); found |= newer_record(p, k, i); p += k; }
+            else if (c <= 8 || c == 0x0F) p += 3;
+            else { p += c <= 0x0A; found |= null_symbol(&p); }
+        }
+        return found;
+    }
+    while (p < end && !found) {
+        int c = *p;
+        if (c < 3) { p++; uint32_t k = number(&p); found |= newer(c & 1 ? i - k : k); }
+        else if (c < 0x20 || c >= 0x80) found |= null_symbol(&p);
+        else p++;
+    }
+    return found;
+}
+static int newer(size_t i) {
+    if (i >= sizeof newerState) return 0;
+    if (newerState[i]) return newerState[i] == 2;
+    newerState[i] = 3;
+    Response name = ((Response (*)(uintptr_t))(base + 0x2c570))(i);
+    int found = newer_record(name.type, name.state, i);
+    newerState[i] = found ? 2 : 1;
+    newerCount += found;
+    return found;
+}
+static void find_newer(void) {
+    // Not visible from the record itself:
+    newerState[0x7590] = newerState[0x111be] = newerState[0x111c9] = 2;   // stores an Observations.Iterator (iOS 26)
+    newerState[0xb2dc] = 2;                                            // a conformance to an AlarmKit protocol (iOS 26)
+    newerState[0x5750] = 2;    // Atomic<UInt>, for reflection only, after a check for runtime support (+0x9034e0)
+    newerState[0x203] = 2;     // the descriptor takes two arguments, the record has none; nothing in the code uses it
+    newerCount = 6;
+    for (size_t i = 0; i < sizeof newerState; i++) newer(i);
 }
 
 // The table behind the application's lookup holds mangled types and, marked by the first byte, things that are
@@ -382,7 +455,7 @@ static void child(size_t from, size_t to, int again) {
     for (size_t i = from; i < to; i++) {
         w.again = again && i == from;
         S->seed = (int)i;
-        if (!enter(i + 1, 6)) continue;
+        if ((i < keys && newerState[i] == 2) || !enter(i + 1, 6)) continue;
         S->spelled[0] = 0;
         Ptr type = seed_type(i);
         if (!type) {
@@ -428,28 +501,35 @@ static void finish(int deaths) {
     w.queued = calloc(SeenCount, sizeof *w.queued);
     w.again = 1;
     for (size_t i = 0; i < seeds; i++) {
-        if (skipped(i + 1, 6)) continue;
+        if ((i < keys && newerState[i] == 2) || skipped(i + 1, 6)) continue;
         Ptr type = seed_type(i);
         if (type && (i >= keys || key_is_type(i))) push(sys_state(0, type).type, &w);
         while (w.count) {
             Ptr t = w.item[--w.count];
-            if (descriptor_of(t) == hosting_descriptor) each_argument(t, remember_host, NULL);
+            Ptr d = descriptor_of(t);
+            if (d == hosting_descriptor) each_argument(t, remember_host, NULL);
+            // The view that is hosted when the drawer opens after sign-in, and what else has the adapted types.
+            else if (d == base + 0x424ceac || (d && !is_class(t) && ours(d) && !cc_type_nameable(t))) remember_host(t, NULL);
             visit(t, &w);
         }
     }
     LOG("sweep hosted types here: %zu\n", hosts.count);
     dispatch_async(dispatch_get_main_queue(), ^{
-        int mounted = 0;
+        int mounted = 0, views = 0;
         for (size_t i = 0; i < hosts.count; i++) {
             char text[MaxName];
             Spell s = {text, 0, 0, 1};
             spell(hosts.item[i], &s);
             LOG("mount %zu %s\n", i, text);
-            mounted += cc_mount_empty_host(hosts.item[i]);
+            int result = cc_mount_empty_host(hosts.item[i]);           // -1: not a view
+            LOG("mount %zu -> %d\n", i, result);
+            views += result >= 0;
+            mounted += result > 0;
         }
-        LOG("mounted %d of %zu\n", mounted, hosts.count);
-        LOG("test sweep.mount %s\n", hosts.count && mounted == (int)hosts.count ? "PASS" : "FAIL");
-        LOG("DONE types fail=%d\n", failed + !(hosts.count && mounted == (int)hosts.count));
+        LOG("mounted %d of %d views, %zu types\n", mounted, views, hosts.count);
+        int ok = views && mounted == views;
+        LOG("test sweep.mount %s\n", ok ? "PASS" : "FAIL");
+        LOG("DONE types fail=%d\n", failed + !ok);
     });
 }
 
@@ -521,7 +601,8 @@ __attribute__((visibility("hidden"))) void cc_sweep_types(void) {
     load_conformances(self_image);
     qsort(table, tableCount, sizeof *table, by_descriptor);
     S = mmap(NULL, sizeof *S, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
-    LOG("sweep start keys=%zu declared=%zu conformances=%zu\n", keys, declared, tableCount);
+    find_newer();
+    LOG("sweep start keys=%zu newer=%ld declared=%zu conformances=%zu\n", keys, newerCount, declared, tableCount);
     pthread_attr_t a;
     pthread_attr_init(&a);
     pthread_attr_setstacksize(&a, 16 << 20);
