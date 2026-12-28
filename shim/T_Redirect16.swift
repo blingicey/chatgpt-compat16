@@ -55,7 +55,7 @@ private func ccReadLater() async -> String {
     return CCTaskValue16.text + "/\(CCTaskValue16.big.count)"
 }
 private func ccTaskValues() async -> [String] {
-    await withTaskGroup(of: String.self) { group -> [String] in
+    await _Concurrency.withTaskGroup(of: String.self) { group -> [String] in
         for i in 0..<20 {
             CCTaskValue16.$text.cc16WithValue("value-\(i)-long-enough-for-the-heap", operation: {
                 CCTaskValue16.$big.cc16WithValue(Array(repeating: i, count: i + 1), operation: {
@@ -117,7 +117,7 @@ private func ccPlainResolve(_ color: Color, _ style: UIUserInterfaceStyle) -> CG
 }
 private struct CCSchemeText16: View {        // an update in this environment, which the lookup remembers
     var body: some View { Text("scheme").foregroundColor(Color(CCSchemeText16.asked(.dark))) }
-    static func asked(_ scheme: ColorScheme) -> CCColorResolved { var v = EnvironmentValues(); v.colorScheme = scheme; return Color.primary.resolve(in: v) }
+    static func asked(_ scheme: ColorScheme) -> CCColorResolved { var v = EnvironmentValues(); v.colorScheme = scheme; let c: CCColorResolved = Color.primary.resolve(in: v); return c }
 }
 
 @available(iOS 17.0, *)
@@ -208,7 +208,7 @@ public func cc_selftest_redirect16() {
         let colors: [(String, Color)] = [("primary", .primary), ("label", Color(uiColor: .label)), ("faded", .primary.opacity(0.9)),
                                          ("nested", Color(uiColor: UIColor(Color.primary)))]
         for (name, color) in colors {
-            let d = color.resolve(in: dark), l = color.resolve(in: light)
+            let d: CCColorResolved = color.resolve(in: dark), l: CCColorResolved = color.resolve(in: light)
             log.check(d.green > 0.6 && l.green < 0.4, "color.\(name)", "light text in dark mode",
                       "dark=\(d.green) light=\(l.green) without the environment dark=\(ccPlainResolve(color, .dark))")
         }

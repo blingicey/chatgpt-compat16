@@ -59,6 +59,10 @@ foreach ($k in $map.Keys) { Copy-Item -LiteralPath (Join-Path $Patched "$k.patch
 foreach ($lib in $libs) {
   Copy-Item -LiteralPath (Join-Path $Dl $lib) -Destination (Join-Path $staged "Frameworks\$lib") -Force
 }
+foreach ($catalog in $config.SYMBOL_CATALOGS -split '\s+' -ne '') {
+  python -I (Join-Path $PSScriptRoot 'flatten_symbols.py') (Join-Path $staged $catalog)
+  if ($LASTEXITCODE) { throw "Cannot adapt the symbols of $catalog" }
+}
 $plists = @(Join-Path $staged 'Info.plist') + (Get-ChildItem -LiteralPath (Join-Path $staged 'Frameworks') -Directory | ForEach-Object { Join-Path $_.FullName 'Info.plist' } | Where-Object { Test-Path -LiteralPath $_ })
 python -I $plistTool --app $App '--' $Tag $BuildDate @plists
 if ($LASTEXITCODE) { throw 'Staged plist update failed' }

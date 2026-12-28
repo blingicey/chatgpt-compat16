@@ -38,7 +38,7 @@ def profile(app=None):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         key, _, raw = line.strip().partition("=")
-        if key not in REQUIRED | FLAGS | {"VERSION", "OMIT_FRAMEWORKS"} or key in values:
+        if key not in REQUIRED | FLAGS | {"VERSION", "OMIT_FRAMEWORKS", "SYMBOL_CATALOGS"} or key in values:
             raise ValueError(f"Invalid or repeated profile key {key!r}")
         if len(raw) >= 2 and raw[0] in "\"'" and raw[-1] == raw[0]:
             raw = raw[1:-1]
@@ -46,7 +46,7 @@ def profile(app=None):
             raise ValueError(f"Quote the value of {key}")
         if key in FLAGS and raw not in ("0", "1"):
             raise ValueError(f"Invalid {key}")
-        if key not in ("BINARIES", "OMIT_FRAMEWORKS") and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", raw):
+        if key not in ("BINARIES", "OMIT_FRAMEWORKS", "SYMBOL_CATALOGS") and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", raw):
             raise ValueError(f"Invalid {key}")
         values[key] = raw
     if REQUIRED - values.keys() or values["APP_ID"] != app or not values["BUNDLE"].endswith(".app"):
@@ -56,6 +56,9 @@ def profile(app=None):
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*\.framework", name) or any(
                 p.lower().startswith(f"frameworks/{name.lower()}/") for p in paths):
             raise ValueError(f"Invalid or required framework {name!r}")
+    for name in values.setdefault("SYMBOL_CATALOGS", "").split():
+        if not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.+-]*/)*Assets\.car", name):
+            raise ValueError(f"Invalid asset catalog {name!r}")
     return dict(values, APP=app, APP_DATA=(folder / "data").as_posix())
 
 

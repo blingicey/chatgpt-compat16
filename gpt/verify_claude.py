@@ -45,7 +45,10 @@ def profile():
         targets = {s: kind for kind, s in entries}
         check(len(targets) == len(entries), f"Duplicate report entry in {image}")
         check(len({r[-1] for r in gen + rel}) == len(gen + rel), f"Duplicate bind in {image}")
-        check(set(targets) <= {r[-1] for r in gen}, f"Stale report for {image}")
+        redirect = DATA / f"redirect_{image}.tsv"
+        ours = {r[-1] for r in lines(redirect)} if redirect.is_file() else set()
+        check({s for s in targets if s.startswith("_cc16_")} == ours, f"Stale redirections for {image}")
+        check(set(targets) - ours <= {r[-1] for r in gen}, f"Stale report for {image}")
         for w, lib, dest, s in gen + rel:
             key = image, s
             if dest and key not in audit:
