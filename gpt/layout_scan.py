@@ -325,6 +325,12 @@ def scan(app,cover,sites,out):
                   for l in (ROOT/'data'/f'{kind}_{tag}.tsv').read_text().splitlines() if l}
         native = {s for s in m.stubs.values() if '12ViewThatFitsV' in s}
         print(tag,'native ViewThatFits stubs',len(native))
+        if tag=='CGF':
+            # This is a native system control, not an extra compatibility
+            # target. Verify the constructor and the shared branch island.
+            for pc in (0x1be8124,0x39701d4,0x4e52b0c,0x5f24620,0x6dc4928,
+                       0x7ce4364,0x95973d0,0x16507f0,0x18f317c):
+                assert '12ViewThatFitsV2in7content' in m.stubs[m.dest(pc)]
         for (image,sym),entry in lookup.items():
             if image != tag:
                 continue

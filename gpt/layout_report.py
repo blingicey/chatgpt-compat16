@@ -84,7 +84,7 @@ RULES = [
 
 def classify(key):
     for pattern,kind,reason in RULES:
-        if re.fullmatch(pattern.replace('.',r'\.').replace(r'\.*','.*'),key):
+        if re.fullmatch(re.sub(r'\.(?!\*)', r'\\.', pattern), key):
             return kind,reason
     raise ValueError(key)
 
@@ -99,6 +99,14 @@ def correspondence(root, file):
             result.update((i+x+1,k+x+1) for x in range(j-i))
         elif code=='replace' and j-i==1:
             result[i+1]=k+1
+    # Match changed bodies by the still unique declaration where possible.
+    for i,old in enumerate(prev,1):
+        if i in result or 'public func ' not in old:
+            continue
+        sig = old.split(' -> ')[0].replace('@ViewBuilder ','').strip()
+        hits = [n for n,v in enumerate(curr,1) if sig in v]
+        if len(hits)==1:
+            result[i]=hits[0]
     return result
 
 
