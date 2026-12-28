@@ -672,6 +672,7 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
         var reported: ID?
         var expected: ID?
         var command = 0
+        var width: CGFloat = 0
     }
     @State private var box = Box()
     func body(content: Content) -> some View {
@@ -706,6 +707,17 @@ struct CCScrollIDModifier<ID: Hashable>: ViewModifier {
                     // onAppear handles the first view, even if it attaches late.
                     if b.hadOwner { issue(binding.wrappedValue) }
                     b.hadOwner = true
+                    b.width = 0
+                }
+                // iOS 18 keeps the bound page when a pager gets another width, as when the phone is turned (measured:
+                // native/PagerRotate.swift). Without a bound page or scrollTargetLayout the offset stays as it is.
+                hook.onGeometry.append { s in
+                    let old = b.width, width = s.bounds.width
+                    guard width > 0, width != old else { return }
+                    b.width = width
+                    guard old > 0, !s.isTracking, !s.isDragging, !s.isDecelerating, s.contentSize.width > old + 1,
+                          s.contentSize.height <= s.bounds.height + 1, b.reader.listener.probes.count > 0 else { return }
+                    issue(binding.wrappedValue)
                 }
                 b.reader.install(hook, anchor: anchor, begin: {
                     b.command &+= 1
