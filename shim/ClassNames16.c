@@ -5,15 +5,9 @@
 //
 // The Objective-C runtime asks Swift for the name of a generic Swift class the first time something needs it
 // (NSStringFromClass, which UIKit calls for view controllers). The Swift 5.7/5.8 runtimes of iOS 16 build the
-// name from the metadata and do not check the result. Two cases lead to a null pointer access:
-//  - a generic argument they cannot spell, such as `any Collection<Int>` (extended existential metadata);
-//  - a generic parameter without a key argument. The runtime looks for its type in the same-type requirements
-//    and, when they do not give it, puts an empty tuple in its place that the old remangler cannot walk
-//    (Demangle.cpp "put in a placeholder", OldRemangler.cpp mangleTuple). Types with parameter packs that were
-//    adapted for these runtimes look like this: their descriptor says one parameter, no key argument.
-// Newer runtimes make up an "emergency" name. This namer does the same for such classes only and leaves all
-// other names alone.
-#include <dlfcn.h>
+// name from the metadata and do not check the result: a generic argument they cannot spell, such as
+// `any Collection<Int>` (extended existential metadata), leads to a null pointer access. Newer runtimes make
+// up an "emergency" name. This namer does the same for such classes only and leaves all other names alone.
 #include <objc/runtime.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,9 +17,8 @@
 #include <TargetConditionals.h>
 
 enum {
-    kKindStruct = 0x200, kKindEnum = 0x201, kKindOptional = 0x202, kKindForeignClass = 0x203,
-    kKindForeignReference = 0x204, kKindOpaque = 0x300, kKindTuple = 0x301, kKindFunction = 0x302,
-    kKindExistential = 0x303, kKindMetatype = 0x304, kKindObjCClass = 0x305, kKindExistentialMetatype = 0x306,
+    kKindStruct = 0x200, kKindEnum = 0x201, kKindOptional = 0x202, kKindTuple = 0x301, kKindFunction = 0x302,
+    kKindMetatype = 0x304, kKindExistentialMetatype = 0x306, kKindExtendedExistential = 0x307,
     kMaxKind = 0x7FF,
 };
 enum { kContextClass = 16, kContextStruct = 17, kContextEnum = 18 };
@@ -46,17 +39,17 @@ static bool ccArgumentsNameable(const uintptr_t *type, const uint8_t *descriptio
     size_t base;
     long argumentOffset;
     if (isClass) {
-        if (kind != kContextClass) return false;
+        if (kind != kContextClass) return true;
         base = 44;
         if (flags & (1u << (16 + 13))) {                             // resilient superclass
             const intptr_t *bounds = ccRelative(description + 24);
-            if (!bounds || !bounds[0]) return false;                 // not computed
+            if (!bounds || !bounds[0]) return true;                  // not computed: leave it to Swift
             argumentOffset = bounds[0] / (intptr_t)sizeof(void *);
         } else {
             argumentOffset = (long)*(const uint32_t *)(description + 28) - (long)*(const uint32_t *)(description + 32);
         }
     } else {
-        if (kind != kContextStruct && kind != kContextEnum) return false;
+        if (kind != kContextStruct && kind != kContextEnum) return true;
         base = 28;
         argumentOffset = 2;
     }
@@ -65,14 +58,16 @@ static bool ccArgumentsNameable(const uintptr_t *type, const uint8_t *descriptio
     const uint8_t *header = description + base + 8;
     uint16_t params = *(const uint16_t *)header;
     uint16_t headerFlags = *(const uint16_t *)(header + 6);
-    if ((headerFlags & 3) || params > 64) return false;
+    if (headerFlags & 3) return false;
+    if (params > 64) return true;
     const uint8_t *param = header + 8;
     const uintptr_t *arguments = type + argumentOffset;
     size_t next = 0;
     for (unsigned i = 0; i < params; i++) {
-        // Not a type parameter, an extra argument, or no key argument (see above).
-        if ((param[i] & 0x7F) != 0 || !(param[i] & 0x80)) return false;
-        if (!ccNameable((const uintptr_t *)arguments[next++], depth + 1)) return false;
+        if ((param[i] & 0x3F) != 0) return false;                   // not a type parameter
+        if (param[i] & 0x80) {
+            if (!ccNameable((const uintptr_t *)arguments[next++], depth + 1)) return false;
+        }
     }
     return true;
 }
@@ -83,7 +78,7 @@ static bool ccIsSwiftClass(const uintptr_t *cls) {
 
 static bool ccNameable(const uintptr_t *type, unsigned depth) {
     if (!type) return false;
-    if (depth > 100) return false;                                   // the remangler gives up at 1024 nodes deep
+    if (depth > 64) return true;
     uintptr_t kind = type[0];
     if (kind > kMaxKind) {                                           // isa pointer: class metadata
         const uintptr_t *cls = type;
@@ -98,7 +93,7 @@ static bool ccNameable(const uintptr_t *type, unsigned depth) {
         return ccNameable((const uintptr_t *)type[1], depth + 1);
     case kKindTuple: {
         uintptr_t count = type[1];
-        if (count > 256) return false;
+        if (count > 256) return true;
         for (uintptr_t i = 0; i < count; i++)
             if (!ccNameable((const uintptr_t *)type[3 + 2 * i], depth + 1)) return false;
         return true;
@@ -107,25 +102,14 @@ static bool ccNameable(const uintptr_t *type, unsigned depth) {
         uintptr_t flags = type[1];
         uintptr_t count = flags & 0xFFFF;
         if (!ccNameable((const uintptr_t *)type[2], depth + 1)) return false;
-        if (count > 256) return false;
-        for (uintptr_t i = 0; i < count; i++)
+        for (uintptr_t i = 0; i < count && i < 256; i++)
             if (!ccNameable((const uintptr_t *)type[3 + i], depth + 1)) return false;
         return true;
     }
-    case kKindExistential: {
-        // Flags and protocol count, then the superclass if there is one.
-        uint32_t flags = (uint32_t)type[1];
-        return !(flags & 0x40000000) || ccNameable((const uintptr_t *)type[2], depth + 1);
-    }
-    case kKindForeignClass: case kKindForeignReference: case kKindObjCClass:
-        return true;
-    case kKindOpaque: {
-        // The builtin types are the only opaque ones the runtime can spell.
-        Dl_info info;
-        return dladdr(type, &info) && info.dli_sname && !strncmp(info.dli_sname, "$sB", 3);
-    }
-    default:                                                         // extended existential and unknown kinds
+    case kKindExtendedExistential:
         return false;
+    default:
+        return true;
     }
 }
 
@@ -133,12 +117,7 @@ static objc_hook_lazyClassNamer ccOriginalNamer;
 
 static const char *ccClassNamer(Class cls) {
     const uintptr_t *type = (const uintptr_t *)cls;
-    if (!ccIsSwiftClass(type) || !type[8]) return ccOriginalNamer(cls);
-    if (ccNameable(type, 0)) {
-        // No name is a fatal error for the Objective-C runtime.
-        const char *usual = ccOriginalNamer(cls);
-        if (usual) return usual;
-    }
+    if (!ccIsSwiftClass(type) || !type[8] || ccNameable(type, 0)) return ccOriginalNamer(cls);
     const uint8_t *description = (const uint8_t *)type[8];
     const char *name = ccRelative(description + 8);
     char *result = NULL;
