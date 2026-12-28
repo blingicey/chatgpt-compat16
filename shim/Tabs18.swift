@@ -110,7 +110,7 @@ public struct CCTab<Value, Content, Label> {
 
 extension CCTab: CCTabContent where Value: Hashable, Content: View, Label: View {
     public typealias TabValue = Value
-    @MainActor @preconcurrency public var _identifiedView: some View { content.modifier(CCPageMarginsModifier()).tabItem { label }.tag(value) }
+    @MainActor @preconcurrency public var _identifiedView: some View { content.modifier(CCPageSafeArea()).tabItem { label }.tag(value) }
     @MainActor @preconcurrency public var body: CCTab<Value, Content, Label> { return self }
 
     // Carry the badge on the iOS 16 child view. No extra stored property on

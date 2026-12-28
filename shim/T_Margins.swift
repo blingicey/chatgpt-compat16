@@ -204,8 +204,8 @@ public func cc_selftest_margins() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) { toEnd(list()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 7.5) {
             snapshot(w, "native_end")
-            // The system's own safeAreaInset outside a TabView, for comparison only.
-            if let s = list() { log.trace("native safeAreaInset: inset=\(s.adjustedContentInset) safe=\(s.safeAreaInsets) row=\(String(describing: frame("page0.row19")))") }
+            // The app's branch before iOS 26: safeAreaInset outside the TabView (9595e4c).
+            bottom("library.end.inset", list())
             model.step = 2
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) {

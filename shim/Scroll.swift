@@ -1443,38 +1443,67 @@ private final class CCMarginState {
 func ccSpacer16(width: CGFloat = 0, height: CGFloat = 0) -> some View {
     Color.clear.frame(width: max(0, width), height: max(0, height)).allowsHitTesting(false)
 }
-/// The margins set outside a TabView. iOS 17 hands them down to every scroll view inside. A safeAreaInset stops at the
-/// tab: each page has a hosting controller of its own, and its list would end behind a floating bar. Our Tab applies
-/// them again inside the page (Tabs18.swift). As in iOS 17, the modifier closest to the content decides an edge.
-struct CCPageMargins {
-    var top: CGFloat?, left: CGFloat?, bottom: CGFloat?, right: CGFloat?
-    fileprivate mutating func set(_ edges: Edge.Set, _ i: UIEdgeInsets) {
-        if edges.contains(.top) { top = i.top }
-        if edges.contains(.leading) { left = i.left }
-        if edges.contains(.bottom) { bottom = i.bottom }
-        if edges.contains(.trailing) { right = i.right }
-    }
-    var insets: UIEdgeInsets { UIEdgeInsets(top: top ?? 0, left: left ?? 0, bottom: bottom ?? 0, right: right ?? 0) }
-}
-private struct CCPageMarginsKey: EnvironmentKey { static var defaultValue: CCPageMargins { CCPageMargins() } }
+// A page of a TabView has a hosting controller of its own on iOS 16, and the room made around the TabView stops there:
+// neither safeAreaInset nor contentMargins outside reaches the lists inside, which then end behind a floating bar.
+// Measure the safe area around the TabView, hand it to the pages of our Tab (Tabs18.swift), and let each page add what
+// its own controller does not know about. Where the system passes it on, the difference is zero.
+private struct CCTabSafeAreaKey: EnvironmentKey { static var defaultValue: EdgeInsets? { nil } }
 extension EnvironmentValues {
-    fileprivate var ccPageMargins: CCPageMargins {
-        get { self[CCPageMarginsKey.self] }
-        set { self[CCPageMarginsKey.self] = newValue }
+    fileprivate var ccTabSafeArea: EdgeInsets? {
+        get { self[CCTabSafeAreaKey.self] }
+        set { self[CCTabSafeAreaKey.self] = newValue }
     }
 }
-struct CCPageMarginsModifier: ViewModifier {
-    @Environment(\.ccPageMargins) private var margins
-    func body(content: Content) -> some View {
-        content.environment(\.ccPageMargins, CCPageMargins())
-            .modifier(CCContentMarginsModifier(insets: margins.insets, placement: 1, edges: []))
+private struct CCSafeAreaReader: View {
+    @Binding var area: EdgeInsets?
+    var body: some View {
+        GeometryReader { p in
+            Color.clear.onAppear { area = p.safeAreaInsets }.onChange(of: p.safeAreaInsets) { area = $0 }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
+}
+private struct CCTabSafeAreaSource: ViewModifier {
+    let active: Bool
+    @State private var area: EdgeInsets?
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\.ccTabSafeArea) { if active { $0 = area } }
+            .background { if active { CCSafeAreaReader(area: $area) } }
+    }
+}
+struct CCPageSafeArea: ViewModifier {
+    @Environment(\.ccTabSafeArea) private var outer
+    @State private var own: EdgeInsets?
+    private func missing(_ edge: KeyPath<EdgeInsets, CGFloat>) -> CGFloat {
+        guard let outer, let own else { return 0 }
+        return max(0, outer[keyPath: edge] - own[keyPath: edge])
+    }
+    func body(content: Content) -> some View {
+        content.environment(\.ccTabSafeArea, nil)
+            .safeAreaInset(edge: .top, spacing: 0) { ccSpacer16(height: missing(\.top)) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ccSpacer16(height: missing(\.bottom)) }
+            .background { if outer != nil { CCSafeAreaReader(area: $own) } }
+    }
+}
+
+private let ccTabRootLock = NSLock()
+private var ccTabRoots: [ObjectIdentifier: Bool] = [:]
+/// Whether a view is a TabView, looking through modifiers and .id only.
+private func ccIsTabRoot(_ type: Any.Type) -> Bool {
+    let key = ObjectIdentifier(type)
+    ccTabRootLock.lock(); defer { ccTabRootLock.unlock() }
+    if let known = ccTabRoots[key] { return known }
+    var name = Substring(_typeName(type, qualified: true))
+    while let p = ["SwiftUI.ModifiedContent<", "SwiftUI.IDView<"].first(where: { name.hasPrefix($0) }) { name = name.dropFirst(p.count) }
+    let found = name.hasPrefix("SwiftUI.TabView<")
+    ccTabRoots[key] = found
+    return found
 }
 
 struct CCContentMarginsModifier: ViewModifier {
     let insets: UIEdgeInsets
     let placement: Int
-    var edges: Edge.Set
+    var tabs = false
     @State private var state = CCMarginState()
     func body(content: Content) -> some View {
         let st = state, region = placement == 2 ? UIEdgeInsets.zero : insets
@@ -1484,7 +1513,7 @@ struct CCContentMarginsModifier: ViewModifier {
         // SwiftUI instead. Keep all four wrappers stable across zero crossings
         // so changing a margin does not replace the list or its scroll state.
         return content
-            .transformEnvironment(\.ccPageMargins) { if placement != 2 { $0.set(edges, insets) } }
+            .modifier(CCTabSafeAreaSource(active: tabs))
             .safeAreaInset(edge: .top, spacing: min(0, region.top)) {
                 ccSpacer16(height: region.top)
             }
@@ -1533,14 +1562,14 @@ extension View {
         modifier(CCTargetBehaviorModifier(behavior: behavior))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind, edges: edges))
+        modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: CCContentMarginPlacement = .automatic) -> some View {
         let l = length ?? 16
-        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, EdgeInsets(top: l, leading: l, bottom: l, trailing: l)), placement: placement.kind, edges: edges))
+        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, EdgeInsets(top: l, leading: l, bottom: l, trailing: l)), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func contentMargins(_ length: CGFloat, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind, edges: .all))
+        modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: CCScrollAnchorRole) -> some View {
         modifier(CCDefaultAnchorModifier(anchor: anchor, roles: [role.kind]))
