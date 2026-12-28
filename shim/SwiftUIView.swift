@@ -155,7 +155,9 @@ private final class CCPageProposal {
     /// Paging was asked for on a view that only contains the scroll view, which may be narrower. Good for the first
     /// layout of a page, until the page has read the real viewport.
     let approximate: Bool
-    init(_ initial: CGFloat? = nil, approximate: Bool = false) { width = initial; resolved = initial; self.approximate = approximate }
+    /// How often the pager got another width.
+    let turn: Int
+    init(_ initial: CGFloat? = nil, approximate: Bool = false, turn: Int = 0) { width = initial; resolved = initial; self.approximate = approximate; self.turn = turn }
     func offer(_ value: CGFloat?) {
         guard resolved == nil else { return }
         if let value, value.isFinite, value > 0 { width = value }
@@ -169,6 +171,12 @@ private extension EnvironmentValues {
         get { self[CCPageProposalKey.self] }
         set { self[CCPageProposalKey.self] = newValue }
     }
+}
+
+extension EnvironmentValues {
+    /// Changes when the pages of the pager around got another width. The LazyHStack of iOS 16 goes on estimating the
+    /// pages it does not show with the old width, so the row has to be laid out anew.
+    var ccPageTurn: Int { ccPageProposal?.turn ?? 0 }
 }
 
 private struct CCMeasurePager: Layout {
@@ -220,7 +228,7 @@ struct CCProvidePageWidth<Base: View>: View {
     @State private var around = CCPageProposal(approximate: true)
     private func resize(_ width: CGFloat) {
         guard width.isFinite, width > 0, width != hint.resolved else { return }
-        hint = CCPageProposal(width)
+        hint = CCPageProposal(width, turn: hint.resolved == nil ? hint.turn : hint.turn + 1)
     }
     var body: some View {
         if (base as? CCPageScroll)?.axes == .horizontal {

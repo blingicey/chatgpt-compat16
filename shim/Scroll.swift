@@ -1213,6 +1213,7 @@ struct CCScrollTargets<Base: View>: View {
     let base: Base
     let enabled: Bool
     @Environment(\.ccTargetListeners) private var listeners
+    @Environment(\.ccPageTurn) private var turn
     @MainActor private func rewrapped(_ rows: CCTargetRows) -> AnyView? {
         guard base is any CCTargetStack else { return nil }
         for field in Mirror(reflecting: base).children {
@@ -1226,7 +1227,7 @@ struct CCScrollTargets<Base: View>: View {
     var body: some View {
         if enabled, !listeners.isEmpty {
             let rows = CCTargetRows(listeners: listeners)
-            if let stack = rewrapped(rows) { stack }
+            if let stack = rewrapped(rows) { stack.id(turn) }
             else { _VariadicView.Tree(rows) { base } }
         } else { base }
     }

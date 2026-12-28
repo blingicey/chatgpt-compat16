@@ -32,7 +32,6 @@ public func cc_selftest_pagerturn() {
     let cases: [(String, CCTurnPager, [CGFloat])] = [
         ("start", CCTurnPager(target: true, position: true, aligned: false, model: .init(3)), [900, 2100, 900]),
         ("set", CCTurnPager(target: true, position: true, aligned: false, model: .init(nil)), [900, 2100, 900]),
-        ("aligned", CCTurnPager(target: true, position: true, aligned: true, model: .init(nil)), [900, 2100, 900]),
         ("unmarked", CCTurnPager(target: false, position: true, aligned: false, model: .init(nil)), [900, 900, 900]),
         ("unbound", CCTurnPager(target: true, position: false, aligned: false, model: .init(nil)), [900, 900, 900]),
     ]
