@@ -56,45 +56,65 @@ private struct HeaderTop: PreferenceKey {
     static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) { value = value ?? nextValue() }
 }
 
-// ChatGPTSpacesUI.TabContainer (aea1fc2, body 343b000...343d4a8): the row is an overlay, positioned by an anchor that
-// the page's own header publishes, and the header is as tall as the row was measured.
+private enum MarginRoom { case margin, native }
+private struct MarginPage: Identifiable { let id: Int }
+
+// ChatGPTSpacesUI.TabContainer (aea1fc2, body 343b000...343d4a8) with its values: the row is an overlay, positioned by
+// an anchor that the page's own header publishes, and the header is as tall as the row was measured. The floating
+// search bar outside (b430804, 9322938...93229e0) makes room for itself with contentMargins(.bottom).
 private struct MarginLibrary: View {
     @State private var tab = 0
     @State private var stripHeight: CGFloat = 0
+    let room: MarginRoom
     let report: (CGFloat) -> Void
+    private func page(_ page: Int) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: stripHeight).anchorPreference(key: HeaderTop.self, value: .top) { page == 0 ? $0 : nil }
+                VStack(spacing: 0) {
+                    ForEach(0..<20, id: \.self) { n in
+                        Text("File \(n)").frame(maxWidth: .infinity, alignment: .leading).frame(height: 60)
+                            .mark("page\(page).row\(n)")
+                    }
+                }
+            }
+        }
+    }
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            CCTabContentBuilder<Int>.Content(content: ccSpaceRows((0..<4).map { MarginPage(id: $0) }) { p in
+                CCTab(value: p.id) {
+                    page(p.id).background(Color(white: 0.95)).toolbarVisibility(.hidden, for: .tabBar).background { AnyView?.none }
+                }
+            })
+        }
+        .tabViewStyle(CCTabBarOnlyTabViewStyle())
+        .overlayPreferenceValue(HeaderTop.self) { top in
+            GeometryReader { p in
+                MarginTabs(name: "library")
+                    .padding(.vertical, 16)
+                    .contentMargins(.horizontal, 16, for: CCContentMarginPlacement.scrollContent)
+                    .contentMargins(.bottom, 0, for: CCContentMarginPlacement.scrollContent)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { stripHeight = $0; report($0) }
+                    .mark("library.strip")
+                    .offset(y: top.map { p[$0].y } ?? 0)
+            }
+            .clipped()
+        }
+        .id(0)
+        .contentMargins(.top, 0, for: CCContentMarginPlacement.scrollContent)
+    }
     var body: some View {
         NavigationStack {
-            TabView(selection: $tab) {
-                ForEach(0..<2, id: \.self) { page in
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            Color.clear.frame(height: stripHeight).anchorPreference(key: HeaderTop.self, value: .top) { page == 0 ? $0 : nil }
-                            LazyVStack(spacing: 0) {
-                                ForEach(0..<40, id: \.self) { n in
-                                    Text("File \(n)").frame(maxWidth: .infinity, alignment: .leading).frame(height: 60)
-                                        .mark("page\(page).row\(n)")
-                                }
-                            }
-                        }
-                    }
-                    .toolbarVisibility(.hidden, for: .tabBar)
-                    .tag(page)
+            Group {
+                if room == .margin {
+                    tabs.contentMargins(.bottom, 80, for: CCContentMarginPlacement.scrollContent)
+                        .contentMargins(.bottom, 80, for: CCContentMarginPlacement.scrollIndicators)
+                } else {
+                    tabs.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 80) }
                 }
             }
-            .overlayPreferenceValue(HeaderTop.self) { top in
-                GeometryReader { p in
-                    MarginTabs(name: "library")
-                        .padding(.vertical, 4)
-                        .contentMargins(.horizontal, 16, for: CCContentMarginPlacement.scrollContent)
-                        .contentMargins(.bottom, 8, for: CCContentMarginPlacement.scrollContent)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { stripHeight = $0; report($0) }
-                        .mark("library.strip")
-                        .offset(y: top.map { p[$0].y } ?? 0)
-                        .allowsHitTesting(true)
-                }
-                .clipped()
-            }
-            .contentMargins(.top, 8, for: CCContentMarginPlacement.scrollContent)
+            .overlay(alignment: .bottom) { Capsule().fill(Color.gray).frame(height: 53).padding(.horizontal, 36).padding(.bottom, 13).mark("library.search") }
             .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -141,15 +161,30 @@ public func cc_selftest_margins() {
     let model = MarginStage()
     _ = log.host(MarginRoot(stage: model, strip: { strip = $0 }, sizes: { sizes = $0 }), staged: true) { w in
         @MainActor func frame(_ name: String) -> CGRect? { marked(name, in: w).map { $0.convert($0.bounds, to: nil) } }
+        @MainActor func list() -> UIScrollView? {
+            var v = marked("page0.row0", in: w)
+            while let n = v, !(n is UIScrollView) { v = n.superview }
+            return v as? UIScrollView
+        }
+        @MainActor func bottom(_ name: String, _ s: UIScrollView?) {
+            guard let s else { return log.check(false, name, "a list", "none") }
+            let row = frame("page0.row19"), search = frame("library.search")
+            log.check(row != nil && search != nil && row!.maxY <= search!.minY + 0.6 && row!.maxY > search!.minY - 40, name,
+                      "the last file ends just above the search bar",
+                      "row=\(String(describing: row)) search=\(String(describing: search)) inset=\(s.adjustedContentInset) safe=\(s.safeAreaInsets) indicator=\(s.verticalScrollIndicatorInsets)")
+        }
+        @MainActor func toEnd(_ s: UIScrollView?) {
+            guard let s else { return }
+            s.setContentOffset(CGPoint(x: 0, y: s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height), animated: false)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             snapshot(w, "library")
             let bar = w.safeAreaInsets.top + 44
             let chip = frame("library.chip0"), row = frame("page0.row0"), box = frame("library.strip")
-            // 48 of chip, 4 + 4 of padding, 8 of bottom margin.
-            log.check(near(strip, 64), "library.height", "64", "\(strip)")
-            log.check(chip.map { near($0.minX, 16) && near($0.height, 48) && $0.minY < bar + 24 } == true, "library.chip", "x 16 under the bar at \(bar)", "\(String(describing: chip))")
-            log.check(box != nil && row != nil && near(row!.minY, box!.minY + 64), "library.row", "right below the tab row", "row=\(String(describing: row)) strip=\(String(describing: box))")
-            log.check(row.map { $0.minY < bar + 24 + 64 } == true, "library.top", "first file near the top", "\(String(describing: row))")
+            // 48 of chip, 16 + 16 of padding.
+            log.check(near(strip, 80), "library.height", "80", "\(strip)")
+            log.check(chip.map { near($0.minX, 16) && near($0.height, 48) && near($0.minY, bar + 16) } == true, "library.chip", "x 16, 16 under the bar at \(bar)", "\(String(describing: chip))")
+            log.check(row.map { near($0.minY, bar + 80) } == true, "library.row", "right below the tab row", "row=\(String(describing: row)) strip=\(String(describing: box))")
             if let c = marked("library.chip0", in: w) {
                 var v: UIView? = c
                 while let n = v, !(n is UIScrollView) { v = n.superview }
@@ -157,9 +192,23 @@ public func cc_selftest_margins() {
                 log.check(s.map { near($0.adjustedContentInset.left, 16) && near($0.contentOffset.x, -16) } == true, "library.inset", "left 16, at the start",
                           "\(String(describing: s?.adjustedContentInset)) offset=\(String(describing: s?.contentOffset)) size=\(String(describing: s?.contentSize)) bounds=\(String(describing: s?.bounds.size))")
             }
-            model.cases = true
+            toEnd(list())
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            snapshot(w, "library_end")
+            bottom("library.end", list())
+            let chip = frame("library.chip0")
+            log.check(chip == nil || chip!.maxY < 0, "library.scrolled", "the tab row leaves with the list", "\(String(describing: chip))")
+            model.step = 1
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) { toEnd(list()) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7.5) {
+            snapshot(w, "native_end")
+            // The system's own safeAreaInset outside a TabView, for comparison only.
+            if let s = list() { log.trace("native safeAreaInset: inset=\(s.adjustedContentInset) safe=\(s.safeAreaInsets) row=\(String(describing: frame("page0.row19")))") }
+            model.step = 2
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
             snapshot(w, "cases")
             let want: [(String, CGSize)] = [
                 ("plain", CGSize(width: 300, height: 48)), ("side", CGSize(width: 300, height: 48)), ("all", CGSize(width: 300, height: 56)),
@@ -178,14 +227,17 @@ public func cc_selftest_margins() {
     }
 }
 
-private final class MarginStage: ObservableObject { @Published var cases = false }
+private final class MarginStage: ObservableObject { @Published var step = 0 }
 private struct MarginRoot: View {
     @ObservedObject var stage: MarginStage
     let strip: (CGFloat) -> Void
     let sizes: ([CGSize]) -> Void
     var body: some View {
-        if stage.cases { MarginCases().onPreferenceChange(MarginCases.Sizes.self, perform: sizes) }
-        else { MarginLibrary(report: strip) }
+        switch stage.step {
+        case 0: MarginLibrary(room: .margin, report: strip)
+        case 1: MarginLibrary(room: .native, report: { _ in })
+        default: MarginCases().onPreferenceChange(MarginCases.Sizes.self, perform: sizes)
+        }
     }
 }
 #endif
