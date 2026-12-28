@@ -152,7 +152,10 @@ private struct CCReportViewport: ViewModifier {
 private final class CCPageProposal {
     private(set) var width: CGFloat?
     let resolved: CGFloat?
-    init(_ initial: CGFloat? = nil) { width = initial; resolved = initial }
+    /// Paging was asked for on a view that only contains the scroll view, which may be narrower. Good for the first
+    /// layout of a page, until the page has read the real viewport.
+    let approximate: Bool
+    init(_ initial: CGFloat? = nil, approximate: Bool = false) { width = initial; resolved = initial; self.approximate = approximate }
     func offer(_ value: CGFloat?) {
         guard resolved == nil else { return }
         if let value, value.isFinite, value > 0 { width = value }
@@ -198,9 +201,23 @@ private protocol CCPageScroll {
 }
 extension ScrollView: CCPageScroll {}
 
+// CollapsingHeaderPager (63e8408) puts paging on ValdiScrollViewportView, with the ScrollView inside.
+private struct CCOfferPageWidth: Layout {
+    let hint: CCPageProposal
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        hint.offer(proposal.width)
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        hint.offer(bounds.width)
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+    }
+}
+
 struct CCProvidePageWidth<Base: View>: View {
     let base: Base
     @State private var hint = CCPageProposal()
+    @State private var around = CCPageProposal(approximate: true)
     private func resize(_ width: CGFloat) {
         guard width.isFinite, width > 0, width != hint.resolved else { return }
         hint = CCPageProposal(width)
@@ -214,8 +231,10 @@ struct CCProvidePageWidth<Base: View>: View {
                     Color.clear.onAppear { resize(proxy.size.width) }
                         .onChange(of: proxy.size.width, perform: resize)
                 })
-        } else {
+        } else if base is CCPageScroll {
             base
+        } else {
+            CCOfferPageWidth(hint: around) { base.environment(\.ccPageProposal, around) }
         }
     }
 }
@@ -236,8 +255,9 @@ private struct CCRelativeFrame: ViewModifier {
 
     func body(content: Content) -> some View {
         let x = axes.contains(.horizontal), y = axes.contains(.vertical)
-        let page = fullPage && axes == .horizontal ? pager?.width : nil
-        let width = x ? resolve(page ?? extent?.width, .horizontal) : nil
+        let hint = fullPage && axes == .horizontal ? pager : nil
+        let page = hint?.approximate == true ? extent?.width ?? hint?.width : hint?.width ?? extent?.width
+        let width = x ? resolve(page, .horizontal) : nil
         let height = y ? resolve(extent?.height, .vertical) : nil
         // With both axes requested (CGF 2b0c798), a fixed-size inner
         // item otherwise limits the cross dimension of the reported
@@ -245,7 +265,8 @@ private struct CCRelativeFrame: ViewModifier {
         // The scrolling dimension still receives nil and uses the size
         // read above. Single-axis requests leave the other axis alone.
         let fill: CGFloat? = x && y ? .infinity : nil
-        content.frame(width: width, height: height, alignment: alignment)
+        content.transformEnvironment(\.ccPageProposal) { if hint != nil { $0 = nil } }   // not for a pager inside this page
+            .frame(width: width, height: height, alignment: alignment)
             .frame(maxWidth: fill, maxHeight: fill, alignment: alignment)
             .background {
                 Color.clear.modifier(_ScrollViewBoundsModifier { bounds in

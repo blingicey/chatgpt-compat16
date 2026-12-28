@@ -2,6 +2,12 @@
 import SwiftUI
 import UIKit
 
+// Like ValdiScrollViewportView: paging is applied to a view that has the ScrollView inside.
+private struct CCPagerBox<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { VStack(spacing: 0) { ScrollView(.horizontal) { content() } } }
+}
+
 private struct CCProductPages: View {
     @State private var selected: Int?
     private func photo(_ i: Int) -> some View {
@@ -33,6 +39,16 @@ private struct CCProductPages: View {
             }
             .scrollIndicators(.hidden)
             .frame(width: 240, height: 64, alignment: .top)
+            CCPagerBox {
+                LazyHStack(spacing: 0) {
+                    ForEach(0..<24, id: \.self) { i in
+                        photo(200+i).containerRelativeFrame(.horizontal)
+                    }
+                }
+            }
+            .scrollTargetBehavior(CCPagingScrollTargetBehavior())
+            .scrollIndicators(.hidden)
+            .frame(width: 240, height: 64, alignment: .top)
         }
     }
 }
@@ -50,8 +66,12 @@ public func cc_selftest_layoutpager() {
                       "\(String(describing:actual?.first))")
             let x = actual?.scroll?.contentOffset.x ?? -1
             log.check(abs(x-CGFloat(page*240)) < 0.51, "position.\(page)", "\(page*240)", "\(x)")
+            let boxed = b[page+200]
+            ccCompareWindow(log, "boxed.\(page)", boxed?.rect, control?.rect, dy: 76)
+            log.check(boxed?.first != nil && boxed?.first == control?.first,
+                      "boxed.first.\(page)", "\(String(describing:control?.first))", "\(String(describing:boxed?.first))")
             log.trace("keys=\(b.keys.sorted())")
-            return [actual?.scroll,control?.scroll].compactMap { $0 }
+            return [actual?.scroll,control?.scroll,boxed?.scroll].compactMap { $0 }
         }
         log.afterInitialLayout(in: w) {
             let ports = inspect(0)
@@ -61,7 +81,7 @@ public func cc_selftest_layoutpager() {
                 for port in moved { port.setContentOffset(.zero, animated: false) }
                 log.afterInitialLayout(in: w) {
                     let back = inspect(0)
-                    log.check(ports.count == 2 && ports.first === back.first,
+                    log.check(ports.count == 3 && ports.first === back.first,
                               "identity", "same scroll view", "\(ports.first === back.first)")
                     log.done()
                 }

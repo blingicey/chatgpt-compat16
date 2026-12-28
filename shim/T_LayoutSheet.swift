@@ -21,6 +21,9 @@ private struct CCSizeContents: View {
             panel.presentationDetents([.height(inputs.height + 28)])
         } else if inputs.variant == 2 {
             panel.presentationSizing(CCFormPresentationSizing().fitted(horizontal: false, vertical: true))
+        } else if inputs.variant == 3 {
+            // Takes any height, like the photo grid: must stay large.
+            VStack(spacing: 0) { panel; Spacer(minLength: 0) }.presentationSizing(CCFittedPresentationSizing())
         } else {
             panel.presentationSizing(CCFittedPresentationSizing())
         }
@@ -44,14 +47,16 @@ public func cc_selftest_layoutsheet() {
 }
 @MainActor @_cdecl("cc_selftest_layoutform")
 public func cc_selftest_layoutform() {
-    ccCompareSheet("layoutform", modes: [0,-1,2])
+    ccCompareSheet("layoutform", modes: [0,-1,2,3])
 }
 
 @MainActor private func ccCompareSheet(_ name: String, modes: [Int]) {
-    let log = CCRoundLog(name, afterHost: true, timeout: 25), state = CCSizeInputs()
+    let log = CCRoundLog(name, afterHost: true, timeout: 40), state = CCSizeInputs()
     _ = log.host(CCSizeRoute(inputs: state), staged: true) { w in
         var baseline = [Int:(CGRect,CGRect)]()
+        var large = [Int:(CGRect,CGRect)]()
         var original: CCWindowBox?
+        var shrunk = false
         @MainActor func step(_ index: Int) {
             guard !w.isHidden else { return }
             let growing = index % 2 == 1
@@ -77,16 +82,30 @@ public func cc_selftest_layoutform() {
                           "panel\(index)", "\(state.height)", "\(frame) \(inner)")
                 if !growing { original = box }
                 else { log.check(original === box, "identity\(index)", "same child", "\(original === box)") }
-                if state.variant == 0 { baseline[index] = (frame, inner) }
+                if state.variant == 0 { baseline[index % 2] = (frame, inner) }
                 else if state.variant < 0 {
                     let ref = baseline[index%2]?.0 ?? .zero
                     log.trace("identity body sheet=\(frame) control=\(ref)")
                     log.check(!ref.isEmpty && frame.height > ref.height + 1, "negative\(index)",
                               "larger than \(ref.height)", "\(frame.height)")
+                    large[index % 2] = (frame, inner)
+                } else if state.variant > 1 {
+                    // form.fitted belongs to the app's own sheet code, and flexible content has no height of its own.
+                    ccCompareWindow(log, "large\(index)", frame, large[index%2]?.0)
                 } else {
                     ccCompareWindow(log, "sheet\(index)", frame, baseline[index%2]?.0)
                     ccCompareWindow(log, "content\(index)", inner, baseline[index%2]?.1)
                 }
+                if growing, state.variant == 1, !shrunk {
+                    shrunk = true
+                    state.height = 180
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                        ccCompareWindow(log, "shrink", sheet.convert(sheet.bounds, to: w), baseline[0]?.0)
+                        next(index, growing)
+                    }
+                } else { next(index, growing) }
+            }
+            @MainActor func next(_ index: Int, _ growing: Bool) {
                 if index+1 == modes.count*2 {
                     if let a = baseline[0]?.0, let b = baseline[1]?.0 {
                         log.check(abs(b.height-a.height-60) < 0.51, "control", "delta 60", "\(b.height-a.height)")

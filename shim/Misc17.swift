@@ -209,59 +209,50 @@ public struct CCAutomaticPresentationSizing: CCPresentationSizing, Sendable {
 }
 extension CCPresentationSizing {
     public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some CCPresentationSizing { self }
-    public func fitted(horizontal: Bool, vertical: Bool) -> some CCPresentationSizing {
-        CCFittedAxes(base: self, horizontal: horizontal, vertical: vertical)
-    }
+    // The one screen that asks for this (54c66b0, ApprovalSheet) sets its own sheet height through UIKit
+    // (9583ba8, 9583bc8). A second owner of the height would fight with it.
+    public func fitted(horizontal: Bool, vertical: Bool) -> some CCPresentationSizing { self }
 }
 extension CCPresentationSizing where Self == CCFormPresentationSizing { public static var form: CCFormPresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCPagePresentationSizing { public static var page: CCPagePresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCFittedPresentationSizing { public static var fitted: CCFittedPresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCAutomaticPresentationSizing { public static var automatic: CCAutomaticPresentationSizing { .init() } }
 
-// The app also combines .form with .fitted(horizontal: false, vertical: true).
-// Keep the base and its sizing witness. Only the fitted height is expressible
-// by a compact-width iOS 16 sheet detent.
-private protocol CCVerticalFit {
-    var vertical: Bool { get }
-}
-private struct CCFittedAxes<Base: CCPresentationSizing>: CCPresentationSizing, CCVerticalFit {
-    let base: Base
-    let horizontal: Bool
-    let vertical: Bool
-    func proposedSize(for root: CCPresentationSizingRoot, context: CCPresentationSizingContext) -> ProposedViewSize {
-        let original = base.proposedSize(for: root, context: context)
-        return ProposedViewSize(width: horizontal ? nil : original.width,
-                                height: vertical ? nil : original.height)
+// Reads the height the content asks for by itself. It does not depend on the height the sheet has now, so the sheet
+// can grow, shrink, and come back after a rotation. nil for content that takes any height it gets (a photo grid, a list).
+private struct CCNaturalHeight: Layout {
+    let report: (CGFloat?) -> Void
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let view = subviews.first else { return }
+        let ideal = view.sizeThatFits(.init(width: bounds.width, height: nil)).height
+        let most = view.sizeThatFits(.init(width: bounds.width, height: .infinity)).height
+        report(ideal.isFinite && ideal > 0 && abs(most - ideal) < 1 ? ideal : nil)
+        view.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
     }
 }
+private final class CCLastHeight { var value: CGFloat? }
 
-private struct CCMeasuredSheetHeight: ViewModifier {
-    @State private var measured: CGFloat?
-    private func accept(_ height: CGFloat) {
-        guard height.isFinite, height > 0, measured != height else { return }
-        measured = height
-    }
+private struct CCFittedSheet: ViewModifier {
+    @State private var height: CGFloat?
+    @State private var last = CCLastHeight()
     func body(content: Content) -> some View {
-        // A background receives the panel's resolved size. Do not turn a
-        // flexible photo grid into its 10-pt ideal by forcing fixedSize.
-        content.background {
-            GeometryReader { proxy in
-                let h = proxy.size.height
-                Color.clear.onAppear { accept(h) }.onChange(of: h, perform: accept)
-            }
-        }
-        .presentationDetents([measured.map { .height($0) } ?? .large])
+        let last = self.last, height = $height
+        CCNaturalHeight { new in
+            guard last.value != new else { return }
+            last.value = new
+            DispatchQueue.main.async { height.wrappedValue = last.value }
+        }.callAsFunction { ZStack { content } }
+        // Say nothing for flexible content: the sheet stays large, or at the heights the screen itself asks for.
+        .background { if let h = self.height { Color.clear.presentationDetents([.height(h)]) } }
     }
 }
 
 extension View {
     @ViewBuilder public func presentationSizing<S: CCPresentationSizing>(_ sizing: S) -> some View {
-        if sizing is CCFittedPresentationSizing || (sizing as? CCVerticalFit)?.vertical == true {
-            modifier(CCMeasuredSheetHeight())
-        } else {
-            // Leave explicit detents (including ModelConfiguration) alone.
-            self
-        }
+        if sizing is CCFittedPresentationSizing { modifier(CCFittedSheet()) } else { self }
     }
 }
 
