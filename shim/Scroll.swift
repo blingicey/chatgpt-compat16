@@ -1455,6 +1455,7 @@ struct CCContentMarginsModifier: ViewModifier {
         // SwiftUI instead. Keep all four wrappers stable across zero crossings
         // so changing a margin does not replace the list or its scroll state.
         return content
+            .modifier(CCTabMarginHost(owner: placement == CCContentMarginPlacement.scrollContent.kind ? ObjectIdentifier(st) : nil))
             .safeAreaInset(edge: .top, spacing: min(0, region.top)) {
                 ccSpacer16(height: region.top)
             }
