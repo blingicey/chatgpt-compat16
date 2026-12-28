@@ -86,7 +86,7 @@ struct Phases: View {   // which phases the closure is asked for, and how a scal
             self.show(c.view)
             self.later(0.6) {
                 let all = scrolls(self.window)
-                func note(_ step: String) {
+                @MainActor func note(_ step: String) {
                     let s = all.map { "off=(\(f($0.contentOffset.x)),\(f($0.contentOffset.y))) win=\(f($0.convert($0.bounds, to: nil))) adj=(\(f($0.adjustedContentInset.top)),\(f($0.adjustedContentInset.left)),\(f($0.adjustedContentInset.bottom)),\(f($0.adjustedContentInset.right))) size=(\(f($0.contentSize.width)),\(f($0.contentSize.height)))" }.joined(separator: " | ")
                     say("space \(c.name) \(step) \(Store.notes[c.id] ?? "-") UIKIT \(s)")
                 }
