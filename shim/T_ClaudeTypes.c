@@ -6,6 +6,9 @@
 // the system does with them on iOS 16:
 //   name    ask the Objective-C runtime for the name of a class generic over the type (UIKit does, setView:)
 //   assoc   resolve associated types with the system runtime, not with this library's lookups
+//   spell   ask for the type's name and mangled name (_typeName, _mangledTypeName; SwiftUI does for identities)
+//   layout  have AttributeGraph work out how to compare values of the type (it does for every view value)
+//   dynamic look for conformances to DynamicProperty and Equatable
 //   field   resolve the types of stored properties with the system runtime (SwiftUI does, for dynamic properties)
 // Only metadata is touched. No value of an application type is created here and nothing is called on one.
 // The work runs in forked children: a type that brings the process down is reported and skipped.
@@ -42,6 +45,11 @@ static Ptr (*sys_assoc_conf)(Ptr, Ptr, Ptr, Ptr, Ptr);
 static Ptr (*sys_type)(const char *, size_t, Ptr, Ptr const *);
 static Response (*array_storage)(uintptr_t, Ptr);
 static Response (*sys_state)(uintptr_t, Ptr);
+typedef struct { const char *text; size_t length; } Text;
+static Text (*sys_name)(Ptr, bool);
+static Text (*sys_mangled)(Ptr);
+static Ptr (*ag_layout)(Ptr, uint32_t, uint32_t);
+static Ptr dynamic_property, equatable;
 static Ptr hosting_descriptor;
 extern Ptr swift_getTypeByMangledNameInContext(const char *, size_t, Ptr, Ptr const *);   // this library's
 
@@ -52,11 +60,11 @@ typedef struct {
     int skips;
     volatile uint64_t beat, current;
     volatile int seed, stage;
-    volatile long tables, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
+    volatile long tables, spelledNames, layouts, types, names, renamed, assocs, fields, nulls, badFields, badAssocs, hosts;
     char spelled[MaxName];
 } Shared;
 static Shared *S;
-static const char *const stageName[] = {"walk", "name", "class-name", "assoc", "assoc-conformance", "field", "seed"};
+static const char *const stageName[] = {"walk", "name", "class-name", "assoc", "assoc-conformance", "field", "seed", "spell", "layout", "dynamic"};
 
 static int32_t rel(Ptr p) { int32_t v; memcpy(&v, p, 4); return v; }
 static uint32_t u32(Ptr p) { uint32_t v; memcpy(&v, p, 4); return v; }
@@ -69,6 +77,11 @@ static const char *near_indirect(Ptr p) {
     return v & 1 ? *(const char *const *)t : t;
 }
 static int in(Ptr p, const char *b, size_t n) { return (const char *)p >= b && (const char *)p < b + n; }
+static size_t mangled_length(const char *s) {
+    size_t n = 0;
+    while (s[n]) { uint8_t c = s[n]; n += c >= 1 && c <= 0x17 ? 5 : c >= 0x18 && c <= 0x1F ? 9 : 1; }
+    return n;
+}
 static int ours(Ptr descriptor) { return in(descriptor, base, base_size) || in(descriptor, self_image, self_size); }
 
 // ---- metadata
@@ -259,11 +272,6 @@ static int enter(uint64_t h, int stage) {
     return 1;
 }
 static int once(Ptr a, uint64_t b) { return insert(S->seen, mix(mix(3, (uintptr_t)a), b) | 2); }
-static size_t mangled_length(const char *s) {
-    size_t n = 0;
-    while (s[n]) { uint8_t c = s[n]; n += c >= 1 && c <= 0x17 ? 5 : c >= 0x18 && c <= 0x1F ? 9 : 1; }
-    return n;
-}
 
 static void check_associated(Ptr type, const uint8_t *d, uint64_t h, Work *w) {
     Conformance key = {(const char *)d, NULL};
@@ -346,6 +354,9 @@ static void visit(Ptr type, Work *w) {
         }
         if (d && is_class(type) && (u32(d) & 0x80) && enter(h, 2)) class_getName((Class)type);
         S->hosts += d == hosting_descriptor;
+        if (enter(h, 7)) { S->spelledNames += sys_name(type, true).length > 0; sys_mangled(type); }
+        if (enter(h, 8)) S->layouts += ag_layout(type, 0x203, 0) != NULL;   // equatable always, on this thread
+        if (enter(h, 9)) { sys_conforms(type, dynamic_property); sys_conforms(type, equatable); }
     }
     enter(h, 0);
     each_argument(type, push, w);
@@ -375,7 +386,10 @@ static uint32_t number(const uint8_t **p) {
 static int null_symbol(const uint8_t **p) {
     const uint8_t *q = *p;
     uint32_t index;
-    if (q[0] < 0x80) { *p = q + 3; return 0; }                         // in the application
+    if (q[0] < 0x80) {                                                 // in the application
+        *p = q + 3;
+        return q[0] == 0x0B && q[1] == 0x2A && q[2] == 0xA0;           // stores an Observations.Iterator (iOS 26)
+    }
     if (q[0] >= 0xF0) { index = ((q[0] & 15) << 16 | q[1] << 8 | q[2]) + 0x1060; *p = q + 3; }
     else if (q[0] >= 0xE0) { index = ((q[0] & 15) << 8 | q[1]) + 0x60; *p = q + 2; }
     else { index = q[0] & 0x7F; *p = q + 1; }
@@ -419,11 +433,10 @@ static int newer(size_t i) {
 }
 static void find_newer(void) {
     // Not visible from the record itself:
-    newerState[0x7590] = newerState[0x111be] = newerState[0x111c9] = 2;   // stores an Observations.Iterator (iOS 26)
     newerState[0xb2dc] = 2;                                            // a conformance to an AlarmKit protocol (iOS 26)
     newerState[0x5750] = 2;    // Atomic<UInt>, for reflection only, after a check for runtime support (+0x9034e0)
     newerState[0x203] = 2;     // the descriptor takes two arguments, the record has none; nothing in the code uses it
-    newerCount = 6;
+    newerCount = 3;
     for (size_t i = 0; i < sizeof newerState; i++) newer(i);
 }
 
@@ -434,14 +447,31 @@ static int key_is_type(size_t i) {
     return !(p[0] == 0x11 || p[0] == 0x12 || p[0] == 0x15 || (p[0] == 0x14 && p[1] < 5));
 }
 static size_t seeds, keys, declared;
+// The names of the main screen's types, with the application's chat features in them (RootScene and what it is
+// made of). The application looks them up by name, and this library supplies the features.
+static const uint32_t screens[] = {
+    0x3ed1f52, 0x3ed210a, 0x3ed2196, 0x3ed22ca, 0x3ed23a4, 0x3ed23fc, 0x3ed244e, 0x3ed24f8,
+    0x3ed2568, 0x3ed25b8, 0x3ed2620, 0x3ed26a0, 0x3ed26e6, 0x3ed2744, 0x3ed279a, 0x3ed27e6,
+    0x3ed282a, 0x3ed28b2, 0x3ed28ee, 0x3ed2934, 0x3ed296c, 0x3ed29fc, 0x3ed2a42, 0x3ed2a7a,
+    0x3ed2ae2, 0x3ed409a, 0x3ed40d2,
+};
+// Declared types that only work on iOS 26: AskCardReplyIntent (its result type is an empty name in the original
+// application as well) and ExtensionProcess (stores an AppExtensionProcess).
+static int newer_declared(size_t i) { return i == keys + 0x4e62 || i == keys + 0x6dcf; }
 static const char *types_section;
 static Ptr seed_type(size_t i) {
     if (i < keys) return ((Ptr (*)(uintptr_t))(base + 0x122e0))(i);    // the application's own lookup, no trap
+    if (i >= keys + declared) {
+        const char *name = base + screens[i - keys - declared];
+        return swift_getTypeByMangledNameInContext(name, mangled_length(name), NULL, NULL);
+    }
     const char *p = types_section + 4 * (i - keys);
     const char *d = near_indirect(p);
     unsigned kind = d ? u32(d) & 31 : 0;
     if (kind < 16 || kind > 18 || (u32(d) & 0x80)) return NULL;
-    return ((Response (*)(uintptr_t))near(d + 12))(0).type;
+    Ptr type = ((Response (*)(uintptr_t))near(d + 12))(0).type;
+    if (!type) LOG("sweep NULL type %s\n", near(d + 8));
+    return type;
 }
 
 static void child(size_t from, size_t to, int again) {
@@ -455,11 +485,14 @@ static void child(size_t from, size_t to, int again) {
     for (size_t i = from; i < to; i++) {
         w.again = again && i == from;
         S->seed = (int)i;
-        if ((i < keys && newerState[i] == 2) || !enter(i + 1, 6)) continue;
+        if ((i < keys ? newerState[i] == 2 : newer_declared(i)) || !enter(i + 1, 6)) continue;
         S->spelled[0] = 0;
         Ptr type = seed_type(i);
         if (!type) {
-            if (i < keys) {
+            if (i >= keys + declared) {
+                S->nulls++;
+                LOG("sweep NULL screen +0x%x\n", screens[i - keys - declared]);
+            } else if (i < keys) {
                 S->nulls++;
                 Response name = ((Response (*)(uintptr_t))(base + 0x2c570))(i);
                 LOG("sweep NULL key %zx name=+0x%lx len=%lu\n", i, (unsigned long)((const char *)name.type - base),
@@ -487,11 +520,13 @@ static void remember_host(Ptr type, void *unused) {
 static void finish(int deaths) {
     LOG("sweep seeds=%zu keys=%zu declared=%zu tables=%ld types=%ld names=%ld renamed=%ld assoc=%ld fields=%ld hosts=%ld\n",
         seeds, keys, declared, S->tables, S->types, S->names, S->renamed, S->assocs, S->fields, S->hosts);
+    LOG("sweep spelled=%ld layouts=%ld\n", S->spelledNames, S->layouts);
     LOG("sweep deaths=%d null-keys=%ld null-fields=%ld null-assoc=%ld\n", deaths, S->nulls, S->badFields, S->badAssocs);
     LOG("test sweep.deaths %s\n", deaths ? "FAIL" : "PASS");
+    LOG("test sweep.lookup %s\n", S->nulls ? "FAIL" : "PASS");
     LOG("test sweep.assoc %s\n", S->badAssocs ? "FAIL" : "PASS");
     LOG("test sweep.size %s\n", S->names > 20000 && S->hosts > 0 ? "PASS" : "FAIL");
-    int failed = (deaths != 0) + (S->badAssocs != 0) + !(S->names > 20000 && S->hosts > 0);
+    int failed = (deaths != 0) + (S->nulls != 0) + (S->badAssocs != 0) + !(S->names > 20000 && S->hosts > 0);
     // Second walk in this process, without the checks, to have the hosted types here. Then load the view of a
     // real UIHostingController<View?> with nil for each of them: no application value, no body.
     memoKey = calloc(MemoCount, sizeof *memoKey);
@@ -501,7 +536,7 @@ static void finish(int deaths) {
     w.queued = calloc(SeenCount, sizeof *w.queued);
     w.again = 1;
     for (size_t i = 0; i < seeds; i++) {
-        if ((i < keys && newerState[i] == 2) || skipped(i + 1, 6)) continue;
+        if ((i < keys ? newerState[i] == 2 : newer_declared(i)) || skipped(i + 1, 6)) continue;
         Ptr type = seed_type(i);
         if (type && (i >= keys || key_is_type(i))) push(sys_state(0, type).type, &w);
         while (w.count) {
@@ -515,7 +550,7 @@ static void finish(int deaths) {
     }
     LOG("sweep hosted types here: %zu\n", hosts.count);
     dispatch_async(dispatch_get_main_queue(), ^{
-        int mounted = 0, views = 0;
+        int mounted = 0, views = 0, failed_drawer = 0;
         for (size_t i = 0; i < hosts.count; i++) {
             char text[MaxName];
             Spell s = {text, 0, 0, 1};
@@ -527,9 +562,27 @@ static void finish(int deaths) {
             mounted += result > 0;
         }
         LOG("mounted %d of %d views, %zu types\n", mounted, views, hosts.count);
+        // What opens after sign-in: the drawer hosts a SidebarPaneRoot<Sidebar>? (+0x44b550), and the sidebar's
+        // type has the adapted feature types in it. UIKit asks for the controller's class name there.
+        const char *root = base + 0x424ceac;
+        Ptr view = dlsym(RTLD_DEFAULT, "$s7SwiftUI4ViewMp");
+        int panes = 0, opened = 0;
+        for (size_t i = 0; i < hosts.count && panes < 20; i++) {
+            Ptr witness = cc_type_nameable(hosts.item[i]) ? NULL : sys_conforms(hosts.item[i], view);
+            if (!witness) continue;
+            Response pane = ((Response (*)(uintptr_t, Ptr, Ptr))near(root + 12))(0, hosts.item[i], witness);
+            char text[MaxName];
+            Spell s = {text, 0, 0, 1};
+            spell(pane.type, &s);
+            LOG("open drawer pane %s\n", text);
+            panes++;
+            opened += cc_mount_empty_host(pane.type) > 0;
+        }
+        LOG("test sweep.drawer %s %d of %d\n", panes && opened == panes ? "PASS" : "FAIL", opened, panes);
+        failed_drawer = !(panes && opened == panes);
         int ok = views && mounted == views;
         LOG("test sweep.mount %s\n", ok ? "PASS" : "FAIL");
-        LOG("DONE types fail=%d\n", failed + !ok);
+        LOG("DONE types fail=%d\n", failed + !ok + failed_drawer);
     });
 }
 
@@ -582,6 +635,17 @@ __attribute__((visibility("hidden"))) void cc_sweep_types(void) {
     sys_assoc_conf = dlsym(core, "swift_getAssociatedConformanceWitness");
     sys_type = dlsym(core, "swift_getTypeByMangledNameInContext");
     sys_state = dlsym(core, "swift_checkMetadataState");
+    sys_name = dlsym(core, "swift_getTypeName");
+    sys_mangled = dlsym(core, "swift_getMangledTypeName");
+    equatable = dlsym(core, "$sSQMp");
+    ag_layout = dlsym(RTLD_DEFAULT, "AGPrefetchCompareValues");
+    dynamic_property = dlsym(RTLD_DEFAULT, "$s7SwiftUI15DynamicPropertyMp");
+    if (!sys_name || !sys_mangled || !equatable || !ag_layout || !dynamic_property) {
+        LOG("sweep setup name=%d mangled=%d equatable=%d layout=%d dynamic=%d\n", sys_name != NULL, sys_mangled != NULL,
+            equatable != NULL, ag_layout != NULL, dynamic_property != NULL);
+        LOG("DONE types fail=1\n");
+        return;
+    }
     array_storage = dlsym(core, "$ss23_ContiguousArrayStorageCMa");
     hosting_descriptor = dlsym(RTLD_DEFAULT, "$s7SwiftUI19UIHostingControllerCMn");
     unsigned long n = 0;
@@ -596,7 +660,7 @@ __attribute__((visibility("hidden"))) void cc_sweep_types(void) {
     }
     keys = 0x17a9c;
     declared = n / 4;
-    seeds = keys + declared;
+    seeds = keys + declared + sizeof screens / sizeof *screens;
     load_conformances(base);
     load_conformances(self_image);
     qsort(table, tableCount, sizeof *table, by_descriptor);
