@@ -33,9 +33,9 @@ private struct CCFxScreen: View {
                     let y = p.frame(in: .global).minY
                     return e.offset(x: y < 0 ? 40 : 0).rotationEffect(.degrees(0))
                 }
-                // Needs the scroll view's space, which iOS 16 cannot give: stays as it is instead of moving by a wrong amount.
-                CCFxCell(key: 6, count: count).visualEffect { e, p in e.offset(x: p.frame(in: CCNamedCoordinateSpace.scrollView(axis: .vertical)).minY) }
-                CCFxCell(key: 106, count: count)
+                // In the space of its own scroll view: 310 points below the top of the content.
+                CCFxCell(key: 6, count: count).visualEffect { e, p in e.offset(x: p.frame(in: CCNamedCoordinateSpace.scrollView(axis: .vertical)).minY / 10) }
+                CCFxCell(key: 106, count: count).offset(x: 31)
                 // One effect around another: each uses its own geometry (120 x 40 inside, 200 x 40 outside).
                 CCFxCell(key: 4, count: count).visualEffect { e, p in e.offset(x: p.size.width / 12) }
                     .frame(width: 200).visualEffect { e, p in e.offset(x: p.size.width / 10) }
