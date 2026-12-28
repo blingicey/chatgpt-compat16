@@ -232,9 +232,19 @@ public func cc_selftest_scrollsticky() {
             log.afterInitialLayout(in: w) {
                 @MainActor func shift() -> CGFloat { let b = CCWindowBox.all(w); return (b[7]?.rect.midX ?? -99) - (b[6]?.rect.midX ?? 0) }
                 log.check(abs(shift()) < 0.6, "later.before", "0", "\(shift())")
+                var seen: [CGFloat] = []
+                let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 2_000_001) { _, _ in
+                    MainActor.assumeIsolated { seen.append(shift()) }
+                }
+                CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
                 later.on = true
-                ccAfterCommit(w, when: { true }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    CFRunLoopObserverInvalidate(o)
+                    // It goes straight from where it was to its place; nothing else is ever on screen.
+                    let late = seen.firstIndex { abs($0 - 10) < 0.6 } ?? -1
                     log.check(abs(shift() - 10) < 0.6, "later.after", "10", "\(shift())")
+                    log.check(late >= 0 && late < 4 && seen.prefix(late).allSatisfy { abs($0) < 0.6 } && seen.dropFirst(late).allSatisfy { abs($0 - 10) < 0.6 },
+                              "later.frames", "0 for less than four commits, then 10", "\(seen.prefix(8))")
                     scroll()
                 }
             }
