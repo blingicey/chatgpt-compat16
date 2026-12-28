@@ -1741,7 +1741,8 @@ struct CCProxyKey: PreferenceKey {
     struct Box: Equatable { let proxy: GeometryProxy?; let frame: CGRect
         static func == (a: Box, b: Box) -> Bool { a.frame == b.frame } }
     static var defaultValue = Box(proxy: nil, frame: .zero)
-    static func reduce(value: inout Box, nextValue: () -> Box) { value = nextValue() }
+    // A child without a value of its own (every AnyView) still takes part, with the default. It must not replace a real one.
+    static func reduce(value: inout Box, nextValue: () -> Box) { let next = nextValue(); if next.proxy != nil { value = next } }
 }
 struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
     let effect: @Sendable (CCEmptyVisualEffect, GeometryProxy) -> E
@@ -1749,9 +1750,11 @@ struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
     func body(content: Content) -> some View {
         // Read the layout frame outside the visual transform. Measuring an
         // offset inside itself can feed the offset back into the next update.
-        return (ccApply(proxy.map { effect(CCEmptyVisualEffect(), $0) }, E.self, to: content) ?? AnyView(content)).background(GeometryReader { p in
+        return (ccApply(proxy.map { effect(CCEmptyVisualEffect(), $0) }, E.self, to: content.transformPreference(CCProxyKey.self) { $0 = CCProxyKey.defaultValue })
+            ?? AnyView(content)).background(GeometryReader { p in
             Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global).integral))
         }).onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
+
     }
 }
 

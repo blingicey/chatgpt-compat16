@@ -52,8 +52,9 @@ static int stack(uintptr_t *pc, int max) {
 static void *watch(void *unused) {
     pthread_setname_np("cc-stall");
     for (int reports = 0; reports < 40;) {
+        uint64_t sent = now_ms();      // before the block can run: an answer in the same millisecond counts
         dispatch_async(dispatch_get_main_queue(), ^{ atomic_store(&gBeat, now_ms()); });
-        uint64_t sent = now_ms(), cpu0 = cpu_ms(NULL), b0 = 0, a0 = 0, p0 = 0; machine(&b0, &a0, &p0);
+        uint64_t cpu0 = cpu_ms(NULL), b0 = 0, a0 = 0, p0 = 0; machine(&b0, &a0, &p0);
         int taken = 0;
         while (atomic_load(&gBeat) < sent) {
             usleep(50000);
