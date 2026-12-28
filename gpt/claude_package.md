@@ -1,6 +1,6 @@
-# Claude 1.261223.19 设备包操作 · c5
+# Claude 1.261223.19 设备包操作 · c6
 
-由 lead 用 PowerShell 7 在本工作树根目录运行。需要 Python 3。此包使用 **cm027_build · 52124291763 · fe9131e** 的三份 iphoneos 库。主程序、两个桥接框架、LinkKit 均从 claude-1.261223.19 的原始 Payload 重打。四个补丁映像和 Synchronization 库与 c4 的 SHA-256 相同，主兼容库和 Observation 库已更新。请按下方三个哈希取自同一构建，避免混用。见 [JOB L 交接](../HANDOFF_claude.md)和[头部限制](../HANDOFF_hdr.md)。
+由 lead 用 PowerShell 7 在本工作树根目录运行。需要 Python 3。此包使用 **wip/claude-c6 · 52284124604 · 23b98fa** 的三份 iphoneos 库。主程序、两个桥接框架、LinkKit 均从 claude-1.261223.19 的原始 Payload 重打。四个补丁映像和 Synchronization 库与 c5 的 SHA-256 相同，主兼容库已更新：iOS 16 运行时拼不出名字的泛型类改由 `shim/ClassNames16.c` 取名，修复登录后侧边栏建立时的闪退。请按下方三个哈希取自同一构建，避免混用。见 [JOB L 交接](../HANDOFF_claude.md)和[头部限制](../HANDOFF_hdr.md)。
 
 主清单的 **MinimumOSVersion 必须为 16.0**。两个桥接框架保持 16.0，LinkKit 保持 15.0。MAIN 使用 profile 下的 pack_MAIN.tsv 和 decoder_MAIN.tsv，保留原有的 16 项强导入改绑和 ActivityKit 的两个系统框架搜索路径。没有新增加载命令。含 32 字节 mach_header_64 共 **145 条命令、16,344 字节**，距上限 16,384 字节仅余 **40 字节**。以下所有 SHA-256 对应重签前文件。
 
@@ -8,19 +8,19 @@
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$request = 'D:\AI\chatgpt\wt_gptc\.ci\results\cm027_build'
-$receipt = Get-Content -Raw -LiteralPath "$request/status.json" | ConvertFrom-Json
-if ($receipt.state -ne 'completed' -or $receipt.run_id -ne 52124291763 -or $receipt.conclusion -ne 'success' -or $receipt.commit -ne 'fe9131e') {
+$request = 'D:\AI\chatgpt\dev_logs\claude_c3\dev6'   # gh run download 52284124604 -D <此目录>
+$receipt = gh run view 52284124604 -R blingicey/chatgpt-compat16 --json status,conclusion,headSha | ConvertFrom-Json
+if ($receipt.status -ne 'completed' -or $receipt.conclusion -ne 'success' -or $receipt.headSha -notlike '23b98fa*') {
     throw 'Unexpected device build'
 }
-$tag = 'c5'
+$tag = 'c6'
 $src = 'D:\AI\claudeios\x\Payload'
 $dl = "$request/gptcompat16/iphoneos"
 $dest = ".ci/local/$tag-$(Get-Date -Format yyyyMMddHHmmssfff)"
 $data = 'apps/claude/data'
 $hashes = @{
-    'libGPTCompat16.dylib' = '3B2FBD3ADE674B582BFB2C6245791103BED3A5D422F5DD88DC3AAEACF2636715'
-    'libswiftObservation.dylib' = '564305A260FC6C77CE63917DB05B5965593A236D8D3F21112AA26E905F11F72C'
+    'libGPTCompat16.dylib' = '685098CC0D27DA69168D0A404701AEDAF4BC6FACE5559B67EBD59E5F108E0CFB'
+    'libswiftObservation.dylib' = 'E2B7A56F980B9583413CADC28DEB06EB349C5784B3DC8DD0713500E734419B4E'
     'libswiftSynchronization.dylib' = 'E63D72C0DC40D73E9E0D3E742F1ACEA300DA436B30FC8A9ECD6186E019FF1DB0'
 }
 foreach ($name in $hashes.Keys) {
@@ -54,7 +54,7 @@ foreach ($pair in $cfg.BINARIES -split '\s+') {
     python tools/patch_bin.py "$bundle/$path" "$dest/$k.patched" "$data/genuine_$k.tsv" "$data/relocated_$k.tsv" --report "$dest/report_$k.txt"
     if ($LASTEXITCODE) { throw "Patch failed for $k" }
     if ((Get-FileHash -LiteralPath "$dest/$k.patched" -Algorithm SHA256).Hash -ne $patchedHashes[$k]) {
-        throw "Wrong c5 image $k"
+        throw "Wrong patched image $k"
     }
     if (Compare-Object (Get-Content "$data/report_$k.txt") (Get-Content "$dest/report_$k.txt") -SyncWindow 0 -CaseSensitive) {
         throw "Report differs for $k"
@@ -70,9 +70,9 @@ if ($LASTEXITCODE) { throw 'Package input verification failed' }
 ./tools/make_ipa.ps1 -App claude -Src $src -Patched $dest -Dl $dl -Tag $tag -OutDir 'D:\AI\claudeios'
 ```
 
-若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c5.ipa`。已有文件不会覆盖。
+若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c6.ipa`。已有文件不会覆盖。
 
-哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 145 commands, 16344/16384 bytes`。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。解压核验成包的 `Payload/Claude.app/Info.plist` 时，确认 `MinimumOSVersion` 为 `16.0`，`GPTCompat16Build` 以 `c5 ` 开头。
+哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 145 commands, 16344/16384 bytes`。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。解压核验成包的 `Payload/Claude.app/Info.plist` 时，确认 `MinimumOSVersion` 为 `16.0`，`GPTCompat16Build` 以 `c6 ` 开头。
 
 ## 复核清单
 
