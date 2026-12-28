@@ -96,6 +96,40 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 
 首轮 e7e8e0f 中 16.2 和 16.4 在 240 pt 页宽下实测 10 pt。直接返回 frame 的 _ScrollViewBoundsModifier 实验记录 AttributeGraph cycle，没有 DONE。该实验未用在设备代码。16.1 未到场景。第二轮 181c333 改为按实际货架链测量，补充可见范围、弹层、标签和分区。后续逐轮结果见 STATUS_layout.md。
 
+### 基线和修复过程
+
+以下为已读到的各组结果。单组通过和当轮整个 workflow 成功分开判断。坐标以 pt 为单位。layout02 使用 181c333 的宿主及原始产品实现，layout03 使用 f05872d。layout04162 使用 9712769，layout05164 使用 7b62006，layout06161 和 layout06162 使用 151db6a。
+
+|入口和对照|旧实现观测|后续观测和边界|
+|---|---|---|
+|[裁剪](../shim/T_LayoutClip.swift) · 两个相邻横向条嵌套在纵向视口，参照条直接设 UIKit 裁剪|三版 15 项通过、4 项失败。130 宽的卡片仅显示 106，偏移 12 后显示 94|layout03 三版各 19 项通过。双请求版本在 16.1、16.2 的 layout06 和 16.4 的 layout05 各通过 25 项。初次、只剩一个请求、恢复及再次关闭裁剪的可见宽分别 130、130、94、130。兄弟和外层保持裁剪，行与视口身份保持，内容偏移与参照一致。未比较渲染器的逐像素阴影。|
+|[货架、分列、纵轴和懒分页](../shim/T_LayoutFrames.swift) · 原生对照显式给出容器宽高|三版 layout02 各 4 项通过、23 项失败。240 的货架列及整页只有 10。懒加载对照改变宽度后会使用估计长度，不能按偏移除以新页宽猜页号|layout03 三版首次测到 240×18、240×30、114×28、56×68。变宽至 300 时限幅货架列 256，双列各 144，四种标记的对象身份均保留。滚动到 1800 后存在重用问题，见下文。|
+|[指定轴和边距](../shim/T_LayoutAxes.swift) · 原生固定框与相同 inset|三版各 3 项通过、5 项失败。两轴请求仍只有内层 42×16。layout03 高度修复后宽度仍为 42|b68fbd3 后，layout04162、layout05164、layout06161 各 8 项通过。264 扣除左右各 12，再乘 0.7，结果 168。两轴填充 210×64 并居顶。底对齐变换和空轴保持均通过。没有与负责人另改的边距版本联测。|
+|[商品图分页](../shim/T_LayoutPager.swift) · 真实 id 监听链与直接 240 宽的系统页|旧实现的分页宽度失败来自 layout02，未把后加的全链用例计作旧版实测|layout05164 与两个 layout06 各 10 项通过。0 → 6 → 0 页，检查可见框、初次宽度、0 → 1440 → 0 偏移及同一滚动对象。|
+|[弹层](../shim/T_LayoutSheet.swift) · 原生 height detent 与同窗依次呈现的两类拟合|layout02162 与 layout02164 的旧版均为 787 高，对照 242、302。layout02161 原生层未挂载。后续三版另测旧版原样返回的负对照，均重现 787|layout05164 与两个 layout06 分别通过 fitted 的 11 项和 form.fitted 的 16 项。测量 180、240 两种内容高及上下各 14 内边距，窗口内面板为 242、302，位置与原生一致。变高期间内部标记未替换。测量为显示稳定后，未证首帧动效。|
+|[子项、分区、空态和标签](../shim/T_LayoutGroups.swift) · 普通 HStack、由独立库构造的原生 Section、显式间距的 VStack 和直接 TabView|layout02 四页标签各 8 项通过。16.4 另通过 9 项分组检查，16.1、16.2 分组超时|layout03 三版各通过 9 项分组和 8 项标签检查。初期标签组复用旧宿主 44 的测试值，9712769 起按 343bbb8 的实参分支。layout05164 的标签组超时 49.493 s，不作尺寸判据。|
+|[无标题分区](../shim/T_LayoutSpacing.swift) · 连续三行|基线未加入这个对照|三版 plain 的 custom(0) 各 3 项通过。分区标题、页脚和实际 grouped 间距未由此证明。|
+
+### 首次放置和重排
+
+* 直接从 _ScrollViewBoundsModifier 返回 frame 的实验报循环。改用仅在背景产生偏好值的形式。滚动视口的原点不写入状态，尺寸仅保存被请求的轴。仍有未识别的外部容器，尤其是最近祖先为窗口、导航栏或非滚动面板时，不猜测屏幕长度。
+* 独立的 GeometryReader 延后写宽实验在 layout03 有挂载键，却没有取得非空的第 0 项。此前把键缺失作为一种可能，挂载追踪排除了这个解释。后续 [layoutprobe](../shim/T_LayoutProbe.swift) 对照单子项 Layout 和按环境读宽，条目初次放置和偏移 1016 后都测到 254。它是独立实验，不代替使用公开入口的 layoutframes 和 layoutpager。
+* layout03 的偏移均为 1800，但测试条挂载 19、20，对照条挂载 117、118，减去对照键前缀 100 后不匹配。b744b38 将首次提案限于直接挂 paging 的水平 ScrollView，避免把全局屏幕宽度当作最近容器。layout04162 两边都挂载了第 7、8 项，同一页首次宽 300、偏移 1800，左缘仍为 38.67 对 −33。
+* 39a37fc 只刷新每页采用的宽度，未消除这项偏差。layout06161 与 layout06162 在 240 宽时内容均为 4800，改为 300 宽后测试条为 4920，对照为 4860。7304c17 对实际滚动视口和页面同步提交宽度。没有给 contentOffset 补常数、重建行 ID 或强制跳回某页。
+
+### 理想值、伸缩、对齐线和间距
+
+[layoutmetrics](../shim/T_LayoutMetrics.swift) 在 16.1、16.2 的 layout06 和 16.4 的 layout05 各 20 项通过。对相对行、关闭裁剪的水平条、单一 Subview 和空态各比一次窗口坐标。另取六种提案的两轴结果、leading / trailing / top / 首末文本基线，以及同一个相邻文本在水平和垂直方向的正反间距。六种提案为未指定、只给宽 0、只给高 0、只给宽 600、只给高 600 和实际父提案。没有在测量期间把读数写回视图状态。
+
+|16.2 样本|理想宽×高|只给宽 600 的宽|只给高 600 的高|解释|
+|---|---:|---:|---:|---|
+|横向相对宽度文本|210 × 20.33|210|20.33|宽度固定，未请求的轴随文本|
+|纵向 fixedSize 横条|20.67 × 20.33|600|20.33|横向接受提案，高度保持内容大小|
+|Group 单一子项|20.67 × 20.33|20.67|20.33|保留原文本理想值和显式对齐线|
+|空态单一标签|68.67 × 68.33|600|600|标签外各边 24，外框双轴可扩展|
+
+这些数字来自合成标签及系统对照，未测量真实图片、应用资源、用户内容或 17/18 设备。对照项目相同只证明相应链条和这些提案，不能推广到所有视图、字体、手势、横竖屏或键盘过渡。
+
 ## 逐目标索引的读法
 
 “几何”列是对当前实现的静态分类。尺寸指父视图提案下的返回值，理想值指相应轴未指定时的返回值。横纵轴分别说明是否尽量占满、保持内容大小或由子项决定。没有跨系统测量的属性保持未证，不能将结构判断解读为与 17/18 像素一致。位置列完整清单见 [调用记录](layout_calls.tsv)。
@@ -172,9 +206,9 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 |MapContentView|[G_MapView.swift:8](../shim/G_MapView.swift#L8)|0 · 未见直接调用|ChatGPTPlacesUI|地图|系统 Map 占位。地图项目构造与标记缺失不按普通子视图补宽高。|
 |MapStyle|[G_MapCamera.swift:19](../shim/G_MapCamera.swift#L19)|6 · CGF+6d6f168,6d6ede8,6d6f184…|~ChatGPTPlacesUI|地图|系统 Map 占位。地图项目构造与标记缺失不按普通子视图补宽高。|
 |ModifiedContent.accessibilityHint.string|[UI342.swift:8](../shim/UI342.swift#L8)|1 · CGF+578d3e4|~ChatGPTCalpicoRooms|透传|无障碍附件或启用标记不增加可见标签。|
-|ModifiedContent.accessibilityLabel.string|[SwiftUIView.swift:344](../shim/SwiftUIView.swift#L344)|1 · CGF+48b57ac|~TibroCore|透传|无障碍附件或启用标记不增加可见标签。|
-|ModifiedContent.accessibilityValue.string|[SwiftUIView.swift:351](../shim/SwiftUIView.swift#L351)|3 · CGF+54f22d8,5782454,9303dbc|~ChatGPTWallet、~ChatGPTCalpicoRooms|透传|无障碍附件或启用标记不增加可见标签。|
-|ModifiedContent.accessibilityValue.text|[SwiftUIView.swift:347](../shim/SwiftUIView.swift#L347)|2 · CGF+2faba34,2ffb3a4|~ChatGPTSpace、^ChatGPTSpace|透传|无障碍附件或启用标记不增加可见标签。|
+|ModifiedContent.accessibilityLabel.string|[SwiftUIView.swift:356](../shim/SwiftUIView.swift#L356)|1 · CGF+48b57ac|~TibroCore|透传|无障碍附件或启用标记不增加可见标签。|
+|ModifiedContent.accessibilityValue.string|[SwiftUIView.swift:363](../shim/SwiftUIView.swift#L363)|3 · CGF+54f22d8,5782454,9303dbc|~ChatGPTWallet、~ChatGPTCalpicoRooms|透传|无障碍附件或启用标记不增加可见标签。|
+|ModifiedContent.accessibilityValue.text|[SwiftUIView.swift:359](../shim/SwiftUIView.swift#L359)|2 · CGF+2faba34,2ffb3a4|~ChatGPTSpace、^ChatGPTSpace|透传|无障碍附件或启用标记不增加可见标签。|
 |PagingScrollTargetBehavior|[Scroll.swift:218](../shim/Scroll.swift#L218)|18 · CGF+1eb8e28,1ec1368,1ecdb94…|^ChatGPTImageGen、~ChatGPTImageGen|滚动|按可见视口和偏移近似。内容长度改变可能影响停靠点，未模拟所有手势。|
 |PhaseAnimator|[Keyframes17.swift:358](../shim/Keyframes17.swift#L358)|2 · CGF+7d21ba8,7d376b8|?、ChatGPTMessageInputUI|子项|阶段值驱动调用者生成内容，帧间状态、动画与类型擦除后的分组未逐帧验证。|
 |PlaceholderContentView|[Animation17.swift:237](../shim/Animation17.swift#L237)|97 · CGF+1c17d7c,1c4e6b8,1c7cb68…|^CodexRemoteThread、^ChatGPTConversationHome|子项|阶段值驱动调用者生成内容，帧间状态、动画与类型擦除后的分组未逐帧验证。|
@@ -234,9 +268,9 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 |View.animation|[Animation17.swift:418](../shim/Animation17.swift#L418)|82 · CGF+1c7d43c,1ec51b0,1ed9240…|^ChatGPTMessageInputUI、~ChatGPTImageGen|透传|静止时不另设尺寸，动画中间帧、合成和过渡有降级。|
 |View.colorEffect|[Tabs18.swift:220](../shim/Tabs18.swift#L220)|3 · CGF+6f7b64c,932dd48,46582c|~DotBall、~SwiftUIStyleguide|绘制|颜色、材质或着色回退，不添加前景布局项。|
 |View.containerBackground|[Misc17.swift:408](../shim/Misc17.swift#L408)|13 · CGF+1e871dc,2c2743c,394d660…|^CodexRemoteThread、~TibroCore|绘制|普通背景可延伸到安全区。没有在更外层容器绘制，不加内容间距。|
-|View.containerRelativeFrame.axes|[SwiftUIView.swift:254](../shim/SwiftUIView.swift#L254)|11 · CGF+1bfbe8c,2b0c798,30c69b8…|^ChatGPTFileLibrary、^ChatGPTCodex|相对|已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。|
-|View.containerRelativeFrame.closure|[SwiftUIView.swift:257](../shim/SwiftUIView.swift#L257)|9 · CGF+2f8e34c,394a1d4,4d9f010…|~ChatGPTCalpico、^ChatGPTCalpico|相对|已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。|
-|View.containerRelativeFrame.count|[SwiftUIView.swift:261](../shim/SwiftUIView.swift#L261)|2 · CGF+23d5f30,1479f8c|~^ChatGPTNovaRoot、^ChatGPTCustomInstructions|相对|已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。|
+|View.containerRelativeFrame.axes|[SwiftUIView.swift:266](../shim/SwiftUIView.swift#L266)|11 · CGF+1bfbe8c,2b0c798,30c69b8…|^ChatGPTFileLibrary、^ChatGPTCodex|相对|已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。|
+|View.containerRelativeFrame.closure|[SwiftUIView.swift:269](../shim/SwiftUIView.swift#L269)|9 · CGF+2f8e34c,394a1d4,4d9f010…|~ChatGPTCalpico、^ChatGPTCalpico|相对|已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。|
+|View.containerRelativeFrame.count|[SwiftUIView.swift:273](../shim/SwiftUIView.swift#L273)|2 · CGF+23d5f30,1479f8c|~^ChatGPTNovaRoot、^ChatGPTCustomInstructions|相对|已按请求轴读取滚动区域，并对直接横向分页预供首次长度。重排结果和非滚动容器限制见实测。|
 |View.contentMargins.insets|[Scroll.swift:1505](../shim/Scroll.swift#L1505)|7 · CGF+23df5dc,92ba36c,92ba500…|~SwiftUIStyleguide、^ChatGPTNovaRoot|边距|安全区模拟有正交轴扩张风险，负责人负责。|
 |View.contentMargins.length|[Scroll.swift:1508](../shim/Scroll.swift#L1508)|86 · CGF+1ca26e0,1ca274c,1d1536c… XPLAT+9d6e4,9d77c|~ChatGPTSettings、~SwiftUIStyleguide|边距|安全区模拟有正交轴扩张风险，负责人负责。|
 |View.coordinateSpace|[CoordinateSpaces.swift:42](../shim/CoordinateSpaces.swift#L42)|23 · CGF+1eb2620,2282f60,2766460…|~TibroCore、~ChatGPTCloudBrowser|透传|系统命名坐标，不改布局。最近滚动空间及其他容器的 bounds 仍有限制。|
@@ -244,19 +278,19 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 |View.defaultScrollAnchor.role|[Scroll.swift:1515](../shim/Scroll.swift#L1515)|34 · CGF+1eb8ec4,1ecd6dc,1ecd79c…|~ChatGPTLogin、~CodexRemoteThread|滚动|按可见视口和偏移近似。内容长度改变可能影响停靠点，未模拟所有手势。|
 |View.environment|[SwiftUIObs.swift:85](../shim/SwiftUIObs.swift#L85)|19 · CGF+22a2e34,4cb820c,4cbfbb4…|~^ChatGPTCalpicoRooms、?|环境|值或状态传递。可能间接选择字体、可用区或分支，未据返回值断言页面相同。|
 |View.fileExporter|[Misc17.swift:507](../shim/Misc17.swift#L507)|1 · CGF+6578ef8|~ChatGPTFileOpener、ChatGPTFileOpener|系统|系统导航、文件面板或窗口决定容器和安全区，仅内部内容决定子树度量。|
-|View.focusEffectDisabled|[SwiftUIView.swift:269](../shim/SwiftUIView.swift#L269)|2 · CGF+7056574,c5580|~EmojiKit、^ChatGPT|透传|事件、反馈或指针效果不单独请求空间。|
+|View.focusEffectDisabled|[SwiftUIView.swift:281](../shim/SwiftUIView.swift#L281)|2 · CGF+7056574,c5580|~EmojiKit、^ChatGPT|透传|事件、反馈或指针效果不单独请求空间。|
 |View.fontDesign|[OS16Font.swift:7](../shim/OS16Font.swift#L7)|1 · CGF+22816f0|~ChatGPTLogin、ChatGPTLogin|文本|经独立库走系统支持的字体设计，字宽和基线依赖系统。|
 |View.gesture|[GestureRepresentable.swift:128](../shim/GestureRepresentable.swift#L128)|18 · CGF+1beb568,1eb2798,334c5c0…|~ChatGPTVoice、^ChatGPTCloudBrowser|透传|手势挂接不增加前景布局项，坐标及命中非版面判据。|
-|View.hoverEffect|[SwiftUIView.swift:338](../shim/SwiftUIView.swift#L338)|108 · CGF+236e1c8,23a6694,2688e1c…|~SwiftUIStyleguide、~ChatGPTReadAloud|透传|事件、反馈或指针效果不单独请求空间。|
+|View.hoverEffect|[SwiftUIView.swift:350](../shim/SwiftUIView.swift#L350)|108 · CGF+236e1c8,23a6694,2688e1c…|~SwiftUIStyleguide、~ChatGPTReadAloud|透传|事件、反馈或指针效果不单独请求空间。|
 |View.keyframeAnimator.loop|[Keyframes17.swift:317](../shim/Keyframes17.swift#L317)|3 · CGF+23d690c,570aed0,92e560c|~ChatGPTNovaRoot、~ChatGPTCalpicoRooms|子项|阶段值驱动调用者生成内容，帧间状态、动画与类型擦除后的分组未逐帧验证。|
 |View.keyframeAnimator.trigger|[Keyframes17.swift:311](../shim/Keyframes17.swift#L311)|6 · CGF+4fa9f7c,581551c,66606b0…|~ChatGPTMedia、~ChatGPTCalpicoRooms|子项|阶段值驱动调用者生成内容，帧间状态、动画与类型擦除后的分组未逐帧验证。|
-|View.labelsVisibility|[SwiftUIView.swift:270](../shim/SwiftUIView.swift#L270)|1 · CGF+2bc3dc0|~ChatGPTModelSelection、ChatGPTModelSelection|文本|hidden 转 labelsHidden，其他值沿用继承设置。|
+|View.labelsVisibility|[SwiftUIView.swift:282](../shim/SwiftUIView.swift#L282)|1 · CGF+2bc3dc0|~ChatGPTModelSelection、ChatGPTModelSelection|文本|hidden 转 labelsHidden，其他值沿用继承设置。|
 |View.listSectionSpacing|[Misc17.swift:491](../shim/Misc17.swift#L491)|6 · CGF+27fc238,2c254f4,3cec39c…|^ChatGPTPresentation、~ChatGPTSettings|分区|自有 trait 和环境不等于系统 List 采用的间距。必须保持应用内联写死的双修饰器布局。|
 |View.mapStyle|[G_MapCamera.swift:36](../shim/G_MapCamera.swift#L36)|1 · CGF+6d6f200|~ChatGPTPlacesUI、ChatGPTPlacesUI|地图|系统 Map 占位。地图项目构造与标记缺失不按普通子视图补宽高。|
 |View.matchedTransitionSource.config|[Tabs18.swift:347](../shim/Tabs18.swift#L347)|3 · CGF+3a5c080,6e8be6c,958b054|^CodexRemoteThread、^ChatGPTWritingBlocks|透传|静止时不另设尺寸，动画中间帧、合成和过渡有降级。|
 |View.matchedTransitionSource.id|[Tabs18.swift:346](../shim/Tabs18.swift#L346)|1 · CGF+958af88|~SwiftUIToolbelt|透传|静止时不另设尺寸，动画中间帧、合成和过渡有降级。|
 |View.menuActionDismissBehavior|[OS16Presentation.swift:102](../shim/OS16Presentation.swift#L102)|5 · CGF+23e2160,35d2730,6cbc040… XPLAT+947218|~ChatGPTNovaRoot、^ChatGPTVoiceFeedback|透传|事件、反馈或指针效果不单独请求空间。|
-|View.navigationDestination|[SwiftUIView.swift:316](../shim/SwiftUIView.swift#L316)|28 · CGF+1ee2d00,24a2618,28625f4…|~ChatGPTSettings、~ChatGPTSpace|系统|系统导航、文件面板或窗口决定容器和安全区，仅内部内容决定子树度量。|
+|View.navigationDestination|[SwiftUIView.swift:328](../shim/SwiftUIView.swift#L328)|28 · CGF+1ee2d00,24a2618,28625f4…|~ChatGPTSettings、~ChatGPTSpace|系统|系统导航、文件面板或窗口决定容器和安全区，仅内部内容决定子树度量。|
 |View.navigationTransition|[Tabs18.swift:345](../shim/Tabs18.swift#L345)|2 · CGF+3a55428,959a1d8|^CodexRemoteThread、~SwiftUIToolbelt|透传|静止时不另设尺寸，动画中间帧、合成和过渡有降级。|
 |View.onChange.pair|[SwiftUIView.swift:75](../shim/SwiftUIView.swift#L75)|917 · CGF+1c7d2bc,1c831c0,1c832b8… XPLAT+949e80 EXP+7cb68|~CodexRemoteThread、~TibroCore|透传|事件、反馈或指针效果不单独请求空间。|
 |View.onChange.zero|[SwiftUIView.swift:79](../shim/SwiftUIView.swift#L79)|173 · CGF+1c7dd7c,1c88f68,1c8901c…|~CodexRemoteThread、~ChatGPTMessageInput|透传|事件、反馈或指针效果不单独请求空间。|
@@ -270,11 +304,11 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 |View.onScrollPhaseChange.context|[Scroll.swift:1482](../shim/Scroll.swift#L1482)|6 · CGF+1ece89c,1ef0ed4,3a2f3e4…|~CodexRemoteThread、~ChatGPTImageGen|透传|用背景或系统回调，探针不占栈空间。应用收到测量值后可再次排版。|
 |View.onScrollPhaseChange.pair|[Scroll.swift:1485](../shim/Scroll.swift#L1485)|21 · CGF+1bea210,1c8ecc0,1eb90e8…|~ChatGPTConversationHome、^ChatGPTImageGen|透传|用背景或系统回调，探针不占栈空间。应用收到测量值后可再次排版。|
 |View.onScrollTargetVisibilityChange|[Scroll.swift:1488](../shim/Scroll.swift#L1488)|3 · CGF+1ece5f0,4811fb8,6dd9ecc|~ChatGPTImageGen、~TibroCore|子项|目标监听可重包栈和变参子树，测量来自背景，间距和惰性复用需核对。|
-|View.onScrollVisibilityChange|[SwiftUIView.swift:284](../shim/SwiftUIView.swift#L284)|18 · CGF+1ec3794,1ed6b0c,1ed6eb0…|~ChatGPTImageGen、^EmojiKit|透传|用背景或系统回调，探针不占栈空间。应用收到测量值后可再次排版。|
+|View.onScrollVisibilityChange|[SwiftUIView.swift:296](../shim/SwiftUIView.swift#L296)|18 · CGF+1ec3794,1ed6b0c,1ed6eb0…|~ChatGPTImageGen、^EmojiKit|透传|用背景或系统回调，探针不占栈空间。应用收到测量值后可再次排版。|
 |View.onTapGesture|[CoordinateSpaces.swift:45](../shim/CoordinateSpaces.swift#L45)|1 · CGF+211c78|^ChatGPTADAVisualization、ChatGPTADAVisualization|透传|事件、反馈或指针效果不单独请求空间。|
 |View.phaseAnimator|[Keyframes17.swift:372](../shim/Keyframes17.swift#L372)|1 · CGF+665da8c|~ChatGPTMessageRow、ChatGPTMessageRow|子项|阶段值驱动调用者生成内容，帧间状态、动画与类型擦除后的分组未逐帧验证。|
-|View.popover.isPresented|[SwiftUIView.swift:299](../shim/SwiftUIView.swift#L299)|18 · CGF+26a32c4,26a35f4,26a3924…|~CodexRemoteThread、^ChatGPTProjects|弹层|系统 popover，箭头使用 top，适配为 sheet 后按系统可用区排版。|
-|View.popover.item|[SwiftUIView.swift:303](../shim/SwiftUIView.swift#L303)|2 · CGF+956efa8,d386e4|^SwiftUIToolbelt、~ChatGPTMessageInput|弹层|系统 popover，箭头使用 top，适配为 sheet 后按系统可用区排版。|
+|View.popover.isPresented|[SwiftUIView.swift:311](../shim/SwiftUIView.swift#L311)|18 · CGF+26a32c4,26a35f4,26a3924…|~CodexRemoteThread、^ChatGPTProjects|弹层|系统 popover，箭头使用 top，适配为 sheet 后按系统可用区排版。|
+|View.popover.item|[SwiftUIView.swift:315](../shim/SwiftUIView.swift#L315)|2 · CGF+956efa8,d386e4|^SwiftUIToolbelt、~ChatGPTMessageInput|弹层|系统 popover，箭头使用 top，适配为 sheet 后按系统可用区排版。|
 |View.presentationBackground|[OS16Presentation.swift:80](../shim/OS16Presentation.swift#L80)|76 · CGF+1d1cfc0,1d8a4a0,1d8a600… EXP+2f454|~ChatGPTBazaar、~ChatGPTVoiceConversationUI|弹层|16.4 可用时走系统。早期后端按能力降级，圆角和交互不加内容框，紧凑适配未证。|
 |View.presentationBackgroundInteraction|[OS16Presentation.swift:91](../shim/OS16Presentation.swift#L91)|11 · CGF+2cba118,2cba398,2cba598…|~ChatGPTSharing、~ChatGPTSpaces|弹层|16.4 可用时走系统。早期后端按能力降级，圆角和交互不加内容框，紧凑适配未证。|
 |View.presentationCompactAdaptation.axes|[OS16Presentation.swift:98](../shim/OS16Presentation.swift#L98)|2 · CGF+1e25c24,aefb64|^ChatGPTImageGen、~ChatGPTCollegePlan|弹层|16.4 可用时走系统。早期后端按能力降级，圆角和交互不加内容框，紧凑适配未证。|
@@ -283,22 +317,22 @@ python gpt/layout_exports.py before/layout_exports.txt after/layout_exports.txt
 |View.presentationCornerRadius|[OS16Presentation.swift:83](../shim/OS16Presentation.swift#L83)|14 · CGF+251ab48,2c6f0c0,2d39704…|~ChatGPTVoiceConversationUI、~ChatGPTPluginsDirectory|弹层|16.4 可用时走系统。早期后端按能力降级，圆角和交互不加内容框，紧凑适配未证。|
 |View.presentationSizing|[Misc17.swift:258](../shim/Misc17.swift#L258)|7 · CGF+1d8ac60,2398e98,2c24910…|~ChatGPTHealth、~ChatGPTMediaPhotoPicker|弹层|已将拟合高度转为系统 detent，page 与显式选择保留，见弹层实测。|
 |View.scrollBounceBehavior|[OS16Presentation.swift:105](../shim/OS16Presentation.swift#L105)|141 · CGF+1be9ec0,1bfba8c,1c8f420…|~ChatGPTSharing、~CodexRemoteThread|透传|用背景或系统回调，探针不占栈空间。应用收到测量值后可再次排版。|
-|View.scrollClipDisabled|[SwiftUIView.swift:273](../shim/SwiftUIView.swift#L273)|58 · CGF+1d9dd94,1eb8e10,1ecd3bc…|~ChatGPTImageGen、~ChatGPTMessageWidgets|裁剪|已按视口恢复越界显示，最后一个请求释放时恢复原裁剪。见实测。|
-|View.scrollIndicatorsFlash|[SwiftUIView.swift:280](../shim/SwiftUIView.swift#L280)|3 · CGF+5008648,6222ce0,6bc8e1c|^ChatGPTMedia、~ChatGPTMessages|透传|事件、反馈或指针效果不单独请求空间。|
+|View.scrollClipDisabled|[SwiftUIView.swift:285](../shim/SwiftUIView.swift#L285)|58 · CGF+1d9dd94,1eb8e10,1ecd3bc…|~ChatGPTImageGen、~ChatGPTMessageWidgets|裁剪|已按视口恢复越界显示，最后一个请求释放时恢复原裁剪。见实测。|
+|View.scrollIndicatorsFlash|[SwiftUIView.swift:292](../shim/SwiftUIView.swift#L292)|3 · CGF+5008648,6222ce0,6bc8e1c|^ChatGPTMedia、~ChatGPTMessages|透传|事件、反馈或指针效果不单独请求空间。|
 |View.scrollPosition.id|[Scroll.swift:1494](../shim/Scroll.swift#L1494)|17 · CGF+1eb8f68,1ec142c,24c549c…|^ChatGPTImageGen、~ChatGPTPluginsDirectory|滚动|按可见视口和偏移近似。内容长度改变可能影响停靠点，未模拟所有手势。|
 |View.scrollPosition.position|[Scroll.swift:1491](../shim/Scroll.swift#L1491)|14 · CGF+1ecdcac,23df6a0,25ce9e8…|~CodexRemoteThread、^ChatGPTSpace|滚动|按可见视口和偏移近似。内容长度改变可能影响停靠点，未模拟所有手势。|
 |View.scrollTargetBehavior|[Scroll.swift:1497](../shim/Scroll.swift#L1497)|16 · CGF+1eb8e58,1ec1394,1ecdbdc…|^ChatGPTImageGen、~ChatGPTImageGen|滚动|按可见视口和偏移近似。内容长度改变可能影响停靠点，未模拟所有手势。|
-|View.scrollTargetLayout|[SwiftUIView.swift:281](../shim/SwiftUIView.swift#L281)|32 · CGF+1eb956c,1ec1800,1ecf1d0…|^ChatGPTImageGen、^ChatGPTPluginsDirectory|子项|目标监听可重包栈和变参子树，测量来自背景，间距和惰性复用需核对。|
+|View.scrollTargetLayout|[SwiftUIView.swift:293](../shim/SwiftUIView.swift#L293)|32 · CGF+1eb956c,1ec1800,1ecf1d0…|^ChatGPTImageGen、^ChatGPTPluginsDirectory|子项|目标监听可重包栈和变参子树，测量来自背景，间距和惰性复用需核对。|
 |View.scrollTransition|[Scroll.swift:1636](../shim/Scroll.swift#L1636)|3 · CGF+2ab6a00,6ceb7dc,1be8a80|^ChatGPTFamily、^ChatGPTPlaces|绘制|使用 identity 相位。滚动时缩放和绘制边界可能有差异。|
-|View.searchable|[SwiftUIView.swift:308](../shim/SwiftUIView.swift#L308)|4 · CGF+17f3c94,27e25b4,2d2452c…|~ChatGPTHistory、~ChatGPTSettings|栏位|系统搜索和背景绑定，导航栏安全区归系统。按范围不改搜索。|
+|View.searchable|[SwiftUIView.swift:320](../shim/SwiftUIView.swift#L320)|4 · CGF+17f3c94,27e25b4,2d2452c…|~ChatGPTHistory、~ChatGPTSettings|栏位|系统搜索和背景绑定，导航栏安全区归系统。按范围不改搜索。|
 |View.sensoryFeedback.closure|[Misc17.swift:80](../shim/Misc17.swift#L80)|2 · CGF+4eb8c88,7cce48c|~ChatGPTCloudBrowser、~ChatGPTMessageInputUI|透传|事件、反馈或指针效果不单独请求空间。|
 |View.sensoryFeedback.condition|[Misc17.swift:76](../shim/Misc17.swift#L76)|5 · CGF+23a34b4,4fc6314,4fc63e4…|~ChatGPTMedia、~ChatGPTMessageReactions|透传|事件、反馈或指针效果不单独请求空间。|
 |View.sensoryFeedback.trigger|[Misc17.swift:73](../shim/Misc17.swift#L73)|14 · CGF+1bea290,49416cc,5508e54…|~ChatGPTMessageInputUI、~ChatGPTMessageInput|透传|事件、反馈或指针效果不单独请求空间。|
 |View.textEditorStyle|[Misc17.swift:183](../shim/Misc17.swift#L183)|1 · CGF+267ac24|^ChatGPTProjects、ChatGPTProjects|文本|plain 隐藏滚动背景，文本容器由 16 管理，行内缩进未证。|
 |View.toolbar|[Misc17.swift:395](../shim/Misc17.swift#L395)|10 · CGF+1eaf8b4,1ebcfa8,23e3060…|^ChatGPTConversationSidebar、~ChatGPTImageGen|栏位|不移除默认项，若有侧栏开关可能占横向空间。|
-|View.toolbarBackgroundVisibility|[SwiftUIView.swift:293](../shim/SwiftUIView.swift#L293)|18 · CGF+1e2bc64,1eaf940,1eb41ec… XPLAT+94e4c8|~ChatGPTImageGen、~ChatGPTNovaRoot|栏位|系统 toolbar/toolbarBackground，导航栏或标签栏可改变安全区。|
+|View.toolbarBackgroundVisibility|[SwiftUIView.swift:305](../shim/SwiftUIView.swift#L305)|18 · CGF+1e2bc64,1eaf940,1eb41ec… XPLAT+94e4c8|~ChatGPTImageGen、~ChatGPTNovaRoot|栏位|系统 toolbar/toolbarBackground，导航栏或标签栏可改变安全区。|
 |View.toolbarTitleDisplayMode|[Misc17.swift:396](../shim/Misc17.swift#L396)|49 · CGF+1e87294,24d3da0,259d69c…|~ChatGPTSettings、~ChatGPTAutomation|栏位|inline 映射系统 inline。inlineLarge 回退 inline，未认定实际使用。|
-|View.toolbarVisibility|[SwiftUIView.swift:288](../shim/SwiftUIView.swift#L288)|40 · CGF+1e2bc20,2283114,23dcc20… XPLAT+94e480|~TibroCore、~ChatGPTConversation|栏位|系统 toolbar/toolbarBackground，导航栏或标签栏可改变安全区。|
+|View.toolbarVisibility|[SwiftUIView.swift:300](../shim/SwiftUIView.swift#L300)|40 · CGF+1e2bc20,2283114,23dcc20… XPLAT+94e480|~TibroCore、~ChatGPTConversation|栏位|系统 toolbar/toolbarBackground，导航栏或标签栏可改变安全区。|
 |View.transaction|[Animation17.swift:422](../shim/Animation17.swift#L422)|7 · CGF+1ec5260,393cb0c,6563674…|~ChatGPTImageGen、~CodexRemoteThread|透传|静止时不另设尺寸，动画中间帧、合成和过渡有降级。|
 |View.typesettingLanguage.explicit|[Misc17.swift:423](../shim/Misc17.swift#L423)|1 · CGF+8c260e8|^Files、Files|文本|忽略语言覆盖。断行、理想宽度和行数可能不同，不更改应用语言。|
 |View.typesettingLanguage.locale|[Misc17.swift:422](../shim/Misc17.swift#L422)|2 · CGF+4cc5168,4ccac14|~ChatGPTBrowserAuth、ChatGPTBrowserAuth|文本|忽略语言覆盖。断行、理想宽度和行数可能不同，不更改应用语言。|
