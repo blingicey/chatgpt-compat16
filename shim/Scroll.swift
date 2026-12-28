@@ -1443,9 +1443,38 @@ private final class CCMarginState {
 func ccSpacer16(width: CGFloat = 0, height: CGFloat = 0) -> some View {
     Color.clear.frame(width: max(0, width), height: max(0, height)).allowsHitTesting(false)
 }
+/// The margins set outside a TabView. iOS 17 hands them down to every scroll view inside. A safeAreaInset stops at the
+/// tab: each page has a hosting controller of its own, and its list would end behind a floating bar. Our Tab applies
+/// them again inside the page (Tabs18.swift). As in iOS 17, the modifier closest to the content decides an edge.
+struct CCPageMargins {
+    var top: CGFloat?, left: CGFloat?, bottom: CGFloat?, right: CGFloat?
+    fileprivate mutating func set(_ edges: Edge.Set, _ i: UIEdgeInsets) {
+        if edges.contains(.top) { top = i.top }
+        if edges.contains(.leading) { left = i.left }
+        if edges.contains(.bottom) { bottom = i.bottom }
+        if edges.contains(.trailing) { right = i.right }
+    }
+    var insets: UIEdgeInsets { UIEdgeInsets(top: top ?? 0, left: left ?? 0, bottom: bottom ?? 0, right: right ?? 0) }
+}
+private struct CCPageMarginsKey: EnvironmentKey { static var defaultValue: CCPageMargins { CCPageMargins() } }
+extension EnvironmentValues {
+    fileprivate var ccPageMargins: CCPageMargins {
+        get { self[CCPageMarginsKey.self] }
+        set { self[CCPageMarginsKey.self] = newValue }
+    }
+}
+struct CCPageMarginsModifier: ViewModifier {
+    @Environment(\.ccPageMargins) private var margins
+    func body(content: Content) -> some View {
+        content.environment(\.ccPageMargins, CCPageMargins())
+            .modifier(CCContentMarginsModifier(insets: margins.insets, placement: 1, edges: []))
+    }
+}
+
 struct CCContentMarginsModifier: ViewModifier {
     let insets: UIEdgeInsets
     let placement: Int
+    var edges: Edge.Set
     @State private var state = CCMarginState()
     func body(content: Content) -> some View {
         let st = state, region = placement == 2 ? UIEdgeInsets.zero : insets
@@ -1455,6 +1484,7 @@ struct CCContentMarginsModifier: ViewModifier {
         // SwiftUI instead. Keep all four wrappers stable across zero crossings
         // so changing a margin does not replace the list or its scroll state.
         return content
+            .transformEnvironment(\.ccPageMargins) { if placement != 2 { $0.set(edges, insets) } }
             .safeAreaInset(edge: .top, spacing: min(0, region.top)) {
                 ccSpacer16(height: region.top)
             }
@@ -1503,14 +1533,14 @@ extension View {
         modifier(CCTargetBehaviorModifier(behavior: behavior))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind))
+        modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind, edges: edges))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: CCContentMarginPlacement = .automatic) -> some View {
         let l = length ?? 16
-        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, EdgeInsets(top: l, leading: l, bottom: l, trailing: l)), placement: placement.kind))
+        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, EdgeInsets(top: l, leading: l, bottom: l, trailing: l)), placement: placement.kind, edges: edges))
     }
     public func contentMargins(_ length: CGFloat, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind))
+        modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind, edges: .all))
     }
     public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: CCScrollAnchorRole) -> some View {
         modifier(CCDefaultAnchorModifier(anchor: anchor, roles: [role.kind]))
