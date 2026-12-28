@@ -11,8 +11,8 @@ private enum LPKey: Int, CaseIterable, Identifiable {
 }
 private struct LPPage: Identifiable { let id: LPKey }
 private enum LPMode: String, CaseIterable {
-    case native, shim
-    var compat: Bool { self == .shim }
+    case native, shim, sized
+    var compat: Bool { self != .native }
 }
 private final class LPModel: ObservableObject {
     @Published var tab = LPKey.suggested
@@ -73,9 +73,9 @@ private struct LPTabs: View {
         if mode.compat {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) { labels }
-                    .scrollIndicators(.hidden, axes: .horizontal)
+                    .scrollIndicators(.hidden, axes: [.horizontal, .vertical])
                     .fixedSize(horizontal: false, vertical: true)
-                    .onChange(of: model.tab, initial: false) { _, key in proxy.scrollTo(key) }
+                    .onChange(of: model.tab, initial: true) { _, key in proxy.scrollTo(key) }
             }
             .padding(.vertical, 16)
             .contentMargins(.horizontal, 16, for: CCContentMarginPlacement.scrollContent)
@@ -121,17 +121,28 @@ private struct LPFile: View {
 private struct LPCard: View {
     let index: Int
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: index % 2 == 0 ? "folder.fill" : "doc.richtext")
-                .font(.title).foregroundColor(.blue)
-            Text(["项目资料", "灵感笔记", "阅读清单", "参考资料"][index])
-                .font(.headline).lineLimit(1)
-            Text("\(index + 2) 个文件").font(.footnote).foregroundColor(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color.secondary.opacity(0.12)))
-        .lp("card\(index)")
+        // aea2dbc, 342b1c8: ordinary-size horizontal presentation.
+        Color.clear.aspectRatio(1, contentMode: .fit)
+            .overlay {
+                VStack(spacing: 0) {
+                    Color.blue.opacity(0.08)
+                        .overlay(Image(systemName: index % 2 == 0 ? "folder.fill" : "doc.richtext")
+                            .font(.title).foregroundColor(.blue))
+                        .clipped()
+                    Color.secondary.opacity(0.18).frame(height: 1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(["项目资料", "灵感笔记", "阅读清单", "参考资料"][index])
+                            .font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text("\(index + 2) 个文件").font(.footnote).foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                }.padding(1)
+            }
+            .background(Color.secondary.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .lp("card\(index)")
     }
 }
 
@@ -151,11 +162,14 @@ private struct LPShelf: View {
                         ForEach(columns(children), id: \.first?.id) { slice in
                             VStack(alignment: .leading, spacing: 16) { ForEach(slice) { $0 } }
                                 .containerRelativeFrame(.horizontal) { size, _ in min(size, cardWidth) }
+                                // Separate isolation run for JOB LAYOUT. Never
+                                // force a width on the actual shim measurement.
+                                .frame(width: mode == .sized ? 163 : nil)
                         }
                     }
                 }
             }
-            .scrollIndicators(.hidden, axes: .horizontal)
+            .scrollIndicators(.hidden, axes: [.horizontal, .vertical])
             .fixedSize(horizontal: false, vertical: true)
             .scrollClipDisabled()
             .contentMargins(.bottom, 0, for: CCContentMarginPlacement.scrollContent)
@@ -172,8 +186,9 @@ private struct LPShelf: View {
 
 private struct LPHeading: View {
     let title: String
+    var grid = false
     var body: some View {
-        Text(title).font(.headline)
+        Text(title).font(.body.weight(.medium)).padding(.vertical, grid ? 12 : 0)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 16)
     }
@@ -224,7 +239,7 @@ private struct LPResults: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if key == .suggested {
                     VStack(alignment: .leading, spacing: -2) {
-                        LPHeading(title: "文件夹")
+                        LPHeading(title: "文件夹", grid: true)
                         LPShelf(mode: mode).padding(.horizontal, 16)
                     }
                 }
@@ -293,6 +308,7 @@ private struct LPCollection: View {
 
 private struct LPCompat: View {
     @ObservedObject var model: LPModel
+    let mode: LPMode
     let overlap: CGFloat
     @CCLazyState private var stripHeight: CGFloat = 0
     @CCLazyState private var positions: [LPKey: CCScrollPosition] = [:]
@@ -306,7 +322,7 @@ private struct LPCompat: View {
         let pages = LPKey.allCases.map { LPPage(id: $0) }
         let rows = ccSpaceRows(pages) { page in
             CCTab(value: page.id) {
-                LPCollection(model: model, key: page.id, mode: .shim, overlap: overlap,
+                LPCollection(model: model, key: page.id, mode: mode, overlap: overlap,
                              position: position(page.id))
                     .background(Color(uiColor: .systemBackground))
                     .toolbarVisibility(.hidden, for: .tabBar)
@@ -356,7 +372,6 @@ private struct LPNative: View {
             }
         }
         .tabViewStyle(DefaultTabViewStyle())
-        .ignoresSafeArea(.container, edges: .bottom)
     }
 }
 
@@ -400,7 +415,6 @@ private struct LPField: View {
 private struct LPRoot: View {
     @ObservedObject var model: LPModel
     let mode: LPMode
-    let home: CGFloat
     @ViewBuilder private var controls: some View {
         if model.selecting {
             Button("移到文件夹") {}.frame(maxWidth: .infinity).frame(height: 48)
@@ -413,10 +427,10 @@ private struct LPRoot: View {
         NavigationStack(path: $model.path) {
             Group {
                 if mode.compat {
-                    LPCompat(model: model, overlap: 0)
+                    LPCompat(model: model, mode: mode, overlap: 0)
                         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
                 } else {
-                    LPNative(model: model, overlap: home + 56)
+                    LPNative(model: model, overlap: 56)
                         .overlay(alignment: .bottom) { controls }
                 }
             }
@@ -499,7 +513,7 @@ private enum LPScene: String, CaseIterable {
     var nav: UINavigationController? { find(w.rootViewController, UINavigationController.self) }
     var tabs: UITabBarController? { find(nav?.topViewController, UITabBarController.self) }
     func mark(_ id: String, _ v: UIView) -> UIView? {
-        guard !v.isHidden, v.window === w else { return nil }
+        guard !v.isHidden, v === w || v.window === w else { return nil }
         if v.accessibilityIdentifier == "lp." + id { return v }
         if id == "title", let label = v as? UILabel, label.alpha > 0,
            label.text == (model.path.isEmpty ? "资料空间" : "文件夹") { return v }
@@ -606,22 +620,23 @@ private enum LPScene: String, CaseIterable {
     }
     func start(_ round: Int = 0) {
         guard !w.isHidden else { return }
-        guard round < 4, let host = w.rootViewController as? UIHostingController<AnyView> else {
-            log.check(round == 4 && rows.count > 0, "rounds", "4", "\(round)")
+        let rounds = 2 * LPMode.allCases.count
+        guard round < rounds, let host = w.rootViewController as? UIHostingController<AnyView> else {
+            log.check(round == rounds && rows.count > 0, "rounds", "\(rounds)", "\(round)")
             previous?.makeKey()
             log.done()
             return
         }
         w.makeKey()
-        dark = round >= 2
-        mode = round % 2 == 0 ? .native : .shim
+        dark = round >= LPMode.allCases.count
+        mode = LPMode.allCases[round % LPMode.allCases.count]
         if !mode.compat { reference.removeAll() }
         w.overrideUserInterfaceStyle = dark ? .dark : .light
         model = LPModel()
         let home = w.safeAreaInsets.bottom
         log.check(w.bounds.size == CGSize(width: 414, height: 896) && home == 34,
                   "\(theme).\(mode.rawValue).window", "414x896 home=34", "size=\(w.bounds.size) safe=\(w.safeAreaInsets)")
-        host.rootView = AnyView(LPRoot(model: model, mode: mode, home: home).id(round))
+        host.rootView = AnyView(LPRoot(model: model, mode: mode).id(round))
         run(0, round)
     }
     func run(_ index: Int, _ round: Int) {
@@ -638,6 +653,9 @@ private enum LPScene: String, CaseIterable {
             if let s = scroll() {
                 let y = step == .end ? s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom :
                     (step == .scroll ? 36 : 0) - s.adjustedContentInset.top
+                // A UIKit offset write by itself is not a drag. Notify
+                // the position binding through the same pan-begin callbacks.
+                if mode.compat { ccBeginScrollTest(w, s) }
                 s.setContentOffset(CGPoint(x: s.contentOffset.x, y: y), animated: false)
             }
         case .selection: model.selecting = true
@@ -718,7 +736,7 @@ public func cc_selftest_libpageapp() {
         log.done()
         return
     }
-    _ = log.host(LPRoot(model: p, mode: .shim, home: 34), staged: true) { w in
+    _ = log.host(LPRoot(model: p, mode: .shim), staged: true) { w in
         let probe = LPDriver(log, w)
         probe.model = p
         let ids = [[2,7,4], [0,1], [3,8], [5,6]]
