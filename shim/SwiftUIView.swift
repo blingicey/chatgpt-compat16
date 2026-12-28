@@ -235,9 +235,20 @@ private struct CCRelativeFrame: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        if fullPage, axes == .horizontal, let pager {
+            // The pager already owns the width. Avoid changing row state
+            // when the lazy stack realizes a page during a scroll. Clear
+            // this scope before a nested scroll view can consume it.
+            content.environment(\.ccPageProposal, nil)
+                .frame(width: pager.width, alignment: alignment)
+        } else {
+            measured(content)
+        }
+    }
+
+    @ViewBuilder private func measured(_ content: Content) -> some View {
         let x = axes.contains(.horizontal), y = axes.contains(.vertical)
-        let page = fullPage && axes == .horizontal ? pager?.width : nil
-        let width = x ? resolve(page ?? extent?.width, .horizontal) : nil
+        let width = x ? resolve(extent?.width, .horizontal) : nil
         let height = y ? resolve(extent?.height, .vertical) : nil
         // With both axes requested (CGF 2b0c798), a fixed-size inner
         // item otherwise limits the cross dimension of the reported
