@@ -103,6 +103,30 @@ extension View {
     }
 }
 
+// scrollClipDisabled is a viewport property. A pager may request it twice
+// (CGF 1ecd3bc / 1eced54). Keep the original UIKit value until the last
+// requesting probe detaches, including when a modifier changes to false.
+private final class CCScrollClip {
+    private static let scopes = NSMapTable<UIScrollView, CCScrollClip>.weakToStrongObjects()
+    private let original: Bool
+    private var owners = Set<ObjectIdentifier>()
+
+    private init(_ scroll: UIScrollView) { original = scroll.clipsToBounds }
+
+    static func update(_ scroll: UIScrollView, owner: ObjectIdentifier, disabled: Bool) {
+        if disabled {
+            let scope = scopes.object(forKey: scroll) ?? CCScrollClip(scroll)
+            if scope.owners.isEmpty { scopes.setObject(scope, forKey: scroll) }
+            scope.owners.insert(owner)
+            if scroll.clipsToBounds { scroll.clipsToBounds = false }
+        } else if let scope = scopes.object(forKey: scroll),
+                  scope.owners.remove(owner) != nil, scope.owners.isEmpty {
+            scopes.removeObject(forKey: scroll)
+            if !scroll.clipsToBounds { scroll.clipsToBounds = scope.original }
+        }
+    }
+}
+
 // MARK: - container-relative frames
 
 // A ScrollView proposes an unspecified length on its scrolling axis. Use
@@ -212,7 +236,13 @@ extension View {
     @ViewBuilder public func labelsVisibility(_ visibility: Visibility) -> some View {
         if visibility == .hidden { labelsHidden() } else { self }
     }
-    public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
+    public func scrollClipDisabled(_ disabled: Bool = true) -> some View {
+        background(CCScrollProbe { hook in
+            let id = ObjectIdentifier(hook)
+            hook.onUpdate.append { CCScrollClip.update($0, owner: id, disabled: disabled) }
+            hook.onDetach.append { CCScrollClip.update($0, owner: id, disabled: false) }
+        })
+    }
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
     public func scrollTargetLayout(isEnabled: Bool = true) -> some View {
         CCScrollTargets(base: self, enabled: isEnabled)
