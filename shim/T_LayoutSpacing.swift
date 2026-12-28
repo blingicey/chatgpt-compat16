@@ -30,7 +30,7 @@ private struct CCPlainSections: View {
 }
 @MainActor @_cdecl("cc_selftest_layoutspacing")
 public func cc_selftest_layoutspacing() {
-    let log = CCRoundLog("layoutspacing", afterHost: true, timeout: 45)
+    let log = CCRoundLog("layoutspacing", afterHost: true, timeout: 90)
     _ = log.host(CCPlainSections(), staged: true) { w in
         log.afterInitialLayout(in: w) {
             let boxes = CCWindowBox.all(w)

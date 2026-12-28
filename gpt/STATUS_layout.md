@@ -1,5 +1,5 @@
 STATE: WORKING
-可先摘取 aa5b81d（独立裁剪修复，三版 15/4 → 19/0，数字为通过/失败）。后续尺寸与弹层验证中。
+可先摘取 aa5b81d、602fb53（裁剪及纵向拟合弹层，互相独立）。尺寸依次为 8e31291、b68fbd3、b744b38、39a37fc、7304c17，最后一次重排修复验证中。
 测试提交 e7e8e0f、181c333，布局宿主和离线扫描；不属于产品修复。layout01 在 16.2/16.4 记录 layoutframes 通过 4 失败 23，layoutclip 通过 16 失败 2，末项 layoutprobe 记录 AttributeGraph cycle 后未 DONE。16.1 未到 scene，不能计入几何。181c333 已换掉产生循环的实验，更新真实货架链及对照，加入标签、分区、弹层和导出核验。
 五镜像静态核对 14,301 个分支。187 个目标的 12,630 个直接调用，另有 1,671 个 NULL 调用。22 处相对尺寸已逐点处理。CCContentMarginsModifier、CCSafeAreaPaddingModifier、T_Margins.swift 保留给负责人。
 layout02162 实测页宽 10 对 240，卡片溢出可见宽 106 对 130，sheet 高 787 对 242/302，layouttabs 8/8。layoutgroups 在 24.4 s 后仅输出超时。翻页对照在系统重算懒行宽度时实际挂载键为 117、118，改以系统实际键核验复用。
@@ -10,3 +10,5 @@ b744b38 仅在直接横向分页容器预供首次宽度，依赖 8e31291、b68f
 layout03164 裁剪 19/0、分组 9/0、标签 8/0、relativeframe 8/0。复用和两轴差异同 16.2。原生 panel 未挂载，spaceshelf 32.821 s 触发 20 s 超时，无几何结论。9712769 用独立首帧实验对照父布局和子项读数。
 
 layout03161 裁剪 19/0、弹层 11/0、分区 9/0、标签 8/0，复用和双轴同另外两版。layout04162 的 13 组中仅 layoutframes 重用后左缘差约 71.67 pt，页宽、偏移和首次布局均通过。layoutpager 全链往返 10/0，layoutaxes 8/0，layoutsheet 11/0、layoutform 16/0，library16 13/0。7b62006 加入协议测量和双裁剪，39a37fc 单独用于尺寸变化时的整页宽度同步，待测。尺寸候选依次为 8e31291、b68fbd3、b744b38、39a37fc，弹层 602fb53。
+
+layout05164 已有 24 组共 212 项全过，layoutmetrics 20/0、layoutclip 25/0、两类弹层 11/0 和 16/0。layouttabs 49.493 s 超时，调整新增组时限。layout06161 仅 spaceshelf 46.342 s 超时与 layoutframes 重用左缘不符。实测变宽前同为 4800，变宽后为 4920 对 4860。7304c17 同步交给视口与页的水平提案，待核。

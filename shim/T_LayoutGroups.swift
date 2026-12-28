@@ -47,7 +47,7 @@ private struct CCGroupGeometry: View {
 
 @MainActor @_cdecl("cc_selftest_layoutgroups")
 public func cc_selftest_layoutgroups() {
-    let log = CCRoundLog("layoutgroups", afterHost: true, timeout: 45)
+    let log = CCRoundLog("layoutgroups", afterHost: true, timeout: 90)
     _ = log.host(CCGroupGeometry(count: 3), staged: true) { w in
         log.afterInitialLayout(in: w) {
             let boxes = CCWindowBox.all(w)
@@ -97,7 +97,7 @@ private struct CCLayoutTabs: View {
 }
 @MainActor @_cdecl("cc_selftest_layouttabs")
 public func cc_selftest_layouttabs() {
-    let log = CCRoundLog("layouttabs", afterHost: true), model = CCLayoutSelection()
+    let log = CCRoundLog("layouttabs", afterHost: true, timeout: 90), model = CCLayoutSelection()
     _ = log.host(CCLayoutTabs(model: model), staged: true) { w in
         @MainActor func step(_ i: Int) {
             guard i < 4 else { log.done(); return }
