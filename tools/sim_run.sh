@@ -149,7 +149,7 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
-if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web|types|icons|rawicons|flaticons)$ ]]; then
+if [[ "$APP" == claude && " ${EXTRA_ENV:-} " =~ \ CC_CLAUDE_PROBES=(core|all|web|types|icons|rawicons|flaticons)\  ]]; then
   cases=(chat load)
   if [[ "${BASH_REMATCH[1]}" == web ]]; then cases=(web); fi
   if [[ "${BASH_REMATCH[1]}" == types ]]; then cases=(types); export SIMCTL_CHILD_OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES; fi
