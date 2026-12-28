@@ -26,6 +26,21 @@ public struct CCGlobalCoordinateSpace: CCCoordinateSpaceProtocol {
 // iOS 17 has a real "nearest scroll view" space; iOS 16 has none. An undeclared name resolves like .global.
 let ccScrollViewSpaceName = "GPTCompat16.scrollView"
 
+/// Notes, per thread, that a position inside the nearest scroll view was asked for and could not be answered.
+/// A visual effect computed from such a value would be off by the scroll view's own position (the navigation bar).
+enum CCScrollSpaceUse {
+    private static let key: pthread_key_t = { var k = pthread_key_t(); pthread_key_create(&k, nil); return k }()
+    static func note() { pthread_setspecific(key, UnsafeRawPointer(bitPattern: 1)) }
+    /// The value of `make`, or nil if it depends on the scroll view's space.
+    static func known<T>(_ make: () -> T) -> T? {
+        let outer = pthread_getspecific(key)
+        pthread_setspecific(key, nil)
+        defer { pthread_setspecific(key, outer) }
+        let value = make()
+        return pthread_getspecific(key) == nil ? value : nil
+    }
+}
+
 extension CCCoordinateSpaceProtocol where Self == CCNamedCoordinateSpace {
     public static func named<N: Hashable>(_ name: N) -> CCNamedCoordinateSpace { CCNamedCoordinateSpace(name: AnyHashable(name)) }
     public static var scrollView: CCNamedCoordinateSpace { CCNamedCoordinateSpace(name: AnyHashable(ccScrollViewSpaceName)) }
@@ -66,8 +81,9 @@ extension SpatialTapGesture {
 
 extension GeometryProxy {
     public func frame<S: CCCoordinateSpaceProtocol>(in space: S) -> CGRect {
-        frame(in: space.coordinateSpace)
+        if let named = space as? CCNamedCoordinateSpace, named.name == AnyHashable(ccScrollViewSpaceName) { CCScrollSpaceUse.note() }
+        return frame(in: space.coordinateSpace)
     }
     // iOS 16 cannot measure another view's bounds from here; callers treat nil as "not available".
-    public func bounds(of space: CCNamedCoordinateSpace) -> CGRect? { nil }
+    public func bounds(of space: CCNamedCoordinateSpace) -> CGRect? { CCScrollSpaceUse.note(); return nil }
 }

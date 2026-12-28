@@ -1748,13 +1748,13 @@ struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
     let effect: @Sendable (CCEmptyVisualEffect, GeometryProxy) -> E
     @State private var proxy: GeometryProxy?
     func body(content: Content) -> some View {
+        // An effect that needs the scroll view's own space is left out (see CCScrollSpaceUse).
         // Read the layout frame outside the visual transform. Measuring an
         // offset inside itself can feed the offset back into the next update.
-        return (ccApply(proxy.map { effect(CCEmptyVisualEffect(), $0) }, E.self, to: content.transformPreference(CCProxyKey.self) { $0 = CCProxyKey.defaultValue })
+        return (ccApply(proxy.flatMap { p in CCScrollSpaceUse.known { effect(CCEmptyVisualEffect(), p) } }, E.self, to: content.transformPreference(CCProxyKey.self) { $0 = CCProxyKey.defaultValue })
             ?? AnyView(content)).background(GeometryReader { p in
             Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global).integral))
         }).onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
-
     }
 }
 
