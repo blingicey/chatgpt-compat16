@@ -46,6 +46,7 @@ jobs:
           source tools/sim_runtime.sh
           ensure_sim_runtime
       - name: Run on selected simulator
+        timeout-minutes: 15
         run: bash tools/sim_run.sh
       - uses: actions/upload-artifact@v4
         if: always()

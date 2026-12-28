@@ -132,6 +132,19 @@ else
 fi
 SIMCTL_CHILD_CC_TAPS="${CC_TAPS:-}" SIMCTL_CHILD_CC_DUMP_AT="${CC_DUMP_AT:-15}" SIMCTL_CHILD_CC_FAKE_DC="${CC_FAKE_DC:-0}" \
   xcrun simctl launch --stdout=$PWD/$W/raw/stdout.txt --stderr=$PWD/$W/raw/stderr.txt $UDID "$BUNDLE_ID" 2>&1 | tee $R/launch.txt
+# Old-code counter-check only: stop the app before it starves the runner, and keep its log small.
+( for ((n = 0; n < 150; n++)); do
+    p=$(pgrep -f "$process_pattern" | head -1)
+    if [ -n "$p" ]; then
+      set -- $(ps -o rss=,%cpu= -p "$p"); log=$(stat -f %z "$W/raw/stderr.txt" 2>/dev/null || echo 0)
+      echo "$n rss_kb=${1:-0} cpu=${2:-0} stderr=$log" >> "$R/watch.txt"
+      if [ "${1:-0}" -gt 2500000 ] || [ "$log" -gt 200000000 ]; then
+        echo "stopped by the guard" >> "$R/watch.txt"
+        sample "$p" 1 -file "$R/guard_sample.txt" >/dev/null 2>&1; kill -9 "$p"; break
+      fi
+    fi
+    sleep 1
+  done ) &
 for ((t = 10; t < ${WAIT:-45}; t += 10)); do   # timeline screenshots
   sleep 10
   if [[ "${SIMCTL_CHILD_CC_SCENE_CYCLE:-0}" == 1 && "$t" == 20 ]]; then
