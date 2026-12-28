@@ -151,6 +151,7 @@ private struct CCReportViewport: ViewModifier {
 // ScrollView replaces it with nil. Only retain it within this one pager.
 private final class CCPageProposal {
     var width: CGFloat?
+    init(_ initial: CGFloat? = nil) { width = initial }
     func offer(_ value: CGFloat?) {
         if let value, value.isFinite, value > 0 { width = value }
     }
@@ -189,9 +190,18 @@ extension ScrollView: CCPageScroll {}
 struct CCProvidePageWidth<Base: View>: View {
     let base: Base
     @State private var hint = CCPageProposal()
+    private func resize(_ width: CGFloat) {
+        guard width.isFinite, width > 0 else { return }
+        hint = CCPageProposal(width)
+    }
     var body: some View {
         if (base as? CCPageScroll)?.axes == .horizontal {
             CCMeasurePager(hint: hint) { base.environment(\.ccPageProposal, hint) }
+                // Invalidate the whole page set together on rotation. A
+                // per-row update alone leaves stale LazyHStack estimates.
+                .background(GeometryReader { proxy in
+                    Color.clear.onChange(of: proxy.size.width, perform: resize)
+                })
         } else {
             base
         }
@@ -201,6 +211,7 @@ struct CCProvidePageWidth<Base: View>: View {
 private struct CCRelativeFrame: ViewModifier {
     let axes: Axis.Set
     let alignment: Alignment
+    var fullPage = false
     let length: (CGFloat, Axis) -> CGFloat
     @Environment(\.ccPageProposal) private var pager
     @State private var extent: CGSize?
@@ -213,8 +224,8 @@ private struct CCRelativeFrame: ViewModifier {
 
     func body(content: Content) -> some View {
         let x = axes.contains(.horizontal), y = axes.contains(.vertical)
-        let first = axes == .horizontal ? pager?.width : nil
-        let width = x ? resolve(extent?.width ?? first, .horizontal) : nil
+        let page = fullPage && axes == .horizontal ? pager?.width : nil
+        let width = x ? resolve(page ?? extent?.width, .horizontal) : nil
         let height = y ? resolve(extent?.height, .vertical) : nil
         // With both axes requested (CGF 2b0c798), a fixed-size inner
         // item otherwise limits the cross dimension of the reported
@@ -241,7 +252,7 @@ private struct CCRelativeFrame: ViewModifier {
 
 extension View {
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
-        modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in length })
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment, fullPage: true) { length, _ in length })
     }
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
                                        _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
