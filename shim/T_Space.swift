@@ -337,7 +337,7 @@ public func cc_selftest_space16() {
                 let ok = step.2()
                 if ok || left == 0 {
                     let y = scroll()?.contentOffset.y ?? -999
-                    let info = "tab=\(p.tab.rawValue) y=\(y) keys=\(p.positions?.wrappedValue.count ?? -1) stack=\(nav()?.viewControllers.count ?? -1) path=\(p.path?.wrappedValue.count ?? -1) visible=\(p.visible.count)"
+                    let info = "tab=\(p.tab.rawValue) y=\(y) keys=\(p.positions?.wrappedValue.count ?? -1) stack=\(nav()?.viewControllers.count ?? -1) path=\(p.path?.wrappedValue.count ?? -1) visible=\(p.visible.count) pages=\(p.pages.count) controllers=\(tabs()?.viewControllers?.count ?? -1) selected=\(tabs()?.selectedIndex ?? -1)"
                     log.check(ok, step.0, "page, state and layout agree", info)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { run(steps.dropFirst()) }
                 } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll(left - 1) } }
