@@ -617,6 +617,9 @@ private enum LPScene: String, CaseIterable {
                       "chip=\(chip) strip=\(strip) card=\(card) row=\(row) bottom=\(bottom)")
         }
         if scene == .scroll || scene == .back {
+            let visible = frames["visibleChip"]?.height ?? -1
+            // 44 - (36 - 16) = 24 pt still below the navigation bar.
+            log.check(abs(visible - 24) <= 1, id + ".clip", "24pt below bar", "visible=\(visible)")
             let dy = ["strip", "row0", "card0"].map { (initial[$0]?.minY ?? -999) - (frames[$0]?.minY ?? 999) }
             log.check(dy.allSatisfy { abs($0 - 36) <= 1 }, id + ".position", "36pt, no replay on return", "dy=\(dy)")
         }
@@ -657,6 +660,25 @@ private enum LPScene: String, CaseIterable {
         host.rootView = AnyView(LPRoot(model: model, mode: mode).id(round))
         run(0, round)
     }
+    // A first responder may already exist while the keyboard is still
+    // animating. Wait for three stationary samples, without targeting a y.
+    func settleSearch(_ remaining: Int, _ old: CGRect? = nil, _ stable: Int = 0,
+                      then next: @escaping @MainActor () -> Void) {
+        guard !w.isHidden else { return }
+        let r = frame("search")
+        let field = CCRoundLog.find(UITextField.self, in: w)
+        let still = field?.isFirstResponder == true && r != nil && old == r
+        let count = still ? stable + 1 : 0
+        if count >= 2 || remaining == 0 {
+            log.check(count >= 2, theme + "." + mode.rawValue + ".search.settled",
+                      "stationary focused field", "stable=\(count)")
+            next()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            self.settleSearch(remaining - 1, r, count, then: next)
+        }
+    }
     func run(_ index: Int, _ round: Int) {
         guard !w.isHidden else { return }
         let steps = mode == .inset ? [LPScene.suggested, .all, .end, .empty] :
@@ -687,8 +709,12 @@ private enum LPScene: String, CaseIterable {
         let delay = [LPScene.suggested, .folder, .pop, .search].contains(step) ? 1.1 : 0.5
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             self.log.afterInitialLayout(in: self.w) {
-                self.record(step)
-                self.run(index + 1, round)
+                let next = {
+                    self.record(step)
+                    self.run(index + 1, round)
+                }
+                if step == .search { self.settleSearch(12, then: next) }
+                else { next() }
             }
         }
     }
