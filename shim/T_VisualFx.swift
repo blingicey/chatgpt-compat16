@@ -72,4 +72,53 @@ public func cc_selftest_visualfx() {
         }
     }
 }
+
+// The same on the very first frame that shows the content, and on every frame while it scrolls.
+private struct CCFxPinned: View {
+    let count: CCFxCount
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                CCFxCell(key: 1, count: count).visualEffect { e, p in e.offset(x: p.size.width / 4, y: 6) }
+                CCFxCell(key: 101, count: count).offset(x: 30, y: 6)
+                CCFxCell(key: 5, count: count).visualEffect { e, p in e.offset(y: 300 - p.frame(in: .global).minY) }   // stays at y = 300
+                Color.gray.frame(width: 10, height: 2400)
+            }.padding(.top, 60)
+        }
+    }
+}
+@MainActor private final class CCFxWatch: NSObject {
+    let window: UIWindow, seconds: Double, done: ([[Int: CGRect]]) -> Void
+    private var rows: [[Int: CGRect]] = []
+    private let start = CACurrentMediaTime()
+    init(_ w: UIWindow, seconds: Double, done: @escaping ([[Int: CGRect]]) -> Void) {
+        window = w; self.seconds = seconds; self.done = done; super.init()
+        CADisplayLink(target: self, selector: #selector(tick(_:))).add(to: .main, forMode: .common)
+    }
+    @objc private func tick(_ link: CADisplayLink) {
+        let b = CCWindowBox.all(window).filter { $0.value.window != nil && !$0.value.bounds.isEmpty }.mapValues(\.rect)
+        if !b.isEmpty { rows.append(b) }
+        if CACurrentMediaTime() - start > seconds { link.invalidate(); done(rows) }
+    }
+}
+@MainActor @_cdecl("cc_selftest_visualfxframes")
+public func cc_selftest_visualfxframes() {
+    let log = CCRoundLog("visualfxframes", afterHost: true, timeout: 20), count = CCFxCount()
+    _ = log.host(CCFxPinned(count: count), staged: true) { w in
+        _ = CCFxWatch(w, seconds: 1) { rows in
+            let first = rows.first ?? [:]
+            log.check(abs((first[1]?.minX ?? -1) - (first[101]?.minX ?? -9)) < 0.51, "first.offset", "\(first[101]?.minX ?? -9)", "\(first[1]?.minX ?? -1)")
+            log.check(abs((first[5]?.minY ?? -1) - 300) < 1, "first.pinned", "300", "\(first[5]?.minY ?? -1)")
+            guard let s = CCWindowBox.all(w)[5]?.scroll else { log.check(false, "scroll", "a scroll view", "none"); log.done(); return }
+            s.setContentOffset(CGPoint(x: 0, y: 500), animated: true)
+            _ = CCFxWatch(w, seconds: 1.2) { rows in
+                let y = rows.compactMap { $0[5]?.minY }, moved = Set(rows.compactMap { $0[1]?.minY }).count
+                log.trace("scroll frames=\(y.count) positions=\(moved) min=\(y.min() ?? -1) max=\(y.max() ?? -1)")
+                log.check(moved > 5, "moving", "more than 5 positions", "\(moved)")
+                log.check(!y.isEmpty && y.allSatisfy { abs($0 - 300) < 1 }, "pinned", "300 on every frame", "\(y.min() ?? -1)...\(y.max() ?? -1)")
+                log.done()
+            }
+        }
+    }
+}
 #endif
