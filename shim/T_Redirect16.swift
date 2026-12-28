@@ -230,7 +230,7 @@ public func cc_selftest_redirect16() {
         let reals = ccStatic([0.25, 0.5, 1.0]); ccRetype(reals.words, reals.count)
         let doubles = unsafeBitCast(UnsafeRawPointer(reals.words), to: [Double].self) as NSArray
         log.check(ccWalk(doubles) == 3 && doubles[1] as? Double == 0.5, "static.double", "3 numbers", "walked=\(ccWalk(doubles))")
-        let flat = ccStatic([Float(0.5), 1, 2], pad: UInt64(UInt(bitPattern: reals.words))); ccRetype(flat.words, flat.count)
+        let flat = ccStatic([Float(0.5), 1, 2], pad: 0x1_0000_4000)      // an address in an app; ccRetype(flat.words, flat.count)
         let floats = unsafeBitCast(UnsafeRawPointer(flat.words), to: [Float].self) as NSArray
         log.check(ccWalk(floats) == 3 && floats[2] as? Float == 2, "static.float", "3 numbers", "walked=\(ccWalk(floats))")
     }

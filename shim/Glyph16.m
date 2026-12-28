@@ -175,11 +175,15 @@ static NSString *older(NSString *name) {
     return name ? table[name] : nil;
 }
 static id (*rawNamed)(id, SEL, id);
+static __thread BOOL systemOnly;        // the system's method for a name calls the one with a configuration, which is ours too
 // The name to draw instead of one this system does not have, or NULL. For Redirect16.swift.
 const char *cc16_symbol_name(const char *name) {
     NSString *given = name ? [NSString stringWithUTF8String:name] : nil, *other = older(given);
-    if (!other || !rawNamed || rawNamed(UIImage.class,@selector(systemImageNamed:),given)) return NULL;
-    return other.UTF8String;
+    if (!other || !rawNamed) return NULL;
+    systemOnly = YES;
+    id known = rawNamed(UIImage.class,@selector(systemImageNamed:),given);
+    systemOnly = NO;
+    return known ? NULL : other.UTF8String;
 }
 static void installFallback(SEL sel, BOOL configured) {
     Method method = class_getClassMethod(UIImage.class,sel);
@@ -191,7 +195,7 @@ static void installFallback(SEL sel, BOOL configured) {
             id (*load)(id, SEL, id, id) = (void *)old;
             id value = load(cls,sel,name,config);
             if (value) return value;
-            NSString *other = older(name);
+            NSString *other = systemOnly ? nil : older(name);
             return other ? load(cls,sel,other,config) : nil;
         }));
     } else {
@@ -199,7 +203,7 @@ static void installFallback(SEL sel, BOOL configured) {
             id (*load)(id, SEL, id) = (void *)old;
             id value = load(cls,sel,name);
             if (value) return value;
-            NSString *other = older(name);
+            NSString *other = systemOnly ? nil : older(name);
             return other ? load(cls,sel,other) : nil;
         }));
     }

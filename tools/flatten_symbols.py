@@ -8,9 +8,9 @@ or blank. Here the transform is applied to the coordinates, so nothing has to be
 The idea and the vertical correction come from px86-dev/Encore-Lite shims/mobile/SymbolTransforms.m at 45d16b3 (GPL-3.0),
 which changes the documents as they are parsed. Apps' asset files never belong in this repository or its artifacts.
 """
-import re, struct, sys
+import os, re, struct, sys
 
-RAISE = 0.09            # of the canvas height: CoreUI places flattened paths this much too high (checked by T_ClaudeIcons.m)
+RAISE = float(os.environ.get('CC_SYMBOL_RAISE', 0.09))    # of the canvas height: CoreUI places flattened paths this much too high (checked by T_ClaudeIcons.m)
 NUMBER = re.compile(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
 SIZES = {'M': 2, 'L': 2, 'T': 2, 'H': 1, 'V': 1, 'C': 6, 'S': 4, 'Q': 4, 'A': 7, 'Z': 0}
 

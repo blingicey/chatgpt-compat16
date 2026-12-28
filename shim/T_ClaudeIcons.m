@@ -48,36 +48,45 @@ static void compare(NSString *name, NSBundle *bundle) {
         }
     }
 }
+// T_IconScreen.swift: the same names on screen, drawn by SwiftUI and by an image view.
+extern void cc_test_icon_screen(NSArray *icons, void (^done)(int));
+
+static void add(NSMutableArray *icons, NSBundle *bundle, NSString *format, NSArray *names) {
+    if (bundle) for (NSString *name in names) [icons addObject:@[[NSString stringWithFormat:format, name], bundle]];
+}
 static void run(void *unused) {
     (void)unused;
     @autoreleasepool {
-        for (NSString *family in @[@"cds_icon.large.", @"anthropicon.large."])
-            for (NSString *icon in @[@"create", @"code", @"voice", @"projects"])
-                compare([family stringByAppendingString:icon], NSBundle.mainBundle);
+        NSMutableArray *icons = [NSMutableArray array];
+        for (NSString *family in @[@"cds_icon.large.%@", @"anthropicon.large.%@"])
+            add(icons, NSBundle.mainBundle, family, @[@"create", @"code", @"voice", @"projects"]);
         NSString *maps = [NSBundle.mainBundle pathForResource:@"GooglePlaces_GooglePlacesSwiftTarget" ofType:@"bundle"];
-        NSBundle *places = maps ? [NSBundle bundleWithPath:[maps stringByAppendingPathComponent:@"GooglePlacesSwift.bundle"]] : nil;
-        for (NSString *icon in @[@"warning", @"open_in_new", @"ev_station"])
-            if (places) compare([NSString stringWithFormat:@"google_symbols/%@_symbol", icon], places);
+        add(icons, maps ? [NSBundle bundleWithPath:[maps stringByAppendingPathComponent:@"GooglePlacesSwift.bundle"]] : nil,
+            @"google_symbols/%@_symbol", @[@"warning", @"open_in_new", @"ev_station"]);
         NSString *spark = [NSBundle.mainBundle pathForResource:@"ClaudeDesignSystem_ClaudeSparkSymbol" ofType:@"bundle"];
-        if (spark) compare(@"custom.claude.spark", [NSBundle bundleWithPath:spark]);
-        fprintf(stderr, "[GPTCompat16][pack] DONE icons fail=%d\n", failures);
+        add(icons, spark ? [NSBundle bundleWithPath:spark] : nil, @"%@", @[@"custom.claude.spark"]);
+        for (NSArray *icon in icons) compare(icon[0], icon[1]);
+        cc_test_icon_screen(icons, ^(int wrong) { fprintf(stderr, "[GPTCompat16][pack] DONE icons fail=%d\n", failures + wrong); });
     }
 }
 // The same for ChatGPT's symbols, with those Glyph16.m corrects while the app runs for comparison.
 __attribute__((visibility("default"))) void cc_selftest_icons16(void) {
     failures = 0;
-    for (NSString *icon in @[@"square-and-pencil", @"microphone", @"voice"])
-        compare([@"OpenAI/Symbols/" stringByAppendingString:icon], NSBundle.mainBundle);
+    NSMutableArray *icons = [NSMutableArray array];
+    add(icons, NSBundle.mainBundle, @"OpenAI/Symbols/%@", @[@"square-and-pencil", @"microphone", @"voice"]);
     NSString *frameworks = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"ChatGPT.framework"];
     NSBundle *talk = [NSBundle bundleWithPath:[frameworks stringByAppendingPathComponent:@"ChatGPTConversation_ChatGPTConversation.bundle"]];
     NSBundle *orbit = [NSBundle bundleWithPath:[frameworks stringByAppendingPathComponent:@"TibroCore_TibroCore.bundle"]];
-    if (talk) { compare(@"BalloonedSparkle", talk); compare(@"UpgradeBlossom", talk); }
-    if (orbit) compare(@"OrbitClockHide", orbit);
-    NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
-    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
-    NSString *line = [NSString stringWithFormat:@"%@ icons talk=%d orbit=%d\nDONE icons16 pass=%d fail=%d\n", failures ? @"FAIL" : @"PASS", talk != nil, orbit != nil, !failures, failures != 0];
-    [line writeToFile:[folder stringByAppendingPathComponent:@"selftest_icons16.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    fprintf(stderr, "[GPTCompat16][selftest:icons16] %s", line.UTF8String);
+    add(icons, talk, @"%@", @[@"BalloonedSparkle", @"UpgradeBlossom"]); add(icons, orbit, @"%@", @[@"OrbitClockHide"]);
+    for (NSArray *icon in icons) compare(icon[0], icon[1]);
+    cc_test_icon_screen(icons, ^(int wrong) {
+        const int all = failures + wrong;
+        NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *line = [NSString stringWithFormat:@"%@ icons talk=%d orbit=%d\nDONE icons16 pass=%d fail=%d\n", all ? @"FAIL" : @"PASS", talk != nil, orbit != nil, !all, all != 0];
+        [line writeToFile:[folder stringByAppendingPathComponent:@"selftest_icons16.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        fprintf(stderr, "[GPTCompat16][selftest:icons16] %s", line.UTF8String);
+    });
 }
 __attribute__((constructor)) static void schedule(void) {
     const char *mode = getenv("CC_CLAUDE_PROBE");

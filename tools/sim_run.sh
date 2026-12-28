@@ -74,6 +74,8 @@ for kv in "${targets[@]}"; do
 done
 # "rawicons" and CC_RAW_ICONS=1 show what iOS 16 makes of the symbols as they are.
 if [[ " ${EXTRA_ENV:-} " != *" CC_CLAUDE_PROBES=rawicons "* && " ${EXTRA_ENV:-} " != *" CC_RAW_ICONS=1 "* ]]; then
+  if [[ " ${EXTRA_ENV:-} " =~ \ CC_SYMBOL_RAISE=([0-9.]+)\  ]]; then export CC_SYMBOL_RAISE=${BASH_REMATCH[1]}; fi
+  if [[ " ${EXTRA_ENV:-} " == *" CC_CLAUDE_PROBES=flaticons "* ]]; then export CC_SYMBOL_RAISE=0; fi
   for f in ${SYMBOL_CATALOGS:-}; do python3 tools/flatten_symbols.py "$APP_DIR/$f" || exit 1; done
 fi
 cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \
@@ -147,7 +149,7 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_LIBSYSTEM=1 "* ]]; then
   bash tools/os16_device_probe.sh "$UDID" "$R/libsystem.tsv" || echo "libSystem probe incomplete" >&2
 fi
 xcrun simctl install "$UDID" "$APP_DIR" 2>&1 | tee $R/install.txt || exit 1
-if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web|types|icons|rawicons)$ ]]; then
+if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web|types|icons|rawicons|flaticons)$ ]]; then
   cases=(chat load)
   if [[ "${BASH_REMATCH[1]}" == web ]]; then cases=(web); fi
   if [[ "${BASH_REMATCH[1]}" == types ]]; then cases=(types); export SIMCTL_CHILD_OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES; fi
