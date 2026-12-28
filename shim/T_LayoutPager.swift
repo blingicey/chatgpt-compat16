@@ -81,8 +81,8 @@ public func cc_selftest_layoutpager() {
                 for port in moved { port.setContentOffset(.zero, animated: false) }
                 log.afterInitialLayout(in: w) {
                     let back = inspect(0)
-                    log.check(ports.count == 3 && ports.first === back.first,
-                              "identity", "same scroll view", "\(ports.first === back.first)")
+                    let same = ports.count == 3 && back.count == 3 && zip(ports, back).allSatisfy { $0 === $1 }
+                    log.check(same, "identity", "the same three scroll views", "\(same) \(ports.count) \(back.count)")
                     log.done()
                 }
             }

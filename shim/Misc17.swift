@@ -233,17 +233,14 @@ private struct CCNaturalHeight: Layout {
         view.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
     }
 }
-private final class CCLastHeight { var value: CGFloat? }
 
 private struct CCFittedSheet: ViewModifier {
     @State private var height: CGFloat?
-    @State private var last = CCLastHeight()
     func body(content: Content) -> some View {
-        let last = self.last, height = $height
+        let height = $height
+        // Called during layout: compare and store on the main queue only, with the value of this very call.
         CCNaturalHeight { new in
-            guard last.value != new else { return }
-            last.value = new
-            DispatchQueue.main.async { height.wrappedValue = last.value }
+            DispatchQueue.main.async { if height.wrappedValue != new { height.wrappedValue = new } }
         }.callAsFunction { ZStack { content } }
         // Say nothing for flexible content: the sheet stays large, or at the heights the screen itself asks for.
         .background { if let h = self.height { Color.clear.presentationDetents([.height(h)]) } }

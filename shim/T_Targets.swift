@@ -26,7 +26,13 @@ private struct CCTargetScreen: View {
 public func cc_selftest_targets() {
     let log = CCRoundLog("targets"), report = CCTargetReport()
     guard let w = log.host(CCTargetScreen(report: report)) else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+    // The first report comes with the first layout, which can take longer than a fixed wait on a slow machine.
+    // It must come by itself, before anything scrolls.
+    @MainActor func first(_ tries: Int) {
+        if report.snapshots.isEmpty, tries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { first(tries - 1) }
+            return
+        }
         let start = report.snapshots.last ?? []
         log.check(start == [0, 1, 2, 3], "first", "[0, 1, 2, 3]", "\(start)")
         guard let scroll = CCRoundLog.find(UIScrollView.self, in: w) else {
@@ -41,6 +47,7 @@ public func cc_selftest_targets() {
             log.done()
         }
     }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { first(20) }
 }
 
 private final class CCStackReport: ObservableObject {
