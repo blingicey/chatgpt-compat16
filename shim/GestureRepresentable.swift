@@ -85,17 +85,30 @@ final class CCGestureAnchorView: UIView, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard bounds.contains(touch.location(in: self)) else { return false }
         self.touch = touch; began = touch.timestamp
+        Self.all.add(self)
         return true
     }
-    // iOS 18: once a SwiftUI long press of the same place has been recognized, lifting the finger is no tap any more.
-    // Here both are recognized side by side, because the hosting view has one recognizer for all of SwiftUI's gestures.
-    // One that is recognized while the finger has been resting for a while is a long press; a drag that starts at once
-    // (for a pressed look) or a button that acts when the finger leaves is not. Asked by Touch16.m for the same finger.
+    // iOS 18: once a SwiftUI long press of the same place has succeeded, lifting the finger is no tap any more. Here both
+    // are recognized side by side, because the hosting view has one recognizer (`source`) for all of SwiftUI's gestures.
+    // Whether the tap is waiting for the finger that `source` has, and the finger has been down for a while: a press of
+    // no length, which only tells that the finger came down, must not cost the tap.
     @objc func cc16_isHeldTap(with source: UIGestureRecognizer) -> Bool {
         guard let tap = recognizer as? UITapGestureRecognizer, tap.state == .possible, tap.isEnabled, tap.numberOfTouches == 1,
               let touch, touch.phase != .ended, touch.phase != .cancelled,
               let users = touch.gestureRecognizers, users.contains(source), users.contains(tap) else { return false }
         return ProcessInfo.processInfo.systemUptime - began > 0.3
+    }
+    // For a long press that goes on after it has succeeded (Redirect16.swift), so that Touch16.m does not hear of it.
+    private static let all = NSHashTable<CCGestureAnchorView>.weakObjects()
+    static func longPressSucceeded() {
+        for anchor in all.allObjects {
+            guard let source = anchor.touch?.gestureRecognizers?.first(where: {
+                ($0.state == .began || $0.state == .changed) && $0.numberOfTouches == 1 &&
+                NSStringFromClass(type(of: $0)).contains("UIKitGestureRecognizer")
+            }), anchor.cc16_isHeldTap(with: source) else { continue }
+            anchor.recognizer?.isEnabled = false        // drops the current touch only
+            anchor.recognizer?.isEnabled = true
+        }
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }

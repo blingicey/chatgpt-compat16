@@ -61,7 +61,12 @@ private struct CCLongPressPriority: ViewModifier {
             .highPriorityGesture(TapGesture(), including: held ? .gesture : .subviews)
             .simultaneousGesture(gesture, including: mask)
             .simultaneousGesture(press.sequenced(before: DragGesture(minimumDistance: 0))
-                .updating($held) { value, held, _ in if case .second = value { held = true } }, including: mask)
+                .updating($held) { value, held, _ in
+                    guard case .second = value, !held else { return }
+                    held = true
+                    // Not from within SwiftUI's update.
+                    DispatchQueue.main.async { CCGestureAnchorView.longPressSucceeded() }
+                }, including: mask)
     }
 }
 

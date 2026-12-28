@@ -59,7 +59,12 @@ struct CCHoldPage: View {
     }
     var body: some View {
         VStack(spacing: 10) {
+#if CC_NATIVE
             pad("first").gesture(CCHoldTap(name: "first")).highPriorityGesture(press("first"))
+#else
+            // What the apps' calls lead to (Redirect16.swift). T_ControlTouch.swift has the system's own.
+            pad("first").gesture(CCHoldTap(name: "first")).cc16HighPriorityGesture(press("first"), including: .all)
+#endif
             pad("later").gesture(CCHoldTap(name: "later")).gesture(press("later"))
             pad("inner").gesture(press("inner")).gesture(CCHoldTap(name: "inner"))
             pad("both").gesture(CCHoldTap(name: "both")).simultaneousGesture(press("both"))
