@@ -110,6 +110,7 @@ if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID"
     *" CC_SELFTEST=controltouch "*) touch_case=controltouch; ready=control.ready ;;
     *" CC_SELFTEST=taps16 "*) touch_case=taps16; ready=taps.ready ;;
     *" CC_SELFTEST=holdtap16 "*) touch_case=holdtap16; ready=hold.ready ;;
+    *" CC_SELFTEST=taprepeat16 "*) touch_case=taprepeat16; ready=repeat.ready ;;
     *" CC_SELFTEST=sheetdrag "*) touch_case=sheetdrag; ready=sheet.ready ;;
     *) touch_case= ;;
   esac

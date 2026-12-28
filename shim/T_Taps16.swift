@@ -106,4 +106,80 @@ public func ccSelftestTaps16() {
         }
     }
 }
+
+// Many short taps in turn on four kinds of button. Each one that reached the window must have its effect.
+@MainActor private final class CCRepeatEvents16: NSObject {
+    static let shared = CCRepeatEvents16()
+    static let rows = ["plain", "press", "send", "bridge", "end"]
+    var touched = [0, 0, 0, 0, 0], fired = [0, 0, 0, 0, 0], held = 0, lost = [String](), last = -1, began = 0.0
+    func fire(_ row: Int) { fired[row] += 1; last = -1 }
+}
+private extension UIWindow {
+    @objc func cc_repeatSend(_ event: UIEvent) {
+        let e = CCRepeatEvents16.shared
+        for touch in event.allTouches ?? [] {
+            if touch.phase == .began { e.began = touch.timestamp }
+            guard touch.phase == .ended else { continue }
+            if e.last >= 0 { e.lost.append("\(CCRepeatEvents16.rows[e.last])#\(e.touched[e.last])") }
+            let row = Int((touch.location(in: nil).y - 47) / 60)
+            guard (0..<5).contains(row) else { continue }
+            e.touched[row] += 1; e.last = row
+            let time = touch.timestamp - e.began, late = ProcessInfo.processInfo.systemUptime - touch.timestamp
+            if time > 0.3 || late > 0.1 { e.lost.append(String(format: "(%@#%d %.2f s, %.2f late)", CCRepeatEvents16.rows[row], e.touched[row], time, late)) }
+        }
+        cc_repeatSend(event)
+    }
+}
+private struct CCRepeatTap16: CCUIGestureRecognizerRepresentable {
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer { UITapGestureRecognizer() }
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) { CCRepeatEvents16.shared.fire(3) }
+}
+private struct CCRepeatPage16: View {
+    private let e = CCRepeatEvents16.shared
+    private func pad(_ name: String) -> some View {
+        Text(name).frame(width: 300, height: 50).background(Color.cyan).contentShape(Rectangle())
+    }
+    var body: some View {
+        VStack(spacing: 10) {
+            Button { e.fire(0) } label: { pad("Plain") }
+            Button { e.fire(1) } label: { pad("Press") }
+                .cc16HighPriorityGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in e.held += 1 }, including: .all)
+            Button { e.fire(2) } label: { pad("Send") }.overlay(CCDecline16())
+            pad("Bridge").gesture(CCRepeatTap16())
+            Button { e.fire(4) } label: { pad("End") }
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+@MainActor @_cdecl("cc_selftest_taprepeat16")
+public func ccSelftestTapRepeat16() {
+    let log = CCRoundLog("taprepeat16", afterHost: true, timeout: 620)
+    let e = CCRepeatEvents16.shared
+    _ = log.host(CCRepeatPage16(), staged: true) { window in
+        window.windowLevel = UIWindow.Level(rawValue: 1)
+        window.makeKeyAndVisible()
+        log.afterInitialLayout(in: window) {
+            if let old = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:))),
+               let new = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.cc_repeatSend(_:))) { method_exchangeImplementations(old, new) }
+            log.check(window.isKeyWindow, "repeat.ready", "key window", "\(window.bounds.size)")
+            @MainActor func finish() {
+                log.trace("not fired or slow: \(e.lost)")
+                for row in 0..<4 {
+                    log.check(e.touched[row] > 0 && e.fired[row] == e.touched[row], "repeat.\(CCRepeatEvents16.rows[row])", "every tap",
+                              "touched=\(e.touched[row]) fired=\(e.fired[row])")
+                }
+                log.check(e.held == 0, "repeat.held", "no long press", "\(e.held)")
+                log.done()
+            }
+            @MainActor func poll() {
+                guard !window.isHidden else { return }
+                if e.fired[4] > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish() } }
+                else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { poll() } }
+            }
+            poll()
+        }
+    }
+}
 #endif

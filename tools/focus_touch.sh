@@ -19,6 +19,7 @@ case "${3:-codextouch}" in
     controltouch) source_file=ControlTouch.swift; method=testPriorityAndControls; proof='tap hold cancel and scroll' ;;
     taps16) source_file=TapsTouch.swift; method=testTaps; proof='every button reached' ;;
     holdtap16) source_file=HoldTouch.swift; method=testHolds; proof='every press delivered' ;;
+    taprepeat16) source_file=RepeatTouch.swift; method=testRepeat; proof='every tap delivered' ;;
     sheetdrag) source_file=SheetDrag.swift; method=testLibraryDismiss; proof='one drag and sheet dismissed' ;;
     *) exit 2 ;;
 esac

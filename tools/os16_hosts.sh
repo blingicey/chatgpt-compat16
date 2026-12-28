@@ -26,6 +26,7 @@ for group in "${groups[@]}"; do
     controls) wait_s=24; dump=20; tests=controltouch ;;
     taps) wait_s=24; dump=20; tests=taps16 ;;
     holds) wait_s=8; dump=6; tests=holdtap16 ;;
+    repeat) wait_s=8; dump=6; tests=taprepeat16 ;;
     redirect) wait_s=60; dump=54; tests=redirect16,lazysource16 ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
     localtap) wait_s=55; dump=51; tests=codexlocaltap ;;

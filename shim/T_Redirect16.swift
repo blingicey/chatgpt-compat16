@@ -286,6 +286,7 @@ public func cc_selftest_redirect16() {
         let pushed = depths()
         log.check(start == [1, 1] && pushed.first == 2, "path.push", "the new path is shown", "start=\(start) pushed=\(pushed) (ours, iOS 16 alone)")
         ours.path = [1, 2]; await wait(1.2)
+        for _ in 0..<20 where depths().first != 3 { await wait(0.2) }        // a slow machine is still showing the first page
         log.check(depths().first == 3, "path.again", "a second page", "depths=\(depths())")
         ours.path = []; await wait(1.2)
         log.check(depths().first == 1, "path.pop", "back to the root", "depths=\(depths())")

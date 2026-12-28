@@ -28,7 +28,10 @@ final class TapsTouch: XCTestCase {
             guard app.state == .runningForeground else { return XCTFail("CCTOUCH_fixture_not_foreground") }
         }
         print("CCTOUCH_tap_returned")
+        // From the button, which must not act. On a slow machine the button already has the touch and the page stays where it
+        // is, as UIKit has it. Then from beside it, where the page must follow.
         scrolled.press(forDuration: 0.1, thenDragTo: at(105, 120)); pause()
+        at(280, 372).press(forDuration: 0.1, thenDragTo: at(280, 240)); pause()
         print("CCTOUCH_scroll_returned")
         for point in [plus, native] { point.tap(); pause(); point.press(forDuration: 1.2); pause() }
         print("CCTOUCH_hold_returned")
