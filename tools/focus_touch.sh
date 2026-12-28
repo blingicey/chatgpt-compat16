@@ -17,6 +17,7 @@ mkdir -p "$project/xcshareddata/xcschemes"
 case "${3:-codextouch}" in
     codextouch) source_file=FocusTouch.swift; method=testColdComposer; proof='one tap and keyboard visible' ;;
     controltouch) source_file=ControlTouch.swift; method=testPriorityAndControls; proof='tap hold cancel and scroll' ;;
+    taps16) source_file=TapsTouch.swift; method=testTaps; proof='every button reached' ;;
     sheetdrag) source_file=SheetDrag.swift; method=testLibraryDismiss; proof='one drag and sheet dismissed' ;;
     *) exit 2 ;;
 esac

@@ -18,13 +18,14 @@
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 490, 'func': 852, 'asyncfp': 26, 'data': 749, 'null': 1, 'weakfunc': 469}
+#imports redirected: 10
 #executor witnesses patched: 8
 #code 0xe81fa4 1e681d49 -> 4ea81d09 composer height follows its text
 #code 0x11faed4 f949ba74 -> 1400000c launch leaves the keyboard down
 #code 0x120b5cc 94065a3b -> 14000009 timed launch leaves the keyboard down
 #code 0x11c9614 360004e0 -> 14000027 foreground leaves the keyboard down
 #code 0x12b0188 36000076 -> d503201f conversation reset leaves the keyboard down
-#compat targets: F=852 A=26 D=749
+#compat targets: F=862 A=26 D=749
 D	_$s10AppIntents13IndexedEntityMp
 D	_$s10AppIntents18LiveActivityIntentMp
 D	_$s10FinanceKit0A5StoreC15UpdateFrequencyO6hourlyyA2EmFWC
@@ -1593,6 +1594,16 @@ D	_UITextContentTypeCreditCardName
 D	_UITextContentTypeCreditCardSecurityCode
 D	_WKWebsiteDataTypeScreenTime
 D	__swiftImmortalRefCount
+F	_cc16_bindingMember
+F	_cc16_highPriorityGesture
+F	_cc16_highPriorityGestureType
+F	_cc16_localPop
+F	_cc16_localPush
+F	_cc16_setAttributes
+F	_cc16_systemImage
+F	_cc16_weakAssign
+F	_cc16_weakInit
+F	_cc16_withValue
 D	_kCGImageAuxiliaryDataInfoColorSpace
 D	_kCGImageAuxiliaryDataTypeISOGainMap
 F	_swift_conformsToProtocol2

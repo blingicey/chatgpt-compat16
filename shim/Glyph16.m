@@ -166,16 +166,26 @@ static NSString *older(NSString *name) {
                    @"rectangle.badge.checkmark":@"checkmark.rectangle",
                    @"apple.intelligence":@"sparkles", @"wand.and.sparkles.inverse":@"wand.and.stars.inverse",
                    @"translate":@"globe", @"document":@"doc", @"document.fill":@"doc.fill",
+                   @"receipt":@"doc.plaintext", @"flask":@"testtube.2", @"bubble":@"bubble.left",
+                   @"storefront":@"bag", @"airplay.audio":@"airplayaudio",
                    @"arrow.trianglehead.2.clockwise.rotate.90":@"arrow.triangle.2.circlepath",
                    @"arrow.trianglehead.clockwise":@"arrow.clockwise",
                    @"arrow.trianglehead.counterclockwise":@"arrow.counterclockwise"} copy];
     });
     return name ? table[name] : nil;
 }
+static id (*rawNamed)(id, SEL, id);
+// The name to draw instead of one this system does not have, or NULL. For Redirect16.swift.
+const char *cc16_symbol_name(const char *name) {
+    NSString *given = name ? [NSString stringWithUTF8String:name] : nil, *other = older(given);
+    if (!other || !rawNamed || rawNamed(UIImage.class,@selector(systemImageNamed:),given)) return NULL;
+    return other.UTF8String;
+}
 static void installFallback(SEL sel, BOOL configured) {
     Method method = class_getClassMethod(UIImage.class,sel);
     if (!method) return;
     IMP old = method_getImplementation(method);
+    if (sel == @selector(systemImageNamed:)) rawNamed = (void *)old;
     if (configured) {
         method_setImplementation(method, imp_implementationWithBlock(^id(id cls, NSString *name,id config) {
             id (*load)(id, SEL, id, id) = (void *)old;

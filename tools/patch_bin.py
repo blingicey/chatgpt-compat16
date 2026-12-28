@@ -209,6 +209,26 @@ for f in GEN:
             set_imp(i, ORD_COMPAT, 0); cnt[k] += 1; targets[sym] = 'A' if k == 'asyncfp' else 'F'
 log.append(f'imports retargeted: {cnt}')
 
+# Functions iOS 16 has, but which behave differently from the systems the app was built for (shim/Redirect16.swift).
+# The import gets a shorter name, one that only libGPTCompat16 exports, so the library itself still reaches the system.
+redirects = os.path.join(directory, leaf.replace('genuine_', 'redirect_', 1))
+if leaf.startswith('genuine_') and os.path.isfile(redirects):
+    at = [u32(fo + imp_off + i*4) >> 9 for i in range(imp_cnt)]
+    with open(redirects, encoding='utf-8') as f:
+        wanted = [line.rstrip('\n').split('\t') for line in f if line.strip() and not line.startswith('#')]
+    for was, new in wanted:
+        ids = by_name.get(was, [])
+        if not ids or not new.startswith('_cc16_') or len(new) > len(was):
+            sys.exit(f'{redirects}: cannot rename {was}')
+        for i in ids:
+            if any(j not in ids and at[i] <= at[j] <= at[i] + len(was) for j in range(imp_cnt)):
+                sys.exit(f'{redirects}: {was} shares its text with another import')
+            so = fo + sym_off + at[i]
+            b[so:so+len(was)] = new.encode().ljust(len(was), b'\0')
+            set_imp(i, ORD_COMPAT, 0); imports[i][2] = new
+        targets[new] = 'F'
+    log.append(f'imports redirected: {len(wanted)}')
+
 # ---- chained fixups: GOT vaddr -> import index
 seg_count = u32(fo + starts_off); binds = {}
 for si in range(seg_count):

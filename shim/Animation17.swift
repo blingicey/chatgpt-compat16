@@ -507,14 +507,33 @@ extension ContentTransition {
     }
 }
 
+// SwiftUI keeps its environment in the traits while it updates a view, and a color it made reads its value from there;
+// without it, the light one: Claude also asks outside an update, and its chat turned white in dark mode. So the last traits
+// that had it are kept, one for light and one for dark.
+// Adapted from px86-dev/Encore-Lite shims/missing/swiftui/Styles.swift (EncoreEnvironmentTraits) at 45d16b3 (GPL-3.0).
+private final class CCEnvironmentTraits: @unchecked Sendable {
+    static let shared = CCEnvironmentTraits()
+    private let lock = NSLock()
+    private var seen: [UIUserInterfaceStyle: UITraitCollection] = [:]
+    func current(for style: UIUserInterfaceStyle) -> UITraitCollection {
+        let traits = UITraitCollection.current, key = "_environmentWrapper"
+        lock.lock(); defer { lock.unlock() }
+        guard traits.responds(to: NSSelectorFromString(key)) else { return traits }
+        if traits.value(forKey: key) != nil { seen[style] = traits; return traits }
+        return seen[style] ?? traits
+    }
+}
+
 extension Color {
     public init(_ resolved: CCColorResolved) {
         self.init(.sRGBLinear, red: Double(resolved.linearRed), green: Double(resolved.linearGreen),
                   blue: Double(resolved.linearBlue), opacity: Double(resolved.opacity))
     }
     public func resolve(in environment: EnvironmentValues) -> CCColorResolved {
+        let style: UIUserInterfaceStyle = environment.colorScheme == .dark ? .dark : .light
         let traits = UITraitCollection(traitsFrom: [
-            UITraitCollection(userInterfaceStyle: environment.colorScheme == .dark ? .dark : .light),
+            CCEnvironmentTraits.shared.current(for: style),
+            UITraitCollection(userInterfaceStyle: style),
             UITraitCollection(accessibilityContrast: environment.colorSchemeContrast == .increased ? .high : .normal)])
         let ui = UIColor(self).resolvedColor(with: traits)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

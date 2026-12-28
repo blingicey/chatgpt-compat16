@@ -3,9 +3,12 @@
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 0, 'func': 28, 'asyncfp': 0, 'data': 1, 'null': 0, 'weakfunc': 0}
+#imports redirected: 2
 #executor witnesses patched: 0
-#compat targets: F=28 A=0 D=1
+#compat targets: F=30 A=0 D=1
 D	__swiftImmortalRefCount
+F	_cc16_weakAssign
+F	_cc16_weakInit
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2
 F	_swift_release_x1

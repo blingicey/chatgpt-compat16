@@ -24,6 +24,8 @@ for group in "${groups[@]}"; do
     margins) wait_s=36; dump=31; tests=margins ;;
     entry) wait_s=45; dump=40; tests=entry ;;
     controls) wait_s=24; dump=20; tests=controltouch ;;
+    taps) wait_s=24; dump=20; tests=taps16 ;;
+    redirect) wait_s=60; dump=54; tests=redirect16,lazysource16 ;;
     drag) wait_s=24; dump=20; tests=sheetdrag ;;
     localtap) wait_s=55; dump=51; tests=codexlocaltap ;;
     touch) wait_s=24; dump=20; tests=codextouch ;;

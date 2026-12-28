@@ -98,6 +98,7 @@ echo '== pass 0 (no stubs, no aliases)'
 nm -uj $B/pass0.dylib > "$B/pass0_imports.txt"
 if grep -q '7SwiftUI7SectionV' "$B/pass0_imports.txt"; then echo 'error: libGPTCompat16 names SwiftUI.Section' >&2; exit 1; fi
 python3 tools/aliases.py $B/pass0.dylib $B/aliases.txt $B/defined.txt "${REPORTS[@]}"
+python3 tools/redirects.py $B/pass0.dylib $B/aliases.txt $B/defined.txt
 python3 tools/gen_stubs.py $B/stubs.s $B/defined.txt "${REPORTS[@]}"
 xcrun clang -target $T -isysroot "$SDK" -c $B/stubs.s -o $B/stubs.o
 xcrun clang -target $T -isysroot "$SDK" -c $B/wp.s -o $B/wp.o

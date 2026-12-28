@@ -8,8 +8,9 @@
 #MH_EXECUTE: 82 commands / 8200 bytes -> 85 commands / 8344 bytes
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 0, 'func': 66, 'asyncfp': 3, 'data': 56, 'null': 0, 'weakfunc': 35}
+#imports redirected: 1
 #executor witnesses patched: 0
-#compat targets: F=66 A=3 D=56
+#compat targets: F=67 A=3 D=56
 D	_$s10AppIntents0A10UnionValueMp
 D	_$s10AppIntents0A10UnionValueP26caseDisplayRepresentationsSDy5CasesQzAA0F14RepresentationVGvgZTq
 D	_$s10AppIntents0A10UnionValueP5CasesAC_AA0acdE9ProvidingTn
@@ -104,6 +105,7 @@ D	_$s7SwiftUI8BindableVMn
 F	_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlF
 A	_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlFTu
 D	__swiftImmortalRefCount
+F	_cc16_weakInit
 F	_swift_getOpaqueTypeConformance2
 F	_swift_getTypeByMangledNameInContext2
 F	_swift_getTypeByMangledNameInContextInMetadataState2

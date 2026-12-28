@@ -38,7 +38,8 @@ extension TaskLocal {
     @discardableResult
     public final func withValue<R>(_ valueDuringOperation: Value, operation: () async throws -> R,
                                    isolation: isolated (any Actor)?, file: String, line: UInt) async rethrows -> R {
-        try await _unsafeInheritExecutor_withValue(valueDuringOperation, operation: operation, file: file, line: line)
+        if let result = try await cc16WithValue(valueDuringOperation, isolation: isolation, operation: operation) { return result }
+        return try await _unsafeInheritExecutor_withValue(valueDuringOperation, operation: operation, file: file, line: line)
     }
 }
 
