@@ -34,7 +34,7 @@ static CCInk measure(NSString *name, NSBundle *bundle, double size, UIImageSymbo
 }
 static int failures;
 // The size of the outline CoreUI gives for the glyph, as a share of the point size.
-static CGSize outline(NSString *name, NSBundle *bundle, double size, long scale) {
+static CGSize pathShare(NSString *name, NSBundle *bundle, double size, long scale) {
     id catalog = ((id (*)(id, SEL, id, id, NSError **))objc_msgSend)([NSClassFromString(@"CUICatalog") alloc],
         NSSelectorFromString(@"initWithName:fromBundle:error:"), @"Assets", bundle, NULL);
     id glyph = ((id (*)(id, SEL, id, double, long, long, long, long, double, id))objc_msgSend)([catalog autorelease],
@@ -63,7 +63,7 @@ static void compare(NSString *name, NSBundle *bundle) {
             ok = ok && good;
             [text appendFormat:@" %@%.0f%s %.2fx%.2f off %.2f,%.2f;", good ? @"" : @"!", sizes[i], bold ? "b" : "", big.w, big.h, x, y];
         }
-        const CGSize path = outline(name, bundle, 30, scale);
+        const CGSize path = pathShare(name, bundle, 30, scale);
         const BOOL good = fabs(path.width - small.w) < 0.12 && fabs(path.height - small.h) < 0.12;
         [text appendFormat:@" %@outline %.2fx%.2f", good ? @"" : @"!", path.width, path.height];
         if (!ok || !good) failures++;
