@@ -7,7 +7,7 @@
 //   name    ask the Objective-C runtime for the name of a class generic over the type (UIKit does, setView:)
 //   assoc   resolve associated types with the system runtime, not with this library's lookups
 //   spell   ask for the type's name and mangled name (_typeName, _mangledTypeName; SwiftUI does for identities)
-//   layout  have AttributeGraph work out how to compare values of the type (it does for every view value)
+//   layout  where AttributeGraph exports it, work out how to compare values of the type (as for every view value)
 //   dynamic look for conformances to DynamicProperty and Equatable
 //   field   resolve the types of stored properties with the system runtime (SwiftUI does, for dynamic properties)
 // Only metadata is touched. No value of an application type is created here and nothing is called on one.
@@ -363,7 +363,7 @@ static void visit(Ptr type, Work *w) {
         if (d && is_class(type) && (u32(d) & 0x80) && enter(h, 2)) class_getName((Class)type);
         S->hosts += d == hosting_descriptor;
         if (enter(h, 7)) { S->spelledNames += sys_name(type, true).length > 0; sys_mangled(type); }
-        if (enter(h, 8)) S->layouts += ag_layout(type, 0x203, 0) != NULL;   // equatable always, on this thread
+        if (ag_layout && enter(h, 8)) S->layouts += ag_layout(type, 0x203, 0) != NULL;   // equatable always, on this thread
         if (enter(h, 9)) { sys_conforms(type, dynamic_property); sys_conforms(type, equatable); }
     }
     enter(h, 0);
@@ -648,7 +648,7 @@ __attribute__((visibility("hidden"))) void cc_sweep_types(void) {
     equatable = dlsym(core, "$sSQMp");
     ag_layout = dlsym(RTLD_DEFAULT, "AGPrefetchCompareValues");
     dynamic_property = dlsym(RTLD_DEFAULT, "$s7SwiftUI15DynamicPropertyMp");
-    if (!sys_name || !sys_mangled || !equatable || !ag_layout || !dynamic_property) {
+    if (!sys_name || !sys_mangled || !equatable || !dynamic_property) {
         LOG("sweep setup name=%d mangled=%d equatable=%d layout=%d dynamic=%d\n", sys_name != NULL, sys_mangled != NULL,
             equatable != NULL, ag_layout != NULL, dynamic_property != NULL);
         LOG("DONE types fail=1\n");
