@@ -1438,6 +1438,11 @@ private final class CCMarginState {
         if h != s.horizontalScrollIndicatorInsets { s.horizontalScrollIndicatorInsets = h }
     }
 }
+/// What a safeAreaInset holds to make room on one edge. It has a size on both axes: a clear colour with only a width
+/// is as tall as the space on offer, and a horizontal ScrollView that should hug its row then fills the screen.
+func ccSpacer16(width: CGFloat = 0, height: CGFloat = 0) -> some View {
+    Color.clear.frame(width: max(0, width), height: max(0, height)).allowsHitTesting(false)
+}
 struct CCContentMarginsModifier: ViewModifier {
     let insets: UIEdgeInsets
     let placement: Int
@@ -1451,16 +1456,16 @@ struct CCContentMarginsModifier: ViewModifier {
         // so changing a margin does not replace the list or its scroll state.
         return content
             .safeAreaInset(edge: .top, spacing: min(0, region.top)) {
-                Color.clear.frame(height: max(0, region.top)).allowsHitTesting(false)
+                ccSpacer16(height: region.top)
             }
             .safeAreaInset(edge: .bottom, spacing: min(0, region.bottom)) {
-                Color.clear.frame(height: max(0, region.bottom)).allowsHitTesting(false)
+                ccSpacer16(height: region.bottom)
             }
             .safeAreaInset(edge: .leading, spacing: min(0, region.left)) {
-                Color.clear.frame(width: max(0, region.left)).allowsHitTesting(false)
+                ccSpacer16(width: region.left)
             }
             .safeAreaInset(edge: .trailing, spacing: min(0, region.right)) {
-                Color.clear.frame(width: max(0, region.right)).allowsHitTesting(false)
+                ccSpacer16(width: region.right)
             }
             .background(CCScrollProbe { hook in
                 hook.onUpdate.append { s in st.schedule(s, indicators) }
