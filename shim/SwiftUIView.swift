@@ -149,7 +149,7 @@ private struct CCReportViewport: ViewModifier {
 // A LazyHStack consults the page's ideal width during its very first
 // measurement. The parent is proposed that width before a horizontal
 // ScrollView replaces it with nil. Only retain it within this one pager.
-final class CCPageProposal {
+private final class CCPageProposal {
     private(set) var width: CGFloat?
     let resolved: CGFloat?
     init(_ initial: CGFloat? = nil) { width = initial; resolved = initial }
@@ -161,7 +161,7 @@ final class CCPageProposal {
 private struct CCPageProposalKey: EnvironmentKey {
     static var defaultValue: CCPageProposal? { nil }
 }
-extension EnvironmentValues {
+private extension EnvironmentValues {
     var ccPageProposal: CCPageProposal? {
         get { self[CCPageProposalKey.self] }
         set { self[CCPageProposalKey.self] = newValue }
@@ -220,25 +220,10 @@ struct CCProvidePageWidth<Base: View>: View {
     }
 }
 
-// A newly realized page must carry its width in the row value itself.
-// A descendant reading only the environment can draw at the right width
-// while LazyHStack retains an estimate from before the resize.
-protocol CCPageCell {
-    func ccSizedPage(_ width: CGFloat?) -> Self
-}
-extension ModifiedContent: CCPageCell where Modifier == CCRelativeFrame {
-    func ccSizedPage(_ width: CGFloat?) -> Self {
-        var row = self
-        row.modifier.rowWidth = width
-        return row
-    }
-}
-
-struct CCRelativeFrame: ViewModifier {
+private struct CCRelativeFrame: ViewModifier {
     let axes: Axis.Set
     let alignment: Alignment
     var fullPage = false
-    var rowWidth: CGFloat? = nil
     let length: (CGFloat, Axis) -> CGFloat
     @Environment(\.ccPageProposal) private var pager
     @State private var extent: CGSize?
@@ -255,7 +240,7 @@ struct CCRelativeFrame: ViewModifier {
             // when the lazy stack realizes a page during a scroll. Clear
             // this scope before a nested scroll view can consume it.
             content.environment(\.ccPageProposal, nil)
-                .frame(width: rowWidth ?? pager.width, alignment: alignment)
+                .frame(width: pager.width, alignment: alignment)
         } else {
             measured(content)
         }
