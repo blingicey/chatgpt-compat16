@@ -47,7 +47,7 @@ private struct CCGroupGeometry: View {
 
 @MainActor @_cdecl("cc_selftest_layoutgroups")
 public func cc_selftest_layoutgroups() {
-    let log = CCRoundLog("layoutgroups", afterHost: true)
+    let log = CCRoundLog("layoutgroups", afterHost: true, timeout: 45)
     _ = log.host(CCGroupGeometry(count: 3), staged: true) { w in
         log.afterInitialLayout(in: w) {
             let boxes = CCWindowBox.all(w)

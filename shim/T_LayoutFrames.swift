@@ -169,9 +169,17 @@ public func cc_selftest_layoutframes() {
                 log.afterInitialLayout(in: w) {
                     let late = CCWindowBox.all(w)
                     log.trace("ports=\(ports.map { [$0.contentOffset.x,$0.contentSize.width,$0.bounds.width] }) keys=\(late.keys.sorted())")
-                    ccCompareWindow(log, "reuse", late[16]?.rect, late[116]?.rect, dy: -48)
-                    log.check(late[16]?.first?.width == 300, "reuse.first", "300", "\(late[16]?.first?.width ?? -1)")
-                    let x = late[16]?.scroll?.contentOffset.x ?? -1
+                    // A resized LazyHStack can still estimate its offscreen
+                    // lengths using the old width. Compare against the actual
+                    // native page at this offset, never an assumed page number.
+                    let nearest = (113..<130).compactMap { late[$0] }.min {
+                        abs($0.rect.midX-w.bounds.midX) < abs($1.rect.midX-w.bounds.midX)
+                    }
+                    let actual = nearest.flatMap { late[$0.tag-100] }
+                    ccCompareWindow(log, "reuse", actual?.rect, nearest?.rect, dy: -48)
+                    log.check(actual?.first?.width == 300 && nearest?.rect.width == 300,
+                              "reuse.first", "300", "\(actual?.first?.width ?? -1)")
+                    let x = actual?.scroll?.contentOffset.x ?? -1
                     log.check(abs(x-1800) < 0.51, "position", "1800", "\(x)")
                     log.done()
                 }

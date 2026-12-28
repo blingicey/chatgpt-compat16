@@ -27,7 +27,9 @@ public func cc_selftest_layoutprobe() {
     let log = CCRoundLog("layoutprobe", afterHost: true)
     _ = log.host(CCTrialPages(), staged: true) { window in
         log.afterInitialLayout(in: window) {
-            let mark = CCWindowBox.all(window)[0]
+            let marks = CCWindowBox.all(window)
+            log.trace("mounted keys=\(marks.keys.sorted())")
+            let mark = marks[0]
             log.check(mark?.rect.width == 254, "bounds", "254",
                       "first=\(mark?.first?.width ?? -1) settled=\(mark?.rect.width ?? -1)")
             log.done()
