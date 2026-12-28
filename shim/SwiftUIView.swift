@@ -162,7 +162,14 @@ private struct CCRelativeFrame: ViewModifier {
         let x = axes.contains(.horizontal), y = axes.contains(.vertical)
         let width = x ? resolve(extent?.width, .horizontal) : nil
         let height = y ? resolve(extent?.height, .vertical) : nil
+        // With both axes requested (CGF 2b0c798), a fixed-size inner
+        // item otherwise limits the cross dimension of the reported
+        // scroll bounds. Accept the finite proposal on that dimension.
+        // The scrolling dimension still receives nil and uses the size
+        // read above. Single-axis requests leave the other axis alone.
+        let fill: CGFloat? = x && y ? .infinity : nil
         content.frame(width: width, height: height, alignment: alignment)
+            .frame(maxWidth: fill, maxHeight: fill, alignment: alignment)
             .background {
                 Color.clear.modifier(_ScrollViewBoundsModifier { bounds in
                     CCReportViewport(size: bounds?.size)
