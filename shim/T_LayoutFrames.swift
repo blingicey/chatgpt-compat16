@@ -66,7 +66,7 @@ private struct CCRelativeRows: View {
     // available viewport. Only the reference knows the enclosing width.
     private func shelf(_ native: Bool) -> some View {
         let k = native ? 100 : 0
-        return ScrollView(.horizontal, showsIndicators: false) {
+        let strip = ScrollView(.horizontal) {
             Group(subviews: ForEach(0..<5, id: \.self) { i in
                 Color.blue.frame(height: 18).background(CCWindowMark(k+i))
             }) { children in
@@ -75,7 +75,7 @@ private struct CCRelativeRows: View {
                         let slice = children[i..<min(i+2, children.endIndex)]
                         let column = VStack(spacing: 4) { ForEach(slice) { $0 } }
                         if native {
-                            column.frame(width: min(model.width-24, 256))
+                            column.frame(width: min(model.width, 256))
                         } else {
                             column.containerRelativeFrame(.horizontal) { width, _ in min(width, 256) }
                         }
@@ -83,8 +83,14 @@ private struct CCRelativeRows: View {
                 }
             }
         }
-        .contentMargins(.horizontal, 12, for: CCContentMarginPlacement.scrollContent)
-        .scrollClipDisabled().frame(width: model.width, height: 52)
+        .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+        return Group {
+            if native { strip }
+            else {
+                strip.scrollClipDisabled()
+                    .contentMargins(.bottom, 0, for: CCContentMarginPlacement.scrollContent)
+            }
+        }.frame(width: model.width, height: 52)
     }
 
     private func pages(_ native: Bool) -> some View {
@@ -104,11 +110,11 @@ private struct CCRelativeRows: View {
     private func split(_ native: Bool) -> some View {
         let k = native ? 140 : 40
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 ForEach(0..<4, id: \.self) { i in
                     let cell = Color.red.frame(height: 28).background(CCWindowMark(k+i))
-                    if native { cell.frame(width: (model.width-8)/2) }
-                    else { cell.containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: 8) }
+                    if native { cell.frame(width: (model.width-12)/2) }
+                    else { cell.containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: 12) }
                 }
             }
         }.frame(width: model.width, height: 40)
@@ -158,9 +164,11 @@ public func cc_selftest_layoutframes() {
                 for k in [0,10,40,50] {
                     log.check(initial[k] != nil && initial[k] === b[k], "identity.\(k)", "same", "\(initial[k] === b[k])")
                 }
-                for k in [10,110] { b[k]?.scroll?.contentOffset.x = 1800 }
+                let ports = [10,110].compactMap { b[$0]?.scroll }
+                for port in ports { port.setContentOffset(CGPoint(x: 1800, y: 0), animated: false) }
                 log.afterInitialLayout(in: w) {
                     let late = CCWindowBox.all(w)
+                    log.trace("ports=\(ports.map { [$0.contentOffset.x,$0.contentSize.width,$0.bounds.width] }) keys=\(late.keys.sorted())")
                     ccCompareWindow(log, "reuse", late[16]?.rect, late[116]?.rect, dy: -48)
                     log.check(late[16]?.first?.width == 300, "reuse.first", "300", "\(late[16]?.first?.width ?? -1)")
                     let x = late[16]?.scroll?.contentOffset.x ?? -1

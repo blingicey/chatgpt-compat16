@@ -25,7 +25,7 @@ private struct CCClipRows: View {
                     .fixedSize(horizontal: false, vertical: true)
                 row(2).fixedSize(horizontal: false, vertical: true)
                 row(3).fixedSize(horizontal: false, vertical: true)
-            }.frame(width: 220)
+            }.frame(width: 220).frame(width: 320)
                 .background(CCWindowMark(4))
         }.frame(width: 320, height: 220)
     }
@@ -49,6 +49,17 @@ public func cc_selftest_layoutclip() {
                 ccCompareWindow(log, "\(stage).card", boxes[1]?.rect, boxes[2]?.rect, dy: -60)
                 ccCompareWindow(log, "\(stage).viewport", scroll.convert(scroll.bounds, to: w),
                                 control.convert(control.bounds, to: w), dy: -60)
+                if stage == "overflow", let reference = boxes[2] {
+                    var v: UIView? = reference
+                    while let current = v {
+                        if current.clipsToBounds || current is UIScrollView {
+                            let r = current.convert(current.bounds, to: w)
+                            log.trace("control viewport=\(current is UIScrollView) clip=\(current.clipsToBounds) \(r)")
+                        }
+                        v = current.superview
+                    }
+                    log.check(abs(reference.visible.width-130) < 0.51, "control.overflow", "130", "\(reference.visible)")
+                }
                 ccCompareWindow(log, "\(stage).visible", boxes[1]?.visible, boxes[2]?.visible, dy: -60)
                 log.check(scroll.clipsToBounds == control.clipsToBounds, "\(stage).clip",
                           "\(control.clipsToBounds)", "\(scroll.clipsToBounds)")

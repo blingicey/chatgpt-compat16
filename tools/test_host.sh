@@ -7,6 +7,11 @@ source tools/app_profile.sh
 B="$PWD/build/iphonesimulator"
 R="$PWD/work/result${HOST_GROUP:+/$HOST_GROUP}"
 mkdir -p "$R"
+if [[ " ${EXTRA_ENV:-} " == *" CC_LAYOUT_EXPORTS=1 "* ]]; then
+  # Compare only public symbols from the three compatibility libraries.
+  # Keep all libraries and raw nm output out of the artifact.
+  python3 gpt/layout_exports.py "$B" > "$R/layout_exports.txt"
+fi
 TMP=$(mktemp -d "$PWD/work/test-host.XXXXXXXX")
 FIXTURE="$TMP/CompatFixture.app"
 ID=org.compat16.fixture

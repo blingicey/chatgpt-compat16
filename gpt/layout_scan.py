@@ -1,0 +1,356 @@
+"""Offline layout argument audit, thin arm64 only. See LAYOUT.md for inputs.
+Uses COVER's sites.json for source attribution; verifies each branch against
+the local image and genuine/relocated inventories. Writes no executable data.
+"""
+from collections import Counter, defaultdict
+from pathlib import Path
+import csv
+import json
+import re
+import struct
+import sys
+
+sys.path.insert(0, 'tools')
+from objc_gap import MachO
+ROOT = Path('apps/chatgpt342')
+
+
+def signed(x, bits):
+    sign = 1 << (bits-1)
+    return (x ^ sign)-sign
+
+
+def adr(p, w):
+    off = signed(((w >> 5 & 524287) << 2) | (w >> 29 & 3), 21)
+    return (p & ~4095) + off*4096 if w >> 31 else p+off
+
+
+def branch(p, w):
+    return p + signed(w & 0x3ffffff, 26)*4
+
+
+def fp(bits):
+    return struct.unpack('<d', struct.pack('<Q', bits & 0xffffffffffffffff))[0]
+
+
+def label(sym):
+    if 'AlignmentV' in sym or 'SetV' in sym or 'PlacementV' in sym or 'StyleV' in sym:
+        names = re.findall(r'(\d+)([a-zA-Z_][a-zA-Z_]*)', sym)
+        if sym.endswith('vgZ') and names:
+            return names[-1][1][:int(names[-1][0])]
+    return '?'
+
+
+class Reader:
+    def __init__(self, path):
+        m = self.image = MachO(str(path))
+        self.u = m.u32
+        self.stubs = {}
+        self.const = []
+        for section in ('__literal8', '__const', '__literal16'):
+            for a, size, off, _ in m.sects.get(section, ()):
+                self.const.append((a-m.base, a-m.base+size))
+        for a, size, off, _ in m.sects.get('__stubs', ()):
+            for p in range(off, off+size, 12):
+                slot = adr(p, self.u(p)) + (self.u(p+4) >> 10 & 4095)*8
+                if info := m.binds.get(slot+m.base):
+                    self.stubs[p] = info[0]
+
+    def dest(self, p):
+        w = self.u(p)
+        assert w & 0x7c000000 == 0x14000000, hex(p)
+        q = branch(p, w)
+        if q not in self.stubs and self.u(q) >> 26 == 5:
+            q = branch(q, self.u(q))
+        return q
+
+    def sequence(self, begin, end, trace=False):
+        r = {}
+        mem = {}
+        events = []
+        def val(k):
+            if k == 31:
+                return 0
+            return r.get(k, '?')
+        def load(a, off, fl):
+            if isinstance(a, int) and fl and any(s <= a+off <= t-8 for s,t in self.const):
+                return fp(self.image.u64(a+off))
+            if a != '?':
+                return mem.get((a, off), '?')
+            return '?'
+        def call(q):
+            sym = self.stubs.get(q, '')
+            if sym.startswith('_$s7SwiftUI'):
+                events.append(sym[11:])
+            for j in [*range(18), *range(32,40), *range(48,64)]:
+                r.pop(j, None)
+            r[0] = label(sym)
+            if 'AlignmentV' in sym and '9AlignmentV' in sym:
+                r[1] = r[0]
+
+        def visit(start, stop, depth):
+            for p in range(start,stop,4):
+                w = self.u(p)
+                d, n, m = w & 31, w >> 5 & 31, w >> 16 & 31
+                before = r.copy() if trace else None
+                msg = ''
+                if w == 0xd65f03c0:
+                    return
+                if w & 0x7c000000 == 0x14000000:
+                    q = self.dest(p)
+                    msg = self.stubs.get(q, hex(q))
+                    # Swift's outliner folds short register shuffles into BL helpers.
+                    if q not in self.stubs and depth < 2 and self.short(q):
+                        visit(q, q+48, depth+1)
+                    else:
+                        call(q)
+                    if w >> 26 == 5 and depth:
+                        return
+                elif w & 0xfffffc1f in (0xd63f0000,0xd61f0000):
+                    call(-1)
+                elif w & 0x1f000000 == 0x10000000:
+                    r[d] = adr(p,w)
+                elif w & 0x7fe0ffe0 == 0x2a0003e0:
+                    r[d] = val(m)
+                elif w & 0x7f800000 in (0x52800000,0x72800000,0x12800000):
+                    sh = (w >> 21 & 3)*16
+                    x = (w >> 5 & 65535) << sh
+                    if w & 0x60000000 == 0x60000000:
+                        r[d] = (val(d) & ~(65535 << sh)) | x if isinstance(val(d),int) else '?'
+                    elif w & 0x60000000:
+                        r[d] = x
+                    else:
+                        r[d] = ~x
+                elif w & 0x1f000000 == 0x11000000:
+                    off = (w >> 10 & 4095) << (12 if w >> 22 & 1 else 0)
+                    if w >> 30 & 1:
+                        off *= -1
+                    a = val(n)
+                    if n in (31,29):
+                        r[d] = ('stack',n,off)
+                    else:
+                        r[d] = a+off if isinstance(a,int) else '?'
+                elif w & 0xffe0fc00 == 0x4ea01c00:
+                    r[d+32] = val(n+32) if m == n else '?'
+                elif w & 0xfffffc00 == 0x9e670000:
+                    r[d+32] = fp(val(n)) if isinstance(val(n),int) else '?'
+                elif w & 0xfffffc00 == 0x9e660000:
+                    r[d] = val(n+32)
+                elif w & 0xffe01fe0 == 0x1e601000:
+                    b = (w >> 13 & 255)
+                    r[32+d] = (-1 if b & 128 else 1)*(1+(b&15)/16)*2.0**((((b>>4)&7)^4)-3)
+                elif w & 0x3b000000 in (0x39000000,0x38000000):
+                    fl = bool(w & (1 << 26))
+                    dest = d+32*fl
+                    a = ('stack',n,0) if n in (29,31) else val(n)
+                    off = (w >> 10 & 4095) << (w >> 30) if w & (1<<24) else signed(w >> 12 & 511,9)
+                    if w & (1<<22):
+                        r[dest] = load(a, off, fl) if not w & (1<<21) or w & (1<<24) else '?'
+                    elif w & (1<<23):
+                        r[dest] = '?'
+                    elif a != '?':
+                        mem[a,off] = val(dest)
+                elif w & 0x3a000000 == 0x28000000:
+                    fl = bool(w & (1<<26))
+                    a = ('stack',n,0) if n in (29,31) else val(n)
+                    size = 4 << (w >> (30 if fl else 31) & 1)
+                    for j,reg in enumerate((d,w >> 10 & 31)):
+                        off = (signed(w >> 15 & 127,7)+j)*size
+                        if w & (1 << 22):
+                            r[reg+32*fl] = load(a,off,fl)
+                        elif a != '?':
+                            mem[a,off] = val(reg+32*fl)
+                elif w & 0x7f800000 == 0x12000000 and (w >> 10 & 63) == 0:
+                    r[d] = val(n)&1 if isinstance(val(n),int) else '?'
+                elif w & 0x1c000000 == 0x14000000 or w == 0xd503201f:
+                    pass
+                elif w & 0x0e000000 == 0xe000000:
+                    r[32+d] = '?'
+                else:
+                    r[d] = '?'
+                if trace:
+                    changes = {('d'+str(i-32) if i>=32 else 'x'+str(i)):v for i,v in r.items()
+                               if v != before.get(i,'?')}
+                    if changes or msg:
+                        print(' '*depth,hex(p),msg,changes)
+        visit(begin,end,0)
+        return [val(i) for i in range(64)], events
+
+    def short(self,q):
+        for p in range(q,q+48,4):
+            w = self.u(p)
+            if w == 0xd65f03c0:
+                return True
+            if w & 0x7c000000 == 0x14000000:
+                return w>>26 == 5 and self.dest(p) in self.stubs
+            if w & 0x1c000000 == 0x14000000 or w & 0xfffffc1f == 0xd63f0000:
+                return False
+        return False
+
+
+# Conditional moves, captures and short local closures checked at the
+# indicated PCs in 342. Neither an SDK default nor a guessed screen size.
+SPECIAL = {
+    0xb9aac8:'dynamic [fp-204]',
+    0x1d9dd94:'dynamic byte [x19+9]',
+    0x1ecd3bc:'result(1e253a0) & 1',
+    0x1eced54:'result(1e253a0) & 1',
+    0x206a978:'forward; true at 1ebb0b4,1ee9054,1f31e30',
+    0x23a31d0:'w19 & 1',
+    0x48b216c:'w20 & 1',
+    0x4c0144c:'forward; true at 4811e9c,4941b50; w20 & 1 at 4a166d4; w22 & 1 at 4a16f38',
+    0x4e656ec:'dynamic [x19+520]',
+    0x92ad290:'indexed byte == 2',
+    0x1bfbe8c:'V; alignment from self+16/+24',
+    0x2b0c798:'H+V; top (union 2b0c700..74c)',
+    0x30c69b8:'V or []; top (tbz 30c697c)',
+    0x31b2074:'V or []; top (b.hi 31b201c)',
+    0x15fdb1c:'V or []; top (join 15fdaec)',
+    0x4d9fa1c:'V; center; max(0,L-capture) [4e31f94 -> 4e1e38c]',
+    0x2c24910:'custom + presentationDetents',
+    0x54c66b0:'form.fitted(horizontal:false,vertical:true)',
+    0x9582990:'removed = w19 & 1',
+    0x95970a4:'hidden = w23 & 1; edges from stack',
+    0x9597298:'style = x25; edges = x24',
+    0x4d45908:'bottom (raw 1); center; spacing=nil',
+    0x9595f10:'edge=x25; alignment from stack; spacing=x22/x24',
+}
+CLOSURES = {
+    0x307c930:'min(L,ScaledMetric)',
+    0x3c680c4:'min(max(L-16,44),capture)',
+    0x4e1e38c:'max(0,L-capture)',
+    0x4e31f94:'max(0,L-capture)',
+    0x57afc80:'0.4L',
+    0x6554ad4:'0.7L',
+    0x7dc7624:'L * result(55f8e74)',
+}
+
+
+def length(v, flag):
+    if flag == 1:
+        return 'nil'
+    if not isinstance(v, (int,float)) or flag != 0:
+        return '?'
+    num = fp(v) if isinstance(v,int) else v
+    return f'{num:g}' if num == 0 or 0.0001 < abs(num) < 1e5 else '?'
+
+
+def decode(m, tag, p, start, target, sym):
+    if tag == 'CGF' and p in SPECIAL:
+        return SPECIAL[p]
+    if sym.endswith(('VMa','OMa')):
+        return 'metadata'
+    if not re.search(r'containerRelativeFrame|contentMargins|scrollClipDisabled|safeAreaBar|'
+                     r'GlassEffectContainer|SafeAreaPadding|presentationSizing|presentationCornerRadius|'
+                     r'listSectionSpacing|toolbarTitleDisplayMode|toolbarVisibility|toolbarBackgroundVisibility|'
+                     r'defaultScrollAnchor|scrollTargetLayout|scrollBounceBehavior|labelsVisibility|'
+                     r'GeometryProxyVAAE14contentMargins|ViewThatFits|scrollIndicatorsFlash',sym):
+        return ''
+    r,events = m.sequence(start,p)
+    def name(v):
+        return v if isinstance(v,str) and v else '?'
+    def last(prefix):
+        options = [x[len(prefix):] for x in events if x.startswith(prefix) and x.endswith('vgZ')]
+        if not options:
+            return '?'
+        token = options[-1]
+        if token.startswith('06scrollC0'):
+            return 'scrollContent'
+        return re.sub(r'^\d+|A[C-Z]vgZ$', '',token)
+    if 'containerRelativeFrame' in sym:
+        assert r[0] in ('horizontal','vertical'), hex(p)
+        axis = 'H' if r[0]=='horizontal' else 'V'
+        if 'count' in sym:
+            cnt = 'count=[x24+8]; span=1; spacing=[x24+16]' if p==0x23d5f30 else (
+                f'count={r[1]}; span={r[2]}; spacing={r[32]}')
+            return f'{axis}; {name(r[3])}; {cnt}'
+        descr = f'{axis}; {name(r[1])}'
+        if '_Qr' in sym and 'CGFloat' in sym:
+            q = r[3]
+            descr += f'; {CLOSURES[q]} [{q:x}]'
+        return descr
+    if re.search('scrollClipDisabled|scrollTargetLayout|scrollIndicatorsFlash',sym):
+        return {1:'true',0:'false'}.get(r[0],'?')
+    if 'contentMargins3for5edges9alignment' in sym:
+        alignment = 'nil' if r[4]==1 else '?'
+        return f'container; edges={name(r[1])}; alignment={alignment}'
+    if 'GeometryProxyVAAE14contentMargins' in sym:
+        return f'edges={name(r[1])}'
+    if 'contentMargins' in sym:
+        edge = name(r[0])
+        value = length(r[1],r[2]) if 'CGFloatVSg' in sym else ','.join(length(x,0) for x in r[32:36])
+        return f'edges={edge}; {value}; {last("22ContentMarginPlacementV")}'
+    if 'SafeAreaPadding' in sym:
+        return f'edges={name(r[0])}; insets indirect'
+    if 'GlassEffectContainer' in sym:
+        return 'spacing='+length(r[0],r[1])
+    if 'presentationCornerRadius' in sym:
+        return 'radius='+length(r[0],r[1])
+    if 'presentationSizing' in sym:
+        s = [t for t in events if 'PresentationSizingP' in t]
+        return next((k for k in ['fitted','page','form'] if s and k in s[-1]),'?')
+    if 'listSectionSpacing' in sym:
+        return '/'.join(dict.fromkeys(re.search('SpacingV[0-9]+(default|compact|custom)',s)[1] for s in events
+                        if re.search('ListSectionSpacingV[0-9]+[a-z]',s))) or '?'
+    if 'toolbarTitleDisplayMode' in sym:
+        return 'mode~'+last('23ToolbarTitleDisplayModeV')
+    if 'defaultScrollAnchor' in sym:
+        return f'getter~{last("9UnitPointV")}; role~{last("16ScrollAnchorRoleV")}'
+    if 'scrollBounceBehavior' in sym:
+        return f'axes={name(r[1])}; policy~{last("20ScrollBounceBehaviorV")}'
+    if 'ViewThatFits' in sym:
+        return 'axes='+name(r[0])
+    if 'Visibility' in sym:
+        return 'raw='+str(r[0] if r[0] in (0,1,2) else '?')+'; bar~'+last('16ToolbarPlacementV')
+    return '?'
+
+
+def table(path):
+    with path.open(encoding='utf8',newline='') as f:
+        return list(csv.DictReader(f,delimiter='\t'))
+
+
+def scan(app,cover,sites,out):
+    imports = table(cover/'cover_imports.tsv')
+    lookup = {(row['image'],row['symbol']):row for row in imports}
+    expected = Counter((r['target'],r['image'],int(r['call'],16),r['symbol'])
+                       for r in table(cover/'cover_calls.tsv'))
+    sites = json.loads(sites.read_text(encoding='utf8'))
+    rows,summary = [],defaultdict(list)
+    paths = re.search('BINARIES="(.*)"',(ROOT/'app.env').read_text())[1].split()
+    for pair in paths:
+        tag,file = pair.split('=')
+        m = Reader(app/file)
+        wanted = {l.split('\t')[-1] for kind in ('genuine','relocated')
+                  for l in (ROOT/'data'/f'{kind}_{tag}.tsv').read_text().splitlines() if l}
+        native = {s for s in m.stubs.values() if '12ViewThatFitsV' in s}
+        print(tag,'native ViewThatFits stubs',len(native))
+        for (image,sym),entry in lookup.items():
+            if image != tag:
+                continue
+            assert sym in wanted, (tag,sym)
+            target = entry['target']
+            refs = sites[tag][sym]
+            calls = refs.get('call',())
+            assert len(calls)==int(entry['calls']), (tag,target)
+            if target=='NULL':
+                target = 'NULL.'+sym.split('SwiftUI')[-1].split('Qr')[0][:75]
+            summary[target].append(entry)
+            for pc,owner,start in calls:
+                assert m.stubs.get(m.dest(pc))==sym,(tag,hex(pc))
+                args = decode(m,tag,pc,start,target,sym)
+                if entry['binding']!='NULL':
+                    expected[entry['target'],tag,pc,sym]-=1
+                rows.append([target,tag,f'{pc:x}',f'{start:x}',args,owner])
+        del m
+    assert not any(expected.values())
+    print('All direct branches verified:',len(rows),'grouped',sum(not r[0].startswith('NULL.') for r in rows))
+    with (out/'layout_calls.tsv').open('w',encoding='utf8',newline='') as f:
+        w = csv.writer(f,delimiter='\t',lineterminator='\n')
+        w.writerow(['target','image','call','function','arguments','candidate'])
+        w.writerows(sorted(rows,key=lambda r:(r[0],r[1],int(r[2],16))))
+    return summary,rows
+
+
+if __name__=='__main__':
+    scan(*map(Path,sys.argv[1:]))
