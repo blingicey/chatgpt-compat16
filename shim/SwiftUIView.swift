@@ -146,10 +146,63 @@ private struct CCReportViewport: ViewModifier {
     }
 }
 
+// A LazyHStack consults the page's ideal width during its very first
+// measurement. The parent is proposed that width before a horizontal
+// ScrollView replaces it with nil. Only retain it within this one pager.
+private final class CCPageProposal {
+    var width: CGFloat?
+    func offer(_ value: CGFloat?) {
+        if let value, value.isFinite, value > 0 { width = value }
+    }
+}
+private struct CCPageProposalKey: EnvironmentKey {
+    static var defaultValue: CCPageProposal? { nil }
+}
+private extension EnvironmentValues {
+    var ccPageProposal: CCPageProposal? {
+        get { self[CCPageProposalKey.self] }
+        set { self[CCPageProposalKey.self] = newValue }
+    }
+}
+
+private struct CCMeasurePager: Layout {
+    let hint: CCPageProposal
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        hint.offer(proposal.width)
+        return subviews[0].sizeThatFits(proposal)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        hint.offer(bounds.width)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+    }
+    func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing { subviews[0].spacing }
+}
+
+// The 342 product carousel applies paging directly to the horizontal
+// ScrollView. Do not infer a page width from a generic ancestor of an
+// embedded scroll view (or from UIScreen).
+private protocol CCPageScroll {
+    var axes: Axis.Set { get }
+}
+extension ScrollView: CCPageScroll {}
+
+struct CCProvidePageWidth<Base: View>: View {
+    let base: Base
+    @State private var hint = CCPageProposal()
+    var body: some View {
+        if (base as? CCPageScroll)?.axes == .horizontal {
+            CCMeasurePager(hint: hint) { base.environment(\.ccPageProposal, hint) }
+        } else {
+            base
+        }
+    }
+}
+
 private struct CCRelativeFrame: ViewModifier {
     let axes: Axis.Set
     let alignment: Alignment
     let length: (CGFloat, Axis) -> CGFloat
+    @Environment(\.ccPageProposal) private var pager
     @State private var extent: CGSize?
 
     private func resolve(_ value: CGFloat?, _ axis: Axis) -> CGFloat? {
@@ -160,7 +213,8 @@ private struct CCRelativeFrame: ViewModifier {
 
     func body(content: Content) -> some View {
         let x = axes.contains(.horizontal), y = axes.contains(.vertical)
-        let width = x ? resolve(extent?.width, .horizontal) : nil
+        let first = axes == .horizontal ? pager?.width : nil
+        let width = x ? resolve(extent?.width ?? first, .horizontal) : nil
         let height = y ? resolve(extent?.height, .vertical) : nil
         // With both axes requested (CGF 2b0c798), a fixed-size inner
         // item otherwise limits the cross dimension of the reported

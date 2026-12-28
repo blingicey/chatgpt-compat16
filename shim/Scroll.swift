@@ -1494,8 +1494,13 @@ extension View {
     public func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View {
         modifier(CCScrollIDModifier(id: id, anchor: anchor))
     }
-    public func scrollTargetBehavior(_ behavior: some CCScrollTargetBehavior) -> some View {
-        modifier(CCTargetBehaviorModifier(behavior: behavior))
+    @ViewBuilder public func scrollTargetBehavior(_ behavior: some CCScrollTargetBehavior) -> some View {
+        let tracking = CCTargetBehaviorModifier(behavior: behavior)
+        if behavior is CCPagingScrollTargetBehavior {
+            CCProvidePageWidth(base: self).modifier(tracking)
+        } else {
+            modifier(tracking)
+        }
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: CCContentMarginPlacement = .automatic) -> some View {
         modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind))
