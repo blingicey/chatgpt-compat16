@@ -65,7 +65,7 @@ WAIT=${WAIT:-60}
 source tools/sim_runtime.sh
 require_sim_runtime > "$R/runtime.txt"
 device="iPhone 14"
-if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=libpage "* ]]; then
+if [[ "${HOST_GROUP:-}" == libpage || " ${EXTRA_ENV:-} " == *" CC_SELFTEST=libpage "* ]]; then
   # Same 414 x 896 point viewport and 3x scale as the requested geometry.
   device="iPhone 11 Pro Max"
 fi
