@@ -85,5 +85,8 @@ extension GeometryProxy {
         return frame(in: space.coordinateSpace)
     }
     // iOS 16 cannot measure another view's bounds from here; callers treat nil as "not available".
-    public func bounds(of space: CCNamedCoordinateSpace) -> CGRect? { CCScrollSpaceUse.note(); return nil }
+    public func bounds(of space: CCNamedCoordinateSpace) -> CGRect? {
+        if space.name == AnyHashable(ccScrollViewSpaceName) { CCScrollSpaceUse.note() }
+        return nil
+    }
 }

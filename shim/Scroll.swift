@@ -1738,8 +1738,9 @@ public struct CCScrollTransitionConfiguration {
 
 /// visualEffect needs the view's own GeometryProxy: read it in a background GeometryReader.
 struct CCProxyKey: PreferenceKey {
-    struct Box: Equatable { let proxy: GeometryProxy?; let frame: CGRect
-        static func == (a: Box, b: Box) -> Bool { a.frame == b.frame } }
+    // Everything an effect can read of its own view, exactly: an effect may switch at any position.
+    struct Box: Equatable { let proxy: GeometryProxy?; let frame: CGRect; var insets = EdgeInsets()
+        static func == (a: Box, b: Box) -> Bool { a.frame == b.frame && a.insets == b.insets && (a.proxy == nil) == (b.proxy == nil) } }
     static var defaultValue = Box(proxy: nil, frame: .zero)
     // A child without a value of its own (every AnyView) still takes part, with the default. It must not replace a real one.
     static func reduce(value: inout Box, nextValue: () -> Box) { let next = nextValue(); if next.proxy != nil { value = next } }
@@ -1753,7 +1754,7 @@ struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
         // offset inside itself can feed the offset back into the next update.
         return (ccApply(proxy.flatMap { p in CCScrollSpaceUse.known { effect(CCEmptyVisualEffect(), p) } }, E.self, to: content.transformPreference(CCProxyKey.self) { $0 = CCProxyKey.defaultValue })
             ?? AnyView(content)).background(GeometryReader { p in
-            Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global).integral))
+            Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global), insets: p.safeAreaInsets))
         }).onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
     }
 }

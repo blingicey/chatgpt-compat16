@@ -46,6 +46,13 @@ private struct CCFxScreen: View {
     }
 }
 
+/// The opacity a view is shown with: its own and that of everything around it.
+@MainActor private func ccShownOpacity(_ view: UIView?) -> Float {
+    guard var v = view else { return -1 }
+    var o = v.layer.opacity
+    while let p = v.superview { o *= p.layer.opacity; v = p }
+    return o
+}
 @MainActor @_cdecl("cc_selftest_visualfx")
 public func cc_selftest_visualfx() {
     let log = CCRoundLog("visualfx", afterHost: true, timeout: 20), count = CCFxCount()
@@ -53,6 +60,7 @@ public func cc_selftest_visualfx() {
         log.afterInitialLayout(in: w) {
             var b = CCWindowBox.all(w)
             for k in [1, 2, 4, 6] { ccCompareWindow(log, "place.\(k)", b[k]?.rect, b[k + 100]?.rect, dy: -50) }
+            for k in [2, 102] { log.check(abs(ccShownOpacity(b[k]) - 0.5) < 0.01, "opacity.\(k)", "0.5", "\(ccShownOpacity(b[k]))") }
             let before = b[3]
             let x0 = before?.rect.minX ?? -1
             guard let s = before?.scroll else { log.check(false, "scroll", "a scroll view", "none"); log.done(); return }
