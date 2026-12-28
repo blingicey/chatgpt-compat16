@@ -7,8 +7,8 @@
 // (NSStringFromClass, which UIKit calls for view controllers). The Swift 5.7/5.8 runtimes of iOS 16 build the
 // name from the metadata and do not check the result. Two cases lead to a null pointer access:
 //  - a generic argument they cannot spell, such as `any Collection<Int>` (extended existential metadata);
-//  - a generic parameter without a key argument. The runtime looks for its type in the same-type requirements
-//    and, when they do not give it, puts an empty tuple in its place that the old remangler cannot walk
+//  - a generic parameter without a key argument and without a same-type requirement that says what it is.
+//    The runtime puts an empty tuple in its place that the old remangler cannot walk
 //    (Demangle.cpp "put in a placeholder", OldRemangler.cpp mangleTuple). Types with parameter packs that were
 //    adapted for these runtimes look like this: their descriptor says one parameter, no key argument.
 // Newer runtimes make up an "emergency" name. This namer does the same for such classes only and leaves all
@@ -24,7 +24,7 @@
 
 enum {
     kKindStruct = 0x200, kKindEnum = 0x201, kKindOptional = 0x202, kKindForeignClass = 0x203,
-    kKindForeignReference = 0x204, kKindOpaque = 0x300, kKindTuple = 0x301, kKindFunction = 0x302,
+    kKindOpaque = 0x300, kKindTuple = 0x301, kKindFunction = 0x302,
     kKindExistential = 0x303, kKindMetatype = 0x304, kKindObjCClass = 0x305, kKindExistentialMetatype = 0x306,
     kMaxKind = 0x7FF,
 };
@@ -61,17 +61,25 @@ static bool ccArgumentsNameable(const uintptr_t *type, const uint8_t *descriptio
         argumentOffset = 2;
     }
     // TypeGenericContextDescriptorHeader: two relative pointers, then NumParams, NumRequirements,
-    // NumKeyArguments and Flags (bit 0 type packs, bit 1 values), then one byte per parameter.
+    // NumKeyArguments and Flags (bit 0 type packs, bit 1 conditional ~Copyable, bit 2 values), then one byte per
+    // parameter, padded to 4, and the requirements: flags (low 5 bits: the kind), parameter, type.
     const uint8_t *header = description + base + 8;
     uint16_t params = *(const uint16_t *)header;
     uint16_t headerFlags = *(const uint16_t *)(header + 6);
-    if ((headerFlags & 3) || params > 64) return false;
+    if ((headerFlags & 5) || params > 64) return false;
     const uint8_t *param = header + 8;
     const uintptr_t *arguments = type + argumentOffset;
     size_t next = 0;
+    unsigned given = 0;                                              // parameters that a requirement can give
+    const uint8_t *requirement = param + ((params + 3u) & ~3u);
+    for (unsigned i = 0; i < *(const uint16_t *)(header + 2); i++)
+        given += (*(const uint32_t *)(requirement + 12 * i) & 0x1F) == 1;
     for (unsigned i = 0; i < params; i++) {
-        // Not a type parameter, an extra argument, or no key argument (see above).
-        if ((param[i] & 0x7F) != 0 || !(param[i] & 0x80)) return false;
+        if ((param[i] & 0x7F) != 0) return false;                    // not a type parameter, or an extra argument
+        if (!(param[i] & 0x80)) {
+            if (!given--) return false;
+            continue;
+        }
         if (!ccNameable((const uintptr_t *)arguments[next++], depth + 1)) return false;
     }
     return true;
@@ -110,6 +118,12 @@ static bool ccNameable(const uintptr_t *type, unsigned depth) {
         if (count > 256) return false;
         for (uintptr_t i = 0; i < count; i++)
             if (!ccNameable((const uintptr_t *)type[3 + i], depth + 1)) return false;
+        if (flags & 0x10000000) {                                    // a global actor comes last
+            const uintptr_t *next = type + 3 + count;
+            if (flags & 0x02000000) next += (count + 1) / 2;         // 32 bits of flags per parameter
+            if (flags & 0x08000000) next++;                          // the kind of differentiability
+            if (!ccNameable((const uintptr_t *)*next, depth + 1)) return false;
+        }
         return true;
     }
     case kKindExistential: {
@@ -117,14 +131,15 @@ static bool ccNameable(const uintptr_t *type, unsigned depth) {
         uint32_t flags = (uint32_t)type[1];
         return !(flags & 0x40000000) || ccNameable((const uintptr_t *)type[2], depth + 1);
     }
-    case kKindForeignClass: case kKindForeignReference: case kKindObjCClass:
+    case kKindForeignClass: case kKindObjCClass:
         return true;
     case kKindOpaque: {
-        // The builtin types are the only opaque ones the runtime can spell.
+        // The builtin types are the only opaque ones the runtime can spell. The symbol is at the word before.
         Dl_info info;
-        return dladdr(type, &info) && info.dli_sname && !strncmp(info.dli_sname, "$sB", 3);
+        return dladdr(type, &info) && info.dli_sname && !strncmp(info.dli_sname, "$sB", 3) &&
+               (const uintptr_t *)info.dli_saddr + 1 == type;
     }
-    default:                                                         // extended existential and unknown kinds
+    default:         // extended existential, unknown kinds, and foreign references, which Swift 5.7 does not know
         return false;
     }
 }
@@ -157,5 +172,4 @@ __attribute__((constructor)) static void ccInstallClassNamer(void) {
 // Tests: the namer the Swift runtime installed, and whether a class would be renamed.
 const char *cc_names_original(Class cls) { return ccOriginalNamer ? ccOriginalNamer(cls) : NULL; }
 int cc_names_nameable(Class cls) { return ccNameable((const uintptr_t *)cls, 0); }
-bool cc_type_nameable(const void *type) { return ccNameable(type, 0); }
 #endif

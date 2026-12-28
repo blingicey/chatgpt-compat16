@@ -29,10 +29,23 @@ extension DispatchQueue {
     }
 }
 
+@_silgen_name("cc_mark_queue_executor")
+private func ccMarkQueueExecutor(_ queue: UnsafeMutableRawPointer, _ owner: UnsafeMutableRawPointer,
+                                 _ bits: UnsafeRawPointer?, _ length: Int)
+
 /// A SerialExecutor running jobs on one DispatchQueue (one instance per queue, kept alive by the queue).
 public final class CCQueueExecutor: SerialExecutor, @unchecked Sendable {
     let queue: DispatchQueue
-    init(_ q: DispatchQueue) { queue = q }
+    init(_ q: DispatchQueue) {
+        queue = q
+        withUnsafeBytes(of: UnownedSerialExecutor(ordinary: self)) { bytes in
+            ccMarkQueueExecutor(Unmanaged.passUnretained(q).toOpaque(), Unmanaged.passUnretained(self).toOpaque(),
+                                bytes.baseAddress, bytes.count)
+        }
+    }
+    deinit {
+        ccMarkQueueExecutor(Unmanaged.passUnretained(queue).toOpaque(), Unmanaged.passUnretained(self).toOpaque(), nil, 0)
+    }
 
     private static var key: UInt8 = 0
     private static let lock = NSLock()

@@ -31,6 +31,7 @@
 #import <sys/xattr.h>
 #import <time.h>
 #import <unistd.h>
+#import <uuid/uuid.h>
 #import "SafetyNet.h"
 
 extern void gptc_zero_imp(void);                 // SafetyNetAsm.s
@@ -61,14 +62,22 @@ typedef struct {
 } gptc_image;
 static gptc_image g_images[GPTC_MAX_IMAGES];
 static _Atomic int g_image_count;
+
+// Written during the image inventory, published after the launch marker.
+// No additional dyld calls, object inspection or symbolization on a miss.
+static uuid_string_t mainID = "-", frameworkID = "-", compatID = "-";
+static const gptc_image *frameworkImage;
+static _Atomic int evidenceProfile;
 static os_unfair_lock g_image_lock = OS_UNFAIR_LOCK_INIT;      // writers only
 
 static void gptc_image_add(const struct mach_header *mh0, const char *path) {
     const struct mach_header_64 *mh = (const struct mach_header_64 *)mh0;
     if (!mh || mh->magic != MH_MAGIC_64) return;
+    const struct uuid_command *uuid = NULL;
     uintptr_t start = (uintptr_t)mh, text_size = 0; BOOL have_text = NO;
     const struct load_command *lc = (const struct load_command *)(mh + 1);
     for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const struct load_command *)((const char *)lc + lc->cmdsize)) {
+        if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof *uuid) uuid = (const struct uuid_command *)lc;
         if (lc->cmd != LC_SEGMENT_64) continue;
         const struct segment_command_64 *sg = (const struct segment_command_64 *)lc;
         if (!strcmp(sg->segname, "__TEXT")) { text_size = sg->vmsize; have_text = YES; }
@@ -83,6 +92,12 @@ static void gptc_image_add(const struct mach_header *mh0, const char *path) {
         gptc_image im = {start, start + text_size, {0}, mh->filetype == MH_EXECUTE};
         strlcpy(im.name, name, sizeof im.name);
         g_images[n] = im;
+        if (im.is_main && uuid) uuid_unparse_upper(uuid->uuid, mainID);
+        if (path && strstr(path, "/ChatGPT.framework/ChatGPT") && !frameworkImage) {
+            frameworkImage = &g_images[n];
+            if (uuid) uuid_unparse_upper(uuid->uuid, frameworkID);
+        }
+        if (!strcmp(name, "libGPTCompat16.dylib") && uuid) uuid_unparse_upper(uuid->uuid, compatID);
         atomic_store(&g_image_count, n + 1);        // published only after the entry is complete
     }
     os_unfair_lock_unlock(&g_image_lock);
@@ -240,6 +255,42 @@ static void sb_prefix(gptc_sb *b) {
     sb_s(b, " +"); sb_u(b, us / 1000000, 10, 1); sb_c(b, '.'); sb_u(b, us / 1000 % 1000, 10, 3);
     if (pthread_main_np()) sb_s(b, " M ");
     else { uint64_t tid = 0; pthread_threadid_np(NULL, &tid); sb_s(b, " T"); sb_u(b, tid, 10, 1); sb_c(b, ' '); }
+}
+
+// Called from a Swift type lookup, potentially while runtime locks are
+// held. Use the already-open descriptor and only fixed strings and offsets.
+// A referenced type may be instantiated speculatively. It is not a screen
+// impression. A NULL result may be handled by the caller.
+__attribute__((visibility("hidden")))
+void gptc_type_event(const char *site, const char *category, unsigned kind, int rewritten, int miss) {
+    if (!atomic_load(&evidenceProfile) || g_log_fd < 0) return;
+    const gptc_image *image = gptc_image_find((uintptr_t)site);
+    if (!image || (image != frameworkImage && !image->is_main)) return;
+    if (miss) {
+        // A repeatedly missing site may be a recoverable probe. Reserve
+        // space for other sites without retaining any app object or name.
+        static _Atomic uintptr_t missed[16];
+        uintptr_t key = (uintptr_t)site;
+        unsigned slot = 0;
+        for (; slot < 16; ++slot) {
+            uintptr_t before = 0;
+            if (atomic_compare_exchange_strong(&missed[slot], &before, key)) break;
+            if (before == key) return;
+        }
+        if (slot == 16) return;
+    }
+    char line[256];
+    gptc_sb b = sb_make(line, sizeof line);
+    sb_prefix(&b);
+    sb_s(&b, miss ? "type miss=" : "library ref=");
+    sb_s(&b, category);
+    sb_s(&b, image->is_main ? " site=MAIN+" : " site=CGF+");
+    sb_hex(&b, (uintptr_t)site - image->start);
+    sb_s(&b, " kind="); sb_u(&b, kind, 10, 1);
+    sb_s(&b, " rewrite="); sb_c(&b, rewritten ? '1' : '0');
+    *b.p++ = '\n';
+    ssize_t written = write(g_log_fd, line, (size_t)(b.p - line));
+    if (written > 0) atomic_fetch_add(&g_log_size, (long)written);
 }
 
 static __thread int t_in_echo;
@@ -811,6 +862,17 @@ __attribute__((constructor)) static void gptc_start(void) {
                  (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion,
                  CC_BUILD_ID " " __DATE__ " " __TIME__, obsBuild ? obsBuild() : "?");
         gptc_images_init();
+        NSString *version = info[@"CFBundleShortVersionString"];
+        int profile = [version isEqual:@"1.2026.328"] ? 328 : [version isEqual:@"1.2026.342"] ? 342 : 0;
+        char launch[256];
+        snprintf(launch, sizeof launch, "incident start_ms=%lld MAIN=%s CGF=%s compat=%s",
+                 (long long)g_proc_start.tv_sec * 1000 + g_proc_start.tv_usec / 1000, mainID, frameworkID, compatID);
+        gptc_write_line(launch, GPTC_NOECHO);
+        if (frameworkImage && profile) {
+            extern void cc_set_library_base(uintptr_t, uintptr_t, int);
+            atomic_store(&evidenceProfile, profile);
+            cc_set_library_base(frameworkImage->start, frameworkImage->end, profile);
+        }
         cc_prepare_symbols();
         install_crash_reporting();
         if (![info[@"GPTCompat16DisableNet"] boolValue]) install_net();

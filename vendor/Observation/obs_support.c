@@ -168,7 +168,10 @@ static ag_attr cc_current(int *in_update) {
 }
 
 enum target { OBS_ATTRIBUTE, OBS_WINDOW, OBS_ROOT };
-struct ent { uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; enum target kind; };
+struct ent {
+    uintptr_t ctx; intptr_t kp; ag_weak w; struct ent *next; enum target kind;
+    unsigned batch; struct ent *peer;        // main-thread representable reads only
+};
 #define NB 4096
 static struct ent *buckets[NB];
 static _Atomic long nentries;                 // read without the lock by _cc_obs_has_any (any thread)
@@ -191,6 +194,88 @@ static inline size_t bidx(uintptr_t c) { return (size_t)((c >> 4) * 31u) % NB; }
 static inline size_t bidx2(uintptr_t c, intptr_t kp) {
     uint64_t h = ((uint64_t)(c >> 4) ^ ((uint64_t)kp * 0x9E3779B97F4A7C15ull)) * 0xFF51AFD7ED558CCDull;
     return (size_t)(h >> 40) % NB;
+}
+
+// Main thread, outside reg_lock. The same qualified adaptor and _view
+// validation as force_body. Cache both answers by exact rule metadata.
+static int adaptor_rule(ag_attr a) {
+    if (!dyn_mode || (a & 3) || !ag_get_info) return 0;
+    static int (*check)(const void *);
+    static struct { const void *meta; int adaptor; } cache[256];
+    ag_info_t info = ag_get_info(a);
+    const void *meta = info.type ? *(const void *const *)info.type : NULL;
+    if (!meta) return 0;
+    size_t i = ((uintptr_t)meta >> 4) & 255;
+    if (cache[i].meta != meta) {
+        if (!check) check = dlsym(RTLD_DEFAULT, "cc_obs_adaptor_rule");
+        if (!check) return 0;
+        cache[i].adaptor = check(meta);
+        cache[i].meta = meta;
+    }
+    return cache[i].adaptor;
+}
+
+// A reused representable can read the same property from a new registrar
+// while the old one remains alive. Keep a reverse index of just these
+// readers by full weak identity and key path. All links are under reg_lock.
+static struct ent *peers[NB];
+static void unlink_peer(struct ent *e) {
+    if (!e->batch) return;
+    struct ent **p = &peers[bidx2(e->w, e->kp)];
+    while (*p && *p != e) p = &(*p)->peer;
+    if (*p) *p = e->peer;
+    e->peer = NULL;
+    e->batch = 0;
+}
+
+// Main-queue reads in one synchronous pass belong together. Merge multiple
+// evaluations before the queue yields conservatively: both models might be
+// read. Only retire an older read if this very owner read that property from
+// a replacement. Never clear unrelated keys on a partial property update.
+static unsigned read_batch = 1;
+static int closing_reads;
+static void close_reads(ag_weak w, intptr_t kp, unsigned batch) {
+    size_t b = bidx2(w, kp);
+    os_unfair_lock_lock(&reg_lock);
+    struct ent *latest = peers[b];
+    while (latest && !(latest->w == w && latest->kp == kp && latest->batch == batch))
+        latest = latest->peer;
+    if (latest) {
+        for (struct ent **pp = &peers[b], *e; (e = *pp); ) {
+            if (e->w != w || e->kp != kp || e->batch == batch || e->batch == read_batch) {
+                pp = &e->peer;
+                continue;
+            }
+            struct ent **slot = &buckets[bidx2(e->ctx, kp)];
+            while (*slot && *slot != e) slot = &(*slot)->next;
+            *pp = e->peer;
+            if (*slot) { *slot = e->next; free(e); nentries--; }
+        }
+    }
+    os_unfair_lock_unlock(&reg_lock);
+}
+static void note_adaptor_read(struct ent *e) { // main thread, under reg_lock
+    if (e->batch == read_batch) return;
+    if (!closing_reads) {
+        closing_reads = 1;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!++read_batch) ++read_batch;
+            closing_reads = 0;
+        });
+    }
+    ag_weak w = e->w;
+    intptr_t kp = e->kp;
+    size_t b = bidx2(w, kp);
+    if (!e->batch) { e->peer = peers[b]; peers[b] = e; }
+    unsigned batch = e->batch = read_batch;
+    for (struct ent *p = peers[b]; p; p = p->peer) {
+        if (p == e || p->w != w || p->kp != kp) continue;
+        // The first reader in this pass schedules reconciliation. Capture
+        // identifiers only: a concurrent write or deinit can unlink entries.
+        if (p->batch == batch) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ close_reads(w, kp, batch); });
+        return;
+    }
 }
 struct cx { uintptr_t ctx; struct cx *next; unsigned n, cap; intptr_t *kps; };
 static struct cx *cxb[NB];                    // under reg_lock
@@ -438,6 +523,7 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
         w = ag_make_weak(a);
     }
     const int worker = !pthread_main_np();
+    const int adaptor = !worker && kind == OBS_ATTRIBUTE && kp && adaptor_rule(a);
     size_t b = bidx2(ctx, kp);
     os_unfair_lock_lock(&reg_lock);
 #if TARGET_OS_SIMULATOR
@@ -448,7 +534,9 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
         if (++chain > peak_chain) peak_chain = chain;
 #endif
         if (e->ctx == ctx && e->kp == kp && e->w == w && e->kind == kind) {
-            if (worker) worker_registered++;
+            if (adaptor) note_adaptor_read(e);
+            // Read again off the main thread: no longer the main pass's to retire.
+            if (worker) { unlink_peer(e); worker_registered++; }
             os_unfair_lock_unlock(&reg_lock);
             return;
         }
@@ -459,6 +547,7 @@ void _cc_obs_access(uintptr_t ctx, intptr_t kp) {
     if (!cx_note(ctx, kp)) cx_incomplete = 1;
     *e = (struct ent){ctx, kp, w, buckets[b], kind};
     buckets[b] = e; long live = ++nentries; stat_access++;
+    if (adaptor) note_adaptor_read(e);
     os_unfair_lock_unlock(&reg_lock);
     if (worker) worker_registered++;
     else if (live > sweep_at) sweep_dead();
@@ -479,7 +568,7 @@ void _cc_obs_forget(uintptr_t ctx) {          // registrar deinit, any thread
     for (size_t i = 0; i < count; i++)
         for (struct ent **pp = &buckets[cx_incomplete ? i : bidx2(ctx, c->kps[i])]; *pp;) {
             struct ent *e = *pp;
-            if (e->ctx == ctx) { *pp = e->next; free(e); nentries--; }
+            if (e->ctx == ctx) { *pp = e->next; unlink_peer(e); free(e); nentries--; }
             else pp = &e->next;
         }
     if (c) { free(c->kps); free(c); }
@@ -506,7 +595,7 @@ static void sweep_dead(void) {
     for (size_t b = 0; b < NB; b++)
         for (struct ent **pp = &buckets[b]; *pp;) {
             struct ent *e = *pp;
-            if (e->kind == OBS_ATTRIBUTE && AG_NIL(ag_weak_get(e->w))) { *pp = e->next; e->next = dead; dead = e; nentries--; }
+            if (e->kind == OBS_ATTRIBUTE && AG_NIL(ag_weak_get(e->w))) { *pp = e->next; unlink_peer(e); e->next = dead; dead = e; nentries--; }
             else { pp = &e->next; kept++; }
         }
     os_unfair_lock_unlock(&reg_lock);
@@ -522,7 +611,14 @@ static SEL s_subviews, s_layout, s_count, s_at;
 static struct { Class cls; int host; } hcache[HCN];
 static int is_hosting(Class c) {
     size_t i = ((uintptr_t)c >> 4) & (HCN - 1);
-    if (hcache[i].cls != c) { hcache[i].host = strstr(class_getName(c), "_UIHostingView") != NULL; hcache[i].cls = c; }
+    if (hcache[i].cls != c) {
+        // UIHostingConfiguration owns a separate graph in a table/collection
+        // cell. Laying out the surrounding controller does not flush that graph.
+        const char *name = class_getName(c);
+        hcache[i].host = strstr(name, "_UIHostingView") != NULL ||
+            (strncmp(name, "_TtGC7SwiftUI", 13) == 0 && strstr(name, "20UIHostingContentView") != NULL);
+        hcache[i].cls = c;
+    }
     return hcache[i].host;
 }
 static void walk_hosting(id v, int depth) {
@@ -1012,7 +1108,7 @@ int _cc_obs_mutated(uintptr_t ctx, intptr_t kp) {   // bit 0: request name (top_
                     continue;
                 }
             }
-            *pp = e->next; e->next = hit; hit = e; nentries--;
+            *pp = e->next; unlink_peer(e); e->next = hit; hit = e; nentries--;
         }
         else pp = &e->next;
     }

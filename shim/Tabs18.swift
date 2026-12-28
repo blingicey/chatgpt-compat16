@@ -110,7 +110,7 @@ public struct CCTab<Value, Content, Label> {
 
 extension CCTab: CCTabContent where Value: Hashable, Content: View, Label: View {
     public typealias TabValue = Value
-    @MainActor @preconcurrency public var _identifiedView: some View { content.tabItem { label }.tag(value) }
+    @MainActor @preconcurrency public var _identifiedView: some View { content.modifier(CCPageSafeArea()).tabItem { label }.tag(value) }
     @MainActor @preconcurrency public var body: CCTab<Value, Content, Label> { return self }
 
     // Carry the badge on the iOS 16 child view. No extra stored property on
@@ -151,16 +151,25 @@ extension TabView {
     }
 }
 
-// iOS 18 .tabBarOnly: same (empty) layout as DefaultTabViewStyle, so its graph value is reinterpreted.
+// iOS 18 .tabBarOnly shows what DefaultTabViewStyle shows on iOS 16. The graph checks the type of every
+// value it reads ("invalid value type for attribute", then abort), so a _GraphValue must never be reinterpreted.
+// Derive a value of the system type through the public key path subscript instead: the graph then owns an
+// attribute of exactly that type. Both styles are empty, so the two values have the same layout.
+extension _TabViewValue where Style == CCTabBarOnlyTabViewStyle {
+    fileprivate var ccSystemStyle: _TabViewValue<DefaultTabViewStyle, SelectionValue> {
+        unsafeBitCast(self, to: _TabViewValue<DefaultTabViewStyle, SelectionValue>.self)
+    }
+}
+
 public struct CCTabBarOnlyTabViewStyle: TabViewStyle {
     public init() {}
     nonisolated public static func _makeView<SelectionValue: Hashable>(value: _GraphValue<_TabViewValue<CCTabBarOnlyTabViewStyle, SelectionValue>>,
                                                                       inputs: _ViewInputs) -> _ViewOutputs {
-        DefaultTabViewStyle._makeView(value: unsafeBitCast(value, to: _GraphValue<_TabViewValue<DefaultTabViewStyle, SelectionValue>>.self), inputs: inputs)
+        DefaultTabViewStyle._makeView(value: value[\.ccSystemStyle], inputs: inputs)
     }
     nonisolated public static func _makeViewList<SelectionValue: Hashable>(value: _GraphValue<_TabViewValue<CCTabBarOnlyTabViewStyle, SelectionValue>>,
                                                                           inputs: _ViewListInputs) -> _ViewListOutputs {
-        DefaultTabViewStyle._makeViewList(value: unsafeBitCast(value, to: _GraphValue<_TabViewValue<DefaultTabViewStyle, SelectionValue>>.self), inputs: inputs)
+        DefaultTabViewStyle._makeViewList(value: value[\.ccSystemStyle], inputs: inputs)
     }
 }
 

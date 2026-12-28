@@ -1,0 +1,425 @@
+dependency	implementation	image	call	function	arguments
+Chart.SectorMark	G_Charts.swift:37	CGF	211488	211350	-
+Chart.annotation	G_Charts.swift:28	CGF	20d248	20cf7c	center; spacing=nil
+Chart.annotation	G_Charts.swift:28	CGF	20d5f0	20d314	center; spacing=nil
+Chart.annotation	G_Charts.swift:28	CGF	213494	212ef0	center; spacing=0
+ContentMarginPlacement	Scroll.swift:127	CGF	2e282c	2e21f0	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	30259c	302594	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	37b714	37b584	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	37c72c	37c5b8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	37d604	37d3d8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	6a353c	6a3114	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	74d714	74d1d4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	9b76e0	9b7554	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	9c750c	9c71a0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	9c7590	9c71a0	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	afc334	afbff4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	b7f910	b7f740	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	b9594c	b956bc	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	c67880	c67650	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	d77648	d770f8	automatic
+ContentMarginPlacement	Scroll.swift:127	CGF	d8d50c	d8d25c	automatic
+ContentMarginPlacement	Scroll.swift:127	CGF	1435144	1434d64	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	149a7a0	149a23c	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	14a25c4	14a2304	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	14dabf4	14da740	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	164e970	164e96c	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	16e75c8	16e6e30	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	16e7638	16e6e30	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	16e8cfc	16e85ac	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1734a50	1734968	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1ca26b8	1ca1af8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1ca2724	1ca1af8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1d1533c	1d14fb8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1d9d468	1d9d268	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1f1fcf0	1f1f6e4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	1f2fe94	1f2fc8c	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	21730e0	2172ec0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	23df59c	23df1f8	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	24fe994	24fe538	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	26b9fc0	26b9c80	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	26bd3cc	26bd2ac	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	26c98c8	26c96a8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	26c9924	26c96a8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	287e684	287e148	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	28a0e7c	28a0b48	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	28ac8bc	28ac568	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	28dc784	28dc444	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	28dc828	28dc444	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2aa4210	2aa3f04	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2ab6638	2ab6014	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2b3b900	2b3b550	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2c6ccfc	2c6ccf8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2daf9c4	2daf7d4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2dce0d4	2dcd9c0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2e4d368	2e4cfd8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	2f8de48	2f8dab4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	31b1abc	31b1450	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	31b1b34	31b1450	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	343bb8c	343ac64	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	343d0dc	343cc38	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	343d140	343cc38	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	34aef70	34aed3c	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	3943478	3942f64	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	39434d4	3942f64	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	4941a38	4941738	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	51f24bc	51f239c	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	52cdbc0	52cd930	automatic
+ContentMarginPlacement	Scroll.swift:127	CGF	5495644	54951a8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	54ef71c	54ef400	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	560a564	560a054	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	59a3f04	59a3efc	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	5ef2608	5ef2600	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	5fd3704	5fd35c4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	5fd375c	5fd35c4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	6bdf4c0	6bdf300	automatic
+ContentMarginPlacement	Scroll.swift:127	CGF	7710de0	7710be0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	7cc5504	7cc4c7c	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	7d38138	7d37fb0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	8789fb8	8789c18	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	92ba304	92ba1b4	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	92ba4b0	92ba3cc	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	92d4aac	92d4500	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	92d59e8	92d5810	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	92f7ce4	92f79a0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	92f7d68	92f79a0	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	9322938	93220cc	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	93229b4	93220cc	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	CGF	955a1a0	955a01c	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	95848b4	9584824	scrollContent
+ContentMarginPlacement	Scroll.swift:127	CGF	9584938	9584824	scrollIndicators
+ContentMarginPlacement	Scroll.swift:127	XPLAT	9d6b0	9d3e8	scrollContent
+ContentMarginPlacement	Scroll.swift:127	XPLAT	9d730	9d3e8	scrollContent
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	538ba4	538b3c	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	b139c4	b13960	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	b9a960	b9a86c	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	b9b32c	b9b230	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	14339e4	1433930	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	1bdf884	1bdf840	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	1eae0ec	1eae0b0	axis raw 0 (H)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	1eccaf0	1eccab4	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	342c4f8	342c43c	axis raw 0 (H)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	342c56c	342c43c	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	39784a0	39782d4	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	39ee52c	39ee4f0	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	4a18d60	4a18d1c	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	4a49f7c	4a49f40	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	4c093f4	4c093ec	axis raw 0 (H)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	4c8cf14	4c8ce08	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	54cbf78	54cbec0	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	66c632c	66c61dc	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	6a580f4	6a58040	axis raw 0 (H)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	6a5812c	6a58040	axis raw 1 (V)
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	6bbcad0	6bbc970	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	92b74dc	92b748c	nearest
+CoordinateSpace.scrollView	CoordinateSpaces.swift:31	CGF	95776ac	9577658	nearest
+Form.proposedSize	Misc17.swift:201	CGF	2c24984	2c2492c	-
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	538bb0	538b3c	~scrollView axis raw 1 (V)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	b139d0	b13960	~scrollView nearest
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	14339f0	1433930	~scrollView axis raw 1 (V)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	1eae0f8	1eae0b0	~scrollView axis raw 0 (H)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	2284b18	2284ab4	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	342c504	342c43c	~scrollView axis raw 0 (H)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	342c578	342c43c	~scrollView axis raw 1 (V)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	39784b0	39782d4	~scrollView axis raw 1 (V)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	4942dd0	4942c8c	~scrollView
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	4a0d024	4a0cf88	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	4a49f88	4a49f40	~scrollView axis raw 1 (V)
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	4c8cf24	4c8ce08	~scrollView nearest
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	668c8d0	668c7d0	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	66af208	66af1ac	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	66af3dc	66af380	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	6a8c858	6a8c854	?
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	6bb6ea8	6bb6dc8	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	6bb6f54	6bb6dc8	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	77018fc	7701894	~named
+GeometryProxy.bounds	CoordinateSpaces.swift:72	CGF	92b74e8	92b748c	~scrollView nearest
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	20e974	20e918	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	213cc8	213c6c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	24bfdc	24bf84	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	2513c8	251350	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	44400c	443f20	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	444954	443f20	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	52a6e0	52a698	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	6c1554	6c1500	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	d2fff4	d2ffa4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	d9bddc	d9bd9c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	d9c1ec	d9c188	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	10f4dd4	10f4d80	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	13b354c	13b34fc	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	13b3824	13b37c8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1977d00	1977c54	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1b9ad30	1b9ad20	?
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1bdf890	1bdf840	~scrollView nearest
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1be524c	1be51d8	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1bea95c	1bea8e4	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1bfc01c	1bfbfa8	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1c7bf40	1c7bebc	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1c80b38	1c80a54	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1c85968	1c858e0	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1c8ccec	1c8cbfc	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1ca0abc	1ca0928	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1e33080	1e33008	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1e3326c	1e330b4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1e332d4	1e330b4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1e35cec	1e35b60	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1e71790	1e71750	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1eb06c8	1eb066c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1eb1110	1eb10c4	?
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1ebd484	1ebd438	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1ebf378	1ebf32c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1ec61e8	1ec617c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1eccb00	1eccab4	~scrollView axis raw 1 (V)
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	1ee4220	1ee41d8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	2071ccc	2071c7c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	237e8b0	237e7f8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	23a6738	23a66d8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	23d5fb8	23d5f48	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	27677f0	2767774	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	3532870	35327e0	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	39742cc	3974274	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	39ee53c	39ee4f0	~scrollView axis raw 1 (V)
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	3a724ec	3a724a4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	47a5948	47a5908	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	48b2500	48b1134	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	48b2538	48b1134	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	48b962c	48b94f8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4932ea8	4932e2c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4932ee8	4932e2c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4942e1c	4942c8c	~scrollView
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4a0cfec	4a0cf88	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4a117f0	4a11744	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4a12994	4a1292c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4a18d70	4a18d1c	~scrollView nearest
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4a49390	4a49248	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4cbcc8c	4cbcc20	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4d73650	4d735f4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4d7384c	4d737d4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4ed6fb8	4ed6f38	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4edb5b8	4edb548	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	4edb6c8	4edb66c	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	513f088	513efdc	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	5140258	51401e4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	5140700	51406b8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	52ed474	52ed40c	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	549d768	549d6e0	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	549d79c	549d6e0	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	54cbf88	54cbec0	~scrollView nearest
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	54d0330	54d02d4	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	568e2c0	568ded4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	578140c	57813b4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	57b1528	57b14c8	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	57e2c6c	57e2c24	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	598f5ac	598f5a4	?
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	61f667c	61f660c	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	630fd7c	630fd2c	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	663e1ec	663e178	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	663eb9c	663eb28	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	668c8a4	668c7d0	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	668c904	668c7d0	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	6bb6e60	6bb6dc8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7cc2f18	7cc2ed4	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7cce7dc	7cce628	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7d02970	7d0292c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7d22808	7d227ac	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7fb4d08	7fb4aac	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7fb53c4	7fb5360	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7fb564c	7fb55e8	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7fbd6a4	7fbd690	?
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	7fe3b9c	7fe3b30	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	87c874c	87c86dc	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	931e994	931e744	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	932323c	93231c4	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9338108	933809c	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	93384f8	9338484	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	93385d4	9338564	~named
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	95570a8	9557064	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	958e1b8	958e16c	~global
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9591d18	9591cc8	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9604afc	9604aa4	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9604bd0	9604b88	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9604cd8	9604c48	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9604e78	9604e20	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9604f4c	9604f04	~local
+GeometryProxy.frame	CoordinateSpaces.swift:68	CGF	9605054	9604fc4	~local
+ListSectionSpacing	Misc17.swift:445	CGF	51eb44	51e9a0	custom 24.0
+ListSectionSpacing	Misc17.swift:445	CGF	8dde30	8ddaa8	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	afc3d0	afbff4	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	27fc218	27fbe8c	compact
+ListSectionSpacing	Misc17.swift:445	CGF	2837a34	28377b8	custom 24.0
+ListSectionSpacing	Misc17.swift:445	CGF	2878748	28785d4	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	29e4120	29e411c	custom d8
+ListSectionSpacing	Misc17.swift:445	CGF	2aa4194	2aa3f04	custom 8.0
+ListSectionSpacing	Misc17.swift:445	CGF	2c25498	2c24c14	custom 24.0
+ListSectionSpacing	Misc17.swift:445	CGF	2c254d8	2c24c14	default
+ListSectionSpacing	Misc17.swift:445	CGF	2e4d2f0	2e4cfd8	custom 12.0
+ListSectionSpacing	Misc17.swift:445	CGF	3cec380	3cebe5c	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	5622970	56227c4	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	569f3d8	569f21c	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	5f0a044	5f09e80	compact
+ListSectionSpacing	Misc17.swift:445	CGF	5f4675c	5f46478	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	5fa9dd8	5fa9c18	compact
+ListSectionSpacing	Misc17.swift:445	CGF	5fd2964	5fd266c	custom 24.0
+ListSectionSpacing	Misc17.swift:445	CGF	5fd3668	5fd35c4	custom 24.0
+ListSectionSpacing	Misc17.swift:445	CGF	878abd0	878a914	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	878b05c	878a914	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	878b29c	878a914	custom 0.0
+ListSectionSpacing	Misc17.swift:445	CGF	878ba98	878b7e0	custom field load at 878ba90
+ListSectionSpacing	Misc17.swift:445	CGF	92f7c28	92f79a0	custom 32.0
+Photos.edges.get	Batch5.c:23	CGF	2399ef4	2399d4c	-
+Photos.edges.set	Batch5.c:25	CGF	7e5c290	7e5c13c	raw 15
+ScrollGeometry	Scroll.swift:10	CGF	40ce30	40ce04	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	40ce38	40ce04	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	55f864	55f850	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	55f86c	55f850	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	55f874	55f850	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	55f87c	55f850	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	147acfc	147ace8	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	14db504	14db4f0	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1be5400	1be537c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1be540c	1be537c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1be541c	1be537c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	1be5424	1be537c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1be5434	1be537c	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	1be5440	1be537c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	1c51660	1c51634	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	1c51670	1c51634	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1c51678	1c51634	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	1c51680	1c51634	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1c51688	1c51634	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1c51690	1c51634	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1eb9e30	1eb9e1c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1eb9e44	1eb9e1c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	1eb9e4c	1eb9e1c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1ed21a8	1ed2194	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1ed21b8	1ed2194	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	1ed2780	1ed276c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1ed2790	1ed276c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	1ed2798	1ed276c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1ed2dd0	1ed2b68	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1ed2de0	1ed2b68	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	1ed2de8	1ed2b68	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	1ed2df0	1ed2b68	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	1ef2cd8	1ef2c34	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	21712a0	2171288	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	21712a8	2171288	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	21712b0	2171288	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	22fe390	22fe36c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	22fe398	22fe36c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	2c24bcc	2c24bb4	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	2c24bd8	2c24bb4	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	2c24be0	2c24bb4	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	2c24be8	2c24bb4	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	2dceaf4	2dceae0	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	2dceafc	2dceae0	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	2dceb04	2dceae0	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	32dfe54	32dfe3c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	32dfe5c	32dfe3c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	3978ae8	3978ad8	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	3a2f498	3a2f488	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	3a2f588	3a2f4a8	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	3aa4b70	3aa4b5c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	3aa4b74	3aa4b5c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	3aa4b7c	3aa4b5c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	3aa4b84	3aa4b5c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	3aa4da4	3aa4d8c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	3aa4dac	3aa4d8c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	3aa4db4	3aa4d8c	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	3aa4dbc	3aa4d8c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	3aa6a40	3aa6a28	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	3aa6a4c	3aa6a28	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	3aa6a54	3aa6a28	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	3bef12c	3bef10c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	3bef140	3bef10c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	3bef148	3bef10c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	3c3f97c	3c3f96c	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	47af0d0	47af0bc	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	480ec20	480ec0c	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	49545e4	4954558	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	4954604	4954558	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	49fcfdc	49fcfc8	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	49fcfe8	49fcfc8	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	4a16bf4	4a16be0	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	4b9e1b0	4b9e190	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	4b9e1bc	4b9e190	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	4c06af4	4c06af0	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	4c7d894	4c7d884	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	54cc088	54cc074	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	54cc090	54cc074	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	54cc098	54cc074	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	555fa74	555fa34	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	581e024	581dfc8	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	581e02c	581dfc8	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	581e0bc	581dfc8	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	581e0c4	581dfc8	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	581e0e4	581dfc8	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	581e20c	581e1f8	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	581e214	581e1f8	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	59a1640	59a163c	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	59a29c0	59a29bc	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	60dfa34	60dfa20	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	60dfa44	60dfa20	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	60dfa4c	60dfa20	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	63d8738	63d86b4	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	63d8740	63d86b4	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	7d029ac	7d02998	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	7d029b4	7d02998	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	7d029bc	7d02998	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	7db2a7c	7db2a50	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	7db2a84	7db2a50	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	7db2a8c	7db2a50	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	7db2a94	7db2a50	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	92b0918	92b0904	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	93c3e18	93c3dd0	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	93c3e20	93c3dd0	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	93c3e54	93c3dd0	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	93c3e5c	93c3dd0	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	93c3e64	93c3dd0	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	93c3e6c	93c3dd0	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	93c52e8	93c5294	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	93c52f4	93c5294	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	93cab4c	93cab10	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	93cab8c	93cab10	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	93cab94	93cab10	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	93cab9c	93cab10	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	93d93a8	93d9374	containerSize
+ScrollGeometry	Scroll.swift:10	CGF	9596f4c	9596f38	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	9596f54	9596f38	contentInsets
+ScrollGeometry	Scroll.swift:10	CGF	95c70cc	95c7000	contentSize
+ScrollGeometry	Scroll.swift:10	CGF	95c70d4	95c7000	visibleRect
+ScrollGeometry	Scroll.swift:10	CGF	95c7100	95c7000	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	95c710c	95c7000	contentOffset
+ScrollGeometry	Scroll.swift:10	CGF	95c7118	95c7000	visibleRect
+Text.Layout.isTruncated	Tabs18.swift:243	CGF	49f0aa8	49f0958	-
+Text.Layout.isTruncated	Tabs18.swift:243	CGF	49f0af8	49f0958	-
+TextProxy.sizeThatFits	Tabs18.swift:239	CGF	551988	551978	-
+UIView.LayoutRegion	weak	CGF	180adcc	180ad80	metadata
+UIView.LayoutRegion	weak	CGF	180adf8	180ad80	bar, top, [x19+32]
+UIView.LayoutRegion	weak	CGF	180ae00	180ad80	edgeInsets
+UIView.LayoutRegion	weak	CGF	181d6dc	181d634	metadata
+UIView.LayoutRegion	weak	CGF	181d708	181d634	directional bar, x25, d8
+UIView.LayoutRegion	weak	CGF	181d710	181d634	edgeInsets
+UIView.LayoutRegion	weak	CGF	1849334	18492d4	metadata
+UIView.LayoutRegion	weak	CGF	1849394	18492d4	metadata
+UIView.LayoutRegion	weak	CGF	18493bc	18492d4	safeArea
+UIView.LayoutRegion	weak	CGF	18493d8	18492d4	edgeInsets
+UIView.LayoutRegion	weak	CGF	19e3d1c	19e3cc0	metadata
+UIView.LayoutRegion	weak	CGF	19e3da0	19e3cc0	metadata
+UIView.LayoutRegion	weak	CGF	19e3dc8	19e3cc0	margins
+UIView.LayoutRegion	weak	CGF	19e3de0	19e3cc0	directionalEdgeInsets
+UIView.LayoutRegion	weak	CGF	19e3e54	19e3cc0	safeArea
+UIView.LayoutRegion	weak	CGF	19e3e70	19e3cc0	directionalEdgeInsets
+UIView.LayoutRegion	weak	CGF	1a028ac	1a02890	metadata
+UIView.LayoutRegion	weak	CGF	1a02924	1a02890	metadata
+UIView.LayoutRegion	weak	CGF	1a02944	1a02890	margins
+UIView.LayoutRegion	weak	CGF	1a02960	1a02890	directionalEdgeInsets
+UIView.LayoutRegion	weak	CGF	1a029c0	1a02890	margins
+UIView.LayoutRegion	weak	CGF	1a029d0	1a02890	directionalEdgeInsets
+UIView.LayoutRegion	weak	CGF	1a1c398	1a1c2d0	metadata
+UIView.LayoutRegion	weak	CGF	1a1c3e0	1a1c2d0	directional bar, raw 2 or 8, 44
+UIView.LayoutRegion	weak	CGF	1a1c3e8	1a1c2d0	layoutGuide
+UIView.LayoutRegion	weak	CGF	4a006ec	4a005c4	metadata
+UIView.LayoutRegion	weak	CGF	4a00724	4a005c4	bar, top, 48
+UIView.LayoutRegion	weak	CGF	4a0072c	4a005c4	edgeInsets
+UIView.LayoutRegion	weak	CGF	4a007dc	4a005c4	directional bar, x22, 48
+UIView.LayoutRegion	weak	CGF	4a007e4	4a005c4	edgeInsets

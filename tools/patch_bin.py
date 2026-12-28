@@ -15,8 +15,10 @@ genuine.tsv / relocated.tsv lines: "S|W \t <lib short name> \t [where] \t sym" (
    - genuine functions / async fn pointers -> compat ordinal, strong (compat exports real impl or a trap stub)
    - $ss20__StaticArrayStorageCN -> libswiftCore $ss19__EmptyArrayStorageCN (renamed in place)
 4. Executor / SerialExecutor conformances: enqueue(UnownedJob) witness -> enqueue(ExecutorJob) impl
+5. code_<K>.tsv next to genuine_<K>.tsv, when present: single instructions replaced in __text, each pinned to the
+   SHA-256 of its surrounding original code. Columns: C, offset, old word, new word, context start, length, SHA-256, note
 Code signature is left stale (TrollStore re-signs)."""
-import sys, struct, argparse, os
+import sys, struct, argparse, os, hashlib
 sys.path.insert(0, os.path.dirname(__file__))
 from symkind import kind
 from program_header import MH_EXECUTE, check_program
@@ -298,6 +300,21 @@ if program:
     count, end = check_program(b)
     changes.append(f'MH_EXECUTE: {before[0]} commands / {before[1]} bytes -> {count} commands / {end} bytes')
 log[load_log:load_log] = changes
+code = os.path.join(os.path.dirname(A.genuine), os.path.basename(A.genuine).replace('genuine_', 'code_', 1))
+if code != A.genuine and os.path.exists(code):
+    _, tva, tsize, toff = sect('__TEXT', '__text')
+    for line in open(code, encoding='utf-8'):
+        if not line.startswith('C\t'): continue
+        _, at, was, new, start, length, digest, note = line.rstrip('\n').split('\t')
+        at, was, new, start, length = int(at, 16), int(was, 16), int(new, 16), int(start, 16), int(length)
+        if (at | start | length) & 3 or not tva <= start <= at < start + length <= tva + tsize:
+            sys.exit(f'{code}: bad range {line}')
+        o = va2off(start)
+        if hashlib.sha256(b[o:o+length]).hexdigest() != digest:
+            sys.exit(f'{code}: code at {start:#x} is not the expected build')
+        if u32(va2off(at)) != was: sys.exit(f'{code}: instruction at {at:#x} differs')
+        struct.pack_into('<I', b, va2off(at), new)
+        log.append(f'code {at:#x} {was:08x} -> {new:08x} {note}')
 
 open(A.out, 'wb').write(b)
 log.append(f'compat targets: F={sum(1 for v in targets.values() if v=="F")} A={sum(1 for v in targets.values() if v=="A")} D={sum(1 for v in targets.values() if v=="D")}')

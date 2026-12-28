@@ -33,6 +33,7 @@ func ccObservedFields(_ type: Any.Type) -> [(String, Int, Any.Type)] {
 }
 
 private var ccDynOffsets: [UnsafeRawPointer: Int] = [:]     // main thread only
+private var ccAdaptorRules = Set<UnsafeRawPointer>()
 private let ccIsSim = getenv("SIMULATOR_DEVICE_NAME") != nil
 
 private var ccReportedLayout = false
@@ -41,6 +42,13 @@ private func ccCheckDynLayout(_ dynamic: Bool, _ offset: Int) {
         ccReportedLayout = true
         ccCompatLog("obs layout dynamic=1 supported=0")
     }
+}
+// The same for the view and controller adaptors: without the known input they keep the ordinary invalidation.
+private var ccReportedAdaptors = 0
+private func ccCheckAdaptorLayout(_ name: String, _ offset: Int) {
+    guard offset != 0, name.contains("RepresentableAdaptor<"), ccReportedAdaptors < 3 else { return }
+    ccReportedAdaptors += 1
+    ccCompatLog("obs layout adaptor=1 supported=0 \(name.prefix(120))")
 }
 #if targetEnvironment(simulator)
 @_cdecl("cc_obs_test_layout_warning")
@@ -87,6 +95,10 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
             if timeline && o == 0 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.TimelineView<") { off = o }
             if representable && o == 0 && input.hasPrefix("AttributeGraph.Attribute<SwiftUI.") &&
                 _typeName(ft, qualified: false).hasPrefix("Attribute<PlatformViewRepresentableAdaptor<") { off = o }
+            // The controller adaptor owns the same _view input as the view
+            // adaptor. A plain invalidation leaves updateUIViewController stale.
+            if representable && o == 0 &&
+                input.hasPrefix("AttributeGraph.Attribute<SwiftUI.PlatformViewControllerRepresentableAdaptor<") { off = o }
         }
         if ccIsSim && (ccDynOffsets.count < 40 || !dynamic) {
             fputs("[GPTCompat16][obs] rule \(name.prefix(230)) fields=[\(desc.joined(separator: ", "))] -> \(off)\n", stderr)
@@ -94,9 +106,23 @@ public func cc_dynbody_container_offset(_ metadata: UnsafeRawPointer) -> Int {
     } else if ccIsSim && ccDynOffsets.count < 40 {
         fputs("[GPTCompat16][obs] rule \(name.prefix(150)) (not forced)\n", stderr)
     }
+    if representable && off == 0 { ccAdaptorRules.insert(metadata) }
+    if representable { ccCheckAdaptorLayout(name, off) }
     ccCheckDynLayout(dynamic, off)
     ccDynOffsets[metadata] = off
     return off
+}
+
+// Only a verified PlatformViewChild input is eligible for replacement of
+// registrations. A property read alone need not mean that a View.body ran.
+@_cdecl("cc_obs_adaptor_rule")
+public func ccObsAdaptorRule(_ metadata: UnsafeRawPointer) -> Int32 {
+    if ccDynOffsets[metadata] == nil {
+        let type = unsafeBitCast(metadata, to: Any.Type.self)
+        guard _typeName(type, qualified: true).hasPrefix("SwiftUI.PlatformViewChild<") else { return 0 }
+        _ = cc_dynbody_container_offset(metadata)
+    }
+    return ccAdaptorRules.contains(metadata) ? 1 : 0
 }
 
 // MARK: - pump: lets the bridge do its AttributeGraph work inside a SwiftUI action (main thread, SwiftUI's update

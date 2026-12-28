@@ -1438,9 +1438,72 @@ private final class CCMarginState {
         if h != s.horizontalScrollIndicatorInsets { s.horizontalScrollIndicatorInsets = h }
     }
 }
+/// What a safeAreaInset holds to make room on one edge. It has a size on both axes: a clear colour with only a width
+/// is as tall as the space on offer, and a horizontal ScrollView that should hug its row then fills the screen.
+func ccSpacer16(width: CGFloat = 0, height: CGFloat = 0) -> some View {
+    Color.clear.frame(width: max(0, width), height: max(0, height)).allowsHitTesting(false)
+}
+// A page of a TabView has a hosting controller of its own on iOS 16, and the room made around the TabView stops there:
+// neither safeAreaInset nor contentMargins outside reaches the lists inside, which then end behind a floating bar.
+// Measure the safe area around the TabView, hand it to the pages of our Tab (Tabs18.swift), and let each page add what
+// its own controller does not know about. Where the system passes it on, the difference is zero.
+private struct CCTabSafeAreaKey: EnvironmentKey { static var defaultValue: EdgeInsets? { nil } }
+extension EnvironmentValues {
+    fileprivate var ccTabSafeArea: EdgeInsets? {
+        get { self[CCTabSafeAreaKey.self] }
+        set { self[CCTabSafeAreaKey.self] = newValue }
+    }
+}
+private struct CCSafeAreaReader: View {
+    @Binding var area: EdgeInsets?
+    var body: some View {
+        GeometryReader { p in
+            Color.clear.onAppear { area = p.safeAreaInsets }.onChange(of: p.safeAreaInsets) { area = $0 }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+private struct CCTabSafeAreaSource: ViewModifier {
+    let active: Bool
+    @State private var area: EdgeInsets?
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\.ccTabSafeArea) { if active { $0 = area } }
+            .background { if active { CCSafeAreaReader(area: $area) } }
+    }
+}
+struct CCPageSafeArea: ViewModifier {
+    @Environment(\.ccTabSafeArea) private var outer
+    @State private var own: EdgeInsets?
+    private func missing(_ edge: KeyPath<EdgeInsets, CGFloat>) -> CGFloat {
+        guard let outer, let own else { return 0 }
+        return max(0, outer[keyPath: edge] - own[keyPath: edge])
+    }
+    func body(content: Content) -> some View {
+        content.environment(\.ccTabSafeArea, nil)
+            .safeAreaInset(edge: .top, spacing: 0) { ccSpacer16(height: missing(\.top)) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ccSpacer16(height: missing(\.bottom)) }
+            .background { if outer != nil { CCSafeAreaReader(area: $own) } }
+    }
+}
+
+private let ccTabRootLock = NSLock()
+private var ccTabRoots: [ObjectIdentifier: Bool] = [:]
+/// Whether a view is a TabView, looking through modifiers and .id only.
+private func ccIsTabRoot(_ type: Any.Type) -> Bool {
+    let key = ObjectIdentifier(type)
+    ccTabRootLock.lock(); defer { ccTabRootLock.unlock() }
+    if let known = ccTabRoots[key] { return known }
+    var name = Substring(_typeName(type, qualified: true))
+    while let p = ["SwiftUI.ModifiedContent<", "SwiftUI.IDView<"].first(where: { name.hasPrefix($0) }) { name = name.dropFirst(p.count) }
+    let found = name.hasPrefix("SwiftUI.TabView<")
+    ccTabRoots[key] = found
+    return found
+}
+
 struct CCContentMarginsModifier: ViewModifier {
     let insets: UIEdgeInsets
     let placement: Int
+    var tabs = false
     @State private var state = CCMarginState()
     func body(content: Content) -> some View {
         let st = state, region = placement == 2 ? UIEdgeInsets.zero : insets
@@ -1450,17 +1513,18 @@ struct CCContentMarginsModifier: ViewModifier {
         // SwiftUI instead. Keep all four wrappers stable across zero crossings
         // so changing a margin does not replace the list or its scroll state.
         return content
+            .modifier(CCTabSafeAreaSource(active: tabs))
             .safeAreaInset(edge: .top, spacing: min(0, region.top)) {
-                Color.clear.frame(height: max(0, region.top)).allowsHitTesting(false)
+                ccSpacer16(height: region.top)
             }
             .safeAreaInset(edge: .bottom, spacing: min(0, region.bottom)) {
-                Color.clear.frame(height: max(0, region.bottom)).allowsHitTesting(false)
+                ccSpacer16(height: region.bottom)
             }
             .safeAreaInset(edge: .leading, spacing: min(0, region.left)) {
-                Color.clear.frame(width: max(0, region.left)).allowsHitTesting(false)
+                ccSpacer16(width: region.left)
             }
             .safeAreaInset(edge: .trailing, spacing: min(0, region.right)) {
-                Color.clear.frame(width: max(0, region.right)).allowsHitTesting(false)
+                ccSpacer16(width: region.right)
             }
             .background(CCScrollProbe { hook in
                 hook.onUpdate.append { s in st.schedule(s, indicators) }
@@ -1494,18 +1558,28 @@ extension View {
     public func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View {
         modifier(CCScrollIDModifier(id: id, anchor: anchor))
     }
-    public func scrollTargetBehavior(_ behavior: some CCScrollTargetBehavior) -> some View {
-        modifier(CCTargetBehaviorModifier(behavior: behavior))
+    @ViewBuilder public func scrollTargetBehavior(_ behavior: some CCScrollTargetBehavior) -> some View {
+        let tracking = CCTargetBehaviorModifier(behavior: behavior)
+        if behavior is CCPagingScrollTargetBehavior {
+            CCProvidePageWidth(base: self).modifier(tracking)
+        } else {
+            modifier(tracking)
+        }
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind))
+        modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, insets), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        let l = length ?? 16
-        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, EdgeInsets(top: l, leading: l, bottom: l, trailing: l)), placement: placement.kind))
+        // A nil vertical scroll-content margin leaves the system's top and
+        // bottom clearance in place. Adding the horizontal fallback here
+        // also moves the clipping boundary of an overlaid scrolling header.
+        let horizontal = length ?? 16
+        let vertical = length ?? (placement.kind == CCContentMarginPlacement.scrollContent.kind ? 0 : 16)
+        let values = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
+        return modifier(CCContentMarginsModifier(insets: ccUIInsets(edges, values), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func contentMargins(_ length: CGFloat, for placement: CCContentMarginPlacement = .automatic) -> some View {
-        modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind))
+        modifier(CCContentMarginsModifier(insets: UIEdgeInsets(top: length, left: length, bottom: length, right: length), placement: placement.kind, tabs: ccIsTabRoot(Self.self)))
     }
     public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: CCScrollAnchorRole) -> some View {
         modifier(CCDefaultAnchorModifier(anchor: anchor, roles: [role.kind]))
@@ -1522,51 +1596,128 @@ public protocol CCVisualEffect: Sendable, Animatable {
                                   body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs
 }
 extension CCVisualEffect {
+    private var ccIdentityModifier: EmptyModifier { EmptyModifier() }
+
     public static func _makeVisualEffect(effect: _GraphValue<Self>, inputs: _ViewInputs,
                                          body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs {
         // No iOS 16 visual-effect graph node. Let the native identity
         // modifier forward the current graph and inputs to the child.
-        EmptyModifier._makeView(modifier: unsafeBitCast(effect, to: _GraphValue<EmptyModifier>.self),
+        EmptyModifier._makeView(modifier: effect[\.ccIdentityModifier],
                                 inputs: inputs, body: body)
     }
 }
 
-/// Internal: how one of our effects is applied to a view.
-protocol CCVisualEffectApplying { func ccApply(_ v: AnyView) -> AnyView }
+/// One of our effects as an ordinary view modifier. The modifier's type follows from the effect's type alone, and every
+/// step has a value that changes nothing. So the content gets one structure from the first frame on: before the geometry
+/// is known it is shown without the effect, and it is not created a second time when the geometry arrives.
+protocol CCStaticEffect: CCVisualEffect {
+    associatedtype Mod: ViewModifier
+    var mod: Mod { get }
+    static var plain: Mod { get }
+    /// `a` for t = 0, `b` for t = 1.
+    static func mix(_ a: Mod, _ b: Mod, _ t: Double) -> Mod
+}
+protocol CCEffectStep: ViewModifier {
+    static var plain: Self { get }
+    func mixed(_ b: Self, _ t: Double) -> Self
+}
+private func ccMix(_ a: CGFloat, _ b: CGFloat, _ t: Double) -> CGFloat { a + (b - a) * t }
+private func ccMix(_ a: CGSize, _ b: CGSize, _ t: Double) -> CGSize { CGSize(width: ccMix(a.width, b.width, t), height: ccMix(a.height, b.height, t)) }
+private func ccMix(_ a: UnitPoint, _ b: UnitPoint, _ t: Double) -> UnitPoint { UnitPoint(x: ccMix(a.x, b.x, t), y: ccMix(a.y, b.y, t)) }
 
-public struct CCEmptyVisualEffect: CCVisualEffect, CCVisualEffectApplying {
+public struct CCEmptyVisualEffect: CCStaticEffect {
     public init() {}
     public typealias AnimatableData = EmptyAnimatableData
     public var animatableData: EmptyAnimatableData { get { .init() } set {} }
-    func ccApply(_ v: AnyView) -> AnyView { v }
+    var mod: EmptyModifier { EmptyModifier() }
+    static var plain: EmptyModifier { EmptyModifier() }
+    static func mix(_ a: EmptyModifier, _ b: EmptyModifier, _ t: Double) -> EmptyModifier { a }
 }
 
-/// A chain of plain view modifiers recorded by the VisualEffect builder functions.
-public struct CCVisualEffectChain: CCVisualEffect, CCVisualEffectApplying, @unchecked Sendable {
-    let base: any CCVisualEffectApplying
-    let step: (AnyView) -> AnyView
-    public typealias AnimatableData = EmptyAnimatableData
-    public var animatableData: EmptyAnimatableData { get { .init() } set {} }
-    func ccApply(_ v: AnyView) -> AnyView { step(base.ccApply(v)) }
+/// An effect with one more step.
+struct CCEffectChain<Base: CCVisualEffect, Step: CCEffectStep>: CCVisualEffect, @unchecked Sendable {
+    let base: Base
+    let step: Step
+    typealias AnimatableData = EmptyAnimatableData
+    var animatableData: EmptyAnimatableData { get { .init() } set {} }
+}
+extension CCEffectChain: CCStaticEffect where Base: CCStaticEffect {
+    var mod: ModifiedContent<Base.Mod, Step> { ModifiedContent(content: base.mod, modifier: step) }
+    static var plain: ModifiedContent<Base.Mod, Step> { ModifiedContent(content: Base.plain, modifier: Step.plain) }
+    static func mix(_ a: Mod, _ b: Mod, _ t: Double) -> Mod { ModifiedContent(content: Base.mix(a.content, b.content, t), modifier: a.modifier.mixed(b.modifier, t)) }
 }
 
-private func ccChain(_ e: some CCVisualEffect, _ f: @escaping (AnyView) -> AnyView) -> CCVisualEffectChain {
-    CCVisualEffectChain(base: (e as? CCVisualEffectApplying) ?? CCEmptyVisualEffect(), step: f)
+private struct CCOffsetStep: CCEffectStep {
+    var value = CGSize.zero
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(value: ccMix(value, b.value, t)) }
+    func body(content: Content) -> some View { content.offset(value) }
+}
+private struct CCScaleStep: CCEffectStep {
+    var value = CGSize(width: 1, height: 1), anchor = UnitPoint.center
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(value: ccMix(value, b.value, t), anchor: ccMix(anchor, b.anchor, t)) }
+    func body(content: Content) -> some View { content.scaleEffect(value, anchor: anchor) }
+}
+private struct CCOpacityStep: CCEffectStep {
+    var value = 1.0
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(value: ccMix(value, b.value, t)) }
+    func body(content: Content) -> some View { content.opacity(value) }
+}
+private struct CCBlurStep: CCEffectStep {
+    var radius: CGFloat = 0, opaque = false
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(radius: ccMix(radius, b.radius, t), opaque: t < 0.5 ? opaque : b.opaque) }
+    func body(content: Content) -> some View { content.blur(radius: radius, opaque: opaque) }
+}
+private struct CCRotationStep: CCEffectStep {
+    var angle = Angle.zero, anchor = UnitPoint.center
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(angle: .radians(ccMix(angle.radians, b.angle.radians, t)), anchor: ccMix(anchor, b.anchor, t)) }
+    func body(content: Content) -> some View { content.rotationEffect(angle, anchor: anchor) }
+}
+private struct CCBrightnessStep: CCEffectStep {
+    var value = 0.0
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(value: ccMix(value, b.value, t)) }
+    func body(content: Content) -> some View { content.brightness(value) }
+}
+private struct CCSaturationStep: CCEffectStep {
+    var value = 1.0
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(value: ccMix(value, b.value, t)) }
+    func body(content: Content) -> some View { content.saturation(value) }
+}
+private struct CCGrayscaleStep: CCEffectStep {
+    var value = 0.0
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self { .init(value: ccMix(value, b.value, t)) }
+    func body(content: Content) -> some View { content.grayscale(value) }
+}
+private struct CCTransformStep: CCEffectStep {
+    var value = CGAffineTransform.identity
+    static var plain: Self { .init() }
+    func mixed(_ b: Self, _ t: Double) -> Self {
+        let v = b.value
+        return .init(value: .init(a: ccMix(value.a, v.a, t), b: ccMix(value.b, v.b, t), c: ccMix(value.c, v.c, t), d: ccMix(value.d, v.d, t), tx: ccMix(value.tx, v.tx, t), ty: ccMix(value.ty, v.ty, t)))
+    }
+    func body(content: Content) -> some View { content.transformEffect(value) }
 }
 
 extension CCVisualEffect {
-    public func offset(_ offset: CGSize) -> some CCVisualEffect { ccChain(self) { AnyView($0.offset(offset)) } }
-    public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some CCVisualEffect { ccChain(self) { AnyView($0.offset(x: x, y: y)) } }
-    public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.scaleEffect(scale, anchor: anchor)) } }
-    public func scaleEffect(_ scale: CGFloat, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.scaleEffect(scale, anchor: anchor)) } }
-    public func scaleEffect(x: CGFloat = 1.0, y: CGFloat = 1.0, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.scaleEffect(x: x, y: y, anchor: anchor)) } }
-    public func opacity(_ opacity: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.opacity(opacity)) } }
-    public func blur(radius: CGFloat, opaque: Bool = false) -> some CCVisualEffect { ccChain(self) { AnyView($0.blur(radius: radius, opaque: opaque)) } }
-    public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some CCVisualEffect { ccChain(self) { AnyView($0.rotationEffect(angle, anchor: anchor)) } }
-    public func brightness(_ amount: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.brightness(amount)) } }
-    public func saturation(_ amount: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.saturation(amount)) } }
-    public func grayscale(_ amount: Double) -> some CCVisualEffect { ccChain(self) { AnyView($0.grayscale(amount)) } }
-    public func transformEffect(_ transform: CGAffineTransform) -> some CCVisualEffect { ccChain(self) { AnyView($0.transformEffect(transform)) } }
+    public func offset(_ offset: CGSize) -> some CCVisualEffect { CCEffectChain(base: self, step: CCOffsetStep(value: offset)) }
+    public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some CCVisualEffect { CCEffectChain(base: self, step: CCOffsetStep(value: CGSize(width: x, height: y))) }
+    public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCScaleStep(value: scale, anchor: anchor)) }
+    public func scaleEffect(_ scale: CGFloat, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCScaleStep(value: CGSize(width: scale, height: scale), anchor: anchor)) }
+    public func scaleEffect(x: CGFloat = 1.0, y: CGFloat = 1.0, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCScaleStep(value: CGSize(width: x, height: y), anchor: anchor)) }
+    public func opacity(_ opacity: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCOpacityStep(value: opacity)) }
+    public func blur(radius: CGFloat, opaque: Bool = false) -> some CCVisualEffect { CCEffectChain(base: self, step: CCBlurStep(radius: radius, opaque: opaque)) }
+    public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some CCVisualEffect { CCEffectChain(base: self, step: CCRotationStep(angle: angle, anchor: anchor)) }
+    public func brightness(_ amount: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCBrightnessStep(value: amount)) }
+    public func saturation(_ amount: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCSaturationStep(value: amount)) }
+    public func grayscale(_ amount: Double) -> some CCVisualEffect { CCEffectChain(base: self, step: CCGrayscaleStep(value: amount)) }
+    public func transformEffect(_ transform: CGAffineTransform) -> some CCVisualEffect { CCEffectChain(base: self, step: CCTransformStep(value: transform)) }
 }
 
 @frozen public enum CCScrollTransitionPhase: Hashable {
@@ -1581,43 +1732,171 @@ extension CCVisualEffect {
 
 public struct CCScrollTransitionConfiguration {
     public struct Threshold {
-        let amount: Double
-        public static let visible = Threshold(amount: 0)
-        public static let hidden = Threshold(amount: 1)
-        public static var centered: Threshold { Threshold(amount: 0.5) }
-        public static func visible(_ amount: Double) -> Threshold { Threshold(amount: amount) }
+        enum Kind { case visible(Double), centered }
+        let kind: Kind
+        var distance: Double = 0
+        public static let visible = Threshold(kind: .visible(1))
+        public static let hidden = Threshold(kind: .visible(0))
+        public static var centered: Threshold { Threshold(kind: .centered) }
+        public static func visible(_ amount: Double) -> Threshold { Threshold(kind: .visible(amount)) }
         public func interpolated(towards other: Threshold, amount: Double) -> Threshold {
-            Threshold(amount: self.amount + (other.amount - self.amount) * amount)
+            if case .visible(let a) = kind, case .visible(let b) = other.kind {
+                return Threshold(kind: .visible(a + (b - a) * amount), distance: distance + (other.distance - distance) * amount)
+            }
+            return amount < 0.5 ? self : other
         }
-        public func inset(by distance: Double) -> Threshold { self }
+        public func inset(by distance: Double) -> Threshold { Threshold(kind: kind, distance: self.distance + distance) }
+        /// 0 while the item is far enough inside the visible part, up to 1 when it has left it. Negative at the leading
+        /// or top end. Measured on iOS 18 (native/ScrollSpaces.swift): the end is where the item is just hidden.
+        func progress(_ item: ClosedRange<CGFloat>, in port: ClosedRange<CGFloat>) -> Double {
+            let size = item.upperBound - item.lowerBound
+            func part(_ hidden: CGFloat) -> Double {    // hidden: how far the item reaches over this edge
+                let start: CGFloat
+                switch kind {
+                case .visible(let v): start = size * (1 - v) - distance
+                case .centered: start = (size - (port.upperBound - port.lowerBound)) / 2
+                }
+                guard size > start else { return hidden >= size ? 1 : 0 }
+                return min(max((hidden - start) / (size - start), 0), 1)
+            }
+            let top = part(port.lowerBound - item.lowerBound), bottom = part(item.upperBound - port.upperBound)
+            return top > bottom ? -top : bottom
+        }
     }
-    public static func animated(_ animation: Animation = .default) -> CCScrollTransitionConfiguration { .init() }
-    public static let animated = CCScrollTransitionConfiguration()
-    public static func interactive(timingCurve: CCUnitCurve = .easeInOut) -> CCScrollTransitionConfiguration { .init() }
-    public static let interactive = CCScrollTransitionConfiguration()
-    public static let identity = CCScrollTransitionConfiguration()
-    public func animation(_ animation: Animation) -> CCScrollTransitionConfiguration { self }
-    public func threshold(_ threshold: Threshold) -> CCScrollTransitionConfiguration { self }
+    enum Kind { case identity, interactive(CCUnitCurve), animated(Animation) }
+    var kind: Kind
+    var threshold: Threshold
+    public static func animated(_ animation: Animation = .default) -> CCScrollTransitionConfiguration { .init(kind: .animated(animation), threshold: .visible(0.5)) }
+    public static let animated = CCScrollTransitionConfiguration(kind: .animated(.default), threshold: .visible(0.5))
+    public static func interactive(timingCurve: CCUnitCurve = .easeInOut) -> CCScrollTransitionConfiguration { .init(kind: .interactive(timingCurve), threshold: .visible) }
+    public static let interactive = CCScrollTransitionConfiguration(kind: .interactive(.easeInOut), threshold: .visible)
+    public static let identity = CCScrollTransitionConfiguration(kind: .identity, threshold: .visible)
+    public func animation(_ animation: Animation) -> CCScrollTransitionConfiguration {
+        if case .interactive = kind { return self }     // still follows the finger; only the extra smoothing is left out
+        return .init(kind: .animated(animation), threshold: threshold)
+    }
+    public func threshold(_ threshold: Threshold) -> CCScrollTransitionConfiguration { .init(kind: kind, threshold: threshold) }
 }
 
 /// visualEffect needs the view's own GeometryProxy: read it in a background GeometryReader.
 struct CCProxyKey: PreferenceKey {
-    struct Box: Equatable { let proxy: GeometryProxy?; let frame: CGRect
-        static func == (a: Box, b: Box) -> Bool { a.frame == b.frame } }
+    // Everything an effect can read of its own view, exactly: an effect may switch at any position.
+    struct Box: Equatable { let proxy: GeometryProxy?; let frame: CGRect; var insets = EdgeInsets()
+        static func == (a: Box, b: Box) -> Bool { a.frame == b.frame && a.insets == b.insets && (a.proxy == nil) == (b.proxy == nil) } }
     static var defaultValue = Box(proxy: nil, frame: .zero)
-    static func reduce(value: inout Box, nextValue: () -> Box) { value = nextValue() }
+    // A child without a value of its own (every AnyView) still takes part, with the default. It must not replace a real one.
+    static func reduce(value: inout Box, nextValue: () -> Box) { let next = nextValue(); if next.proxy != nil { value = next } }
 }
-struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
-    let effect: @Sendable (CCEmptyVisualEffect, GeometryProxy) -> E
+/// Finds the scroll views around the place it is put in, and tells when their insets or size change.
+private struct CCNearScrollProbe: UIViewRepresentable {
+    let found: (CCNearScroll) -> Void, changed: () -> Void
+    final class Probe: UIView {
+        var found: ((CCNearScroll) -> Void)?, changed: (() -> Void)?
+        private var seen: [ObjectIdentifier] = [], observations: [NSKeyValueObservation] = [], known = false
+        override func didMoveToWindow() { super.didMoveToWindow(); look() }
+        override func layoutSubviews() { super.layoutSubviews(); look() }
+        func look() {
+            guard window != nil else { stop(); return }
+            let near = CCNearScroll(around: self), ids = near.views.map { ObjectIdentifier($0) }
+            guard !known || ids != seen else { return }
+            known = true; seen = ids
+            observations = near.views.flatMap { s -> [NSKeyValueObservation] in
+                var last = (s.bounds.size, s.adjustedContentInset)
+                let check: (UIScrollView) -> Void = { [weak self] s in
+                    let now = (s.bounds.size, s.adjustedContentInset)
+                    guard now != last else { return }
+                    last = now
+                    self?.changed?()
+                }
+                return [s.observe(\.bounds) { s, _ in check(s) }, s.observe(\.contentInset) { s, _ in check(s) }, s.observe(\.adjustedContentInset) { s, _ in check(s) }]
+            }
+            found?(near)
+        }
+        func stop() { observations = []; known = false }
+    }
+    func makeUIView(context: Context) -> Probe {
+        let v = Probe(frame: .zero)
+        v.isUserInteractionEnabled = false; v.isHidden = true
+        return v
+    }
+    func updateUIView(_ v: Probe, context: Context) { v.found = found; v.changed = changed }
+    static func dismantleUIView(_ v: Probe, coordinator: ()) { v.found = nil; v.changed = nil; v.stop() }
+}
+
+/// A modifier computed from the view's own geometry and, if it asks for them, from the scroll views around the view.
+/// `plain` stands in until those are known; it has the same type, so the content is created once.
+private struct CCGeometryEffect<M: ViewModifier>: ViewModifier {
+    let plain: M
+    var animation: Animation? = nil
+    var step: ((GeometryProxy) -> Double)? = nil        // with an animation: what it runs for
+    let make: (GeometryProxy) -> M
     @State private var proxy: GeometryProxy?
+    @State private var near: CCNearScroll?
+    @State private var changes = 0
+    @State private var probes = false
+    private func value<T>(_ make: (GeometryProxy) -> T) -> T? {
+        proxy.flatMap { p in CCScrollSpaceUse.known(near) { make(p) } }
+    }
     func body(content: Content) -> some View {
-        let base = AnyView(content)
-        let applied = proxy.flatMap { effect(CCEmptyVisualEffect(), $0) as? CCVisualEffectApplying }
+        let _ = changes, now = value(make)
+        // No value although the geometry is there: the effect needs the scroll views. Look for them from now on.
+        let look = probes || proxy != nil && now == nil
         // Read the layout frame outside the visual transform. Measuring an
         // offset inside itself can feed the offset back into the next update.
-        return (applied?.ccApply(base) ?? base).background(GeometryReader { p in
-            Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global).integral))
-        }).onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
+        content.transformPreference(CCProxyKey.self) { $0 = CCProxyKey.defaultValue }
+            .modifier(now ?? plain)
+            .animation(animation, value: step.flatMap { value($0) } ?? 0)
+            .background(GeometryReader { p in
+                Color.clear.preference(key: CCProxyKey.self, value: .init(proxy: p, frame: p.frame(in: .global), insets: p.safeAreaInsets))
+            })
+            .background { if look { CCNearScrollProbe(found: { near = $0; probes = true }, changed: { changes += 1 }) } }
+            .onPreferenceChange(CCProxyKey.self) { proxy = $0.proxy }
+    }
+}
+
+struct CCVisualEffectModifier<E: CCVisualEffect>: ViewModifier {
+    let effect: @Sendable (CCEmptyVisualEffect, GeometryProxy) -> E
+    func body(content: Content) -> some View {
+        func open<S: CCStaticEffect>(_: S.Type) -> AnyView {
+            AnyView(content.modifier(CCGeometryEffect(plain: S.plain) { (effect(CCEmptyVisualEffect(), $0) as? S)?.mod ?? S.plain }))
+        }
+        return (E.self as? any CCStaticEffect.Type).map { open($0) } ?? AnyView(content)
+    }
+}
+
+struct CCScrollTransitionModifier<E: CCVisualEffect>: ViewModifier {
+    let leading: CCScrollTransitionConfiguration, trailing: CCScrollTransitionConfiguration, axis: Axis?
+    let transition: @Sendable (CCEmptyVisualEffect, CCScrollTransitionPhase) -> E
+    /// -1 (gone at the leading end) ... 0 (in place) ... 1, before the timing curve.
+    private func progress(_ p: GeometryProxy) -> Double {
+        guard let s = CCScrollSpaceUse.view(axis.map { $0 == .vertical ? .vertical : .horizontal } ?? .nearest) else { return 0 }
+        let f = p.frame(in: .global), port = CCNearScroll.viewport(s)
+        let vertical = axis.map { $0 == .vertical } ?? CCNearScroll.axes(s).contains(.vertical)
+        guard port.width > 0, port.height > 0 else { return 0 }
+        let item = vertical ? f.minY...f.maxY : f.minX...f.maxX, seen = vertical ? port.minY...port.maxY : port.minX...port.maxX
+        let a = leading.threshold.progress(item, in: seen), b = trailing.threshold.progress(item, in: seen)
+        return a < 0 ? a : max(b, 0)
+    }
+    func body(content: Content) -> some View {
+        func open<S: CCStaticEffect>(_: S.Type) -> AnyView {
+            func mod(_ phase: CCScrollTransitionPhase) -> S.Mod { (transition(CCEmptyVisualEffect(), phase) as? S)?.mod ?? S.plain }
+            let rest = mod(.identity), top = mod(.topLeading), bottom = mod(.bottomTrailing)
+            var animation: Animation?
+            for c in [leading, trailing] { if case .animated(let a) = c.kind { animation = a } }
+            func amount(_ p: GeometryProxy) -> Double {
+                let t = progress(p)
+                switch (t < 0 ? leading : trailing).kind {
+                case .identity: return 0
+                case .interactive(let curve): return (1 - curve.value(at: 1 - abs(t))) * (t < 0 ? -1 : 1)      // the curve runs from gone to in place
+                case .animated: return t == 0 ? 0 : t < 0 ? -1 : 1
+                }
+            }
+            return AnyView(content.modifier(CCGeometryEffect(plain: rest, animation: animation, step: animation == nil ? nil : amount) { p in
+                let t = amount(p)
+                return S.mix(rest, t < 0 ? top : bottom, abs(t))
+            }))
+        }
+        return (E.self as? any CCStaticEffect.Type).map { open($0) } ?? AnyView(content)
     }
 }
 
@@ -1625,14 +1904,12 @@ extension View {
     public func visualEffect(_ effect: @escaping @Sendable (CCEmptyVisualEffect, GeometryProxy) -> some CCVisualEffect) -> some View {
         modifier(CCVisualEffectModifier(effect: effect))
     }
-    // No per-item scroll position on iOS 16: items render in their identity phase.
     public func scrollTransition(_ configuration: CCScrollTransitionConfiguration = .interactive, axis: Axis? = nil,
                                  transition: @escaping @Sendable (CCEmptyVisualEffect, CCScrollTransitionPhase) -> some CCVisualEffect) -> some View {
-        let e = transition(CCEmptyVisualEffect(), .identity)
-        return (e as? CCVisualEffectApplying)?.ccApply(AnyView(self)) ?? AnyView(self)
+        modifier(CCScrollTransitionModifier(leading: configuration, trailing: configuration, axis: axis, transition: transition))
     }
     public func scrollTransition(topLeading: CCScrollTransitionConfiguration, bottomTrailing: CCScrollTransitionConfiguration, axis: Axis? = nil,
                                  transition: @escaping @Sendable (CCEmptyVisualEffect, CCScrollTransitionPhase) -> some CCVisualEffect) -> some View {
-        scrollTransition(.interactive, axis: axis, transition: transition)
+        modifier(CCScrollTransitionModifier(leading: topLeading, trailing: bottomTrailing, axis: axis, transition: transition))
     }
 }

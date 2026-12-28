@@ -209,6 +209,8 @@ public struct CCAutomaticPresentationSizing: CCPresentationSizing, Sendable {
 }
 extension CCPresentationSizing {
     public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some CCPresentationSizing { self }
+    // The one screen that asks for this (54c66b0, ApprovalSheet) sets its own sheet height through UIKit
+    // (9583ba8, 9583bc8). A second owner of the height would fight with it.
     public func fitted(horizontal: Bool, vertical: Bool) -> some CCPresentationSizing { self }
 }
 extension CCPresentationSizing where Self == CCFormPresentationSizing { public static var form: CCFormPresentationSizing { .init() } }
@@ -216,8 +218,39 @@ extension CCPresentationSizing where Self == CCPagePresentationSizing { public s
 extension CCPresentationSizing where Self == CCFittedPresentationSizing { public static var fitted: CCFittedPresentationSizing { .init() } }
 extension CCPresentationSizing where Self == CCAutomaticPresentationSizing { public static var automatic: CCAutomaticPresentationSizing { .init() } }
 
+// Reads the height the content asks for by itself. It does not depend on the height the sheet has now, so the sheet
+// can grow, shrink, and come back after a rotation. nil for content that takes any height it gets (a photo grid, a list).
+private struct CCNaturalHeight: Layout {
+    let report: (CGFloat?) -> Void
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let view = subviews.first else { return }
+        let ideal = view.sizeThatFits(.init(width: bounds.width, height: nil)).height
+        let most = view.sizeThatFits(.init(width: bounds.width, height: .infinity)).height
+        report(ideal.isFinite && ideal > 0 && abs(most - ideal) < 1 ? ideal : nil)
+        view.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+    }
+}
+
+private struct CCFittedSheet: ViewModifier {
+    @State private var height: CGFloat?
+    func body(content: Content) -> some View {
+        let height = $height
+        // Called during layout: compare and store on the main queue only, with the value of this very call.
+        CCNaturalHeight { new in
+            DispatchQueue.main.async { if height.wrappedValue != new { height.wrappedValue = new } }
+        }.callAsFunction { ZStack { content } }
+        // Say nothing for flexible content: the sheet stays large, or at the heights the screen itself asks for.
+        .background { if let h = self.height { Color.clear.presentationDetents([.height(h)]) } }
+    }
+}
+
 extension View {
-    public func presentationSizing<S: CCPresentationSizing>(_ sizing: S) -> some View { self }
+    @ViewBuilder public func presentationSizing<S: CCPresentationSizing>(_ sizing: S) -> some View {
+        if sizing is CCFittedPresentationSizing { modifier(CCFittedSheet()) } else { self }
+    }
 }
 
 // MARK: - ContentUnavailableView
@@ -323,10 +356,10 @@ public struct CCSafeAreaPaddingModifier: ViewModifier {
     public func body(content: Content) -> some View {
         let i = insets ?? EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
         content
-            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: edges.contains(.top) ? i.top : 0) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: edges.contains(.bottom) ? i.bottom : 0) }
-            .safeAreaInset(edge: .leading, spacing: 0) { Color.clear.frame(width: edges.contains(.leading) ? i.leading : 0) }
-            .safeAreaInset(edge: .trailing, spacing: 0) { Color.clear.frame(width: edges.contains(.trailing) ? i.trailing : 0) }
+            .safeAreaInset(edge: .top, spacing: 0) { ccSpacer16(height: edges.contains(.top) ? i.top : 0) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ccSpacer16(height: edges.contains(.bottom) ? i.bottom : 0) }
+            .safeAreaInset(edge: .leading, spacing: 0) { ccSpacer16(width: edges.contains(.leading) ? i.leading : 0) }
+            .safeAreaInset(edge: .trailing, spacing: 0) { ccSpacer16(width: edges.contains(.trailing) ? i.trailing : 0) }
     }
 }
 

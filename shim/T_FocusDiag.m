@@ -181,7 +181,8 @@ static void finish(void) {
            count(log, @" write=chatFieldIsFocused source=onChange readers=1") == 1 &&
            count(log, @" write=chatFieldIsFocused source=other readers=0") == 1 &&
            count(log, @" write=composerBoolUnknown ") == 36, @"writeScopesAndCap", nil);
-    expect(notices == 7 && total == 400 + notices + 1, @"capTotal",
+    NSUInteger origins = count(log, @" from=");                // who asked, for the first requests only
+    expect(origins <= 20 && notices == 7 && total == 400 + origins + notices + 1, @"capTotal",
           [NSString stringWithFormat:@"lines=%lu of which cap notices=%lu and 1 hooks line", (unsigned long)total, (unsigned long)notices]);
     expect(usedLines && usedLines("responder") > 140 && usedLines("tap") == 20, @"capCounters",
           [NSString stringWithFormat:@"responder=%u tap=%u", usedLines ? usedLines("responder") : 0, usedLines ? usedLines("tap") : 0]);
@@ -208,7 +209,12 @@ static void step(int i) {
     NSUInteger snaps = count(log, @"focus: tap-no-keyboard");
     CGPoint p = CGPointMake(120, 320);
     if (i == 0) {
+        void (*entry)(int) = dlsym(RTLD_DEFAULT, "gptc_test_focus_entry");
+        BOOL (*acted)(void) = dlsym(RTLD_DEFAULT, "gptc_test_focus_acted");
+        if (entry) entry(0);
+        BOOL before = acted && acted();
         tap(p, CGPointMake(123, 322));
+        expect(entry && acted && !before && acted(), @"touchEndsEntry", nil);
         postKeyboard(UIKeyboardWillShowNotification);        // a request alone must not suppress the snapshot
     } else if (i == 1) {
         NSString *line = lineWith(log, @"focus: tap-no-keyboard");
@@ -393,6 +399,11 @@ void cc_selftest_focusdiag(void) {
     [gFresh addObject:other];                                // kept as the object of later test notifications
     [other release];
 
+    // leaving the app ends the entry rule
+    void (*entry)(int) = dlsym(RTLD_DEFAULT, "gptc_test_focus_entry");
+    BOOL (*acted)(void) = dlsym(RTLD_DEFAULT, "gptc_test_focus_acted");
+    if (entry) entry(0);
+    BOOL fresh = acted && !acted();
     // (6) the remaining activation handlers, called directly (posting them would reach other observers)
     mark = readLog().length;
     for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification,
@@ -410,6 +421,7 @@ void cc_selftest_focusdiag(void) {
         expect(count(events7, [@" " stringByAppendingString:what]) == 1,
                [NSString stringWithFormat:@"activation.%@.%@", words[0], words[1]], lineWith(events7, [@" " stringByAppendingString:what]));
     }
+    expect(fresh && acted(), @"backgroundEndsEntry", nil);
     expect(!note([NSNotification notificationWithName:@"CCFocusTestUnknown" object:nil]), @"unknownNoteIgnored", nil);
 
     // (7) sendEvent: of a stand-in application class: every event goes on to the original

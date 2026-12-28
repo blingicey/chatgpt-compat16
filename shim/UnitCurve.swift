@@ -18,6 +18,8 @@ public struct CCUnitCurve: Hashable, Sendable {
 
     public func value(at progress: Double) -> Double {
         let x = min(max(progress, 0), 1)
+        // Endpoints are exact. A caller can use 1 to remove a rendering override.
+        if x == 0 || x == 1 { return x }
         func bx(_ t: Double) -> Double { 3 * (1 - t) * (1 - t) * t * p1x + 3 * (1 - t) * t * t * p2x + t * t * t }
         func by(_ t: Double) -> Double { 3 * (1 - t) * (1 - t) * t * p1y + 3 * (1 - t) * t * t * p2y + t * t * t }
         var lo = 0.0, hi = 1.0, t = x

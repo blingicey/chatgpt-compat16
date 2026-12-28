@@ -1,3 +1,259 @@
+# s18 · ChatGPT 1.2026.342
+
+**设备库 `build.yml` 52140054041，提交 `a5d0dc2a0d095bda163adac89d66713dbf5f2878`，包标签 `s18`。** 保留 s17 输入框限高。修复搜索抢焦点、延迟挂载时请求丢失和旧模型触发额外更新。增加 Library 绑定预检。Codex 未改设备逻辑。以下均为本地检查或离线模拟器结果，未登录、未制包。
+
+### Codex 紧凑输入框
+
+`localtap/selftest_codexlocaltap.txt` 每系统 40/40。独立宿主复刻紧凑入口、Observable 模型、SwiftUI 手势与绑定、异步获取焦点和 UIKit 编辑器。首次进入、退出后保留同一模型重进、经模拟主页进入新页面，各自等待窗口处于前台、成为 key、底行首次可命中，在 (39, 788) 送入一对 UIKit 按下和抬起事件。未直接调用手势回调，未切后台或补点。每次 down/up/action 各 1，首次写入 `true:notified`，响应者申请成功 1 次，编辑开始 1 次，键盘 willShow/didShow 各 1 次，高度 336 pt。保持期内 resign 为 0，离开后编辑结束一次，焦点已清空。
+
+|系统和 run|自首次可命中至按下，ms|自首次可命中至手势，ms|自写入至 updateUIView，ms|自写入至 become 成功，ms|自写入至观察到第一响应者，ms|
+|---|---|---|---|---|---|
+|16.1 · 33 / 52133323757|89.4 / 82.1 / 81.6|161.8 / 128.8 / 128.8|10.4 / 1.2 / 1.3|250.0 / 30.6 / 25.1|373.9 / 40.6 / 33.1|
+|16.2 · 28 / 52128920394|90.1 / 82.8 / 82.1|152.3 / 129.9 / 130.3|20.5 / 3.0 / 1.2|478.2 / 36.3 / 16.3|750.8 / 49.3 / 21.8|
+|16.4 · 32 / 52132487074|92.3 / 82.9 / 86.7|150.2 / 130.0 / 138.1|28.0 / 1.9 / 2.6|810.3 / 25.8 / 26.3|1260.7 / 37.8 / 36.3|
+
+各列按上述三次进入顺序排列。首次取得焦点明显较慢。未复现必须切后台才弹键盘。触摸由仅编入独立模拟器宿主的 `FixtureCodexTap.m` 生成，经窗口事件分发，不能证明外部手指事件、真实主页转场或登录后的 Codex 层级正常。04–10 的早期夹具两次编译问题已修正。11、16、18、21 的外部 XCTest 在签名后超时，20 无法启动测试运行器，24 经 26 取回，预装注册成功后仍超时。均无点击证据，未计通过。最终保留既有 `codextouch` 流程，新增 `localtap` 独立运行。
+
+### 修复与对照
+
+- **搜索。** 16.2 单独运行 `searchpresentation`，12 / 52112877526 为 9/13，11 / 52112844298 为 13/13。两次源码仅 `Search16.swift` 不同。修复前非 key 窗口可取得搜索焦点，控制器在请求后 1.3 秒才安装则未激活。显式请求和原生激活都能抢走刚开始编辑的文本框。现在按可见导航项、当前场景、key 窗口、控制器及输入框归属复核，较新的编辑会取消旧意图。绑定仍有效时，12 次 50 ms 快速重试后仍保留挂载观察和低频复查。四项失败均转为通过。覆盖了窗口重新成为 key，未实际挂起和恢复进程。
+- **ObsDyn。** 16.2 的 01 / 52106761862 中 `repr16` 26/27，`old.page.calls` 在模型替换和写旧模型后为 3→4。03 / 52107062020 为 27/27，3→3。现在仅对核实过输入布局的 `SwiftUI.PlatformViewChild`，按完整弱身份和属性更新读依赖，保留同批多个模型及其他读者。一次主队列让出前的多次读取保守合并。三个系统均复核控制器复用、当前模型更新、合并写入与回收。
+- **Library。** `verify_package.py` 对每个导入方检查六种 `percentEncoded` getter 必须强绑定至 `libGPTCompat16`，CGF 必须集齐六种。独立单测 9/9。将 342 重打结果的内存副本中 MAIN 三处和 CGF 六处逐个改回 Foundation，旧预检放行 9/9，新预检拒绝 9/9。16.2 应用进程 02 / 52107042366 和 23 / 52124254257 的 `sediment` 均 4/4。真实 `SedimentProtocol.canInit` 接受无 query 的合成 URL，调用加载器同步解析入口 +0x65d6fa8，经 +0x65ddd84、+0x65dddfc、+0x65e14ac 调到重绑定 getter 一次，返回 nil，无 trap。此前只见 host/path 的结论限于直接调用，URLProtocol 还有动态路径。未启动异步取文件，未证明机主退出原因。
+- 按要求跳过 m3、m4、m5–m9、相邻 API 调查及其余 S17 矩阵。S18 仅跑 342 和下列三个系统。未接触真实会话。
+
+### 最终证据
+
+三库按 GPTCompat16 / Observation / Synchronization 顺序导出 5125 / 65 / 38。对比 s16 52053159241 无删除，1,270 条旧别名不变，缺失导出 0、trap stub 0。342 的 915 个函数目标全部实装。取本轮三个 os 组的 `libsystem.tsv` 和 51923721241 的清单，用实际补丁和三库核对 12 个映像、26,421 条导入。相对 16.4，三系统的 `unanswered / missing_loads` 均为 **0/0**，`lost_strong`、`unexpected_null` 均为 0。按下表系统顺序，`lost_weak` 为 59、42、0，`weak_missing_loads` 各 21。明细在 `.ci/local/s18/s18_37_build/chatgpt342/`。
+
+以下为 `.ci/results/s18_*` 对应的中继编号和 run。每个独立组只计一次，超时后取回原 run 的列出实际保存结果的编号。对照、重试和签名阶段的失败不计入成功数。逐组核对 runtime、进程、库提交、离线策略、`sim_report.verify`、各测试完成记录和首屏。三系统均为全新 iPhone 14 模拟器。应用只跑 342、`CC_SIM_OFFLINE=1`、`taps=none`。首屏是未登录欢迎页。组合检查数 **52 组、4,198 项**。测试所用 `b0ec37d`、`477084a`、`dcf5f53`、`039caaa`、`1ddc216` 与最终 `a5d0dc2` 的差异仅在测试夹具、调度脚本和状态记录。正式设备逻辑一致。
+
+|iOS|宿主 os、layout、c/d/g/h|宿主 offline、text、focus、profile|宿主 views、search|342 bare、a|342 b、f|
+|---|---|---|---|---|---|
+|16.1 20B72|15 / 52114234768|33 / 52133323757|21 / 52120545225|29 / 52131167576|31 / 52131647214|
+|16.2 20C52|19 / 52112995524|13 / 52112907933|20 / 52119696226、11 / 52112844298|23 / 52124254257 含 sediment，a 用 36 / 52136911611|27 / 52127099238|
+|16.4 20E247|22 / 52116601335，os 用 32 / 52132487074|30 / 52124688039|18 / 52119044687|35 / 52136402003|34 / 52135056847|
+
+每系统宿主含前述 localtap 共 820 项。text 116、focusdiag 55、style16 11、repr16 27、search16 27、searchpresentation 13。应用 a/b/f 各 183、256、139 项，bare 仅检查进程和截图，16.2 另有 sediment 4 项。01、03 中两个搜索夹具先后占用 key 窗口，03 的 search16 为 23/27。13 的 style16 和 searchpresentation 分别在 40.714、50.689 秒超时，search16 首次 medium 展开、背景和圆角三项不符。后续将搜索夹具分进程，原时限及断言不变。22 的 bounce16 在 52.836 秒超过 40 秒，32 原组复验通过。23 的 rowidentity 在 14.477 秒超过 7.7 秒，36 的 a 组复验 183/183，其中 rowidentity 9/9。表中取的是单项核实过的组，11、13、18、20、21、22、23 并非整次工作流成功。不能据复验推断原有时序波动已消失。
+
+### 制作设备包 · 仅 342
+
+在 `wip/int` 使用 **52140054041** 的 `gptcompat16/iphoneos`。已由 `D:\AI\chatgpt\v342\x\Payload` 原始五件重打，CGF +0xe81fa4 为 `1e681d49 → 4ea81d09`，报告与受控文件逐行一致。使用 `tools/compat_plist.py` 在内存核对主 plist 的 `MinimumOSVersion` 从 18.0 改为 **16.0**，`GPTCompat16Build` 为 **s18**。补丁、报告和设备库 SHA-256 如下，报告按本次 Windows 原始字节计算。
+
+|文件|SHA-256|
+|---|---|
+|libGPTCompat16.dylib|`83b3d5629361b593654a1bb6d83a40268e9e9705899d599168397818b78a6edb`|
+|libswiftObservation.dylib|`593c446cba66ee43cd51e71cf1a0d5efbc074edca164bc916091ce13239493e7`|
+|libswiftSynchronization.dylib|`408651362b38a02cb8eb40ddcbc692b3e292c3468d37e00a64471a4488ba0431`|
+|MAIN.patched|`8b502fbd577856cebcfd3b8e6fcd6da2b5a56558b3947f5c540a597ba80546da`|
+|report_MAIN.txt|`56d7a472ad39431ff3badeb36dcffae9785b0d04c3750e2d1355b8d503c92aa6`|
+|CGF.patched|`f0b3894b029051c72b41dc4cc2c006af412586988d08bc4c9ded9963863b1ffe`|
+|report_CGF.txt|`5aec6d973c5a0402228cb9ec14286640762ad194ab71fd2908caf01f6eebe8ca`|
+|XPLAT.patched|`319c8af83ecfd0b1944ef3d26a14cbcb59378bfe8a2b11e4669f6e0ae852aa03`|
+|report_XPLAT.txt|`2a1b1a703dd6982d5f5ef72de3af6a013a12862f8ec0ea3b0c7c26c4999d257f`|
+|EXP.patched|`5e5475eadd2d5ce8f0534a4ce193564d9104f27bbedd69a0769a4dbb38d92e85`|
+|report_EXP.txt|`205009b6cb327fc338624aaecc3c724fcaaec436321461c3a07ba8e39254be55`|
+|FIN.patched|`354539b3838c2755bf886c291dddfffaf13986437cf38a548632a185f9b9aefa`|
+|report_FIN.txt|`e7ad4d77822f6a9c70a3ae05099b7e0b8e1d3bea83efe3e78e9239fec822f12c`|
+
+请 lead 在 PowerShell 7 运行下列预检。只接受上表 SHA-256 和 **1,654** 项必需绑定。MAIN、CGF、XPLAT、EXP、FIN 的 F/A/D 分别为 66/3/56、851/26/749、89/0/42、9/0/4、22/0/1。
+
+```powershell
+#requires -Version 7.0
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath 'D:\AI\chatgpt\wt_int'
+$env:PATH = "$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python;$env:PATH"
+$app = 'chatgpt342'
+$tag = 's18'
+$src = 'D:\AI\chatgpt\v342\x\Payload'
+$bundle = Join-Path $src 'ChatGPT.app'
+$dl = (Resolve-Path '.ci/results/s18_37_build/gptcompat16/iphoneos').Path
+$out = Join-Path $PWD '.ci/local/package-s18-342'
+if (Test-Path -LiteralPath $out) { throw "Use a fresh stage $out" }
+$cfg = python -BI tools/app_profile.py --app $app --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$cfg) { throw 'Profile' }
+python -BI tools/compat_plist.py --app $app --check "$bundle/Info.plist"
+if ($LASTEXITCODE) { throw 'Original payload' }
+New-Item -ItemType Directory -Path $out | Out-Null
+foreach ($pair in $cfg.BINARIES -split '\s+') {
+    $k, $relative = $pair -split '=', 2
+    $data = "apps/$app/data"
+    $params = @("$bundle/$relative", "$out/$k.patched", "$data/genuine_$k.tsv",
+                "$data/relocated_$k.tsv", '--report', "$out/report_$k.txt")
+    python -B tools/patch_bin.py @params
+    if ($LASTEXITCODE) { throw "Patch $k" }
+    if (Compare-Object (Get-Content "$data/report_$k.txt") (Get-Content "$out/report_$k.txt") -SyncWindow 0) {
+        throw "Report $k"
+    }
+}
+$files = @(Get-ChildItem $out -File)
+foreach ($lib in 'libGPTCompat16.dylib','libswiftObservation.dylib','libswiftSynchronization.dylib') {
+    $files += Get-Item -LiteralPath "$dl/$lib"
+}
+$rows = Get-Content -LiteralPath HANDOFF_int.md -Raw
+$rows = ($rows -split '(?m)^# s17 ', 2)[0]
+if ($files.Count -ne 13) { throw 'File count' }
+foreach ($f in $files) {
+    $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower()
+    if (!$rows.Contains(('|{0}|`{1}`|' -f $f.Name, $hash))) { throw "SHA-256 $($f.Name)" }
+}
+$checked = python -BI tools/verify_package.py --app $app --bundle $bundle --patched $out --compat $dl
+$checked
+if ($LASTEXITCODE -or ($checked -join ' ') -notmatch '1654 required compatibility binds resolved') { throw 'Preflight' }
+```
+
+预检通过后，lead 在同一会话执行制包。输出目录中若有同名文件，另用空目录，保留原包。
+
+```powershell
+./tools/make_ipa.ps1 -App $app -Tag $tag -Src $src -Patched $out -Dl $dl -OutDir 'D:\AI\chatgpt'
+```
+
+# s17 · 已交付，后续改做 342
+在未登录的模拟器测试窗口和独立宿主测了软折行、连续长串、粘贴和删短。编辑器为原生类，外层和按钮由测试提供。
+342 在 16.2、16.4 实测 1/3/9/18/32/1 行，正常上限 200 pt，纵向滚动 160/419 pt，底栏命中，末行文字可见。粘贴后插入符下缘少 1 pt。
+旧规则在父提议 247 pt 时可保持大框。lead 已用 s16 库和一条限高指令制成 s17，补丁随 `5e39fa2` 合入。先前测试测的是旧规则。
+按新范围停止剩余矩阵及光标边界追查，未跑补丁后的聊天页或真机验证。未完成的组合不计通过。
+
+# s16 · iOS 16.0 起步与文本布局
+
+**设备库 `build.yml` 52053159241，提交 `4c4d48ba6457cf9cd8e9a2601dd7d1ac38053b8b`。** 两版同库，包标签 `s16`，预检与制作步骤见本节末尾。可以交给 lead 制作两版设备包。指定回归与离线验证共 **66 组、6,334 条检查**，另列额外手势试验的失败、16.0 首次弹层波动和仅依赖 resolve 的绘制缺口。没有验证真机、已登录页面或机主资料库闪退原因。
+
+### 最终证据
+
+- 从三份构建实际产物核对。s16 三库按 GPTCompat16 / Observation / Synchronization 顺序导出 **5123 / 65 / 38**，对比 F 52014660446 的 5105 / 65 / 38、G 51967826046 的 5068 / 65 / 30，逐符号差集均为空，旧别名映射无变化。两版函数目标 862、915，并集 922，实装 922，trap stub 0，缺失导出 0。数据目标 813，保留 NULL 304，未新增，无未解析强绑定。检查了 aliases、stubs、导出清单和设备 Mach-O。Python 11 个测试模块共 64 项，60 项本地直接通过，4 项在 `.ci/local` 用本轮设备构建输入单独通过。
+- 全部应用进程均用新建的 iPhone 14 模拟器，关闭脚本点击。仅在模拟器显式 `CC_SIM_OFFLINE=1` 时，进程拒绝 Internet 套接字，URL 加载协议就地拒绝网络请求，HTTP(S) 备用代理指向回环。独立宿主核对无连接的 IPv4/IPv6 TCP/UDP socket 拒绝及四种会话的八次回环 HTTP(S) 拒绝。早先 sandbox 接口未生效的方案没有用于应用测试。未验证 WebKit 独立服务或全机网络隔离。首屏是未登录欢迎页，应用进程用例运行在该进程内，真实会话的资料库和 Codex 仍需设备证据。
+- 按实际重打输入和三库重跑 `tools/os16_floor.py` 所用的解析与对比函数。每版 12 个映像，分别 25,692 和 26,420 个导入需求。用 51923721241 的四套导出清单和下表本轮 os 组 `libsystem.tsv` 探针，以 16.4 为基准。两版每行均为 `unanswered / missing_loads = 0/0`，`lost_strong` 与 `unexpected_null` 均为 0。16.0、16.1、16.2、16.4 的 `lost_weak` 均依次为 61、59、42、0，`weak_missing_loads` 在 328 为 19、342 为 21。0/0 只适用于必需依赖。本地复核表在 `.ci/local/s16_18_build/<app>/floor-16.*.tsv`。
+- 以下组合结果均取自 `4c4d48b`。逐组重跑 `tools/sim_report.py` 的 verify，另核对系统版本、进程、启动日志、库提交、诊断和首屏截图。组名编号对应 `.ci/results/s16_*`。宿主含 os、layout、profile、c、d、g、h、text、offline、audit。四系统 40 组共 **2,866** 条检查。应用 bare 每版每系统一组，16.0/16.1/16.2 另含 a、b、f，每组各 183、256、139 条。bare 检查存活和截图，不增加断言数。
+
+|iOS|328 / 342 floor|主宿主 run|audit run|宿主检查|328 应用 run|342 应用 run|
+|---|---|---|---|---:|---|---|
+|16.0 20A360|0/0 · 0/0|19 / 52053212759|26 / 52062411453|715|29 / 52064549042|31 / 52069047653|
+|16.1 20B72|0/0 · 0/0|17 / 52050966452|27 / 52064062817|717|30 / 52065545218|22 / 52058760931|
+|16.2 20C52|0/0 · 0/0|20 / 52053338216|同主宿主|717|24 / 52059256164|28 / 52064150145|
+|16.4 20E247|0/0 · 0/0|21 / 52056184135|同主宿主|717|32 / 52070202824|33 / 52070504824|
+
+20、21、31 超过中继等待时限，分别用 23、25、36 取回原 run，整体成功。17 和 19 整体失败，各保留其他九组，分别用 27 和 26 的 audit 替换，断言和时限不变，offline 先执行，不重复计分。17 的 searchpresentation 等待首帧时已过 63.053 秒，超出 40 秒。19 首次 medium 在 1 秒采样时展开、背景和圆角仍为默认值，三条展示完成复查都在采样后才记录。26 的复查在采样前，三项均通过。15 / 52048480966 也通过，但 15、19、26 复查均为 `changed=false`。**16.0 首次展示时序有波动，无法证明单次复查消除了该现象。** 13 / 52047670300 的 16.2 早期整轮在 style16 的 25 秒时限失败，完成明暗采样时已过 25.673 秒，搜索两组通过。最终 20 的 70 条 audit 均通过。
+
+应用 26 组共 3,468 条。与宿主合计 66 组、6,334 条，不含额外触摸试验。8 个 bare 终帧均显示完整未登录欢迎页。每组另有 10 至 50 秒的五张时间序列截图。328 的标题有动画，五帧均与终帧有差异。342 在 16.0 只有 10 秒帧与终帧不同，另外三套所有采样帧均与终帧相同。26 组均有进程启动毫秒、三份 UUID 和本地 URL 拒绝记录，未出现 library ref 或 type miss，首屏没有覆盖资料库类型查找。
+
+四套 text 各 116/116，复用后滚动漂移 0，末行 371625/371625，根重建 0。按表中运行时顺序，采到 406 / 397 / 402 / 398 次布局，稳定窗口峰值均为 4。16.2 的 p95 / p99 / 最长间隔为 18.4 / 23.1 / 56.6 ms，16.4 为 18.3 / 20.0 / 73.7 ms。这些是模拟器采样值，无法代表设备帧率。
+
+### 合入与证据口径
+
+从 `wip/int` 的 `3037b8a` 起。逐条读过 `a680b1f..3037b8a` 与两份交接。两支在 `5132864` 后的改动没有同名路径。工作树外 `ORIG_HEAD.lock` 无写权限，`git merge --no-ff` 不能落盘。按 `origin/wip/int-text` 的 `b1ca46c` 将全部 7 个变更路径合入，逐一比较中继提交 `dc29543` 与原分支，差异为空。历史为单亲，未伪造合并父节点。此后扩充了 `T_Reply.swift`。保留 G 的 Observation 单元格刷新、UnitCurve 端点、Markdown 与两条 TextKit 回调，保留 F 的 URL 分件和 16.0/16.1 兼容路径。`gpt/STATUS_int.md` 未改。
+
+复核旧证据时重算了 F 的 64 项、6,211 条检查，用新重打输入和旧 52014660446 设备库核对四系统两版 floor，均为 0/0。旧 16.1 失败报告是 DYLD code 4，缺的是 `Activity.ContentUpdates.makeAsyncIterator()`，不能据此认定机主 s14 在 16.1.1 的退出原因。G 的 51965651565 在 21 pt、`finalRow=true` 时末行像素 0/371625，51966191101、51966459327、51968908114 有文本恢复证据。旧结果只用于对照。
+
+### Encore 缺口与试验
+
+基线在合入 G 后采集。编号均指 `.ci/results/s16_*`。单个测试通过与工作流整体通过分开计算。初次 16.4 的 03 在测试用 SerialExecutor 编译处失败，补显式 `asUnownedSerialExecutor` 后用 04。以下按 16.0、16.1、16.2、16.4 排列。
+
+|运行时|基线 run|repr16|style16|search16|searchpresentation|
+|---|---|---|---|---|---|
+|16.0|06 / 52042287140|22/26|8/9|17/27|首帧超时，无有效断言|
+|16.1|07 / 52043350450|22/26|8/9|17/27|1/6|
+|16.2|05 / 52042194621|22/26|8/9|17/27|1/6|
+|16.4|04 / 52041539841|22/26|8/9|23/27|1/6|
+
+- **7、9，流式文本和根布局。** 04、05 的 text 组各 116/116，两条回调各测明暗，另测 fragment、复用。200 条历史、240 次写入，16.2 / 16.4 分别观测 208 / 208 次正文计算、399 / 397 次布局、483 / 485 个时钟采样，稳定窗口峰值 4 / 5，超过 4 的次数 0 / 1，p95、p99、最长间隔分别为 18.4 / 18.7 / 77.3 ms 与 18.4 / 21.7 / 159.8 ms。两次末行均 371625/371625，滚动漂移为 0，无根重建。保留实测慢帧，不额外强制重绘或限制布局次数。改变窗口宽高、安全区和隐藏再显示只模拟了界面变化，未测真机旋转、切后台和真实服务流。
+- **11，资料库搜索和弹层。** 16.2 的 02 / 52041141449 也有两导航栈所有者、取消、替换与两种停靠点的失败。16.4 原生 sheet 的六项对照本来就通过。`Search16.swift` 把激活限定到本窗口的可见导航项，绑定更新和关闭走系统环境。08 / 52043607378 与 10 / 52045623031 的 search16 均为 27/27，独立 searchpresentation 仍为 4/6，外部激活时控制器已活动、绑定仍为 false，写入序列少一次 true。仅在所属控制器新激活且无本地请求时尝试使搜索框获焦，拆卸与替换使旧命令失效。`Sheet16.swift` 仅在 16.4 前接管所属弹层的展开、背景交互和圆角，复位时恢复原值，不猜多个自定义停靠点。11 / 52045737971 在 16.0 首次 medium 仍见三项默认值，custom 正常。16.0 增加同一挂载、同一展示的单次复核。该结果不能区分挂载未完和系统重写。适配来源和许可证见文件头及 `THIRD_PARTY_NOTICES.md`。
+- **12，只在 representable 更新读取。** UIView 正常，UIViewController 的版本、尺寸与解绑前更新失败。实测 `PlatformViewChild._view` 在偏移 0，原过滤只认 view adaptor。仅补匹配 `AttributeGraph.Attribute<SwiftUI.PlatformViewControllerRepresentableAdaptor<…>>`。08 的识别从 -1 变为 0，26/26。写旧模型仍可能多触发一次回调，显示的版本没有回退，卸载后两种对象都释放。
+- **14，执行器。** 原错队列返回 1。系统和主线程检查之后，仅对本库创建、实现指针与对象身份吻合的 `CCQueueExecutor` 检查 dispatch-specific 数据。08 同队列和子队列指向目标时为 1，错队列和主队列为 0。未知执行器和原生 actor 外部保留原回退，新设两项对照，合计 11/11。两版各有 4 个跳过的 checkIsolated 见证，328 的 +0x504ca38 与 342 的 +0x40eef84 通向保留为 NULL 的默认实现，未调用，也未按猜测的布局取函数指针。
+- **14，ShapeStyle 仍有限制。** 两版各 4 条 resolve，328 的 S3 行 32247/58465、39247/109799，342 的 41006/64440、44037/111332，分别返回 Color 或带 blend 的样式，实例 _apply 走系统默认。明暗两种状态下，显式存色和带类型的混合对照有效，仅靠 resolve 的两种合成样式经默认路径仍画成背景。这四个差异是单独诊断，未计作通过。真实实现依赖环境、材质和混合语义，未找到经同运行时对照验证的安全替代。保留原有 37 个协议要求和关联类型描述符 NULL 策略。没有将其归为正文消失原因。
+- **10，手势和焦点。** 08 的 focusdiag 为 55/55。05 的独立 XCTest 退出 65，12 的 runner 启动、重叠标识和 medium 检查不能确认触摸。给 runner 增加超时与脱敏诊断，对独立合成页面核对屏幕坐标、标识和标签，用可见标题位置确认弹层高度。16 / 52049528962 中，16.2 新进程前台首次单次坐标点击，XCTest 观察到键盘从无到有，夹具 codextouch 11/11。无手动激活、后台往返或输入。记录一次 action，一次 become 成功，didBegin 一次，willShow、didShow 各一次，高度 336 pt，resign 为 0。独立 sheetdrag 2/2，medium 上一次下拉后消失、绑定 false、恰好一次 onDismiss。该次 controls 组在 runner 启动前后超时，整体为失败。未在合成编辑器复现机主的首触问题，未加抢焦点或重放点击。设备原有的无键盘诊断补充命中类别、写入、获取和释放焦点次数，不记录文本。
+  - 34 / 52072043642 在同一提交重做，focusdiag 55/55，codextouch 11/11。另一个控件夹具以标识、标签和坐标共同定位。XCTest 完成点按、按住 1.1 秒、按钮正常点击、拖出取消、滚动。夹具 **controltouch 4/5**，短按加长按共收到 2 个锚内点击回调，预期 1，锚外 0，长按 1。按钮按下 2、正常触发 1、取消 1，滚动 472.67 pt。35 / 52074373097 夹具再次得到相同的 4/5。该次两个 XCTest 运行器均在 125 秒超时。控件只收到运行器截至拖出取消的确认，滚动数值来自夹具。sheetdrag 到达 medium 就绪，未收到 runner 发出拖动的证据，夹具 160 秒超时，不能记作下拉通过。 只记录了总数，无法区分短按重复与长按释放触发。
+  - 锚点在无外部 delegate 时允许同时识别。两版 CGF 静态核对中，`CodexRemoteCompactComposerField` 的 Body 引用（328 +0xa96a70c / 342 +0xaf24e94）落在系统 `onTapGesture`，未见该单击桥接和高优先级长按的组合。聊天房间消息行同现的桥接类型为双击。不能把这个额外的互斥失败推断为 Codex 拦截，也没有依据改动全局同时识别策略。
+
+### 2，真机一次导出
+
+s16 在已有日志中增加进程启动 UTC 毫秒、MAIN / CGF / compat 的映像 UUID。仅在两版已知映像上按偏移辨认 13 类直接类型引用，每类只记首次；另限 16 个不同的查找失败地址。只保留固定类别、相对地址、kind 和 rewrite 等信息，不采集查询词、输入、正文、令牌或请求地址。`site` 指类型引用字节，不能当成执行 PC。类型可能预先求值，不能单凭此行确认已展示资料库。
+
+复现退出后尽量不要再多次重开。将 Files 中同一应用的 `GPTCompat16.log`、如有的 `GPTCompat16.prev.log` 与“设置 → 隐私与安全性 → 分析与改进 → 分析数据”中对应时刻的 ChatGPT `.ips` 一起存到同一私有目录，整组一次转交。应用无权自动读取系统分析目录。原始文件不进公开仓库或 CI。按下方制包会话的 `$stage`、`$dl`，将 `$app` 设为实际安装的 `chatgpt328` 或 `chatgpt342`，运行 `python -I tools/incident.py "<私有导出目录>" --compat $dl --patched "$stage/$app"`。检查启动时间、应用版本、UUID、首个失败点、故障线程和最后异常栈。工具只将已知资料库调用偏移或 +4 返回地址标为候选。DYLD 4 不强配上次启动的日志。未取得机主 16.2 实例的配对证据，不能确定具体崩溃点。
+
+### 设备包制作
+
+两版共用 `build.yml` **52053159241**（`4c4d48b`），目录 `.ci/results/s16_18_build/gptcompat16/iphoneos`。只取以下三件最终设备库。
+
+|设备库|SHA-256|
+|---|---|
+|libGPTCompat16.dylib|`5a282c81d97d308c24d9f878b8bf7faa3e381cb5b701ab2cad5b2d23333977d6`|
+|libswiftObservation.dylib|`f8c1f4e038030895ac328e5d2fa2c9b2d216cc02ae03e16206862a228d27b5a5`|
+|libswiftSynchronization.dylib|`408651362b38a02cb8eb40ddcbc692b3e292c3468d37e00a64471a4488ba0431`|
+
+标签 `s16`。两版原始主 plist 的 `MinimumOSVersion` 均为 `18.0`，按 `tools/compat_plist.py` 在内存验证变更后均为 **16.0**。打包脚本在暂存副本上改写，另写入标签和制作日期。必须从各自原始 Payload 重打全部五件，不能复用 s14 或 s15 的补丁。下列为 PowerShell 7 操作，预检和摘要应全部吻合后才由 lead 执行最后的制包循环。在 PowerShell 7 复跑了第一个代码块，仅将本地暂存名改为 s16-dry，和 s16-verify 的 10 份报告及 10 个补丁摘要全部一致。未执行最后的 IPA 循环。
+
+预期 `compat targets` 顺序为 F/A/D，逐行核对仓库的十份报告。
+
+|版本|MAIN|CGF|XPLAT|EXP|FIN|verify_package 已解析的必需绑定|
+|---|---|---|---|---|---|---|
+|328|66/3/56|803/22/655|91/0/41|9/0/4|22/0/1|1572|
+|342|66/3/56|851/26/749|89/0/42|9/0/4|22/0/1|1654|
+
+下表为本机 Windows 重打产物的 SHA-256。报告用 patch_bin.py 写出的原始字节，换行变化也会改变摘要。
+
+|文件|328 SHA-256|342 SHA-256|
+|---|---|---|
+|MAIN.patched|`6261d6b7a52a66a45198f67fdbf5449fb706b96e910ba7251b6f7bb4a03502dc`|`8b502fbd577856cebcfd3b8e6fcd6da2b5a56558b3947f5c540a597ba80546da`|
+|report_MAIN.txt|`56d7a472ad39431ff3badeb36dcffae9785b0d04c3750e2d1355b8d503c92aa6`|`56d7a472ad39431ff3badeb36dcffae9785b0d04c3750e2d1355b8d503c92aa6`|
+|CGF.patched|`6d7805c6582ce51f5ca8bd33eff7d5a32008eda91e6f673215b5aceba162322d`|`e4b7a2e40ddfd97a1de4fc3c6346602d7058c4da030bd8d972662a5c19d9fc38`|
+|report_CGF.txt|`065afb69e03a44ecaff9bd7ce2a2e267c1d62313db29d21d36a592059b24f8cc`|`fe5cbd253054d059b5ba695c1455dfd189ab3ae8762cd0e380b3e08c6c5491ce`|
+|XPLAT.patched|`6958085fa9f190d11ca93d7cc0d85a986a9bf4b7048eb80fc25c2fc33efe4c5f`|`319c8af83ecfd0b1944ef3d26a14cbcb59378bfe8a2b11e4669f6e0ae852aa03`|
+|report_XPLAT.txt|`dc9a1ac7771d26f533b78120f959acc29938bc3ac65a66ea5ba13165371855c9`|`2a1b1a703dd6982d5f5ef72de3af6a013a12862f8ec0ea3b0c7c26c4999d257f`|
+|EXP.patched|`8937b3885b04d0af4bf087bc4598a33764ecf845adb77cc91bb34edbf834958b`|`5e5475eadd2d5ce8f0534a4ce193564d9104f27bbedd69a0769a4dbb38d92e85`|
+|report_EXP.txt|`205009b6cb327fc338624aaecc3c724fcaaec436321461c3a07ba8e39254be55`|`205009b6cb327fc338624aaecc3c724fcaaec436321461c3a07ba8e39254be55`|
+|FIN.patched|`0d981d149c0020f84fd7e1c8541243fc4e869f30fe04a7374faf915f5f217832`|`354539b3838c2755bf886c291dddfffaf13986437cf38a548632a185f9b9aefa`|
+|report_FIN.txt|`e7ad4d77822f6a9c70a3ae05099b7e0b8e1d3bea83efe3e78e9239fec822f12c`|`e7ad4d77822f6a9c70a3ae05099b7e0b8e1d3bea83efe3e78e9239fec822f12c`|
+
+```powershell
+#requires -Version 7.0
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath 'D:\AI\chatgpt\wt_int'
+$env:PATH = "$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python;$env:PATH"
+$tag = 's16'
+$dl = (Resolve-Path '.ci/results/s16_18_build/gptcompat16/iphoneos').Path
+$payloads = [ordered]@{
+    chatgpt328 = 'D:\AI\chatgpt\new\x\Payload'
+    chatgpt342 = 'D:\AI\chatgpt\v342\x\Payload'
+}
+$stage = Join-Path $PWD ".ci/local/$tag"
+if (Test-Path -LiteralPath $stage) { throw "Stage already exists $stage" }
+if ((Get-FileHash (Join-Path $dl 'libGPTCompat16.dylib') -Algorithm SHA256).Hash -ne '5a282c81d97d308c24d9f878b8bf7faa3e381cb5b701ab2cad5b2d23333977d6') { throw 'libGPTCompat16.dylib' }
+if ((Get-FileHash (Join-Path $dl 'libswiftObservation.dylib') -Algorithm SHA256).Hash -ne 'f8c1f4e038030895ac328e5d2fa2c9b2d216cc02ae03e16206862a228d27b5a5') { throw 'libswiftObservation.dylib' }
+if ((Get-FileHash (Join-Path $dl 'libswiftSynchronization.dylib') -Algorithm SHA256).Hash -ne '408651362b38a02cb8eb40ddcbc692b3e292c3468d37e00a64471a4488ba0431') { throw 'libswiftSynchronization.dylib' }
+foreach ($app in $payloads.Keys) {
+    $bundle = Join-Path $payloads[$app] 'ChatGPT.app'
+    $data = "apps/$app/data"
+    $out = Join-Path $stage $app
+    New-Item -ItemType Directory -Path $out | Out-Null
+    $cfg = python -I tools/app_profile.py --app $app --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$cfg) { throw "Profile $app" }
+    python -I tools/compat_plist.py --app $app --check "$bundle/Info.plist"
+    if ($LASTEXITCODE) { throw "Source $app" }
+    foreach ($pair in $cfg.BINARIES -split '\s+') {
+        $key, $relative = $pair -split '=', 2
+        $params = @("$bundle/$relative", "$out/$key.patched", "$data/genuine_$key.tsv",
+                    "$data/relocated_$key.tsv", '--report', "$out/report_$key.txt")
+        python tools/patch_bin.py @params
+        if ($LASTEXITCODE) { throw "Patch $app $key" }
+        if (Compare-Object (Get-Content "$data/report_$key.txt") (Get-Content "$out/report_$key.txt") -SyncWindow 0) {
+            throw "Report $app $key"
+        }
+    }
+    Get-ChildItem $out -File | ForEach-Object { "$app $($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())" }
+    python -I tools/verify_package.py --app $app --bundle $bundle --patched $out --compat $dl
+    if ($LASTEXITCODE) { throw "Preflight $app" }
+}
+```
+
+lead 复核上述结果后在同一会话执行，两版均使用同一标签。若输出文件或目录重名，选空输出目录，保留原文件及标签。
+
+```powershell
+foreach ($app in $payloads.Keys) {
+    ./tools/make_ipa.ps1 -App $app -Tag $tag -Src $payloads[$app] -Patched "$stage/$app" -Dl $dl -OutDir 'D:\AI\chatgpt'
+}
+```
+
+---
+
 # JOB F · iOS 16.0、16.1 启动与资料库兼容性
 
 **可以交给 lead 制作两版设备包。** 起点 `5132864`，两版共用三库。已验证代码为 `b58d4c1c95b9778c49edb98488b736c647931d1d`，设备库取 build.yml **52014660446**（`jf042_build`）。之后的提交只改模拟器探针 `tools/url_parts.{sh,swift}` 与文档，不进入设备库。JOB D 的构建号与旧补丁只作对照，不可再用。最终矩阵 64 项、6,211 条检查全部通过，见下文“最终证据”。

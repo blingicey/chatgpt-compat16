@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from tools import os16_floor as floor
-from tools.verify_package import check_bindings
+from tools.verify_package import CGF, URL_GETTERS, check_bindings
 
 
 MAIN = floor.APP + "Demo"
@@ -42,6 +42,36 @@ class PackageTests(unittest.TestCase):
     def test_wrong_provider(self):
         self.app["imports"].append(("S", OBS, "_required"))
         with self.assertRaisesRegex(ValueError, "libswiftObservation.*_required"):
+            check_bindings(MAIN, self.images)
+
+    def test_url_getters(self):
+        self.assertEqual(len(URL_GETTERS), 6)
+        self.libs[GPT]["exports"].extend(URL_GETTERS)
+        imports = [("S", GPT, symbol) for symbol in sorted(URL_GETTERS)]
+        self.images[CGF] = dict(self.app, imports=imports)
+        self.assertEqual(check_bindings(MAIN, self.images), 8)
+        for i, original in enumerate(imports):
+            with self.subTest(symbol=original[2]):
+                imports[i] = ("S", "/System/Library/Frameworks/Foundation.framework/Foundation", original[2])
+                with self.assertRaisesRegex(ValueError, "must bind strongly"):
+                    check_bindings(MAIN, self.images)
+                imports[i] = original
+        imports.pop()
+        with self.assertRaisesRegex(ValueError, "missing URL getter"):
+            check_bindings(MAIN, self.images)
+
+    def test_url_getter_checks_all_images_and_actual_provider(self):
+        query = "_$s10Foundation3URLV5query14percentEncodedSSSgSb_tF"
+        self.libs[GPT]["exports"].append(query)
+        self.app["imports"].append(("W", GPT, query))
+        with self.assertRaisesRegex(ValueError, "must bind strongly"):
+            check_bindings(MAIN, self.images)
+        self.app["imports"][-1] = ("S", GPT, query)
+        self.assertEqual(check_bindings(MAIN, self.images), 3)
+        self.libs[GPT]["exports"].remove(query)
+        self.libs[GPT]["aliases"].append((query, OBS, query))
+        self.libs[OBS]["exports"].append(query)
+        with self.assertRaisesRegex(ValueError, "must bind strongly"):
             check_bindings(MAIN, self.images)
 
     def test_wrong_file(self):

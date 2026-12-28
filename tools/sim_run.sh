@@ -11,7 +11,11 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   fi
   exec bash tools/test_host.sh
 fi
-W=work; R=$W/result; rm -rf $W; mkdir -p $R
+W=work; R=$W/result
+# The Space run starts in a fresh CI checkout. Retain the simulator build
+# report so the export count is auditable beside the runtime checks.
+if [[ " ${EXTRA_ENV:-} " != *" CC_SPACE_OFFLINE=1 "* ]]; then rm -rf "$W"; fi
+mkdir -p "$R"
 source tools/sim_runtime.sh || exit 1
 require_sim_runtime > "$R/runtime.txt" || exit 1
 # test input lives in a private repo (this repo is public); ASSETS_TOKEN = read-only token for it
@@ -31,7 +35,7 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_OBJC_PROTOCOLS=1 "* ]]; then
 fi
 # diagnostics: how the custom symbol that draws only a corner on iOS 16 is stored (asset metadata only)
 CAR="${cgf%/*}/Assets_Assets.bundle/Assets.car"
-[[ -n "$cgf" && -f "$CAR" ]] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
+[[ " ${EXTRA_ENV:-} " != *" CC_SPACE_OFFLINE=1 "* && -n "$cgf" && -f "$CAR" ]] && xcrun assetutil --info "$CAR" 2>/dev/null | python3 -c '
 import json, sys, collections
 d = json.load(sys.stdin)
 with open("work/glyph_names.txt", "w") as f:
@@ -124,7 +128,9 @@ run_app() (
 if [[ "$APP" == claude ]]; then
   export SIMCTL_CHILD_CC_CLAUDE_OFFLINE=1
 fi
-UDID=$(xcrun simctl create t16 "iPhone 14" "$SIM_ID") || exit 1
+device="iPhone 14"
+if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then device="iPhone 11 Pro Max"; fi
+UDID=$(xcrun simctl create t16 "$device" "$SIM_ID") || exit 1
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 if [[ -n "${CLAUDE_CASE:-}" ]]; then
   W="work/$CLAUDE_CASE"; R="work/result/$CLAUDE_CASE"
@@ -195,6 +201,11 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" =~ ^CC_CLAUDE_PROBES=(core|all|web|ty
     done
   fi
   exit "$failed"
+fi
+if [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
+  [[ "$APP" == chatgpt342 && " ${EXTRA_ENV:-} " == *" CC_SIM_OFFLINE=1 "* ]] || exit 2
+  bash tools/space_offline.sh "$UDID" "$BUNDLE_ID" "$R"
+  exit $?
 fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBRARY_META=1 "* ]]; then
   bash tools/library_metadata.sh "$UDID" "$R"
@@ -336,7 +347,24 @@ if [[ "$APP" == claude && "${EXTRA_ENV:-}" == CC_CLAUDE_RUNS=1 ]]; then
   grep -Eq 'DONE claudechat pass=[1-9][0-9]* fail=0$' work/result/cycle/selftest_claudechat.txt || exit 1
   CLAUDE_CASE=bare WAIT=60 CC_DUMP_AT=54 EXTRA_ENV="CC_BARE=1 CC_QUICK=1" run_app
 elif [[ " ${EXTRA_ENV:-} " =~ " CC_APP_GROUPS="([a-z,]+)" " ]]; then
+  if [[ " $EXTRA_ENV " == *" CC_SIM_OFFLINE=1 "* ]]; then
+    export SIMCTL_CHILD_CC_SIM_OFFLINE=1
+  fi
   source tools/os16_apps.sh "${BASH_REMATCH[1]}"
+elif [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
+  # Use the same installed runtime and libraries, but separate devices and
+  # results. Preserve either failure and collect the other suite as well.
+  status=0
+  run_app || status=1
+  if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then
+    HOST_GROUP=libpage WAIT=220 EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=libpage,margins,tabdescriptor,space16' \
+      bash tools/test_host.sh || status=1
+    exit "$status"
+  fi
+  HOST_GROUP=space WAIT=230 \
+    EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=search16,tabs,style16,repr16,library16,spacegraph,spacecontrol,spaceremount,spacepath,spacemenu,spaceshelf,spacefield,space16,spacenative,tabstyle,tabstylesys' \
+    bash tools/test_host.sh || status=1
+  exit "$status"
 else
   run_app
 fi

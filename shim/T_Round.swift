@@ -28,13 +28,30 @@ final class CCRoundLog {
     private func startChecks() {
         guard !timing else { return }
         timing = true
-        let began = elapsedMS
+        watch(from: elapsedMS, cpu: Self.cpuMS, extensions: 3)
+    }
+    // A loop in the layout keeps this process busy; a starved CI machine does not. Give more time only in the
+    // second case, a few times, and record both numbers so that a stall can be told from a loop afterwards.
+    private func watch(from began: UInt64, cpu: UInt64, extensions: Int) {
+        let since = elapsedMS, used = Self.cpuMS
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [self] in
             guard !finished else { return }
+            let wall = elapsedMS - since, busy = Self.cpuMS - used
+            if extensions > 0, busy * 3 < wall {
+                trace("waiting, idle machine wall=\(wall)ms")
+                watch(from: began, cpu: cpu, extensions: extensions - 1)
+                return
+            }
             check(false, "deadline", "finished checks within \(timeout) s",
-                  "checks=\(elapsedMS - began)ms setup=\(began)ms")
+                  "checks=\(elapsedMS - began)ms cpu=\(Self.cpuMS - cpu)ms setup=\(began)ms")
             done()
         }
+    }
+    private static var cpuMS: UInt64 {
+        var r = rusage()
+        guard getrusage(RUSAGE_SELF, &r) == 0 else { return 0 }
+        func ms(_ t: timeval) -> UInt64 { UInt64(t.tv_sec) * 1000 + UInt64(t.tv_usec) / 1000 }
+        return ms(r.ru_utime) + ms(r.ru_stime)
     }
     private func emit(_ line: String) {
         let record = "[GPTCompat16][selftest:\(name)] \(line)\n"
@@ -61,7 +78,7 @@ final class CCRoundLog {
     }
     private var elapsedMS: UInt64 { (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000 }
     func trace(_ stage: String) {
-        fputs("[GPTCompat16][selftest:\(name)] \(stage) elapsed=\(elapsedMS)ms\n", stderr)
+        fputs("[GPTCompat16][selftest:\(name)] \(stage) elapsed=\(elapsedMS)ms cpu=\(Self.cpuMS)ms\n", stderr)
     }
     func host<V: View>(_ root: V, staged: Bool = false,
                        ready: (@MainActor (UIWindow) -> Void)? = nil) -> UIWindow? {

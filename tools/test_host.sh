@@ -7,6 +7,11 @@ source tools/app_profile.sh
 B="$PWD/build/iphonesimulator"
 R="$PWD/work/result${HOST_GROUP:+/$HOST_GROUP}"
 mkdir -p "$R"
+if [[ " ${EXTRA_ENV:-} " == *" CC_LAYOUT_EXPORTS=1 "* ]]; then
+  # Compare only public symbols from the three compatibility libraries.
+  # Keep all libraries and raw nm output out of the artifact.
+  python3 gpt/layout_exports.py "$B" > "$R/layout_exports.txt"
+fi
 TMP=$(mktemp -d "$PWD/work/test-host.XXXXXXXX")
 FIXTURE="$TMP/CompatFixture.app"
 ID=org.compat16.fixture
@@ -48,8 +53,12 @@ if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_OBS_SWITCH=1 "* ]]; then
 fi
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 # Force the fixture to link the shim even though its normal entry point is a constructor.
+tap_args=()
+if [[ " ${EXTRA_ENV:-} " == *" CC_SELFTEST=codexlocaltap "* ]]; then
+  tap_args=(tools/FixtureCodexTap.m -DCC_FIXTURE_LOCAL_TOUCH=1 -Wl,-export_dynamic)
+fi
 xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules \
-  tools/test_host.m -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
+  tools/test_host.m ${tap_args[@]+"${tap_args[@]}"} -framework UIKit -framework Foundation -Wl,-needed_framework,MetricKit \
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
   "$FIXTURE/Frameworks/libswiftObservation.dylib" "$FIXTURE/Frameworks/libswiftSynchronization.dylib" \
   "$FIXTURE/Frameworks/libGPTCompat16.dylib" -o "$FIXTURE/CompatFixture"
@@ -60,7 +69,12 @@ WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
 source tools/sim_runtime.sh
 require_sim_runtime > "$R/runtime.txt"
-UDID=$(xcrun simctl create compat-fixture "iPhone 14" "$SIM_ID")
+device="iPhone 14"
+if [[ "${HOST_GROUP:-}" == libpage || " ${EXTRA_ENV:-} " == *" CC_SELFTEST=libpage "* ]]; then
+  # Same 414 x 896 point viewport and 3x scale as the requested geometry.
+  device="iPhone 11 Pro Max"
+fi
+UDID=$(xcrun simctl create compat-fixture "$device" "$SIM_ID")
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
@@ -78,10 +92,11 @@ export SIMCTL_CHILD_CC_TEST_HOST=1 SIMCTL_CHILD_CC_DUMP_AT=3600
 read -r -a settings <<< "${EXTRA_ENV:-CC_TEST_HOST=1}"
 for kv in "${settings[@]}"; do
   case "$kv" in
-    CC_SELFTEST=*|CC_OBSTEST=*|CC_OBS_*=*|CC_OBJC_INV=*|CC_OBJC_INV_AT=*|CC_SAFETY_TEST=*|CC_SELCHECK=*|CC_BORDER_REGISTER=1)
+    CC_SIM_OFFLINE=1|CC_SELFTEST=*|CC_OBSTEST=*|CC_OBS_*=*|CC_OBJC_INV=*|CC_OBJC_INV_AT=*|CC_SAFETY_TEST=*|CC_SELCHECK=*|CC_BORDER_REGISTER=1)
       export "SIMCTL_CHILD_$kv" ;;
   esac
 done
+touch_status=0
 touch "$TMP/launch-start"
 if [[ "$APP" == claude && "${HOST_GROUP:-}" == claude ]]; then
   # Capture stalls in the fixture itself. A separate sample process
@@ -90,6 +105,19 @@ if [[ "$APP" == claude && "${HOST_GROUP:-}" == claude ]]; then
 fi
 if xcrun simctl launch --stdout="$R/stdout.txt" --stderr="$R/stderr.txt" "$UDID" "$ID" | tee "$R/launch.txt"; then
   started=$SECONDS
+  case " $EXTRA_ENV " in
+    *" CC_SELFTEST=codextouch "*) touch_case=codextouch; ready=cold.ready ;;
+    *" CC_SELFTEST=controltouch "*) touch_case=controltouch; ready=control.ready ;;
+    *" CC_SELFTEST=sheetdrag "*) touch_case=sheetdrag; ready=sheet.ready ;;
+    *) touch_case= ;;
+  esac
+  if [[ -n "$touch_case" ]]; then
+    for (( n=0; n<36; ++n )); do
+      grep -Fq "PASS $ready " "$R/stderr.txt" && break
+      sleep 1
+    done
+    bash tools/focus_touch.sh "$UDID" "$R" "$touch_case" || touch_status=$?
+  fi
   for (( t=0; t<WAIT; t+=5 )); do
     if (( WAIT - t < 5 )); then sleep "$(( WAIT - t ))"; else sleep 5; fi
     xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -F "$ID" > "$R/running.txt" || true
@@ -156,4 +184,5 @@ if [[ "${HOST_GROUP:-}" == os || "${HOST_GROUP:-}" == url ]]; then
   if [[ "$APP" == claude ]]; then mode=compat; fi
   bash tools/url_parts.sh "$UDID" "$FIXTURE" "$R" "$mode" || fixture_status=1
 fi
+if (( touch_status )); then exit "$touch_status"; fi
 exit "$fixture_status"

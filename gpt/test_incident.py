@@ -84,6 +84,54 @@ class IncidentTests(unittest.TestCase):
         self.assertIn("none paired by launch time and version. Uncertain", text)
         self.assertIn("no crash report and no failure line", self.run_on({"GPTCompat16.log": LOG_NOW.splitlines()[0]}))
 
+    def test_early_loader_never_pairs_previous_with_same_clock(self):
+        out = self.run_on({"GPTCompat16.log": LOG_NOW, "same.ips": ips(
+            "2026-12-26 09:30:00.2500 +0900", "2026-12-26 09:30:00.8000 +0900",
+            dict(termination=dict(namespace="DYLD", code=4, details=["private-value"])))})
+        self.assertIn("The loader stopped", out)
+        self.assertNotIn("private-value", out)
+        self.assertIn("log-only incident", out)
+
+    def test_epoch_and_uuid_identify_one_launch_across_rotation(self):
+        stamp = "2026-12-26 09:30:00.1000 +0900"
+        when = round(incident.dt.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S.%f %z").timestamp()*1000)
+        marker = (f"09:30:00.260 +0.160 M incident start_ms={when} MAIN={IMAGES[0]['uuid']}"
+                  f" CGF={IMAGES[1]['uuid']} compat={IMAGES[2]['uuid']}\n")
+        note = ("09:30:02.250 +2.150 M library ref=files.grid site=CGF+0x123 kind=1 rewrite=0\n"
+                "09:30:02.400 +2.300 T39 type miss=other site=CGF+0xabcd kind=12 rewrite=1\n")
+        launch = LOG_NOW.splitlines()[0] + "\n" + marker
+        files = {"GPTCompat16.prev.log": launch.replace(str(when), str(when-86400000)) + launch,
+                 "GPTCompat16.log": "---- rotated: earlier log ----\n" + note + "private-value\n",
+                 "now.ips": ips(stamp, "2026-12-26 09:30:03.0000 +0900",
+                                dict(termination=dict(namespace="SIGNAL", code=11)))}
+        out = self.run_on(files)
+        self.assertIn("log launch 09:30:00.250 in GPTCompat16.prev.log (gap 0.0 s)", out)
+        self.assertIn("library ref=files.grid site=CGF+0x123", out)
+        self.assertIn("type miss=other site=CGF+0xabcd", out)
+        self.assertNotIn("private-value", out)
+        files["GPTCompat16.prev.log"] = files["GPTCompat16.prev.log"].replace(IMAGES[2]["uuid"], IMAGES[0]["uuid"])
+        out = self.run_on(files)
+        self.assertIn("none paired", out)
+        self.assertIn("unpaired type observations", out)
+
+    def test_type_ref_alone_is_not_a_crash(self):
+        out = self.run_on({"GPTCompat16.log": LOG_NOW.splitlines()[0] + "\n"
+                           "09:30:01.700 +1.700 M library ref=images.screen site=CGF+0xc1 kind=1 rewrite=0\n"})
+        self.assertIn("unpaired type observations", out)
+        self.assertIn("no crash report and no failure line", out)
+        self.assertNotIn("log-only incident", out)
+
+    def test_bundle_and_library_return_site(self):
+        body = dict(bundleInfo=dict(CFBundleIdentifier="com.openai.chat"),
+                    faultingThread=0, threads=[dict(frames=[dict(imageIndex=1, imageOffset=0x31b1150)])])
+        raw = ips("2026-12-26 09:30:00.1000 +0900", "2026-12-26 09:30:05.1000 +0900", body)
+        result = self.run_on({"GPTCompat16.log": LOG_NOW, "one.ips": raw,
+                              "other.ips": raw.replace("com.openai.chat", "org.other")})
+        self.assertIn("crash reports: 1", result)
+        self.assertIn("Library candidate site CGF+0x31b114c", result)
+        self.assertNotIn("other.ips", result)
+        self.assertNotIn("Library candidate", self.run_on({"wrong.ips": raw.replace("1.2026.342", "1.2026.328")}))
+
     def test_version_mismatch_is_not_paired(self):
         other = LOG_NOW.replace("app=1.2026.342", "app=1.2026.328")
         text = self.run_on({"GPTCompat16.log": other, "ChatGPT-1.ips": ips(

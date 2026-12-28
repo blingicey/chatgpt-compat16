@@ -527,13 +527,18 @@ extension Color {
 }
 
 extension Text {
-    // iOS 16 Text only takes a Color; map the common styles, drop the rest.
+    // iOS 16 Text only takes a Color. Map the common styles, take the color a composed style holds, drop the rest.
     public func foregroundStyle<S: ShapeStyle>(_ style: S) -> Text {
         if let c = style as? Color { return foregroundColor(c) }
         if style is HierarchicalShapeStyle {
             let level = Mirror(reflecting: style).children.first.flatMap { $0.value as? Int } ?? 0
             let colors: [Color] = [.primary, .secondary, Color(uiColor: .tertiaryLabel), Color(uiColor: .quaternaryLabel)]
             return foregroundColor(colors[max(0, min(level, colors.count - 1))])
+        }
+        if style is CCPlaceholderTextShapeStyle { return foregroundColor(Color(uiColor: .placeholderText)) }
+        if style is CCLinkShapeStyle { return foregroundColor(.accentColor) }
+        for child in Mirror(reflecting: style).children {
+            if let c = child.value as? Color { return foregroundColor(c) }
         }
         return self
     }

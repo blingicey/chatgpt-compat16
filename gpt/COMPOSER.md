@@ -66,3 +66,89 @@
 065_frames 独立宿主的 9 组测试通过 106/106，原始记录逐项复核与汇总相符。滚动从 1,867 ms 等到 2,026 ms，初始 y 与底部均为 2,142 pt。离线会话从 874 ms 等到 1,030 ms，初始贴底误差小于 0.001 pt，4,265 ms 完成最后一步。输入框的最后一步在 5,676 ms。未重现 060 的主队列长停顿，不能证明此前的停顿已消除。
 
 066_ui 的应用进程通过 89/89。首次滚动测量延后 165 ms，偏移与底部均为 2,142 pt。离线会话首项测量延后 162 ms，初始贴底误差小于 0.001 pt。离线会话最后一步在 4,292 ms，输入框最后一步在 5,698 ms。这两轮均未更改初始偏移或追加时的跟随条件。
+
+## s17 长输入与键盘
+
+旧的 `composer` 按是否出现换行字符选择 48 或 76 pt，验证编辑、草稿切换与取消。`daily` 的末段文字位于回复标签。两者都没有验证输入框的自动折行。s17 增加独立的 `long` 组，保留原有检查。
+
+### 运行方式和数据范围
+
+- `sim.yml` 在独立宿主中传 `extra=CC_TEST_HOST=1 CC_OS_GROUPS=long`。宿主只装兼容库，使用系统 `UITextView`。
+- 两个应用分别选择 `app=chatgpt328`、`app=chatgpt342`，传 `extra=CC_SIM_OFFLINE=1 CC_APP_GROUPS=long`、`taps=none`。每组使用新模拟器，未登录。测试不触发网络、听写、上传或发送动作。只把本地构造的字符串交给测试控件，粘贴走 `NSItemProvider`，不读写通用剪贴板。日志只含类型标记、次数、几何数据和检查结果。窗口截图中只有合成内容。
+- 应用内使用原生 `MessageInputUITextView`。工厂只在 arm64 模拟器编译，须通过 CGF 的 UUID、类、`sizeThatFits:` 入口及 Swift 初始化和可选高度方法的指令核对。失败时拒绝，不用系统控件充当应用证据。通过应用自己的 setter 设定最高可见高度并回读，逐步核对听写高度为 nil。只操作工厂新建并标记的对象，无全局替换。
+- 两边使用同一自建窗口、`UIViewRepresentable`、代理和两个按钮。真实编辑器的固有测量、内容滚动和布局回调可被执行。实际聊天页的泛型模型、Coordinator、布局缓存、配置和按钮未装载。夹具的 SwiftUI 回答不能归给应用的 representable 见证。
+
+### 测量方法
+
+用 320 pt 宽的编辑区与 16 pt 等宽字体。底栏两个 64 × 44 pt 的按钮和 4 pt 间距共占 48 pt。这是夹具选值。每次编辑等待 UIKit 提交，不主动滚动、不重设光标到末尾、不用多次采样挑选通过结果。用 `UITextInput` 位置的纵坐标计算实际行数，避免读取 `layoutManager` 导致 TextKit 降级。另验选区、末尾插入符、末字符矩形、内容高度、滚动偏移和可见区。每个按钮检查边界与九点窗口命中，然后触发本地 `touchUpInside` 并要求动作次数恰好加一。命中和动作验证不代表触摸机器人真的按了按钮。
+
+|文件后缀|编辑动作|
+|---|---|
+|single|插入三个字符|
+|grow|追加 85 个字符|
+|wrap|再追加 160 个字符，至少八行软折行|
+|word|替换为 540 个无空格、无换行字符|
+|paste|选中后通过 UIKit 粘贴 16 段，共 774 个 UTF-16 码元|
+|delete|选中第 4 个字符到结尾，删除后剩一行|
+
+
+### 三种放置方式与验收
+
+以下是独立测试容器的行为。按钮位于编辑区下方。键盘组使用真实系统键盘和键盘通知获得的终帧，组内 PNG 由夹具窗口单独绘制，不包含系统的独立键盘窗口。可在对应的 `selftest_*.txt` 核对键盘矩形与按钮下缘间距。普通组使用空的自定义输入视图，底部留白 100 pt。
+
+|组与输出|提议和放置|独立宿主 / 应用检查数|
+|---|---|---|
+|`long/selftest_composerlong.txt`、`long_*.png`|普通组。原生测量向上取整，有限正高度提议可降低回答。外层 `frame(minHeight: 44, maxHeight: 200)` 和纵向 `fixedSize` 约束放置。最高可见高度属性为 nil。|37 / 38|
+|`long/selftest_composerhit.txt`、`hit_*.png`|键盘组。模拟扩大点击区域时的有限提议处理。原生编辑器设最高可见高度 200 pt。无高度提议时，回答取文本高度与 200 的较小值。有限正提议直接回答该高度。父布局取理想高度放置。|49 / 50|
+|`parent/selftest_composerparent.txt`、`parent_*.png`|键盘组。使用相同编辑器、提议和回答规则，改为采用父布局实际提议的回答。单独选择 `CC_OS_GROUPS=parent` 或 `CC_APP_GROUPS=parent`，仍须分别提供宿主或离线开关。|49 / 50|
+
+键盘两组都向 `LayoutSubview` 额外查询 0、600 pt 和未指定高度。600 pt 是人为对照，仅用于测量。只要实际父提议不同，就不能把该回答当成屏幕上的高度。`requests` 按“提议宽 × 高、原生测量高、代表层回答高”记录。`layout` 为父布局实际读到的高度。宽度取 320 pt。非有限提议保留在记录中，UIKit 测量使用最大有限值，测试不向 SwiftUI 返回无限框体。没有模拟听写、占位符、附件、环境配置值或父布局私有缓存。
+
+普通与理想高度组对照逐步增长、达到上限、删短恢复。父提议组故意单列实际回答与理想高度之差 `delta`，并记录扣除 `adjustedContentInset` 的有效高度。答复一致和行尾可见不意味着外框一定随正文增长。三组都要求编辑成功、换行、选区在末尾、内容溢出时框内发生滚动、两按钮可见且可操作。窗口判据按屏幕像素比较末字符和插入符外框，要求整个外框在编辑区、安全区、面板、按钮行及键盘上方的交集中。另计与扣除 inset 后的滚动目标区域的像素差，保留 1 pt 容差。inset 本身不能证明像素被裁掉。对照 PNG 审核实际字形，插入符会闪烁，单张截图无法说明焦点状态。
+
+完整版本证据、早期失败和限制见 `HANDOFF_int.md` 的 s17 节。
+
+### 如何复核粘贴后的末行
+
+以 `s17_15_3424` 的 iOS 16.4 为例，在 `sim-result/long` 核对同一组的 `paste.size`、`paste.end`、`paste.scroll` 和 `paste.keyboard`（有键盘时），再看 `long_paste.png` 或 `hit_paste.png`。坐标单位为 pt，截图为 3×。
+
+- 原生高度 627，普通组在 nil 高度下回答 627，在高度 200 时回答 200。键盘组在 nil、0 和无穷高度下回答 200，在 247 和 600 时各自回答 247 和 600。此处的无穷分支是自测实现的保护逻辑。两组实际放置都为 200，内容偏移 419，内容坐标下的可见底边为 619。插入符从 599 到 620，末字符矩形从 599 到约 619.67。严格的 `paste.end` 分别测到 3 px 和 2 px 越界。
+- 用 `parent/parent_paste.png` 对照。应用输入视图为 247，底部 inset 为 47，偏移仍是 419。插入符越过扣除 inset 的目标区域 3 px，但在实际窗口内。屏幕上蓝色插入符在前两图为 60 px，第三图为 63 px。
+- 可按 `3 × (editor.minY + caret.minY − offset.y)` 定位首行蓝色像素，按 `3 × (editor.minX + caret.minX − offset.x)` 定位左缘，四舍五入到整像素。在预计宽度两侧各多取 1 px，按蓝色分量减红色分量大于 60 统计含蓝色的行。在编辑器左缘右侧 10 px 到插入符左侧 8 px 之间，取 RGB 三通道都低于 185 的像素，定位最后一条连续墨迹。上述三图的末行均高 27 px、含 3517 个深色像素，二值图相同。前两图末行墨迹到编辑器底部仍有 11 px。不能把末字符的排版矩形越界等同于字形缺失。
+
+### 两版输入布局的静态核对
+
+下表偏移均相对原始 `ChatGPT.framework/ChatGPT`，范围不含右端。两版分别从本地 arm64 映像的 `LC_FUNCTION_STARTS`、`__swift5_proto`、协议要求重定位、见证表、字段描述、ObjC 方法和 ivar 表交叉核对。S3 编号从 0 起。这里只说明代码路径，不能据此认定会话页面实际选用的开关、布局、样式或所获提议值。没有运行参考插件。
+
+|内容|342|328|
+|---|---|---|
+|`MessageInputUITextViewRepresentable` 类型、`SwiftUI.UIViewRepresentable` 一致性|+0xb9aa660，S3/10968 +0x9d39da8|+0xb32c478，S3/9396 +0x9714d00|
+|`sizeThatFits(_:uiView:context:) -> CGSize?` 协议要求记录 → 见证 → 实现|+0x9d39dfc → +0xe86718 → [0xe81b64, 0xe82030)|+0x9714d54 → +0xdce770 → [0xdc9fb4, 0xdca490)|
+|`MessageInputLayout: SwiftUI.Layout` 的 `sizeThatFits`|S3/11177 +0xcfe610 → +0xcfe518，+0xcfe554 通过见证表 +0x18 间接调用|S3/9594 +0xc533dc → +0xc532ec，+0xc53324 通过相同槽调用|
+|`MessageInputDoubleLineLayout: MessageInputVariantLayout` 的同一测量槽|S3/11176 +0x9d40fc0，表 +0xcc26818，槽 +0xcc26830 → +0xcffbf8 → [0xcff960, 0xcffbf4)|S3/9593 +0x971bcc8，表 +0xc524700，槽 +0xc524718 → +0xc54ab4 → [0xc54814, 0xc54ab0)|
+|`MessageInputUITextView` 的听写高度读取|+0xe81d4c → [0x7d14968, 0x7d149d8)，另见 +0x7d15da8 的布局路径经 +0x7de0064|+0xdca1a0 → [0x76d58dc, 0x76d5948)，另见 +0x76d6d14 内的 +0x76d6da0、+0x76d6f18|
+|输入框原生测量|闭包 +0x1034994 与 ObjC `sizeThatFits:` +0x7d15d70 共同进入 +0x7d1562c|闭包 +0xf653dc 与 ObjC `sizeThatFits:` +0x76d6cdc 共同进入 +0x76d6590|
+
+**返回值和听写。** 两版第一个见证的 SwiftUI 导入符号均含 `So6CGSizeVSg`。有值出口（342 +0xe8200c，328 +0xdca46c）用 x0、x1 带宽高位模式，w2 为 0。无值出口的 w2 为 1。双行布局按 `CGSize` 使用 d0、d1。第三项以 x20 为 `MessageInputUITextView` 实例，查 `isDisplayingStreamingDictation`（+0xdac6728 / +0xd37a4f0），假时分别经 +0x2d16c / +0xb9da0 返回 x0=0、w1=1，即 `CGFloat?.none`。仅在听写时继续看 `usesFullDictationComposerHeight`，全高路径读取 `dictationParentMaximumHeight`（+0xdac67c8 / +0xd37a590），否则以 3 调用含字体、行距、文字内边距的辅助函数 +0x7d149d8 / +0x76d5948。该路径并不提供普通输入文本高度。不能把参考资料的四个寄存器一概解释成 min、ideal、max 等四个尺寸字段。
+
+**父布局与提议。** 双行布局分别在 +0xcff9f0 / +0xc548a4 通过辅助函数查 `trailing`（枚举序号 6 / 7）。`input`（序号 2）由 +0xcffa18 / +0xc548cc 查找。未命中 `MessageInputLayoutCache.inputSizesByProposal` 缓存时，+0xcffb0c / +0xc549c4 调 `LayoutSubview.sizeThatFits`，传入原提议的宽、高及各自的 Optional 标志，未先扣除底栏。条件满足时，+0xcffb40 / +0xc549f8 以原宽、nil 高度测 `inputPlaceholder`（序号 4），取尺寸较大者。结果还取决于 `showsInputRow`、`inputCollapseProgress`、控件高度及 `verticalSpacing`。底栏不是常数 48 pt。这里能确认提议从 Layout 传给 input 子视图，不能证明经过外围修饰器后一定原样到达 representable，或父层一定给出某个高度。
+
+两版的父布局分别在 +0xcfe50c / +0xc532e0 从 `updateCache` 中调用 `removeAll(keepingCapacity: false)` 清空上述字典。未观测会话页面每次编辑时是否实际执行此操作。
+
+**尺寸与上限。** `ProposedViewSize.unspecified` 或显式宽 0 时，representable 返回 nil。其余提议以 `UILayoutFittingCompressedSize` 补缺维，走上表原生测量，调用父类 `sizeThatFits:` 及末行修正，再向上取整。`__Key_messageInputStyle: EnvironmentKey` 的 `defaultValue` 在 342 S3/79940 +0x7d07e54，经 +0x7d08714、+0x7d04cd4 调 +0x7d06f14，在 328 S3/75320 +0x76c8428，经 +0x76c8d1c、+0x76c5184 调 +0x76c73e8。两版 `MessageInputPartStyle` 的 `minHeight`、`minHeightDoubleLineLayout`、`maxHeight`、`maxHeightVerticalCompact` 位于 +0x60、+0x68、+0x70、+0x78，默认分别为 44、44、200、100 pt，末两项常量对在 +0xa35a0b0 / +0x9d0dc60。样式可被覆盖，200 pt 不是所有路径的无条件硬上限。
+
+1. 342 +0xe82030 的条件 A 需 `usesDoubleLineLayout` 为真、`MessageInputPartModeling` 的布尔属性 `composerTextHitExtensionEnabled` 为真、`dictationLivePreview` 为 nil。属性由 +0xd8 见证槽 → +0xe55078 → +0xd12d04 → +0xde2dc4 的属性名定位。328 +0xdca490 的差异是 `_scrollsBehindControls` 环境值为真也可满足第二项，否则检查 +0xf0 → +0xda0a40 → +0xc66cd8 → +0xd2ca94 的同一属性。没有读取用户或服务器设置。
+2. +0xe8208c / +0xdca4f8 读 `__dictationPublishedHeight` 的 `SwiftUI.LazyState<CGFloat?>.wrappedValue`。A 成立或该值存在时，取测量高与按 `verticalSizeClass` 选择的样式上限的较小者。两项均否时跳过这一步。把所得高度记作 h。
+3. +0xe820c4 / +0xdca530 的条件 B 还要求 A、可编辑、`allowsTextInputFocus` 与 `isEnabled`。其中可编辑检查读实例 +0x12 的布尔位，按字段顺序及前两项引用布局推定对应 `canChangeText`。+0xe81f68 / +0xdca3c8 起，对缺失或非正提议高度保留 h。若有限正提议高度为 H，B 为假时取 min(h, H)，B 为真时取 H。于是即使先应用了样式上限，较大的 H 仍可能扩大输入视图。此处没有单独排除正无穷的判断。
+4. +0xe82114 / +0xdca580 属于最后的 Coordinator 高度处理。它会查 `dictationLivePreviewController.preview`（ivar 偏移槽 +0xd70e418、+0xdac6700 / +0xcfd6580、+0xd37a4c8）。它与 published 均为空时，按需取消任务，清除 `dictationRequestedHeight`（+0xd70e460 / +0xcfd65c8），保留第 3 步传入的第二个高度参数 d1。其他分支可使用 `dictationInitialVisibleHeight` 或已发布高度，不能从无听写试验外推。
+5. `updateUIView` 见证 +0xe866ec / +0xdce744 → +0xe83630 / +0xdcba1c，分别在 +0xe840b8 / +0xdcc394 调 `maximumVisibleTextHeight` 的 Swift setter +0x7d151bc / +0x76d6118。B 为真时写入样式上限，否则写入 nil。+0x7d1506c / +0x76d5fd4 按 `max(0, bounds.height - maximumVisibleTextHeight)` 算底部遮罩留白，缺值取 0，按差量调整 `contentInset.bottom`，必要时修正偏移，布局时也会复查。大框可能服务于扩大触摸区域，必须连同实际可见行、滚动、按钮命中和底栏位置判断。
+
+**编辑器中间层。** `__swift5_typeref` +0xaabe146 / +0xa5bc460 的同一条 32 字节类型引用中有 `ModifiedContent`、`MessageInputUITextViewRepresentable`、`MessageInputEditorLayoutModifier` 与 `StrandedBoundsRepairModifier`。编辑器修饰器的 `ViewModifier.body` 见证 +0xe56274 / +0xda1ca4 进入 +0xe55b9c / +0xda158c。两版都先加 padding，再应用 `frame` 和 `fixedSize`。下文用 E 表示修饰器是否开放纵向伸展。按字段描述与分支可还原下列条件，未将无符号方法命名为特定业务功能。
+
+- R 为 `hasDictationLivePreview || retainsDictationTranscriptRow`，见 +0xe55cd0 / +0xda16cc 起。D 为 `MessageInputPartModeling` 见证槽 +0xc8 的布尔返回值，见 +0xe55d08 / +0xda1700。对 `MessageInputViewModel`，该槽经 +0x1093160 / +0xfc1820 分别转向 +0xde2b6c / +0xc66bf4 的多条件判定，无法由系统版本或是否听写唯一确定。
+- 342 在 +0xe55d24 取 +0xd8 槽，结果可简化为 `E = !R && D && composerTextHitExtensionEnabled`。328 在 +0xda172c 先读环境值，+0xda1734 才有条件取 +0xf0 槽，结果为 `E = !R && D && (scrollsBehindControls || composerTextHitExtensionEnabled)`。两版对 E 的栈写入分别在 +0xe55d50 / +0xda1760。
+- E 为真时，修饰器把 `maxHeight` 传为 nil。为假时，根据垂直尺寸类别读取样式高度。见 +0xe55f8c / +0xda19bc 起及 +0xe5602c / +0xda1a54 的 `frame` 调用。外层在 +0xe56070 / +0xda1a9c 执行 `fixedSize(horizontal: false, vertical: !E)`。由此可知大正高度有可能通过父布局及修饰器，但应用并没有在此构造固定的大高度。是否真的到达编辑器，还取决于 SwiftUI 给出的提议、实际分支和外围修饰器。E 与 representable 自己是否采用较大提议的条件需分别核对。
+
+**未决条件。** `composerTextHitExtensionEnabled` 是 `MessageInputViewModel` 的惰性属性。+0xde2dc4 / +0xd2ca94 首次读取走依赖对象的配置查询，之后读本地缓存。342 查询入口 +0x8f82700 把传入的布尔位交给闭包 +0x8f87124 选择间接调用的方法，传入 0 不足以证明默认返回 false。未观测实际设置及其服务端取值，也没有为测试修改设置。单测窗口中自建的 representable 和按钮不能替代该泛型模型、其 Coordinator 与实际父布局。即使原生编辑器测量通过，也只能对实测条件下的文本排版、滚动和合成界面下结论。
+
+**模拟器构造依据。** 两版 `makeUIView` 见证分别为 +0xe866e8 / +0xdce740，闭包 +0x10355bc / +0xf6604c 进入 +0xe823e4 / +0xdca854。在 +0xe824fc / +0xdca990 以零矩形、x0=0、x1=1、x20 为已分配实例，调用初始化入口 +0x7d137f8 / +0x76d4794。对应 Swift 分配入口 +0x7d137b4 / +0x76d475c 使用相同显式参数和 x20 类元数据，先分配再调同一入口。直接创建此子类可以测其原生排版和滚动。完整 representable 另需真实的泛型模型、环境、Coordinator 与父布局。本次未调用真实聊天页的泛型见证或自行构造它的泛型参数。
