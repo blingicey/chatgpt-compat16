@@ -103,71 +103,129 @@ extension View {
     }
 }
 
-// MARK: - container-relative frames
+// scrollClipDisabled is a viewport property. A pager may request it twice
+// (CGF 1ecd3bc / 1eced54). Keep the original UIKit value until the last
+// requesting probe detaches, including when a modifier changes to false.
+private final class CCScrollClip {
+    private static let scopes = NSMapTable<UIScrollView, CCScrollClip>.weakToStrongObjects()
+    private let original: Bool
+    private var owners = Set<ObjectIdentifier>()
 
-// A ScrollView proposes an unspecified length on its scrolling axis. Use
-// its actual viewport, never the screen or the child's own proposed size.
-private final class CCRelativeProbe: UIView {
-    weak var scroll: UIScrollView?
-    var report: ((CGSize?) -> Void)?
-    private var watches: [NSKeyValueObservation] = []
-    private var pending = false
+    private init(_ scroll: UIScrollView) { original = scroll.clipsToBounds }
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        watches.removeAll()
-        scroll = nil
-        guard window != nil else { return }
-        var node = superview
-        while let v = node, !(v is UIScrollView) { node = v.superview }
-        if let s = node as? UIScrollView {
-            scroll = s
-            watches = [
-                s.observe(\.bounds) { [weak self] s, _ in self?.checkSize(s) },
-                s.observe(\.frame) { [weak self] s, _ in self?.checkSize(s) },
-                s.observe(\.adjustedContentInset) { [weak self] _, _ in self?.schedule() }
-            ]
-        }
-        schedule()
-    }
-
-    private var lastSize: CGSize?
-    private func checkSize(_ s: UIScrollView) {
-        if s.bounds.size != lastSize { schedule() }
-    }
-
-    fileprivate func schedule() {
-        guard !pending else { return }
-        pending = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.pending = false
-            guard self.window != nil else { return }
-            self.lastSize = self.scroll?.bounds.size
-            self.report?(self.scroll.map { $0.bounds.inset(by: $0.adjustedContentInset).size })
+    static func update(_ scroll: UIScrollView, owner: ObjectIdentifier, disabled: Bool) {
+        if disabled {
+            let scope = scopes.object(forKey: scroll) ?? CCScrollClip(scroll)
+            if scope.owners.isEmpty { scopes.setObject(scope, forKey: scroll) }
+            scope.owners.insert(owner)
+            if scroll.clipsToBounds { scroll.clipsToBounds = false }
+        } else if let scope = scopes.object(forKey: scroll),
+                  scope.owners.remove(owner) != nil, scope.owners.isEmpty {
+            scopes.removeObject(forKey: scroll)
+            if !scroll.clipsToBounds { scroll.clipsToBounds = scope.original }
         }
     }
 }
 
-private struct CCRelativeReader: UIViewRepresentable {
-    @Binding var extent: CGSize?
-    func makeUIView(context: Context) -> CCRelativeProbe {
-        let v = CCRelativeProbe()
-        v.isUserInteractionEnabled = false
-        v.isHidden = true
-        return v
+// MARK: - container-relative frames
+
+// A scroll view proposes nil on its scrolling axis. Observe the system
+// viewport *behind* the row. Returning a frame from the bounds transform
+// itself makes the viewport depend on the row it is measuring on iOS 16.
+private struct CCViewportPreference: PreferenceKey {
+    static let defaultValue: CGSize? = nil
+    static func reduce(value: inout CGSize?, nextValue: () -> CGSize?) {
+        value = nextValue() ?? value
     }
-    func updateUIView(_ v: CCRelativeProbe, context: Context) {
-        v.report = { size in if extent != size { extent = size } }
-        v.schedule()
+}
+
+private struct CCReportViewport: ViewModifier {
+    let size: CGSize?
+    func body(content: Content) -> some View {
+        content.preference(key: CCViewportPreference.self, value: size)
     }
-    static func dismantleUIView(_ v: CCRelativeProbe, coordinator: ()) { v.report = nil }
+}
+
+// A LazyHStack consults the page's ideal width during its very first
+// measurement. The parent is proposed that width before a horizontal
+// ScrollView replaces it with nil. Only retain it within this one pager.
+private final class CCPageProposal {
+    private(set) var width: CGFloat?
+    let resolved: CGFloat?
+    init(_ initial: CGFloat? = nil) { width = initial; resolved = initial }
+    func offer(_ value: CGFloat?) {
+        guard resolved == nil else { return }
+        if let value, value.isFinite, value > 0 { width = value }
+    }
+}
+private struct CCPageProposalKey: EnvironmentKey {
+    static var defaultValue: CCPageProposal? { nil }
+}
+private extension EnvironmentValues {
+    var ccPageProposal: CCPageProposal? {
+        get { self[CCPageProposalKey.self] }
+        set { self[CCPageProposalKey.self] = newValue }
+    }
+}
+
+private struct CCMeasurePager: Layout {
+    let hint: CCPageProposal
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        hint.offer(proposal.width)
+        var current = proposal
+        // Measure and place the scroll view with the *same* width as its
+        // rows. A wider viewport containing old narrow cells makes iOS 16
+        // realize an extra cell and biases the offscreen length estimate.
+        if let width = hint.resolved { current.width = width }
+        var size = subviews[0].sizeThatFits(current)
+        if let w = proposal.width, w.isFinite { size.width = w }
+        return size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        hint.offer(bounds.width)
+        var current = proposal
+        if let width = hint.resolved { current.width = width }
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: current)
+    }
+    func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing { subviews[0].spacing }
+}
+
+// The 342 product carousel applies paging directly to the horizontal
+// ScrollView. Do not infer a page width from a generic ancestor of an
+// embedded scroll view (or from UIScreen).
+private protocol CCPageScroll {
+    var axes: Axis.Set { get }
+}
+extension ScrollView: CCPageScroll {}
+
+struct CCProvidePageWidth<Base: View>: View {
+    let base: Base
+    @State private var hint = CCPageProposal()
+    private func resize(_ width: CGFloat) {
+        guard width.isFinite, width > 0, width != hint.resolved else { return }
+        hint = CCPageProposal(width)
+    }
+    var body: some View {
+        if (base as? CCPageScroll)?.axes == .horizontal {
+            CCMeasurePager(hint: hint) { base.environment(\.ccPageProposal, hint) }
+                // Invalidate the whole page set together on rotation. A
+                // per-row update alone leaves stale LazyHStack estimates.
+                .background(GeometryReader { proxy in
+                    Color.clear.onAppear { resize(proxy.size.width) }
+                        .onChange(of: proxy.size.width, perform: resize)
+                })
+        } else {
+            base
+        }
+    }
 }
 
 private struct CCRelativeFrame: ViewModifier {
     let axes: Axis.Set
     let alignment: Alignment
+    var fullPage = false
     let length: (CGFloat, Axis) -> CGFloat
+    @Environment(\.ccPageProposal) private var pager
     @State private var extent: CGSize?
 
     private func resolve(_ value: CGFloat?, _ axis: Axis) -> CGFloat? {
@@ -175,33 +233,45 @@ private struct CCRelativeFrame: ViewModifier {
         let result = length(value, axis)
         return result.isFinite && result >= 0 ? result : nil
     }
+
     func body(content: Content) -> some View {
-        content.frame(width: axes.contains(.horizontal) ? resolve(extent?.width, .horizontal) : nil,
-                      height: axes.contains(.vertical) ? resolve(extent?.height, .vertical) : nil,
-                      alignment: alignment)
-            .background(CCRelativeReader(extent: $extent))
+        let x = axes.contains(.horizontal), y = axes.contains(.vertical)
+        let page = fullPage && axes == .horizontal ? pager?.width : nil
+        let width = x ? resolve(page ?? extent?.width, .horizontal) : nil
+        let height = y ? resolve(extent?.height, .vertical) : nil
+        // With both axes requested (CGF 2b0c798), a fixed-size inner
+        // item otherwise limits the cross dimension of the reported
+        // scroll bounds. Accept the finite proposal on that dimension.
+        // The scrolling dimension still receives nil and uses the size
+        // read above. Single-axis requests leave the other axis alone.
+        let fill: CGFloat? = x && y ? .infinity : nil
+        content.frame(width: width, height: height, alignment: alignment)
+            .frame(maxWidth: fill, maxHeight: fill, alignment: alignment)
+            .background {
+                Color.clear.modifier(_ScrollViewBoundsModifier { bounds in
+                    CCReportViewport(size: bounds?.size)
+                }).allowsHitTesting(false)
+            }
+            .onPreferenceChange(CCViewportPreference.self) { new in
+                guard let new else { extent = nil; return }
+                // No offset tracking. Ignore a change on the unrequested axis.
+                let size = CGSize(width: x ? new.width : 0, height: y ? new.height : 0)
+                if size != extent { extent = size }
+            }
+            .transformPreference(CCViewportPreference.self) { $0 = nil }
     }
 }
 
 extension View {
-    // Kept at natural size. Sizing from the enclosing scroll view (CCRelativeFrame) is switched off:
-    // a ScrollView on iOS 16 takes its cross-axis size from its content, so the measured size can feed
-    // back into itself, and lazy rows would resize one frame after every reuse. ccContainerRelativeFrame
-    // keeps the implementation reachable for its self-test.
-    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View { self }
-    func ccContainerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
-        modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in length })
+    public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
+        modifier(CCRelativeFrame(axes: axes, alignment: alignment, fullPage: true) { length, _ in length })
     }
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
-                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View { self }
-    func ccContainerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center,
-                                  _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
+                                       _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View {
         modifier(CCRelativeFrame(axes: axes, alignment: alignment, length: length))
     }
     public func containerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
-                                       alignment: Alignment = .center) -> some View { self }
-    func ccContainerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat,
-                                  alignment: Alignment = .center) -> some View {
+                                       alignment: Alignment = .center) -> some View {
         modifier(CCRelativeFrame(axes: axes, alignment: alignment) { length, _ in
             guard count > 0, span > 0 else { return length }
             let cell = (length - CGFloat(count - 1) * spacing) / CGFloat(count)
@@ -212,7 +282,13 @@ extension View {
     @ViewBuilder public func labelsVisibility(_ visibility: Visibility) -> some View {
         if visibility == .hidden { labelsHidden() } else { self }
     }
-    public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
+    public func scrollClipDisabled(_ disabled: Bool = true) -> some View {
+        background(CCScrollProbe { hook in
+            let id = ObjectIdentifier(hook)
+            hook.onUpdate.append { CCScrollClip.update($0, owner: id, disabled: disabled) }
+            hook.onDetach.append { CCScrollClip.update($0, owner: id, disabled: false) }
+        })
+    }
     public func scrollIndicatorsFlash(onAppear: Bool) -> some View { self }
     public func scrollTargetLayout(isEnabled: Bool = true) -> some View {
         CCScrollTargets(base: self, enabled: isEnabled)
