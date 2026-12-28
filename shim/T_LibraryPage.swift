@@ -11,8 +11,8 @@ private enum LPKey: Int, CaseIterable, Identifiable {
 }
 private struct LPPage: Identifiable { let id: LPKey }
 private enum LPMode: String, CaseIterable {
-    case native, shim, sized
-    var compat: Bool { self != .native }
+    case native, inset, shim, sized
+    var compat: Bool { self == .shim || self == .sized }
 }
 private final class LPModel: ObservableObject {
     @Published var tab = LPKey.suggested
@@ -429,6 +429,10 @@ private struct LPRoot: View {
                 if mode.compat {
                     LPCompat(model: model, mode: mode, overlap: 0)
                         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+                } else if mode == .inset {
+                    // System-only inset across the same iOS 16 TabView boundary.
+                    LPNative(model: model, overlap: 0)
+                        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
                 } else {
                     LPNative(model: model, overlap: 56)
                         .overlay(alignment: .bottom) { controls }
@@ -577,14 +581,14 @@ private enum LPScene: String, CaseIterable {
         for name in scene.marks {
             guard let r = frames[name] else { continue }
             let k = scene.rawValue + "." + name
-            if !mode.compat { reference[k] = r }
+            if mode == .native { reference[k] = r }
             let d = reference[k].map { delta(r, $0) } ?? -1
             if d > maxDelta || d < 0 { maxDelta = d < 0 ? 9999 : d; worst = name }
             let values = [r.origin.x, r.origin.y, r.size.width, r.size.height, d]
             rows += "\(theme)\t\(mode.rawValue)\t\(scene.rawValue)\t\(name)\t" +
                 values.map { String(format: "%.3f", Double($0)) }.joined(separator: "\t") + "\n"
         }
-        if mode.compat {
+        if mode != .native {
             log.check(maxDelta <= 1 && missing.isEmpty, id + ".frames", "within 1pt", "max=\(maxDelta) mark=\(worst)")
         }
         if scene == .suggested {
@@ -605,7 +609,7 @@ private enum LPScene: String, CaseIterable {
         if scene == .end {
             let y = frames["row11"]?.maxY ?? -1, top = frames["search"]?.minY ?? -1
             log.check(y > 0 && abs(top - y) <= 1, id + ".clearance", "last row clears search",
-                      "last=\(y) search=\(top) inset=\(s?.adjustedContentInset.bottom ?? -1)")
+                      "last=\(y) search=\(top) inset=\(s?.adjustedContentInset.bottom ?? -1) scroll=\(s?.frame ?? .zero) size=\(s?.contentSize ?? .zero)")
         }
         if scene == .images {
             let a = frames["grid0"] ?? .zero, b = frames["grid1"] ?? .zero
@@ -630,7 +634,7 @@ private enum LPScene: String, CaseIterable {
         w.makeKey()
         dark = round >= LPMode.allCases.count
         mode = LPMode.allCases[round % LPMode.allCases.count]
-        if !mode.compat { reference.removeAll() }
+        if mode == .native { reference.removeAll() }
         w.overrideUserInterfaceStyle = dark ? .dark : .light
         model = LPModel()
         let home = w.safeAreaInsets.bottom
@@ -641,13 +645,14 @@ private enum LPScene: String, CaseIterable {
     }
     func run(_ index: Int, _ round: Int) {
         guard !w.isHidden else { return }
-        guard index < LPScene.allCases.count else {
+        let steps = mode == .inset ? [LPScene.suggested, .all, .end, .empty] : LPScene.allCases
+        guard index < steps.count else {
             model.editing = false
             w.endEditing(true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { self.start(round + 1) }
             return
         }
-        let step = LPScene.allCases[index]
+        let step = steps[index]
         switch step {
         case .scroll, .end, .reset:
             if let s = scroll() {
@@ -676,7 +681,7 @@ private enum LPScene: String, CaseIterable {
 
 @MainActor @_cdecl("cc_selftest_libpage")
 public func cc_selftest_libpage() {
-    let log = CCRoundLog("libpage", afterHost: true, timeout: 92)
+    let log = CCRoundLog("libpage", afterHost: true, timeout: 135)
     guard getenv("CC_TEST_HOST") != nil, Bundle.main.bundleIdentifier == "org.compat16.fixture" else {
         log.check(false, "host", "standalone simulator only", "wrong host")
         log.done()

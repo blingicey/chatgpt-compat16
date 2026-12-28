@@ -224,7 +224,7 @@ elif [[ " ${EXTRA_ENV:-} " == *" CC_SPACE_OFFLINE=1 "* ]]; then
   status=0
   run_app || status=1
   if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then
-    HOST_GROUP=libpage WAIT=115 EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=libpage' \
+    HOST_GROUP=libpage WAIT=165 EXTRA_ENV='CC_TEST_HOST=1 CC_SELFTEST=libpage' \
       bash tools/test_host.sh || status=1
     exit "$status"
   fi
