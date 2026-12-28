@@ -63,18 +63,22 @@ static bool isStringArray(const uint64_t *elements, uint64_t count) {
     return true;
 }
 
+static bool isAddress(uint64_t v) { return v >= 0x100000000ULL && v < (1ULL << 40); }
+
 // `exact`: the elements end where the next static array begins. Without that the words after the first may belong to
-// something else, behind an array of smaller elements: then all of those have to look like numbers someone wrote down.
+// something else, behind an array of smaller elements: then all of those have to look like numbers someone wrote down, and
+// an address has to follow. More numbers would be the rest of an array of structures.
 static ElementKind numericKind(const uint64_t *elements, uint64_t count, bool exact) {
     bool anyNonzero = false, allDouble = true, allInt = true;
+    if (!exact && (count == 1 || !isAddress(elements[count]))) return kUnknown;
     for (uint64_t i = 0; i < count; i++) {
         const uint64_t v = elements[i];
         const unsigned exponent = (unsigned)((v >> 52) & 0x7ff);
         const int64_t signedValue = (int64_t)v;
         // An address is above 4 GB, and so is a word with two smaller numbers in it unless the second is zero.
-        if (signedValue >= (1LL << 31) || signedValue < -(1LL << 31)) allInt = false;
-        if (i && !exact && (!v || signedValue >= (1LL << 20) || signedValue < -(1LL << 20))) allInt = false;
-        if (!v) { if (i && !exact) allDouble = false; continue; }
+        const int64_t limit = i && !exact ? 1LL << 20 : 1LL << 31;
+        if (signedValue >= limit || signedValue < -limit) allInt = false;
+        if (!v) { if (i && !exact) allDouble = allInt = false; continue; }
         anyNonzero = true;
         if (exponent < 0x3b0 || exponent > 0x440) allDouble = false;
     }
@@ -96,14 +100,15 @@ static bool isFloatArray(const uint64_t *elements, uint64_t count, size_t room) 
         anyNonzero = true;
     }
     if (!anyNonzero || ((count & 1) && values[count])) return false;
-    return words == room || (elements[words] >= 0x100000000ULL && elements[words] < (1ULL << 40));
+    return words == room || isAddress(elements[words]);
 }
 
 // `room`: words up to the next static array, or to the end of the section.
 static ElementKind kindOf(const uint64_t *elements, uint64_t count, size_t room) {
     // Twice, three times ... the size: structures, of which only the beginning looks like this.
     #define STRUCTURES(words) (count > 1 && room > (words) && room % count == 0)
-    if (count * 2 <= room && isStringArray(elements, count) && !STRUCTURES(count * 2)) return kString;
+    if (count * 2 <= room && isStringArray(elements, count) && !STRUCTURES(count * 2) &&
+        !(count * 2 + 2 <= room && looksLikeString(elements + count * 2))) return kString;
     if (count <= room) {
         const bool exact = room == count || (room == count + 1 && !elements[count]);
         const ElementKind kind = numericKind(elements, count, exact);
