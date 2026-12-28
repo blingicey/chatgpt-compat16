@@ -67,6 +67,9 @@ final class CCGestureAnchorView: UIView, UIGestureRecognizerDelegate {
     weak var host: UIView?
     private weak var touch: UITouch?
     private var began: TimeInterval = 0
+#if targetEnvironment(simulator)
+    var ccTraceTouch: (touch: UITouch?, began: TimeInterval)? { began > 0 ? (touch, began) : nil }      // T_HoldTap16.swift
+#endif
     override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; backgroundColor = .clear }
     required init?(coder: NSCoder) { nil }
 

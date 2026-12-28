@@ -82,9 +82,67 @@ struct CCHoldPage: View {
 }
 
 #if !CC_NATIVE
+// What SwiftUI's own recognizer and the bridged taps go through during each press.
+private func trace(_ text: String) {
+    fputs(String(format: "[GPTCompat16][trace] %.3f %@\n", CACurrentMediaTime() - holdStart, text), stderr)
+}
+@MainActor private func ccDescribe(_ source: UIGestureRecognizer) -> String {
+    let now = ProcessInfo.processInfo.systemUptime
+    var parts = ["state=\(source.state.rawValue) n=\(source.numberOfTouches)"]
+    for other in source.view?.gestureRecognizers ?? [] {
+        guard let anchor = other.delegate as? CCGestureAnchorView else { continue }
+        let touch = anchor.ccTraceTouch
+        guard let touch, now - touch.began < 3 else { continue }
+        let users = touch.touch?.gestureRecognizers
+        parts.append("\(other.name ?? "?"){state=\(other.state.rawValue) n=\(other.numberOfTouches) on=\(other.isEnabled) " +
+                     "phase=\(touch.touch?.phase.rawValue ?? -1) age=\(String(format: "%.2f", now - touch.began)) " +
+                     "users=\(users?.count ?? -1) source=\(users?.contains(source) ?? false) tap=\(users?.contains(other) ?? false) " +
+                     "held=\(anchor.cc16_isHeldTap(with: source))}")
+    }
+    return parts.joined(separator: " ")
+}
+@MainActor private func ccTraceRecognizers() {
+    guard let cls = objc_getClass("SwiftUI.UIKitGestureRecognizer") as? AnyClass else { trace("no class"); return }
+    let set = NSSelectorFromString("setState:")
+    if let method = class_getInstanceMethod(cls, set) {
+        typealias Function = @convention(c) (UIGestureRecognizer, Selector, Int) -> Void
+        let original = unsafeBitCast(method_getImplementation(method), to: Function.self)
+        let own = method_getImplementation(method) != class_getInstanceMethod(UIGestureRecognizer.self, set).map(method_getImplementation)
+        trace("setState hooked=\(own)")
+        let block: @convention(block) (UIGestureRecognizer, Int) -> Void = { recognizer, state in
+            trace("set \(state) before \(ccDescribe(recognizer))")
+            original(recognizer, set, state)
+            trace("set \(state) after \(ccDescribe(recognizer))")
+        }
+        class_replaceMethod(cls, set, imp_implementationWithBlock(block), method_getTypeEncoding(method))
+    }
+    for name in ["touchesBegan:withEvent:", "touchesMoved:withEvent:", "touchesEnded:withEvent:", "touchesCancelled:withEvent:"] {
+        let selector = NSSelectorFromString(name)
+        guard let method = class_getInstanceMethod(cls, selector) else { continue }
+        typealias Function = @convention(c) (UIGestureRecognizer, Selector, NSSet, UIEvent) -> Void
+        let original = unsafeBitCast(method_getImplementation(method), to: Function.self)
+        let block: @convention(block) (UIGestureRecognizer, NSSet, UIEvent) -> Void = { recognizer, touches, event in
+            trace("swiftui \(name.prefix(12)) before \(ccDescribe(recognizer))")
+            original(recognizer, selector, touches, event)
+            trace("swiftui \(name.prefix(12)) after \(ccDescribe(recognizer))")
+        }
+        class_replaceMethod(cls, selector, imp_implementationWithBlock(block), method_getTypeEncoding(method))
+    }
+    // The anchor has no opinion on "should begin"; here it is asked and says yes. Before the page exists: UIKit looks for
+    // the method when the delegate is set.
+    let begin = NSSelectorFromString("gestureRecognizerShouldBegin:")
+    let block: @convention(block) (UIView, UIGestureRecognizer) -> Bool = { _, recognizer in
+        let source = recognizer.view?.gestureRecognizers?.first { NSStringFromClass(type(of: $0)).contains("UIKitGestureRecognizer") }
+        trace("begin? \(recognizer.name ?? "?") swiftui: \(source.map { ccDescribe($0) } ?? "none")")
+        return true
+    }
+    class_addMethod(CCGestureAnchorView.self, begin, imp_implementationWithBlock(block), "B@:@")
+}
+
 @MainActor @_cdecl("cc_selftest_holdtap16")
 public func ccSelftestHoldTap16() {
     let log = CCRoundLog("holdtap16", afterHost: true, timeout: 620)
+    ccTraceRecognizers()
     _ = log.host(CCHoldPage(), staged: true) { window in
         window.windowLevel = UIWindow.Level(rawValue: 1)
         window.makeKeyAndVisible()
