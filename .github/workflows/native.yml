@@ -5,10 +5,11 @@ jobs:
   run:
     runs-on: macos-15
     timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { page: [Holds, ScrollSpaces, PagerRotate] } }
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_16.4.app
-      - run: bash native/holds.sh
+      - run: if [ "${{ matrix.page }}" = Holds ]; then bash native/holds.sh; else bash native/run.sh native/${{ matrix.page }}.swift; fi
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: native, path: work/result }
+        with: { name: "native-${{ matrix.page }}", path: work/result }
