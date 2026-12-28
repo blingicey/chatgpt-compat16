@@ -208,6 +208,8 @@ class Reader:
 # Conditional moves, captures and short local closures checked at the
 # indicated PCs in 342. Neither an SDK default nor a guessed screen size.
 SPECIAL = {
+    0x343bbb8:'edges=top; nil if Array.count > 1 else 16; scrollContent',
+    0x343d108:'edges=horizontal; x21 or result(6f1738) per flag; scrollContent',
     0x24c5cf8:'container; edges=horizontal or [] (tbz 24c5cb4); alignment=nil',
     0x3cec700:'container; edges=[self + offset(metadata+36)]; alignment=nil',
     0x29e4664:'mode~inline via 282ee14,282fc30',

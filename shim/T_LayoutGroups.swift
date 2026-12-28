@@ -82,14 +82,15 @@ private struct CCLayoutTabs: View {
             TabView(selection: $model.index) {
                 CCTabContentBuilder<Int>.Content(content: rows)
             }.tabViewStyle(CCTabBarOnlyTabViewStyle())
-                .contentMargins(.top, 44, for: CCContentMarginPlacement.scrollContent)
+                // CGF 343bbb8 passes nil for count > 1, otherwise 16.
+                .contentMargins(.top, pages.count > 1 ? nil : 16, for: CCContentMarginPlacement.scrollContent)
                 .frame(width: 300, height: 240)
             TabView(selection: $model.index) {
                 ForEach(pages) { p in
                     page(100+p.id).toolbar(.hidden, for: .tabBar).tabItem { EmptyView() }.tag(p.id)
                 }
             }.tabViewStyle(DefaultTabViewStyle())
-                .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(width: 0, height: 44) }
+                .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(width: 0, height: 16) }
                 .frame(width: 300, height: 240)
         }
     }

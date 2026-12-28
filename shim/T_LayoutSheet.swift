@@ -60,9 +60,14 @@ public func cc_selftest_layoutform() {
                 state.height = 180
                 state.shown = true
             } else { state.height = 240 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            @MainActor func measure(_ remaining: Int) {
                 guard let sheet = w.rootViewController?.presentedViewController?.view,
                       let box = CCWindowBox.all(sheet)[61], box.window === w else {
+                    if remaining > 0 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { measure(remaining-1) }
+                        return
+                    }
+                    log.trace("presented=\(w.rootViewController?.presentedViewController != nil) scene=\(w.windowScene != nil)")
                     log.check(false, "mount\(index)", "presented panel", "missing")
                     log.done()
                     return
@@ -92,6 +97,7 @@ public func cc_selftest_layoutform() {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { step(index+1) }
                 } else { step(index+1) }
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { measure(8) }
         }
         log.afterInitialLayout(in: w) { step(0) }
     }
