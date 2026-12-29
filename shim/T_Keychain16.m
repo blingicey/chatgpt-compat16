@@ -11,12 +11,18 @@ extern OSStatus cc16_kcUpdate(CFDictionaryRef, CFDictionaryRef);
 extern OSStatus cc16_kcDelete(CFDictionaryRef);
 
 static int passed, failed;
+static NSMutableString *report;
+static void line(NSString *text) {
+    [report appendFormat:@"%@\n", text];
+    NSLog(@"[GPTCompat16][selftest:keychain16] %@", text);
+}
 static void check(const char *name, BOOL ok, OSStatus got) {
     if (ok) passed++; else failed++;
-    NSLog(@"[GPTCompat16][selftest:keychain16] %s %s status=%d", ok ? "PASS" : "FAIL", name, (int)got);
+    line([NSString stringWithFormat:@"%s %s status=%d", ok ? "PASS" : "FAIL", name, (int)got]);
 }
 
 __attribute__((visibility("default"))) void cc_selftest_keychain16(void) {
+    report = [[NSMutableString alloc] init];
     NSLog(@"[GPTCompat16][selftest:keychain16] start");
     NSDictionary *item = @{ (id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: @"cc16.fixture",
                             (id)kSecAttrAccount: @"nobody", (id)kSecAttrAccessGroup: @"AAAAAAAAAA.example.shared" };
@@ -40,6 +46,9 @@ __attribute__((visibility("default"))) void cc_selftest_keychain16(void) {
     check("keychain.delete", st == errSecSuccess, st);
     st = cc16_kcCopyMatching((__bridge CFDictionaryRef)find, NULL);
     check("keychain.gone", st == errSecItemNotFound, st);
-    NSLog(@"[GPTCompat16][selftest:keychain16] DONE keychain16 pass=%d fail=%d", passed, failed);
+    line([NSString stringWithFormat:@"DONE keychain16 pass=%d fail=%d", passed, failed]);
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"cc_out"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    [report writeToFile:[dir stringByAppendingPathComponent:@"selftest_keychain16.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
 #endif

@@ -65,7 +65,14 @@ xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -f
   -Wl,-rpath,@executable_path/Frameworks -Wl,-rpath,/usr/lib/swift \
   "$FIXTURE/Frameworks/libswiftObservation.dylib" "$FIXTURE/Frameworks/libswiftSynchronization.dylib" \
   "$FIXTURE/Frameworks/libGPTCompat16.dylib" -o "$FIXTURE/CompatFixture"
-codesign --force --sign - "$FIXTURE"
+if [[ "${HOST_GROUP:-}" == activity ]]; then
+  # A program signed without any group of its own has no keychain at all; every installed app has one.
+  plutil -create xml1 "$R/fixture_ent.plist"
+  plutil -insert 'com\.apple\.security\.application-groups' -json '["group.org.compat16.fixture"]' "$R/fixture_ent.plist"
+  codesign --force --sign - --entitlements "$R/fixture_ent.plist" "$FIXTURE"
+else
+  codesign --force --sign - "$FIXTURE"
+fi
 otool -L "$FIXTURE/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.framework' > "$R/fixture_links.txt"
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
 WAIT=${WAIT:-60}
