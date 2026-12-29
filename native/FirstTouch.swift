@@ -48,7 +48,7 @@ private struct Page: View {
     init() {
         let old = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:)))!
         method_exchangeImplementations(old, class_getInstanceMethod(UIWindow.self, #selector(UIWindow.first_send(_:)))!)
-        note("ready")
+        note("PASS control.ready first page")
     }
     var body: some Scene { WindowGroup { Page() } }
 }

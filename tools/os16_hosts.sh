@@ -23,7 +23,7 @@ for group in "${groups[@]}"; do
     space) wait_s=50; dump=45; tests=space16 ;;
     margins) wait_s=36; dump=31; tests=margins ;;
     entry) wait_s=45; dump=40; tests=entry ;;
-    controls|controls2|controls3|controls4) wait_s=24; dump=20; tests=controltouch ;;
+    controls|controls[2-8]) wait_s=24; dump=20; tests=controltouch ;;
     taps) wait_s=24; dump=20; tests=taps16 ;;
     holds) wait_s=8; dump=6; tests=holdtap16 ;;
     repeat) wait_s=8; dump=6; tests=taprepeat16 ;;

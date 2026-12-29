@@ -65,6 +65,16 @@ xcrun clang -target arm64-apple-ios16.0-simulator -isysroot "$SDK" -fobjc-arc -f
 codesign --force --sign - "$FIXTURE"
 otool -L "$FIXTURE/CompatFixture" | grep -E '@rpath/|UIKit.framework|MetricKit.framework' > "$R/fixture_links.txt"
 grep -q '@rpath/libGPTCompat16.dylib' "$R/fixture_links.txt"
+if [[ "${HOST_GROUP:-}" == controls* ]]; then
+  # The same harness with nothing of ours in the app (native/FirstTouch.swift).
+  rm -rf "$FIXTURE/Frameworks" "$FIXTURE/_CodeSignature" "$FIXTURE/CompatFixture"
+  plutil -remove UIApplicationSceneManifest.UISceneConfigurations "$FIXTURE/Info.plist"
+  xcrun --sdk iphonesimulator swiftc -swift-version 5 -O -target arm64-apple-ios16.0-simulator -sdk "$SDK" -parse-as-library \
+    native/FirstTouch.swift -o "$FIXTURE/CompatFixture"
+  codesign --force --sign - "$FIXTURE"
+  otool -L "$FIXTURE/CompatFixture" | tail -n +2 | awk '{print $1}' > "$R/fixture_links.txt"
+  if grep -vE '^/(System/Library|usr/lib)/' "$R/fixture_links.txt"; then echo "not only system libraries"; exit 1; fi
+fi
 WAIT=${WAIT:-60}
 [[ "$WAIT" =~ ^[1-9][0-9]*$ ]] && (( WAIT <= 900 )) || { echo 'Invalid fixture duration'; exit 2; }
 source tools/sim_runtime.sh

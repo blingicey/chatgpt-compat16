@@ -1,16 +1,15 @@
 name: native
-on: { push: { branches: ['wip/native*'], paths: ['native/**', '.github/workflows/native.yml'] } }
+on: { push: { branches: ['wip/native*'], paths: ['native/**', 'shim/T_HoldTap16.swift', 'tools/HoldTouch.swift', '.github/workflows/native.yml'] } }
 concurrency: { group: "native-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  first:
+  run:
     runs-on: macos-15
-    timeout-minutes: 80
-    strategy: { fail-fast: false, matrix: { runtime: ['16.4', '16.1'] } }
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { page: [Holds, ScrollSpaces, PagerRotate] } }
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_16.4.app
-      - run: bash native/firsttouch.sh
-        env: { SIM_RUNTIME: "${{ matrix.runtime }}" }
+      - run: if [ "${{ matrix.page }}" = Holds ]; then bash native/holds.sh; else bash native/run.sh native/${{ matrix.page }}.swift; fi
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "first-${{ matrix.runtime }}", path: work/result }
+        with: { name: "native-${{ matrix.page }}", path: work/result }
