@@ -5,6 +5,12 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source tools/app_profile.sh || exit 1
+# "CC_DEVICE=iPhone_14_Pro_Max": another phone model, in every group (underscores for spaces).
+if [[ " ${EXTRA_ENV:-} " =~ " CC_DEVICE="([A-Za-z0-9_]+)" " ]]; then
+  export CC_DEVICE_NAME="${BASH_REMATCH[1]//_/ }"
+  EXTRA_ENV=" $EXTRA_ENV "; EXTRA_ENV="${EXTRA_ENV/ CC_DEVICE=${BASH_REMATCH[1]} / }"
+  EXTRA_ENV="${EXTRA_ENV# }"; export EXTRA_ENV="${EXTRA_ENV% }"
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   if [[ "$EXTRA_ENV" == *CC_OS_GROUPS=* && ! " $EXTRA_ENV " =~ " CC_OS_GROUPS="([a-z0-9,]+)" " ]]; then
     echo "::error::CC_OS_GROUPS not understood"; exit 2
@@ -133,6 +139,7 @@ if [[ "$APP" == claude ]]; then
 fi
 device="iPhone 14"
 if [[ " ${EXTRA_ENV:-} " == *" CC_LIBPAGE=1 "* ]]; then device="iPhone 11 Pro Max"; fi
+if [[ -n "${CC_DEVICE_NAME:-}" ]]; then device="$CC_DEVICE_NAME"; fi
 UDID=$(xcrun simctl create t16 "$device" "$SIM_ID") || exit 1
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 if [[ -n "${CLAUDE_CASE:-}" ]]; then

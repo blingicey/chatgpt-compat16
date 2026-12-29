@@ -74,6 +74,7 @@ if [[ "${HOST_GROUP:-}" == libpage || " ${EXTRA_ENV:-} " == *" CC_SELFTEST=libpa
   # Same 414 x 896 point viewport and 3x scale as the requested geometry.
   device="iPhone 11 Pro Max"
 fi
+if [[ -n "${CC_DEVICE_NAME:-}" ]]; then device="$CC_DEVICE_NAME"; fi
 UDID=$(xcrun simctl create compat-fixture "$device" "$SIM_ID")
 trap 'xcrun simctl shutdown "$UDID" || true' EXIT
 xcrun simctl boot "$UDID"
