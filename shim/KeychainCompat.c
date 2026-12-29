@@ -25,7 +25,13 @@
 
 enum { kNoAccessForItem = -25243 };     // errSecNoAccessForItem: a change into a group the app does not own
 
-static CFMutableDictionaryRef copied(CFDictionaryRef d) { return CFDictionaryCreateMutableCopy(NULL, 0, d); }
+// Not CFDictionaryCreateMutableCopy: that keeps the callbacks of the original, which may not retain what is put in later.
+static void put(const void *key, const void *value, void *into) { CFDictionarySetValue(into, key, value); }
+static CFMutableDictionaryRef copied(CFDictionaryRef d) {
+    CFMutableDictionaryRef m = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (d) CFDictionaryApplyFunction(d, put, m);
+    return m;
+}
 static CFTypeRef get(CFDictionaryRef d, CFTypeRef key) { return d ? CFDictionaryGetValue(d, key) : NULL; }
 static CFStringRef string(CFTypeRef v) { return v && CFGetTypeID(v) == CFStringGetTypeID() ? (CFStringRef)v : NULL; }
 
@@ -72,16 +78,16 @@ static CFStringRef refused(CFDictionaryRef q) {
     return st == errSecMissingEntitlement ? named : NULL;
 }
 
-// The first group of each app's original rights: an item that names none is in it.
-static int first_group(CFStringRef g) {
-    return CFEqual(g, CFSTR("2DC432GLL2.com.openai.shared")) || CFEqual(g, CFSTR("Q6L2SF6YDW.com.anthropic.claude"));
+// Whether items of g keep their names. The first group of each app's original rights: an item that names none is in it.
+static int plain(CFStringRef g) {               // NULL: a group the system allows
+    return !g || CFEqual(g, CFSTR("2DC432GLL2.com.openai.shared")) || CFEqual(g, CFSTR("Q6L2SF6YDW.com.anthropic.claude"));
 }
 static CFStringRef service_in(CFStringRef g, CFStringRef service) {
-    return first_group(g) ? CFRetain(service) : CFStringCreateWithFormat(NULL, NULL, CFSTR("%@|%@"), g, service);
+    return plain(g) ? CFRetain(service) : CFStringCreateWithFormat(NULL, NULL, CFSTR("%@|%@"), g, service);
 }
 static void mark(CFMutableDictionaryRef m, CFStringRef g) {
     SInt32 n = 0;                               // the same in every launch, so not CFHash
-    if (!first_group(g)) {
+    if (!plain(g)) {
         uint32_t h = 2166136261u;
         for (CFIndex i = 0; i < CFStringGetLength(g); i++) h = (h ^ CFStringGetCharacterAtIndex(g, i)) * 16777619u;
         n = (SInt32)((h & 0x3fffffff) | 0x40000000);
@@ -98,7 +104,7 @@ static CFMutableDictionaryRef in_own_group(CFDictionaryRef q, CFStringRef g, int
     if (!own) return NULL;
     CFMutableDictionaryRef m = copied(q);
     CFDictionarySetValue(m, kSecAttrAccessGroup, own);
-    if (password(q) && !first_group(g)) {
+    if (password(q) && !plain(g)) {
         CFStringRef service = string(get(q, kSecAttrService));
         if (service || adding) {
             CFStringRef s = service_in(g, service ? service : CFSTR(""));
@@ -111,19 +117,20 @@ static CFMutableDictionaryRef in_own_group(CFDictionaryRef q, CFStringRef g, int
 }
 
 // The change u to the items of q. from: the refused group of q, to: that of u; one of them may be NULL. An item that moves is
-// renamed with its group. NULL if that cannot be said because neither q nor u names the service.
+// renamed with its group, also when it leaves for a group the system allows. NULL if neither q nor u names its service.
 static CFMutableDictionaryRef change(CFDictionaryRef q, CFDictionaryRef u, CFStringRef from, CFStringRef to) {
-    const int moves = to && !(from && CFEqual(from, to));
+    CFStringRef target = string(get(u, kSecAttrAccessGroup)), into = target ? to : from;
+    const int renamed = target && !(from && CFEqual(from, target)) && !(plain(from) && plain(into));
     CFStringRef service = string(get(u, kSecAttrService));
-    if (password(q) && moves && !service && !(service = string(get(q, kSecAttrService)))) return NULL;
+    if (password(q) && renamed && !service && !(service = string(get(q, kSecAttrService)))) return NULL;
     CFMutableDictionaryRef m = copied(u);
     if (to) CFDictionarySetValue(m, kSecAttrAccessGroup, own_group());
     if (password(q) && service) {
-        CFStringRef s = service_in(to ? to : from, service);
+        CFStringRef s = service_in(into, service);
         CFDictionarySetValue(m, kSecAttrService, s);
         CFRelease(s);
     }
-    if (password(q) && moves) mark(m, to);
+    if (password(q) && renamed) mark(m, into);
     return m;
 }
 
@@ -143,7 +150,7 @@ static CFTypeRef as_stored(CFTypeRef v, CFStringRef g) {
     if (get(m, kSecAttrAccessGroup)) CFDictionarySetValue(m, kSecAttrAccessGroup, g);
     CFStringRef service = string(get(m, kSecAttrService));
     CFStringRef prefix = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@|"), g);
-    if (service && !first_group(g) && CFStringHasPrefix(service, prefix)) {
+    if (service && !plain(g) && CFStringHasPrefix(service, prefix)) {
         const CFIndex n = CFStringGetLength(prefix);
         CFStringRef s = CFStringCreateWithSubstring(NULL, service, CFRangeMake(n, CFStringGetLength(service) - n));
         CFDictionarySetValue(m, kSecAttrService, s);

@@ -126,6 +126,8 @@ if __name__ == "__main__":
     folder = Path(sys.argv[1])
     fixture = sys.argv[2:] == ["--fixture"]
     env = {k[13:]: v for k, v in os.environ.items() if k.startswith("SIMCTL_CHILD_")}
+    if os.environ.get("CC_RESIGNED_ID"):
+        env["CC_RESIGNED_ID"] = os.environ["CC_RESIGNED_ID"]
     summary, errors = verify(folder, env, fixture=fixture)
     prefix = "PASS " if fixture else "OK "
     report = "\n".join([prefix + s for s in summary] + ["FAIL " + s for s in errors])

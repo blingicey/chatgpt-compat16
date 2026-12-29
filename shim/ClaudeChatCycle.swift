@@ -8,7 +8,7 @@ import UIKit
 // a conversation store, account object, network client or user input.
 @MainActor func ccStartClaudeChatCycle() {
     guard getenv("CC_SCENE_CYCLE") != nil,
-          Bundle.main.bundleIdentifier == "com.anthropic.claude" else { return }
+          ["com.anthropic.claude", "org.compat16.resigned"].contains(Bundle.main.bundleIdentifier ?? "") else { return }
     Task { @MainActor in await CCChatCycle().run() }
 }
 

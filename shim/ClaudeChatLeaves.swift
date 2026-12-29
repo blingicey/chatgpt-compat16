@@ -46,7 +46,7 @@ func ccChatLabelFields(_ dest: UnsafeMutableRawPointer, _ icon: UnsafeRawPointer
 
     static func body(_ kind: Int32, input: String = "") -> AnyView? {
         guard MemoryLayout<any View.Type>.size == MemoryLayout<TypeAndTable>.size,
-              Bundle.main.bundleIdentifier == "com.anthropic.claude" else { return nil }
+              ["com.anthropic.claude", "org.compat16.resigned"].contains(Bundle.main.bundleIdentifier ?? "") else { return nil }
         var content: any View.Type = Text.self
         var second = 0, third = 0, fourth = 0
         if kind == 3 { second = MemoryLayout<Text>.stride }

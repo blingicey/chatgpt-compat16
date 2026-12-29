@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -14,6 +17,17 @@ class TestSimReport(TestCase):
             (p/"screen.png").touch()
             (p/"running.txt").write_text(f"1 0 UIKitApplication:{BUNDLE_ID}.extension[aa][bb]\n")
             self.assertIn("app process missing", verify(p, {})[1])
+
+    def test_signed_again_runs_under_its_new_identifier(self):
+        with TemporaryDirectory() as path:
+            p = Path(path)
+            (p/"screen.png").touch()
+            (p/"running.txt").write_text("1 0 UIKitApplication:org.compat16.resigned[aa][bb]\n")
+            self.assertIn("app process missing", verify(p, {})[1])
+            self.assertEqual(verify(p, {"CC_RESIGNED_ID": "org.compat16.resigned"})[1], [])
+            script = Path(__file__).resolve().parents[1]/"tools/sim_report.py"
+            env = {**os.environ, "CC_RESIGNED_ID": "org.compat16.resigned"}
+            self.assertEqual(subprocess.run([sys.executable, script, path], env=env, capture_output=True).returncode, 0)
 
     def test_glyph_grid_and_catalog_are_independent(self):
         with TemporaryDirectory() as path:

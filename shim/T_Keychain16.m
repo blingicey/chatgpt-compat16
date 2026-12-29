@@ -123,6 +123,9 @@ __attribute__((visibility("default"))) void cc_selftest_keychain16(void) {
         cc16_kcDelete((CFDictionaryRef)item(kForeign));
         st = update(other, @"four", kForeign);
         check("move", st == errSecSuccess && holds(kForeign, @"four") && holds(other, nil) && holds(kFirst, @"first"), st);
+        // Out of a refused group into one the app has: there it answers to its plain name again.
+        st = update(kForeign, @"out", other);
+        check("move.allowed", st == errSecSuccess && holds(kForeign, nil) && holds(other, @"out") && [value(other, NO, &st) isEqual:@"out"], st);
         // The app's own group named outright: nothing is refused, nothing is replaced.
         st = update(own, @"five", own);
         check("own_named", st == errSecSuccess && [value(own, NO, &st) isEqual:@"five"], st);
