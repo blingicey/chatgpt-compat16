@@ -14,7 +14,11 @@ fi
 # "CC_RESIGNED=1": as a side-loading tool leaves the app, with another identifier, without its shared folder and keychain
 # groups, and with a library of the tool named in the program.
 resigned=0
-if [[ " ${EXTRA_ENV:-} " == *" CC_RESIGNED=1 "* ]]; then resigned=1; BUNDLE_ID=org.compat16.resigned; SIM_ENT_KEYS=none; fi
+if [[ " ${EXTRA_ENV:-} " == *" CC_RESIGNED=1 "* ]]; then
+  resigned=1; BUNDLE_ID=org.compat16.resigned; SIM_ENT_KEYS=none
+  EXTRA_ENV=" $EXTRA_ENV "; EXTRA_ENV="${EXTRA_ENV/ CC_RESIGNED=1 / }"
+  EXTRA_ENV="${EXTRA_ENV# }"; export EXTRA_ENV="${EXTRA_ENV% }"
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   if [[ "$EXTRA_ENV" == *CC_OS_GROUPS=* && ! " $EXTRA_ENV " =~ " CC_OS_GROUPS="([a-z0-9,]+)" " ]]; then
     echo "::error::CC_OS_GROUPS not understood"; exit 2
