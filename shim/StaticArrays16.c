@@ -16,6 +16,7 @@
 // At image load, find each static array object, infer its element type from its contents (String, Int, Double or Float;
 // anything else is left alone) and point its class at the matching _ContiguousArrayStorage<Element>.
 #include <TargetConditionals.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -24,6 +25,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "SafetyNet.h"
 
 typedef struct { const void *value; size_t state; } MetadataResponse;
 extern const char emptyStorage[] __asm__("_$ss19__EmptyArrayStorageCN");
@@ -142,11 +144,20 @@ static ElementKind kindOf(const uint64_t *elements, uint64_t count, size_t room)
     return isFloatArray(elements, count, room) ? kFloat : kUnknown;
 }
 
+// A page that stays read-only leaves its arrays as they were, and the app ends when it hands one to NSArray.
+static void sayRefused(kern_return_t why) {
+    static bool said;
+    if (said) return;
+    said = true;
+    dispatch_async(dispatch_get_main_queue(), ^{ gptc_log("static arrays: a page could not be changed (%d)", why); });
+}
+
 static bool makeWritable(void *address) {
     static uintptr_t last;
     const uintptr_t page = (uintptr_t)address & ~(uintptr_t)(vm_page_size - 1);
     if (page == last) return true;
-    if (vm_protect(mach_task_self(), page, vm_page_size, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return false;
+    const kern_return_t why = vm_protect(mach_task_self(), page, vm_page_size, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+    if (why) { sayRefused(why); return false; }
     last = page;
     return true;
 }

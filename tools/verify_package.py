@@ -13,6 +13,7 @@ from tools import app_profile, os16_floor as floor
 # On early iOS 16 a missing URL part can trap in the system implementation.
 # Keep this list independent of the patch tables: a deleted row there is
 # precisely what this preflight needs to catch.
+KEYCHAIN = {"_SecItemAdd", "_SecItemCopyMatching", "_SecItemDelete", "_SecItemUpdate"}
 URL_GETTERS = frozenset(
     f"_$s10Foundation3URLV{len(name)}{name}14percentEncoded{result}Sb_tF"
     for name, result in (("host", "SSSg"), ("path", "SS"), ("user", "SSSg"),
@@ -37,6 +38,7 @@ def check_bindings(main, images):
     namespace = floor.Namespace(main, images, [])
     count = 0
     cgf_getters = set()
+    keychain = {"direct": set(), "ours": set()}
     for need in floor.requirements(images):
         # Check every importer before filtering out system and weak imports.
         if need.symbol in URL_GETTERS:
@@ -46,6 +48,9 @@ def check_bindings(main, images):
                                  f"got {need.strength} {need.library}")
             if need.owner == CGF:
                 cgf_getters.add(need.symbol)
+        if need.symbol in KEYCHAIN and any(lib == "@rpath/" + floor.LIBS[0] for lib, _ in images[need.owner]["loads"]):
+            keychain["direct"].add(f"{need.owner} {need.symbol}")
+        keychain["ours"].update([need.symbol] if need.symbol.startswith("_cc16_kc") else [])
         if need.library not in libraries:
             continue
         # ActivityKit availability makes Swift emit weak imports even for
@@ -61,6 +66,9 @@ def check_bindings(main, images):
         count += bool(need.symbol)
     if CGF in images and cgf_getters != URL_GETTERS:
         raise ValueError(f"{CGF}: missing URL getter imports: {sorted(URL_GETTERS - cgf_getters)}")
+    # One item must not be written through our entry and read past it.
+    if keychain["ours"] and keychain["direct"]:
+        raise ValueError(f"Keychain calls that bypass {floor.LIBS[0]}: {sorted(keychain['direct'])}")
     return count
 
 

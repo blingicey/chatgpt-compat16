@@ -49,7 +49,7 @@ public func cc_selftest_activitylive16() {
     }
     let states = live.activityStateUpdates
     let ended = Task { () -> Bool in
-        for await state in states where state != .active { return true }
+        for await state in states where state == .ended || state == .dismissed { return true }
         return false
     }
     try? await Task.sleep(nanoseconds: 500_000_000)
@@ -64,12 +64,12 @@ public func cc_selftest_activitylive16() {
     log.check(third == 3, "alert", "3", "step=\(third)")
     seen.cancel()
     let steps = await seen.value
-    log.check(steps.last == 3, "events", "the updates in order", "steps=\(steps)")
+    log.check(steps.suffix(2) == [2, 3], "events", "the updates in order", "steps=\(steps)")
     await live.cc16Finish(CCActivityContent(state: State(step: 4, title: "Ended"), staleDate: nil, relevanceScore: 0),
                           policy: .immediate)
     try? await Task.sleep(nanoseconds: 1_000_000_000)
     ended.cancel()
     let over = await ended.value
-    log.check(over || live.activityState != .active, "end", "not active", "state=\(live.activityState) event=\(over)")
+    log.check(over || live.activityState == .ended || live.activityState == .dismissed, "end", "ended", "state=\(live.activityState) event=\(over)")
 }
 #endif

@@ -221,7 +221,8 @@ if leaf.startswith('genuine_') and os.path.isfile(redirects):
         if not ids or not new.startswith('_cc16_') or len(new) > len(was):
             sys.exit(f'{redirects}: cannot rename {was}')
         for i in ids:
-            if any(j not in ids and at[i] <= at[j] <= at[i] + len(was) for j in range(imp_cnt)):
+            # Another name may begin inside this one, or end with it.
+            if any(j not in ids and at[j] <= at[i] + len(was) and at[j] + len(imports[j][2]) >= at[i] for j in range(imp_cnt)):
                 sys.exit(f'{redirects}: {was} shares its text with another import')
             so = fo + sym_off + at[i]
             b[so:so+len(was)] = new.encode().ljust(len(was), b'\0')

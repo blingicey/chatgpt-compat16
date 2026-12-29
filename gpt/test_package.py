@@ -39,6 +39,15 @@ class PackageTests(unittest.TestCase):
         self.libs[SYNC]["exports"].append("_cc16_activity_endTu")
         self.assertEqual(check_bindings(MAIN, self.images), 3)
 
+    def test_keychain_calls_all_go_one_way(self):
+        security = "/System/Library/Frameworks/Security.framework/Security"
+        self.app["imports"].append(("S", security, "_SecItemAdd"))
+        check_bindings(MAIN, self.images)
+        self.app["imports"].append(("S", GPT, "_cc16_kcUpdate"))
+        self.libs[GPT]["exports"].append("_cc16_kcUpdate")
+        with self.assertRaisesRegex(ValueError, "bypass.*_SecItemAdd"):
+            check_bindings(MAIN, self.images)
+
     def test_wrong_provider(self):
         self.app["imports"].append(("S", OBS, "_required"))
         with self.assertRaisesRegex(ValueError, "libswiftObservation.*_required"):
