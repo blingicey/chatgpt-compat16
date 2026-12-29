@@ -861,6 +861,12 @@ __attribute__((constructor)) static void gptc_start(void) {
                  [info[@"CFBundleShortVersionString"] UTF8String] ?: "?",
                  (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion,
                  CC_BUILD_ID " " __DATE__ " " __TIME__, obsBuild ? obsBuild() : "?");
+        // Which phone model, and whether the package was signed again with somebody's own profile (it then lacks the
+        // app's entitlements). Neither tells one phone or person from another.
+        char model[32] = "?"; size_t modelSize = sizeof model;
+        if (sysctlbyname("hw.machine", model, &modelSize, NULL, 0)) strlcpy(model, "?", sizeof model);
+        gptc_log("phone model=%s profile=%d", model,
+                 [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"] != nil);
         gptc_images_init();
         NSString *version = info[@"CFBundleShortVersionString"];
         int profile = [version isEqual:@"1.2026.328"] ? 328 : [version isEqual:@"1.2026.342"] ? 342 : 0;
