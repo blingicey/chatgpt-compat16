@@ -22,40 +22,38 @@
 
 enum { kNoAccessForItem = -25243 };     // errSecNoAccessForItem: a change into a group the app does not own
 
-static CFStringRef group_of(CFTypeRef attributes) {
-    CFStringRef g = attributes && CFGetTypeID(attributes) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(attributes, kSecAttrAccessGroup) : NULL;
-    return g && CFGetTypeID(g) == CFStringGetTypeID() && CFStringGetLength(g) ? CFRetain(g) : NULL;
-}
-
-// The group of an item that names none, learned from an empty item that is removed again. NULL while the system does not
-// say (before the first unlock, or without any group); it is asked again next time, and the caller keeps its error.
+// The group of an item that names none, learned from an empty item that is removed again. Its name is new each time, so
+// that whatever answers to it was made here. NULL while the system does not say (before the first unlock, or without any
+// group); it is asked again next time, and the caller keeps its error.
 static CFStringRef own_group(void) {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static CFStringRef known;
     pthread_mutex_lock(&lock);
     if (!known) {
+        CFUUIDRef uuid = CFUUIDCreate(NULL);
+        CFStringRef name = CFUUIDCreateString(NULL, uuid);
         CFMutableDictionaryRef q = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
         CFDictionarySetValue(q, kSecClass, kSecClassGenericPassword);
         CFDictionarySetValue(q, kSecAttrService, CFSTR("GPTCompat16.group"));
-        CFDictionarySetValue(q, kSecAttrAccount, CFSTR("own"));
-        CFMutableDictionaryRef ask = CFDictionaryCreateMutableCopy(NULL, 0, q);
-        CFDictionarySetValue(ask, kSecReturnAttributes, kCFBooleanTrue);
-        CFMutableDictionaryRef add = CFDictionaryCreateMutableCopy(NULL, 0, ask);
+        CFDictionarySetValue(q, kSecAttrAccount, name);
+        CFMutableDictionaryRef add = CFDictionaryCreateMutableCopy(NULL, 0, q);
         CFDictionarySetValue(add, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly);
-        CFTypeRef found = NULL;
-        OSStatus st = SecItemAdd(add, &found);
-        if (st == errSecDuplicateItem) st = SecItemCopyMatching(ask, &found);
-        if (st == errSecSuccess) known = group_of(found);
-        if (known) { CFDictionarySetValue(q, kSecAttrAccessGroup, known); SecItemDelete(q); }
-        if (found) CFRelease(found);
-        CFRelease(add); CFRelease(ask); CFRelease(q);
+        CFDictionarySetValue(add, kSecReturnAttributes, kCFBooleanTrue);
+        CFTypeRef made = NULL;
+        if (SecItemAdd(add, &made) == errSecSuccess) {
+            CFTypeRef g = made && CFGetTypeID(made) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(made, kSecAttrAccessGroup) : NULL;
+            if (g && CFGetTypeID(g) == CFStringGetTypeID() && CFStringGetLength(g)) known = CFRetain(g);
+            SecItemDelete(q);           // the name is nobody else's
+        }
+        if (made) CFRelease(made);
+        CFRelease(add); CFRelease(q); CFRelease(name); CFRelease(uuid);
     }
     CFStringRef group = known;
     pthread_mutex_unlock(&lock);
     return group;
 }
 
-// A copy of q that names our own group. NULL if q names no group, or that one already.
+// A copy of q with our own group in place of the one it names. NULL if q names no group, or that one already.
 static CFDictionaryRef in_own_group(CFDictionaryRef q) {
     CFTypeRef named = q ? CFDictionaryGetValue(q, kSecAttrAccessGroup) : NULL;
     CFStringRef own = named ? own_group() : NULL;
@@ -63,6 +61,18 @@ static CFDictionaryRef in_own_group(CFDictionaryRef q) {
     CFMutableDictionaryRef m = CFDictionaryCreateMutableCopy(NULL, 0, q);
     CFDictionarySetValue(m, kSecAttrAccessGroup, own);
     return m;
+}
+
+// Whether the system refuses the group q names. A search for nothing in particular: it changes nothing and returns nothing.
+static int refused(CFDictionaryRef q) {
+    CFTypeRef named = q ? CFDictionaryGetValue(q, kSecAttrAccessGroup) : NULL;
+    if (!named) return 0;
+    const void *keys[] = { kSecClass, kSecAttrService, kSecAttrAccessGroup };
+    const void *values[] = { kSecClassGenericPassword, CFSTR("GPTCompat16.group"), named };
+    CFDictionaryRef ask = CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    const OSStatus st = SecItemCopyMatching(ask, NULL);
+    CFRelease(ask);
+    return st == errSecMissingEntitlement;
 }
 
 static atomic_int said_pass, said_moved;
@@ -89,17 +99,14 @@ KC_EXPORT OSStatus cc16_kcAdd(CFDictionaryRef a, CFTypeRef *r) {
     note("Add", a, st, s != NULL); if (s) CFRelease(s);
     return st;
 }
-// The query and the change may each name a group, and only one of them may be refused: the other keeps its own.
+// The query and the change may each name a group; only a refused one is replaced. A query without a group is left alone when
+// the change names a refused one: it reaches every group of the app, and none of those items is meant to move.
 KC_EXPORT OSStatus cc16_kcUpdate(CFDictionaryRef q, CFDictionaryRef u) {
     OSStatus st = SecItemUpdate(q, u);
     int moved = 0;
-    if (st == errSecMissingEntitlement || (st == kNoAccessForItem && u && CFDictionaryContainsKey(u, kSecAttrAccessGroup))) {
-        CFDictionaryRef oq = in_own_group(q), ou = in_own_group(u);
-        const CFDictionaryRef tries[3][2] = { { oq, u }, { q, ou }, { oq, ou } };
-        for (int i = 0; i < 3 && (st == errSecMissingEntitlement || st == kNoAccessForItem); i++) {
-            if (!tries[i][0] || !tries[i][1]) continue;
-            st = SecItemUpdate(tries[i][0], tries[i][1]); moved = 1;
-        }
+    if ((st == errSecMissingEntitlement || st == kNoAccessForItem) && q && CFDictionaryContainsKey(q, kSecAttrAccessGroup)) {
+        CFDictionaryRef oq = refused(q) ? in_own_group(q) : NULL, ou = refused(u) ? in_own_group(u) : NULL;
+        if (oq || ou) { st = SecItemUpdate(oq ? oq : q, ou ? ou : u); moved = 1; }
         if (oq) CFRelease(oq);
         if (ou) CFRelease(ou);
     }

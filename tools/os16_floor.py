@@ -98,6 +98,7 @@ def inputs(config, bundle, compat, work, *, patched_dir=None):
             image["downgraded"] = {(lib, sym) for before, (strength, lib, sym)
                                    in zip(original, image["imports"])
                                    if before[0] == "S" and strength == "W"}
+            image["renamed"] = [(before[2], *after) for before, after in zip(original, image["imports"]) if before[2] != after[2]]
             images[APP + rel] = image
 
     frameworks = bundle / "Frameworks"

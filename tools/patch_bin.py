@@ -21,7 +21,7 @@ Code signature is left stale (TrollStore re-signs)."""
 import sys, struct, argparse, os, hashlib
 sys.path.insert(0, os.path.dirname(__file__))
 from symkind import kind
-from program_header import MH_EXECUTE, check_program
+from program_header import MH_EXECUTE, check_program, make_room
 
 ap = argparse.ArgumentParser()
 ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('genuine'); ap.add_argument('relocated')
@@ -214,6 +214,7 @@ log.append(f'imports retargeted: {cnt}')
 redirects = os.path.join(directory, leaf.replace('genuine_', 'redirect_', 1))
 if leaf.startswith('genuine_') and os.path.isfile(redirects):
     at = [u32(fo + imp_off + i*4) >> 9 for i in range(imp_cnt)]
+    end = [b.index(0, fo + sym_off + a, fo + fs) - fo - sym_off for a in at]
     with open(redirects, encoding='utf-8') as f:
         wanted = [line.rstrip('\n').split('\t') for line in f if line.strip() and not line.startswith('#')]
     for was, new in wanted:
@@ -222,7 +223,7 @@ if leaf.startswith('genuine_') and os.path.isfile(redirects):
             sys.exit(f'{redirects}: cannot rename {was}')
         for i in ids:
             # Another name may begin inside this one, or end with it.
-            if any(j not in ids and at[j] <= at[i] + len(was) and at[j] + len(imports[j][2]) >= at[i] for j in range(imp_cnt)):
+            if any(j not in ids and at[j] <= at[i] + len(was) and end[j] >= at[i] for j in range(imp_cnt)):
                 sys.exit(f'{redirects}: {was} shares its text with another import')
             so = fo + sym_off + at[i]
             b[so:so+len(was)] = new.encode().ljust(len(was), b'\0')
@@ -318,6 +319,8 @@ else:
         changes.append(f'+LC_LOAD_DYLIB {path}')
     struct.pack_into('<II', b, 16, ncmds, sizeofcmds)
 if program:
+    renamed = make_room(b)
+    if renamed: changes.append(f'system frameworks named by the search path: {renamed}')
     count, end = check_program(b)
     changes.append(f'MH_EXECUTE: {before[0]} commands / {before[1]} bytes -> {count} commands / {end} bytes')
 log[load_log:load_log] = changes

@@ -145,19 +145,23 @@ static ElementKind kindOf(const uint64_t *elements, uint64_t count, size_t room)
 }
 
 // A page that stays read-only leaves its arrays as they were, and the app ends when it hands one to NSArray.
-static void sayRefused(kern_return_t why) {
-    static bool said;
-    if (said) return;
-    said = true;
-    dispatch_async(dispatch_get_main_queue(), ^{ gptc_log("static arrays: a page could not be changed (%d)", why); });
-}
+static kern_return_t refusedWhy;
+static uintptr_t refusedPage;
+static bool installed;
+static void sayRefused(void) { gptc_log("static arrays: a page could not be changed (%d, %#lx)", refusedWhy, (unsigned long)refusedPage); }
 
 static bool makeWritable(void *address) {
     static uintptr_t last;
     const uintptr_t page = (uintptr_t)address & ~(uintptr_t)(vm_page_size - 1);
     if (page == last) return true;
     const kern_return_t why = vm_protect(mach_task_self(), page, vm_page_size, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
-    if (why) { sayRefused(why); return false; }
+    if (why) {
+        if (refusedWhy) return false;
+        refusedWhy = why; refusedPage = page;
+        // dyld holds its lock here. Of the images that come with the app the constructor below tells as soon as that is over.
+        if (installed) dispatch_async(dispatch_get_main_queue(), ^{ sayRefused(); });
+        return false;
+    }
     last = page;
     return true;
 }
@@ -225,6 +229,8 @@ static void retypeStaticArrays(const struct mach_header *header, intptr_t slide)
 
 __attribute__((constructor)) static void installStaticArrayRetyping(void) {
     _dyld_register_func_for_add_image(retypeStaticArrays);
+    if (refusedWhy) sayRefused();
+    installed = true;
 }
 
 #if TARGET_OS_SIMULATOR

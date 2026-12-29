@@ -36,19 +36,63 @@ class HeaderTests(unittest.TestCase):
                                      src, out, empty, empty, "--report", report], capture_output=True, text=True)
             if result.returncode:
                 self.assertFalse(out.exists() or report.exists())
-                self.assertIn("exceeds 16384", result.stderr)
+                self.assertIn("no search path", result.stderr)
                 return None
             return out.read_bytes(), report.read_text(encoding="utf8")
 
-    def test_exact_limit(self):
-        data, report = self.patch(2, 16328)
-        self.assertEqual(program_header.check_program(data), (4, 16384))
-        self.assertIn("3 commands / 16328 bytes -> 4 commands / 16384 bytes", report)
+    def test_room_for_signing_tools(self):
+        data, report = self.patch(2, 15304)
+        self.assertEqual(program_header.check_program(data), (4, 15360))
+        self.assertIn("3 commands / 15304 bytes -> 4 commands / 15360 bytes", report)
+        self.assertNotIn("search path", report)
 
-    def test_overflow_after_append(self):
-        self.assertIsNone(self.patch(2, 16336))
+    def test_no_room_and_no_search_path(self):
+        self.assertIsNone(self.patch(2, 15312))
+
+    def test_overflow(self):
         with self.assertRaisesRegex(ValueError, "16576 bytes exceeds 16384"):
             program_header.check_program(fixture(2, 16576))
+
+    def test_make_room(self):
+        def command(kind, path, versions=(2, 0x10203, 0x10000)):
+            name = path.encode() + b"\0"
+            size = (24 + len(name) + 7) & ~7
+            return (struct.pack("<6I", kind, size, 24, *versions) + name).ljust(size, b"\0")
+
+        def parse(data):
+            count, end = program_header.check_program(data)
+            out, off = [], 32
+            for _ in range(count):
+                kind, size = struct.unpack_from("<II", data, off)
+                raw = bytes(data[off:off + size]); at = struct.unpack_from("<I", raw, 8)[0]
+                name = raw[at:].split(b"\0")[0].decode()
+                out.append((kind, name, raw[12:24] if at == 24 else b""))
+                off += size
+            return out, end
+
+        fw = lambda i: f"{program_header.FRAMEWORKS}/Example{i:02}.framework/Example{i:02}"
+        paths = [(0x80000018 if i % 7 == 0 else 0xc, fw(i)) for i in range(172)] + [(0xc, "/usr/lib/libobjc.A.dylib"), (0xc, "@rpath/a.dylib")]
+        rpath = lambda path: struct.pack("<III", 0x8000001c, 40, 12) + path.encode().ljust(28, b"\0")
+        for roots, fits in ((["/usr/lib/swift", program_header.FRAMEWORKS], True), (["/usr/lib/swift"], False)):
+            body = b"".join(command(*p) for p in paths) + b"".join(rpath(r) for r in roots)
+            data = bytearray(32768)
+            struct.pack_into("<6I", data, 0, 0xfeedfacf, 0x100000c, 0, 2, len(paths) + len(roots), len(body))
+            data[32:32 + len(body)] = body
+            self.assertGreater(32 + len(body) + program_header.ROOM, program_header.LIMIT)
+            before = bytes(data)
+            if not fits:
+                with self.assertRaisesRegex(ValueError, "no search path"):
+                    program_header.make_room(data)
+                self.assertEqual(before, bytes(data))
+                continue
+            old, _ = parse(data)
+            self.assertEqual(program_header.make_room(data), 172)
+            new, end = parse(data)
+            self.assertEqual([(k, n.replace(program_header.FRAMEWORKS, "@rpath") if k != 0x8000001c else n, v) for k, n, v in old], new)
+            self.assertFalse(any(data[end:]))
+            self.assertEqual(program_header.make_room(data), 0)
+            count, more = program_header.add_library(data, "@executable_path/tool.dylib")
+            self.assertEqual((count, more), (len(new) + 1, end + 56))
 
     def test_large_framework_not_a_program(self):
         data, report = self.patch(6, 17000)

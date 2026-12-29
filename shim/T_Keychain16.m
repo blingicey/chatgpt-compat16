@@ -42,7 +42,7 @@ static NSString *value(NSString *group, BOOL ours, OSStatus *st) {
 __attribute__((visibility("default"))) void cc_selftest_keychain16(void) {
     report = [[NSMutableString alloc] init];
     NSLog(@"[GPTCompat16][selftest:keychain16] start");
-    OSStatus st;
+    OSStatus st, found;
     // The group of an item that names none, and the other one of the two.
     NSString *g1 = @"group.org.compat16.fixture", *g2 = @"group.org.compat16.other", *own = nil;
     for (NSString *g in @[g1, g2]) SecItemDelete((CFDictionaryRef)item(g));
@@ -80,11 +80,24 @@ __attribute__((visibility("default"))) void cc_selftest_keychain16(void) {
         now = value(own, NO, &st);
         check("keychain.in_own_group", [now isEqual:@"three"], st);
         check("keychain.other_kept_2", [value(other, NO, &st) isEqual:@"keep"], st);
+        // A change that names the refused group. Without a group in the query it would reach the other one's item too.
+        st = cc16_kcUpdate((CFDictionaryRef)item(nil), (CFDictionaryRef)@{ (id)kSecValueData: text(@"no"), (id)kSecAttrAccessGroup: kForeign });
+        check("keychain.update_everywhere", st != errSecSuccess && [value(own, NO, &found) isEqual:@"three"] && [value(other, NO, &found) isEqual:@"keep"], st);
+        // In the app's other group: that one stays the place to look, and its item does not take the place of the first.
+        st = cc16_kcUpdate((CFDictionaryRef)item(other), (CFDictionaryRef)@{ (id)kSecValueData: text(@"no"), (id)kSecAttrAccessGroup: kForeign });
+        check("keychain.update_other", st == errSecDuplicateItem && [value(own, NO, &found) isEqual:@"three"] && [value(other, NO, &found) isEqual:@"keep"], st);
+        // With the first gone it moves to the group an item of this app has without that right.
         st = cc16_kcDelete((CFDictionaryRef)item(kForeign));
         check("keychain.delete", st == errSecSuccess, st);
         value(kForeign, YES, &st);
         check("keychain.gone", st == errSecItemNotFound, st);
         check("keychain.other_kept_3", [value(other, NO, &st) isEqual:@"keep"], st);
+        st = cc16_kcUpdate((CFDictionaryRef)item(other), (CFDictionaryRef)@{ (id)kSecValueData: text(@"four"), (id)kSecAttrAccessGroup: kForeign });
+        check("keychain.move", st == errSecSuccess && [value(own, NO, &found) isEqual:@"four"] && ![value(other, NO, &found) length], st);
+        // The app's own group named outright: nothing is refused, nothing is replaced.
+        st = cc16_kcUpdate((CFDictionaryRef)item(own), (CFDictionaryRef)@{ (id)kSecValueData: text(@"five"), (id)kSecAttrAccessGroup: own });
+        check("keychain.own_named", st == errSecSuccess && [value(own, NO, &found) isEqual:@"five"], st);
+        SecItemDelete((CFDictionaryRef)item(own));
         NSMutableDictionary *probe = [NSMutableDictionary dictionaryWithDictionary:@{ (id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: @"GPTCompat16.group" }];
         st = SecItemCopyMatching((CFDictionaryRef)probe, NULL);
         check("keychain.probe_removed", st == errSecItemNotFound, st);

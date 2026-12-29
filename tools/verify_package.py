@@ -13,7 +13,7 @@ from tools import app_profile, os16_floor as floor
 # On early iOS 16 a missing URL part can trap in the system implementation.
 # Keep this list independent of the patch tables: a deleted row there is
 # precisely what this preflight needs to catch.
-KEYCHAIN = {"_SecItemAdd", "_SecItemCopyMatching", "_SecItemDelete", "_SecItemUpdate"}
+KEYCHAIN = {f"_SecItem{call}": f"_cc16_kc{call}" for call in ("Add", "CopyMatching", "Delete", "Update")}
 URL_GETTERS = frozenset(
     f"_$s10Foundation3URLV{len(name)}{name}14percentEncoded{result}Sb_tF"
     for name, result in (("host", "SSSg"), ("path", "SS"), ("user", "SSSg"),
@@ -66,6 +66,11 @@ def check_bindings(main, images):
         count += bool(need.symbol)
     if CGF in images and cgf_getters != URL_GETTERS:
         raise ValueError(f"{CGF}: missing URL getter imports: {sorted(URL_GETTERS - cgf_getters)}")
+    # The names have the same length: a deletion bound to the change, say, would go unnoticed everywhere else.
+    for owner, image in images.items():
+        for was, strength, library, now in image.get("renamed", ()):
+            if (was in KEYCHAIN or now in KEYCHAIN.values()) and (now, strength, library) != (KEYCHAIN.get(was), "S", "@rpath/" + floor.LIBS[0]):
+                raise ValueError(f"{owner}: {was} became {strength} {library} {now}")
     # One item must not be written through our entry and read past it.
     if keychain["ours"] and keychain["direct"]:
         raise ValueError(f"Keychain calls that bypass {floor.LIBS[0]}: {sorted(keychain['direct'])}")

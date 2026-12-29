@@ -48,6 +48,18 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bypass.*_SecItemAdd"):
             check_bindings(MAIN, self.images)
 
+    def test_keychain_calls_keep_their_meaning(self):
+        self.libs[GPT]["exports"].extend(["_cc16_kcUpdate", "_cc16_kcDelete"])
+        self.app["imports"].append(("S", GPT, "_cc16_kcDelete"))
+        self.app["renamed"] = [("_SecItemDelete", "S", GPT, "_cc16_kcDelete")]
+        check_bindings(MAIN, self.images)
+        for wrong in (("_SecItemUpdate", "S", GPT, "_cc16_kcDelete"), ("_SecItemDelete", "W", GPT, "_cc16_kcDelete"),
+                      ("_SecItemDelete", "S", OBS, "_cc16_kcDelete"), ("_other", "S", GPT, "_cc16_kcDelete")):
+            with self.subTest(renamed=wrong):
+                self.app["renamed"] = [wrong]
+                with self.assertRaisesRegex(ValueError, "became"):
+                    check_bindings(MAIN, self.images)
+
     def test_wrong_provider(self):
         self.app["imports"].append(("S", OBS, "_required"))
         with self.assertRaisesRegex(ValueError, "libswiftObservation.*_required"):

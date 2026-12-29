@@ -22,7 +22,8 @@
 #LC #122 /usr/lib/swift/libswift_errno.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftPhotosUI.dylib (64 bytes)
 #LC #123 /usr/lib/swift/libswift_stdio.dylib (0 binds) -> LC_LOAD_DYLIB /usr/lib/swift/libswiftUIKit.dylib (64 bytes)
 #LC #124 /usr/lib/swift/libswift_signal.dylib (0 binds) -> LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib (64 bytes)
-#MH_EXECUTE: 143 commands / 16256 bytes -> 145 commands / 16344 bytes
+#system frameworks named by the search path: 76
+#MH_EXECUTE: 143 commands / 16256 bytes -> 145 commands / 14792 bytes
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 297, 'func': 822, 'asyncfp': 33, 'data': 588, 'null': 2, 'weakfunc': 276}
 #imports redirected: 15

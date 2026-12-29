@@ -72,7 +72,7 @@ if ($LASTEXITCODE) { throw 'Package input verification failed' }
 
 若 Python 未加入 PATH，本工作站可在当前 PowerShell 进程中先执行 `$env:Path = 'C:\Program Files\Datasolution\KoreaPlus Statistics\Statistics\28\Python3;' + $env:Path`。示例输出为 `D:\AI\claudeios\Claude_1.261223.19_ios16compat_c6.ipa`。已有文件不会覆盖。
 
-哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 145 commands, 16344/16384 bytes`。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。解压核验成包的 `Payload/Claude.app/Info.plist` 时，确认 `MinimumOSVersion` 为 `16.0`，`GPTCompat16Build` 以 `c6 ` 开头。
+哈希均为 SHA-256，对应重签前的文件。`tools/program_header.py` 应输出 `MH_EXECUTE: 145 commands, 14792/16384 bytes`（须至少留 1,024 字节给重签工具加载自己的库，否则停止）。`make_ipa.ps1` 在压缩前对暂存包内的主程序再做同一检查，超过 16,384 字节即停止。设备安装流程如重签，需对最终主程序再次运行 `python -I tools/program_header.py <主程序路径>`，并独立核验签名和权限。解压核验成包的 `Payload/Claude.app/Info.plist` 时，确认 `MinimumOSVersion` 为 `16.0`，`GPTCompat16Build` 以 `c6 ` 开头。
 
 ## 复核清单
 

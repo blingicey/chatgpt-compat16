@@ -22,10 +22,10 @@ process_pattern=$(python3 -c 'import re,sys; print(re.escape("/" + sys.argv[1]) 
 
 # Keep the historical shared group for ChatGPT. Other products have no
 # assumed group; sim_run.sh can request existing entitlement keys separately.
-python3 - "$W/sim_ent.plist" "$APP_ID" "$BUNDLE_ID" <<'PY' || exit 1
+python3 - "$W/sim_ent.plist" "$APP_ID" "$BUNDLE_ID" "${resigned:-0}" <<'PY' || exit 1
 import plistlib, sys
 groups = {}
-if sys.argv[2].startswith("chatgpt"):
+if sys.argv[2].startswith("chatgpt") and sys.argv[4] == "0":
     groups["com.apple.security.application-groups"] = ["group." + sys.argv[3]]
 with open(sys.argv[1], "wb") as f:
     plistlib.dump(groups, f)

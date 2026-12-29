@@ -63,13 +63,14 @@ public func cc_selftest_activitylive16() {
     let third = live.cc16Snapshot().state.step
     log.check(third == 3, "alert", "3", "step=\(third)")
     seen.cancel()
-    let steps = await seen.value
-    log.check(steps.suffix(2) == [2, 3], "events", "the updates in order", "steps=\(steps)")
+    let steps = await seen.value        // may begin with the content it was started with
+    log.check(steps == [2, 3] || steps == [1, 2, 3], "events", "each update once, in order", "steps=\(steps)")
     await live.cc16Finish(CCActivityContent(state: State(step: 4, title: "Ended"), staleDate: nil, relevanceScore: 0),
                           policy: .immediate)
     try? await Task.sleep(nanoseconds: 1_000_000_000)
     ended.cancel()
     let over = await ended.value
-    log.check(over || live.activityState == .ended || live.activityState == .dismissed, "end", "ended", "state=\(live.activityState) event=\(over)")
+    log.check(over, "end.event", "told that it ended", "event=\(over)")
+    log.check(live.activityState == .ended || live.activityState == .dismissed, "end", "ended", "state=\(live.activityState)")
 }
 #endif
