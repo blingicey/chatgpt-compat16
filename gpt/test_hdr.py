@@ -71,7 +71,7 @@ class HeaderTests(unittest.TestCase):
             return out, end
 
         fw = lambda i: f"{program_header.FRAMEWORKS}/Example{i:02}.framework/Example{i:02}"
-        paths = [(0x80000018 if i % 7 == 0 else 0xc, fw(i)) for i in range(172)] + [(0xc, "/usr/lib/libobjc.A.dylib"), (0xc, "@rpath/a.dylib")]
+        paths = [(0x80000018 if i % 7 == 0 else 0xc, fw(i)) for i in range(176)] + [(0xc, "/usr/lib/libobjc.A.dylib"), (0xc, "@rpath/a.dylib")]
         rpath = lambda path: struct.pack("<III", 0x8000001c, 40, 12) + path.encode().ljust(28, b"\0")
         for roots, fits in ((["/usr/lib/swift", program_header.FRAMEWORKS], True), (["/usr/lib/swift"], False)):
             body = b"".join(command(*p) for p in paths) + b"".join(rpath(r) for r in roots)
@@ -86,7 +86,7 @@ class HeaderTests(unittest.TestCase):
                 self.assertEqual(before, bytes(data))
                 continue
             old, _ = parse(data)
-            self.assertEqual(program_header.make_room(data), 172)
+            self.assertEqual(program_header.make_room(data), 176)
             new, end = parse(data)
             self.assertEqual([(k, n.replace(program_header.FRAMEWORKS, "@rpath") if k != 0x8000001c else n, v) for k, n, v in old], new)
             self.assertFalse(any(data[end:]))
