@@ -46,9 +46,9 @@ typedef NS_ENUM(int32_t, CCWebRoute) {
 static char callbackConsumer;
 extern int32_t cc_authorization_registration(void);
 static uintptr_t webImage(void) {
-    // Checks __text size before inspecting the pinned iOS 16 port's callers.
-    if (!cc_authorization_registration() ||
-        ![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"]) return 0;
+    // Checks __text size before inspecting the pinned iOS 16 port's callers. The identifier says nothing: signing tools
+    // often change it.
+    if (!cc_authorization_registration()) return 0;
     uintptr_t image=(uintptr_t)_dyld_get_image_header(0);
     // callbackWithHTTPSHost:path: inside +295b464, then its three BLs.
     if (*(const uint32_t *)(image+0x295b498)!=0x943f55cd ||
@@ -144,7 +144,7 @@ BOOL cc_web_https_callback(id cb) {
 #if TARGET_OS_SIMULATOR
     if ([host isEqualToString:@"fixture.invalid"] && [path isEqualToString:@"/return"]) return YES;
 #endif
-    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.anthropic.claude"] &&
+    return cc_authorization_registration() &&
         [host caseInsensitiveCompare:@"claude.ai"]==NSOrderedSame &&
         ([path isEqualToString:@"/sso-callback/ios"] || [path isEqualToString:@"/sso-callback/ios/"]);
 }

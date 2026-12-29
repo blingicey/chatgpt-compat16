@@ -39,6 +39,11 @@ def check_bindings(main, images):
     count = 0
     cgf_getters = set()
     keychain = {"direct": set(), "ours": set()}
+    # tools/program_header.py may name a system framework by the search path, where the package's own come first.
+    for owner, image in images.items():
+        for name in image.get("searched", ()):
+            if floor.APP + "Frameworks/" + name in images:
+                raise ValueError(f"{owner}: the system's {name} has the name of one in the package")
     for need in floor.requirements(images):
         # Check every importer before filtering out system and weak imports.
         if need.symbol in URL_GETTERS:

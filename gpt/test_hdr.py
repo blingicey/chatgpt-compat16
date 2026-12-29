@@ -86,13 +86,24 @@ class HeaderTests(unittest.TestCase):
                 self.assertEqual(before, bytes(data))
                 continue
             old, _ = parse(data)
-            self.assertEqual(program_header.make_room(data), 176)
+            self.assertEqual(program_header.make_room(data), 150)       # the weak ones keep their full names
             new, end = parse(data)
-            self.assertEqual([(k, n.replace(program_header.FRAMEWORKS, "@rpath") if k != 0x8000001c else n, v) for k, n, v in old], new)
+            self.assertEqual([(k, n.replace(program_header.FRAMEWORKS, "@rpath") if k == 0xc else n, v) for k, n, v in old], new)
             self.assertFalse(any(data[end:]))
             self.assertEqual(program_header.make_room(data), 0)
             count, more = program_header.add_library(data, "@executable_path/tool.dylib")
             self.assertEqual((count, more), (len(new) + 1, end + 56))
+
+    def test_no_room_from_a_name_the_app_uses(self):
+        names = [f"{program_header.FRAMEWORKS}/Example{i:03}.framework/Example{i:03}" for i in range(180)]
+        names.append("@rpath/Example007.framework/Example007")
+        body = b"".join((struct.pack("<6I", 0xc, 88, 24, 2, 0, 0) + n.encode()).ljust(88, b"\0") for n in names)
+        body += struct.pack("<III", 0x8000001c, 40, 12) + program_header.FRAMEWORKS.encode().ljust(28, b"\0")
+        data = bytearray(32768)
+        struct.pack_into("<6I", data, 0, 0xfeedfacf, 0x100000c, 0, 2, len(names) + 1, len(body))
+        data[32:32 + len(body)] = body
+        with self.assertRaisesRegex(ValueError, "own.*Example007"):
+            program_header.make_room(data)
 
     def test_large_framework_not_a_program(self):
         data, report = self.patch(6, 17000)

@@ -15,7 +15,7 @@ fi
 # groups, and with a library of the tool named in the program.
 resigned=0
 if [[ " ${EXTRA_ENV:-} " == *" CC_RESIGNED=1 "* ]]; then
-  resigned=1; BUNDLE_ID=org.compat16.resigned; SIM_ENT_KEYS=none
+  resigned=1; BUNDLE_ID=org.compat16.resigned; SIM_ENT_KEYS=none; export CC_RESIGNED_ID=$BUNDLE_ID
   EXTRA_ENV=" $EXTRA_ENV "; EXTRA_ENV="${EXTRA_ENV/ CC_RESIGNED=1 / }"
   EXTRA_ENV="${EXTRA_ENV# }"; export EXTRA_ENV="${EXTRA_ENV% }"
 fi
@@ -90,13 +90,13 @@ for kv in "${targets[@]}"; do
   mv "$f.p" "$f" || exit 1
 done
 if [[ $resigned == 1 ]]; then
-  plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP_DIR/Info.plist" || exit 1
   python3 tools/program_header.py "$APP_DIR/$EXE" --add @executable_path/Frameworks/SignedByATool.dylib || exit 1
 fi
 cp build/iphonesimulator/libGPTCompat16.dylib build/iphonesimulator/libswiftObservation.dylib \
    build/iphonesimulator/libswiftSynchronization.dylib "$APP_DIR/Frameworks/"
 plists=("$APP_DIR/Info.plist" "$APP_DIR"/Frameworks/*.framework/Info.plist)
 python3 tools/compat_plist.py --app "$APP" --simulator "${plists[@]}" || exit 1
+if [[ $resigned == 1 ]]; then plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP_DIR/Info.plist" || exit 1; fi
 # Check the staged deployment target without changing the package policy.
 if [[ "$APP" == claude ]]; then
   [[ $(plutil -extract MinimumOSVersion raw "$APP_DIR/Info.plist") == 16.0 ]] || exit 1

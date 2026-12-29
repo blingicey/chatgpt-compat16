@@ -8,7 +8,7 @@ LIMIT = 16384
 ROOM = 1024
 MH_EXECUTE = 2
 FRAMEWORKS = "/System/Library/Frameworks"
-LOADS = (0xc, 0x80000018, 0x8000001f, 0x80000023)
+LOADS = (0xc, 0x8000001f)       # not the weak ones: iOS 16 may lack those, and another folder must not answer for them
 
 
 def check_program(data):
@@ -36,7 +36,8 @@ def check_program(data):
 def make_room(data):
     """Name the system's frameworks by the program's own search path when less than ROOM is left. Returns how many.
 
-    dyld finds the same file, the order of the libraries stays, and so do weak ones. The commands move together.
+    dyld finds the same file and the order of the libraries stays. The commands move together. tools/verify_package.py makes
+    sure that the package holds no framework of the same name.
     """
     count, end = check_program(data)
     if end + ROOM <= LIMIT:
@@ -55,6 +56,8 @@ def make_room(data):
             name = ("@rpath" + text(raw)[len(FRAMEWORKS):]).encode() + b"\0"
             size = (24 + len(name) + 7) & ~7
             raw = (struct.pack("<III", kind, size, 24) + raw[12:24] + name).ljust(size, b"\0")
+            if any(k in LOADS + (0x80000018,) and text(other) == name[:-1].decode() for k, other in commands):
+                raise ValueError(f"The app has its own {name[:-1].decode()}")
             changed += 1
         out += raw
     data[32:end] = out.ljust(end - 32, b"\0")
@@ -87,6 +90,7 @@ if __name__ == "__main__":
         raise SystemExit
     with open(sys.argv[1], "rb") as f:
         count, end = check_program(f.read(LIMIT))
-    if end + ROOM > LIMIT:
+    # --signed: a package that was signed again may have used the room.
+    if end + ROOM > LIMIT and sys.argv[2:] != ["--signed"]:
         raise SystemExit(f"MH_EXECUTE header {end} bytes leaves less than {ROOM} for signing tools")
     print(f"MH_EXECUTE: {count} commands, {end}/{LIMIT} bytes")

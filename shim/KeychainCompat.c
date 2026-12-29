@@ -1,10 +1,13 @@
-// Keychain access groups: the app pins items to "2DC432GLL2.com.openai.shared" / "...group.com.openai.chat".
-// A re-signed build (other team, or the simulator with no keychain entitlement) is not entitled to those
-// groups and SecItem* fails (errSecMissingEntitlement), which leaves first-launch auth recovery stuck.
-// The call goes out unchanged first. Only when the system answers "missing entitlement" is it repeated with the group
-// this package does own, the one iOS gives to an item that names none. It is always named: without a group a deletion or
-// a change would reach the items of every group the app may use. On a device install that keeps the app's own
-// entitlements this is a plain pass-through.
+// Keychain access groups: the apps name their own ("2DC432GLL2.com.openai.shared", "Q6L2SF6YDW.com.anthropic.claude.shared", ...).
+// A package signed again with another team, or the simulator, may not use them, and SecItem* fails
+// (errSecMissingEntitlement): no login is kept, and first-launch auth recovery gets stuck.
+// The call goes out unchanged first. Only when the system refuses the group it names is it repeated with the group this
+// package does own, the one iOS gives to an item that names none. It is always named: without a group a deletion or a
+// change would reach the items of every group the app may use. With the app's own rights this is a plain pass-through.
+// The apps keep items of the same name in two groups (Claude a copy of its login in each) and delete one of them. So the
+// items of the refused groups stay apart in the one group: the service begins with the name of the group, the creator, which
+// neither app uses, finds them where a query names no service, and an answer shows what the app stored. The items of the
+// group iOS would have given to an unnamed one keep their names; the app may look for those without a group.
 // The patched images import these functions by name (redirect_*.tsv). The interpose table below only serves images
 // that ship unpatched: dyld ignores such a table in an app that runs under the normal signing policy.
 #include <Security/Security.h>
@@ -22,6 +25,10 @@
 
 enum { kNoAccessForItem = -25243 };     // errSecNoAccessForItem: a change into a group the app does not own
 
+static CFMutableDictionaryRef copied(CFDictionaryRef d) { return CFDictionaryCreateMutableCopy(NULL, 0, d); }
+static CFTypeRef get(CFDictionaryRef d, CFTypeRef key) { return d ? CFDictionaryGetValue(d, key) : NULL; }
+static CFStringRef string(CFTypeRef v) { return v && CFGetTypeID(v) == CFStringGetTypeID() ? (CFStringRef)v : NULL; }
+
 // The group of an item that names none, learned from an empty item that is removed again. Its name is new each time, so
 // that whatever answers to it was made here. NULL while the system does not say (before the first unlock, or without any
 // group); it is asked again next time, and the caller keeps its error.
@@ -36,13 +43,13 @@ static CFStringRef own_group(void) {
         CFDictionarySetValue(q, kSecClass, kSecClassGenericPassword);
         CFDictionarySetValue(q, kSecAttrService, CFSTR("GPTCompat16.group"));
         CFDictionarySetValue(q, kSecAttrAccount, name);
-        CFMutableDictionaryRef add = CFDictionaryCreateMutableCopy(NULL, 0, q);
+        CFMutableDictionaryRef add = copied(q);
         CFDictionarySetValue(add, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly);
         CFDictionarySetValue(add, kSecReturnAttributes, kCFBooleanTrue);
         CFTypeRef made = NULL;
         if (SecItemAdd(add, &made) == errSecSuccess) {
-            CFTypeRef g = made && CFGetTypeID(made) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(made, kSecAttrAccessGroup) : NULL;
-            if (g && CFGetTypeID(g) == CFStringGetTypeID() && CFStringGetLength(g)) known = CFRetain(g);
+            CFStringRef g = made && CFGetTypeID(made) == CFDictionaryGetTypeID() ? string(get(made, kSecAttrAccessGroup)) : NULL;
+            if (g && CFStringGetLength(g)) known = CFRetain(g);
             SecItemDelete(q);           // the name is nobody else's
         }
         if (made) CFRelease(made);
@@ -53,31 +60,109 @@ static CFStringRef own_group(void) {
     return group;
 }
 
-// A copy of q with our own group in place of the one it names. NULL if q names no group, or that one already.
-static CFDictionaryRef in_own_group(CFDictionaryRef q) {
-    CFTypeRef named = q ? CFDictionaryGetValue(q, kSecAttrAccessGroup) : NULL;
-    CFStringRef own = named ? own_group() : NULL;
-    if (!own || CFEqual(named, own)) return NULL;
-    CFMutableDictionaryRef m = CFDictionaryCreateMutableCopy(NULL, 0, q);
-    CFDictionarySetValue(m, kSecAttrAccessGroup, own);
-    return m;
-}
-
-// Whether the system refuses the group q names. A search for nothing in particular: it changes nothing and returns nothing.
-static int refused(CFDictionaryRef q) {
-    CFTypeRef named = q ? CFDictionaryGetValue(q, kSecAttrAccessGroup) : NULL;
-    if (!named) return 0;
+// The group q names, if the system refuses it. The search is for nothing in particular: it changes and returns nothing.
+static CFStringRef refused(CFDictionaryRef q) {
+    CFStringRef named = string(get(q, kSecAttrAccessGroup));
+    if (!named) return NULL;
     const void *keys[] = { kSecClass, kSecAttrService, kSecAttrAccessGroup };
     const void *values[] = { kSecClassGenericPassword, CFSTR("GPTCompat16.group"), named };
     CFDictionaryRef ask = CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     const OSStatus st = SecItemCopyMatching(ask, NULL);
     CFRelease(ask);
-    return st == errSecMissingEntitlement;
+    return st == errSecMissingEntitlement ? named : NULL;
+}
+
+// The first group of each app's original rights: an item that names none is in it.
+static int first_group(CFStringRef g) {
+    return CFEqual(g, CFSTR("2DC432GLL2.com.openai.shared")) || CFEqual(g, CFSTR("Q6L2SF6YDW.com.anthropic.claude"));
+}
+static CFStringRef service_in(CFStringRef g, CFStringRef service) {
+    return first_group(g) ? CFRetain(service) : CFStringCreateWithFormat(NULL, NULL, CFSTR("%@|%@"), g, service);
+}
+static void mark(CFMutableDictionaryRef m, CFStringRef g) {
+    SInt32 n = 0;                               // the same in every launch, so not CFHash
+    if (!first_group(g)) {
+        uint32_t h = 2166136261u;
+        for (CFIndex i = 0; i < CFStringGetLength(g); i++) h = (h ^ CFStringGetCharacterAtIndex(g, i)) * 16777619u;
+        n = (SInt32)((h & 0x3fffffff) | 0x40000000);
+    }
+    CFNumberRef creator = CFNumberCreate(NULL, kCFNumberSInt32Type, &n);
+    CFDictionarySetValue(m, kSecAttrCreator, creator);
+    CFRelease(creator);
+}
+static int password(CFDictionaryRef q) { CFTypeRef c = get(q, kSecClass); return c && CFEqual(c, kSecClassGenericPassword); }
+
+// q as it reads in our own group, its refused group being g.
+static CFMutableDictionaryRef in_own_group(CFDictionaryRef q, CFStringRef g, int adding) {
+    CFStringRef own = own_group();
+    if (!own) return NULL;
+    CFMutableDictionaryRef m = copied(q);
+    CFDictionarySetValue(m, kSecAttrAccessGroup, own);
+    if (password(q) && !first_group(g)) {
+        CFStringRef service = string(get(q, kSecAttrService));
+        if (service || adding) {
+            CFStringRef s = service_in(g, service ? service : CFSTR(""));
+            CFDictionarySetValue(m, kSecAttrService, s);
+            CFRelease(s);
+        }
+        mark(m, g);
+    }
+    return m;
+}
+
+// The change u to the items of q. from: the refused group of q, to: that of u; one of them may be NULL. An item that moves is
+// renamed with its group. NULL if that cannot be said because neither q nor u names the service.
+static CFMutableDictionaryRef change(CFDictionaryRef q, CFDictionaryRef u, CFStringRef from, CFStringRef to) {
+    const int moves = to && !(from && CFEqual(from, to));
+    CFStringRef service = string(get(u, kSecAttrService));
+    if (password(q) && moves && !service && !(service = string(get(q, kSecAttrService)))) return NULL;
+    CFMutableDictionaryRef m = copied(u);
+    if (to) CFDictionarySetValue(m, kSecAttrAccessGroup, own_group());
+    if (password(q) && service) {
+        CFStringRef s = service_in(to ? to : from, service);
+        CFDictionarySetValue(m, kSecAttrService, s);
+        CFRelease(s);
+    }
+    if (password(q) && moves) mark(m, to);
+    return m;
+}
+
+// An answer as the app's own group would give it.
+static CFTypeRef as_stored(CFTypeRef v, CFStringRef g) {
+    if (CFGetTypeID(v) == CFArrayGetTypeID()) {
+        CFMutableArrayRef out = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        for (CFIndex i = 0; i < CFArrayGetCount(v); i++) {
+            CFTypeRef one = as_stored(CFArrayGetValueAtIndex(v, i), g);
+            CFArrayAppendValue(out, one);
+            CFRelease(one);
+        }
+        return out;
+    }
+    if (CFGetTypeID(v) != CFDictionaryGetTypeID()) return CFRetain(v);
+    CFMutableDictionaryRef m = copied(v);
+    if (get(m, kSecAttrAccessGroup)) CFDictionarySetValue(m, kSecAttrAccessGroup, g);
+    CFStringRef service = string(get(m, kSecAttrService));
+    CFStringRef prefix = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@|"), g);
+    if (service && !first_group(g) && CFStringHasPrefix(service, prefix)) {
+        const CFIndex n = CFStringGetLength(prefix);
+        CFStringRef s = CFStringCreateWithSubstring(NULL, service, CFRangeMake(n, CFStringGetLength(service) - n));
+        CFDictionarySetValue(m, kSecAttrService, s);
+        CFDictionaryRemoveValue(m, kSecAttrCreator);
+        CFRelease(s);
+    }
+    CFRelease(prefix);
+    return m;
+}
+static void answer(CFTypeRef *r, OSStatus st, CFStringRef g) {
+    if (st != errSecSuccess || !r || !*r) return;
+    CFTypeRef v = as_stored(*r, g);
+    CFRelease(*r);
+    *r = v;
 }
 
 static atomic_int said_pass, said_moved;
 static atomic_uint n_logged;
-static void note(const char *fn, CFDictionaryRef q, OSStatus st, int moved) {
+static void note(const char *fn, OSStatus st, int moved) {
     if (moved) { if (!atomic_exchange(&said_moved, 1)) gptc_log("keychain: access group not allowed here, items use the default group"); }
     else if (!atomic_exchange(&said_pass, 1)) gptc_log("keychain: calls pass through unchanged (first status %d)", (int)st);
     if (st == errSecSuccess && !moved) return;
@@ -87,16 +172,18 @@ static void note(const char *fn, CFDictionaryRef q, OSStatus st, int moved) {
 
 KC_EXPORT OSStatus cc16_kcCopyMatching(CFDictionaryRef q, CFTypeRef *r) {
     OSStatus st = SecItemCopyMatching(q, r);
-    CFDictionaryRef s = st == errSecMissingEntitlement ? in_own_group(q) : NULL;
-    if (s) st = SecItemCopyMatching(s, r);
-    note("CopyMatching", q, st, s != NULL); if (s) CFRelease(s);
+    CFStringRef g = st == errSecMissingEntitlement ? refused(q) : NULL;
+    CFDictionaryRef s = g ? in_own_group(q, g, 0) : NULL;
+    if (s) { st = SecItemCopyMatching(s, r); answer(r, st, g); CFRelease(s); }
+    note("CopyMatching", st, s != NULL);
     return st;
 }
 KC_EXPORT OSStatus cc16_kcAdd(CFDictionaryRef a, CFTypeRef *r) {
     OSStatus st = SecItemAdd(a, r);
-    CFDictionaryRef s = st == errSecMissingEntitlement ? in_own_group(a) : NULL;
-    if (s) st = SecItemAdd(s, r);
-    note("Add", a, st, s != NULL); if (s) CFRelease(s);
+    CFStringRef g = st == errSecMissingEntitlement ? refused(a) : NULL;
+    CFDictionaryRef s = g ? in_own_group(a, g, 1) : NULL;
+    if (s) { st = SecItemAdd(s, r); answer(r, st, g); CFRelease(s); }
+    note("Add", st, s != NULL);
     return st;
 }
 // The query and the change may each name a group; only a refused one is replaced. A query without a group is left alone when
@@ -104,20 +191,23 @@ KC_EXPORT OSStatus cc16_kcAdd(CFDictionaryRef a, CFTypeRef *r) {
 KC_EXPORT OSStatus cc16_kcUpdate(CFDictionaryRef q, CFDictionaryRef u) {
     OSStatus st = SecItemUpdate(q, u);
     int moved = 0;
-    if ((st == errSecMissingEntitlement || st == kNoAccessForItem) && q && CFDictionaryContainsKey(q, kSecAttrAccessGroup)) {
-        CFDictionaryRef oq = refused(q) ? in_own_group(q) : NULL, ou = refused(u) ? in_own_group(u) : NULL;
-        if (oq || ou) { st = SecItemUpdate(oq ? oq : q, ou ? ou : u); moved = 1; }
-        if (oq) CFRelease(oq);
-        if (ou) CFRelease(ou);
+    if ((st == errSecMissingEntitlement || st == kNoAccessForItem) && get(q, kSecAttrAccessGroup)) {
+        CFStringRef from = refused(q), to = refused(u);
+        if ((from || to) && own_group()) {
+            CFDictionaryRef where = from ? in_own_group(q, from, 0) : copied(q), what = change(q, u, from, to);
+            if (what) { st = SecItemUpdate(where, what); moved = 1; CFRelease(what); }
+            CFRelease(where);
+        }
     }
-    note("Update", q, st, moved);
+    note("Update", st, moved);
     return st;
 }
 KC_EXPORT OSStatus cc16_kcDelete(CFDictionaryRef q) {
     OSStatus st = SecItemDelete(q);
-    CFDictionaryRef s = st == errSecMissingEntitlement ? in_own_group(q) : NULL;
-    if (s) st = SecItemDelete(s);
-    note("Delete", q, st, s != NULL); if (s) CFRelease(s);
+    CFStringRef g = st == errSecMissingEntitlement ? refused(q) : NULL;
+    CFDictionaryRef s = g ? in_own_group(q, g, 0) : NULL;
+    if (s) { st = SecItemDelete(s); CFRelease(s); }
+    note("Delete", st, s != NULL);
     return st;
 }
 

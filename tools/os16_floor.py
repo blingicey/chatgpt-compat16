@@ -92,13 +92,18 @@ def inputs(config, bundle, compat, work, *, patched_dir=None):
             if patched_dir is not None and not filecmp.cmp(patched, patched_dir / patched.name, shallow=False):
                 raise ValueError(f"{patched.name} does not match {config['APP_ID']} source and current profile")
             image = scan(patched)
-            original = scan(bundle / rel)["imports"]
+            source = scan(bundle / rel)
+            original = source["imports"]
             if len(original) != len(image["imports"]):
                 raise ValueError(f"Cannot align chained imports for {rel}")
             image["downgraded"] = {(lib, sym) for before, (strength, lib, sym)
                                    in zip(original, image["imports"])
                                    if before[0] == "S" and strength == "W"}
             image["renamed"] = [(before[2], *after) for before, after in zip(original, image["imports"]) if before[2] != after[2]]
+            system = "/System/Library/Frameworks/"
+            now = {lib for lib, _ in image["loads"]}
+            image["searched"] = sorted(lib[len(system):] for lib, _ in source["loads"]
+                                       if lib.startswith(system) and "@rpath/" + lib[len(system):] in now)
             images[APP + rel] = image
 
     frameworks = bundle / "Frameworks"

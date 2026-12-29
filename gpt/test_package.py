@@ -39,6 +39,13 @@ class PackageTests(unittest.TestCase):
         self.libs[SYNC]["exports"].append("_cc16_activity_endTu")
         self.assertEqual(check_bindings(MAIN, self.images), 3)
 
+    def test_system_framework_not_hidden_by_the_package(self):
+        self.app["searched"] = ["Charts.framework/Charts"]
+        check_bindings(MAIN, self.images)
+        self.images[floor.APP + "Frameworks/Charts.framework/Charts"] = dict(self.libs[OBS], id="@rpath/Charts.framework/Charts")
+        with self.assertRaisesRegex(ValueError, "Charts"):
+            check_bindings(MAIN, self.images)
+
     def test_keychain_calls_all_go_one_way(self):
         security = "/System/Library/Frameworks/Security.framework/Security"
         self.app["imports"].append(("S", security, "_SecItemAdd"))
