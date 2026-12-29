@@ -179,7 +179,13 @@ public func cc_selftest_margins() {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             snapshot(w, "library")
-            let bar = w.safeAreaInsets.top + 44
+            // Below a Dynamic Island the bar starts some points above the end of the window's safe area.
+            var bar = w.safeAreaInsets.top + 44
+            var views: [UIView] = [w]
+            while let v = views.popLast() {
+                if let b = v as? UINavigationBar, !b.isHidden { bar = b.convert(b.bounds, to: nil).maxY; break }
+                views += v.subviews
+            }
             let chip = frame("library.chip0"), row = frame("page0.row0"), box = frame("library.strip")
             // 48 of chip, 16 + 16 of padding.
             log.check(near(strip, 80), "library.height", "80", "\(strip)")

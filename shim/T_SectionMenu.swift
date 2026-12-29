@@ -109,6 +109,12 @@ private struct CCMenuViews {
     }
 }
 
+// The text sits in the middle of the safe area. On a phone with a Dynamic Island that is not the middle of the screen.
+@MainActor private func ccMenuPoint(_ view: UIView) -> CGPoint {
+    let area = view.bounds.inset(by: view.safeAreaInsets)
+    return CGPoint(x: area.midX, y: area.midY)
+}
+
 @MainActor private func ccSectionMenuInteractions(_ view: UIView, _ out: inout [UIContextMenuInteraction]) {
     if let button = view as? UIButton, let own = button.contextMenuInteraction,
        !out.contains(where: { $0 === own }) {
@@ -210,7 +216,7 @@ private struct CCMenuViews {
             return
         }
         let base = CCMenuViews.of(scene).views
-        let point = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        let point = ccMenuPoint(view)
         let kindOfView = view is UIButton ? "button" : "view"
         log.trace("\(name) phase\(phase) present #\(index)/\(found.count) \(kindOfView)=\(NSStringFromClass(type(of: view))) size=\(Int(view.bounds.width))x\(Int(view.bounds.height)) key=\(w.isKeyWindow)")
         typealias Present = @convention(c) (AnyObject, Selector, CGPoint) -> Void
@@ -254,7 +260,7 @@ private struct CCMenuViews {
         let key = "actionProvider"
         for (index, interaction) in interactions().prefix(3).enumerated() {
             guard let view = interaction.view, let delegate = interaction.delegate else { continue }
-            let point = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            let point = ccMenuPoint(view)
             log.trace("\(name) phase\(phase) configuration #\(index)")
             guard let config = delegate.contextMenuInteraction(interaction, configurationForMenuAtLocation: point) else { continue }
             tally.configs += 1
