@@ -63,7 +63,8 @@ static OSStatus cc_SecItemDelete(CFDictionaryRef q) {
     return st;
 }
 
-__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *rep, *orig; } cc_kc_interpose[] = {
+// Experiment: what a phone that ignores interpose tables does.
+__attribute__((used)) static const struct { const void *rep, *orig; } cc_kc_interpose[] = {
     { (const void *)cc_SecItemCopyMatching, (const void *)SecItemCopyMatching },
     { (const void *)cc_SecItemAdd, (const void *)SecItemAdd },
     { (const void *)cc_SecItemUpdate, (const void *)SecItemUpdate },
