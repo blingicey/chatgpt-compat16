@@ -6,9 +6,9 @@
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 40, 'func': 89, 'asyncfp': 0, 'data': 42, 'null': 1, 'weakfunc': 23}
-#imports redirected: 4
+#imports redirected: 8
 #executor witnesses patched: 2
-#compat targets: F=93 A=0 D=42
+#compat targets: F=97 A=0 D=42
 F	_$s5UIKit15UIMutableTraitsPAAE16legibilityWeightSo012UILegibilityE0Vvs
 F	_$s5UIKit15UIMutableTraitsPAAE28preferredContentSizeCategorySo09UIContentfG0avs
 D	_$s5UIKit16UITraitOverridesVAA15UIMutableTraitsAAWP
@@ -103,6 +103,10 @@ F	__ZNSt13exception_ptr31__from_native_exception_pointerEPv
 F	__ZNSt3__122__libcpp_verbose_abortEPKcz
 F	___cxa_init_primary_exception
 D	__swiftImmortalRefCount
+F	_cc16_kcAdd
+F	_cc16_kcCopyMatching
+F	_cc16_kcDelete
+F	_cc16_kcUpdate
 F	_cc16_systemImage
 F	_cc16_systemLabel
 F	_cc16_weakAssign

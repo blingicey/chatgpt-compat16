@@ -1,9 +1,9 @@
 #__DATA_CONST: cleared SG_READ_ONLY
 #+LC_LOAD_DYLIB @rpath/libGPTCompat16.dylib
 #imports retargeted: {'reloc': 0, 'func': 2, 'asyncfp': 0, 'data': 48, 'null': 0, 'weakfunc': 56}
-#imports redirected: 3
+#imports redirected: 6
 #executor witnesses patched: 0
-#compat targets: F=5 A=0 D=48
+#compat targets: F=8 A=0 D=48
 D	_$s10FinanceKit0A5StoreCMn
 D	_$s10FinanceKit11TransactionV15transactionDate10Foundation0E0VvpMV
 D	_$s10FinanceKit11TransactionV9accountID10Foundation4UUIDVvpMV
@@ -52,6 +52,9 @@ D	_$s10Foundation20PredicateExpressionsO8VariableVy_xGAA0B10ExpressionAAMc
 D	_$s10Foundation9PredicateVMn
 D	_$s7SwiftUI19UIViewRepresentableP14_layoutOptionsyAA013_PlatformViewd6LayoutF0V0C4TypeQzFZTq
 D	_$s7SwiftUI29UIViewControllerRepresentableP14_layoutOptionsyAA013_PlatformViewe6LayoutG0V0cD4TypeQzFZTq
+F	_cc16_kcAdd
+F	_cc16_kcCopyMatching
+F	_cc16_kcUpdate
 F	_cc16_systemImage
 F	_cc16_weakAssign
 F	_cc16_weakInit

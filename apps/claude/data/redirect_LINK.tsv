@@ -1,4 +1,7 @@
-# import<TAB>name in libGPTCompat16: see shim/Redirect16.swift
+# import<TAB>name in libGPTCompat16: see shim/Redirect16.swift and shim/KeychainCompat.c
 _$s7SwiftUI5ImageV10systemNameACSS_tcfC	_cc16_systemImage
 _swift_unknownObjectWeakInit	_cc16_weakInit
 _swift_unknownObjectWeakAssign	_cc16_weakAssign
+_SecItemCopyMatching	_cc16_kcCopyMatching
+_SecItemAdd	_cc16_kcAdd
+_SecItemUpdate	_cc16_kcUpdate

@@ -18,7 +18,7 @@ for group in "${groups[@]}"; do
     os) wait_s=165; dump=159; tests=arc16,os16ui,os16intents,early16,activity16,sweep16,bounce16,library16 ;;
     layout) wait_s=25; dump=20; tests=layout16 ;;
     # A real live activity (a call in ChatGPT starts one). iOS 16.1 or later.
-    activity) wait_s=45; dump=40; tests=activitylive16 ;;
+    activity) wait_s=45; dump=40; tests=activitylive16,keychain16 ;;
     url) wait_s=25; dump=20; tests=arc16 ;;
     offline) wait_s=52; dump=46; tests='layout16,offline16 CC_SIM_OFFLINE=1' ;;
     focus) wait_s=60; dump=54; tests=focusdiag ;;

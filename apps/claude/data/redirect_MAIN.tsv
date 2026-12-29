@@ -1,4 +1,4 @@
-# import<TAB>name in libGPTCompat16: see shim/Redirect16.swift
+# import<TAB>name in libGPTCompat16: see shim/Redirect16.swift and shim/KeychainCompat.c
 _$s10Foundation19AttributedSubstringV13setAttributesyyAA18AttributeContainerVF	_cc16_setAttributes
 _$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF	_cc16_highPriorityGesture
 _$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lFQOMQ	_cc16_highPriorityGestureType
@@ -10,3 +10,7 @@ _swift_task_localValuePop	_cc16_localPop
 _swift_unknownObjectWeakInit	_cc16_weakInit
 _swift_unknownObjectWeakAssign	_cc16_weakAssign
 _swift_taskGroup_destroy	_cc16_groupDestroy
+_SecItemCopyMatching	_cc16_kcCopyMatching
+_SecItemAdd	_cc16_kcAdd
+_SecItemUpdate	_cc16_kcUpdate
+_SecItemDelete	_cc16_kcDelete

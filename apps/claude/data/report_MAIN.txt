@@ -25,12 +25,12 @@
 #MH_EXECUTE: 143 commands / 16256 bytes -> 145 commands / 16344 bytes
 #static array storage -> __EmptyArrayStorage
 #imports retargeted: {'reloc': 297, 'func': 822, 'asyncfp': 33, 'data': 588, 'null': 2, 'weakfunc': 276}
-#imports redirected: 11
+#imports redirected: 15
 #TapeJSONDecoder +0x425df44: keep decode/init, super +0x16bbb60 Tq -> strong Tj
 #Claude: 2+4 empty packs, 1+25 chart tuples, 8 query names
 #ClaudeAskCard: hide the intent button or emit Optional.none at two sites
 #executor witnesses patched: 5
-#compat targets: F=833 A=33 D=587
+#compat targets: F=837 A=33 D=587
 F	_$s10AppIntents0A16ShortcutsBuilderO10buildBlockySayAA0A8ShortcutVGAGd_tFZ
 F	_$s10AppIntents0A16ShortcutsBuilderO15buildExpressionySayAA0A8ShortcutVGAFFZ
 D	_$s10AppIntents0A6EntityP20authenticationPolicyAA020IntentAuthenticationE0OvgZTq
@@ -1415,6 +1415,10 @@ F	_cc16_bindingMember
 F	_cc16_groupDestroy
 F	_cc16_highPriorityGesture
 F	_cc16_highPriorityGestureType
+F	_cc16_kcAdd
+F	_cc16_kcCopyMatching
+F	_cc16_kcDelete
+F	_cc16_kcUpdate
 F	_cc16_localPop
 F	_cc16_localPush
 F	_cc16_setAttributes
