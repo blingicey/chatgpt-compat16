@@ -32,7 +32,12 @@ public func cc_selftest_activitylive16() {
             attributes: CCLiveFixture(call: "fixture"),
             content: CCActivityContent(state: first, staleDate: date, relevanceScore: 100), pushType: nil)
     } catch {
-        log.check(false, "request", "a running activity", "error=\(error)")
+        // iOS 16.0 has the framework but refuses every activity of an app; the apps then get this error, as from Apple.
+        if ProcessInfo.processInfo.operatingSystemVersion.minorVersion == 0 {
+            log.check(true, "refused", "an error on iOS 16.0", "error=\(error)")
+        } else {
+            log.check(false, "request", "a running activity", "error=\(error)")
+        }
         return
     }
     log.check(live.activityState == .active && live.attributes.call == "fixture", "request", "active, with its attributes",
