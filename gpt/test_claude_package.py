@@ -68,10 +68,8 @@ class ClaudePackageTests(unittest.TestCase):
                 data = plistlib.loads(main.read_bytes())
                 self.assertEqual(data['MinimumOSVersion'], '16.0')
                 self.assertEqual(data.get('GPTCompat16Build'), build)
-                # The log can be taken from the Files app, also on a phone without a jailbreak.
-                shared = True if build else None
-                self.assertEqual(data.get('UIFileSharingEnabled'), shared)
-                self.assertEqual(data.get('LSSupportsOpeningDocumentsInPlace'), shared)
+                self.assertNotIn('UIFileSharingEnabled', data)
+                self.assertNotIn('LSSupportsOpeningDocumentsInPlace', data)
                 self.assertEqual(data['NSCalendarsUsageDescription'], 'Calendar')
                 self.assertEqual(data['NSRemindersUsageDescription'], 'Reminders')
                 self.assertEqual(plistlib.loads(fw.read_bytes()), dict(MinimumOSVersion='15.0'))
