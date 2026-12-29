@@ -46,6 +46,9 @@ cat > "$FIXTURE/Info.plist" <<'EOF'
 </dict>
 </dict></plist>
 EOF
+if [[ "${HOST_GROUP:-}" == activity ]]; then
+  plutil -insert NSSupportsLiveActivities -bool YES "$FIXTURE/Info.plist"
+fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_OBS_SWITCH=1 "* ]]; then
   plutil -insert GPTCompat16ObsDyn -integer 0 "$FIXTURE/Info.plist"
   plutil -insert GPTCompat16ObsUnmask -bool NO "$FIXTURE/Info.plist"
