@@ -14,19 +14,26 @@
 typedef NSURL *(*Ask)(NSFileManager *, SEL, NSString *);
 static Ask systemAsk;
 
-// Whether this package was signed with the group. The functions are not in the public headers; without them: no.
-static BOOL signedWith(NSString *group) {
+// Whether this package was certainly signed without the group. The functions are not in the public headers; without an answer
+// the app gets what the system says, rather than a second folder.
+static BOOL signedWithout(NSString *group) {
     CFTypeRef (*fromSelf)(CFAllocatorRef) = dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
     CFTypeRef (*copy)(CFTypeRef, CFStringRef, CFErrorRef *) = dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
     CFTypeRef task = fromSelf && copy ? fromSelf(NULL) : NULL;
     if (!task) return NO;
-    id groups = CFBridgingRelease(copy(task, CFSTR("com.apple.security.application-groups"), NULL));
+    CFErrorRef error = NULL;
+    id groups = CFBridgingRelease(copy(task, CFSTR("com.apple.security.application-groups"), &error));
     CFRelease(task);
-    return [groups isKindOfClass:NSArray.class] && [groups containsObject:group];
+    if (error) {
+        gptc_log("shared folder: the package's rights cannot be read (%ld)", (long)CFErrorGetCode(error));
+        CFRelease(error);
+        return NO;
+    }
+    return ![groups isKindOfClass:NSArray.class] || ![groups containsObject:group];
 }
 
 static NSURL *ownFolder(NSFileManager *files, NSString *group) {
-    if (![@[@"group.com.openai.chat", @"group.com.anthropic.claude"] containsObject:group] || signedWith(group)) return nil;
+    if (![@[@"group.com.openai.chat", @"group.com.anthropic.claude"] containsObject:group] || !signedWithout(group)) return nil;
     NSURL *support = [files URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     NSURL *folder = [[support URLByAppendingPathComponent:@"AppGroups" isDirectory:YES] URLByAppendingPathComponent:group isDirectory:YES];
     // The folders the system puts into a new one.

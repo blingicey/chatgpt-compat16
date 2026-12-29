@@ -36,7 +36,7 @@ __attribute__((constructor)) static void ccOfflineFixture(void) {
     if (!getenv("CC_CLAUDE_OFFLINE")) return;
     @autoreleasepool {
         // The second one: tools/sim_run.sh, CC_RESIGNED=1.
-        if (![@[@"com.anthropic.claude", @"org.compat16.resigned"] containsObject:NSBundle.mainBundle.bundleIdentifier ?: @""]) return;
+        if (![@[@"com.anthropic.claude", @"org.compat16.resigned.claude"] containsObject:NSBundle.mainBundle.bundleIdentifier ?: @""]) return;
         Method getter=class_getInstanceMethod(NSURLSessionConfiguration.class,@selector(protocolClasses));
         if (!getter || ![NSURLProtocol registerClass:CCClaudeOffline.class]) abort();
         originalProtocols=(void *)method_getImplementation(getter);

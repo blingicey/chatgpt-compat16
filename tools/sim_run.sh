@@ -15,9 +15,13 @@ fi
 # groups, and with a library of the tool named in the program.
 resigned=0
 if [[ " ${EXTRA_ENV:-} " == *" CC_RESIGNED=1 "* ]]; then
-  resigned=1; BUNDLE_ID=org.compat16.resigned; SIM_ENT_KEYS=none; export CC_RESIGNED_ID=$BUNDLE_ID
+  resigned=1; BUNDLE_ID=org.compat16.resigned.$APP_ID; SIM_ENT_KEYS=none; export CC_RESIGNED_ID=$BUNDLE_ID
   EXTRA_ENV=" $EXTRA_ENV "; EXTRA_ENV="${EXTRA_ENV/ CC_RESIGNED=1 / }"
   EXTRA_ENV="${EXTRA_ENV# }"; export EXTRA_ENV="${EXTRA_ENV% }"
+  # The other runs look the app up by its own identifier.
+  if [[ "$EXTRA_ENV" != CC_CLAUDE_RUNS=1 && "$EXTRA_ENV" != CC_CLAUDE_PROBES=all && ! "$EXTRA_ENV" =~ ^CC_APP_GROUPS=(bare|a|b|f)(,(bare|a|b|f))*$ ]]; then
+    echo "::error::CC_RESIGNED=1 goes with CC_CLAUDE_RUNS=1, CC_CLAUDE_PROBES=all or CC_APP_GROUPS=bare,a,b,f only"; exit 2
+  fi
 fi
 if [[ " ${EXTRA_ENV:-} " == *" CC_TEST_HOST=1 "* ]]; then
   if [[ "$EXTRA_ENV" == *CC_OS_GROUPS=* && ! " $EXTRA_ENV " =~ " CC_OS_GROUPS="([a-z0-9,]+)" " ]]; then

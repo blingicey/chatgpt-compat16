@@ -10,12 +10,15 @@
 $ErrorActionPreference = 'Stop'
 $run = '<设备构建编号>'; $commit = '<该构建的提交>'; $tag = '<包号，如 c8>'
 $request = "D:\AI\chatgpt\dev_logs\dev_$run"
+if (Test-Path -LiteralPath $request) { throw 'Remove the old download first' }
 gh run download $run -R blingicey/chatgpt-compat16 -D $request
+if ($LASTEXITCODE) { throw 'Download failed' }
 $receipt = gh run view $run -R blingicey/chatgpt-compat16 --json status,conclusion,headSha | ConvertFrom-Json
 if ($receipt.status -ne 'completed' -or $receipt.conclusion -ne 'success' -or $receipt.headSha -notlike "$commit*") {
     throw 'Unexpected device build'
 }
-if (git diff --name-only $receipt.headSha HEAD -- shim vendor apps tools/patch_bin.py) { throw 'The library is older than the source' }
+$changed = git diff --name-only $receipt.headSha HEAD -- shim vendor apps tools/patch_bin.py
+if ($LASTEXITCODE -or $changed) { throw 'The library is older than the source, or its commit is not here' }
 $src = 'D:\AI\claudeios\x\Payload'
 $dl = "$request/gptcompat16/iphoneos"
 $dest = ".ci/local/$tag-$(Get-Date -Format yyyyMMddHHmmssfff)"

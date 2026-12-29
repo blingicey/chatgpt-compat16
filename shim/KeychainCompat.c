@@ -8,6 +8,9 @@
 // items of the refused groups stay apart in the one group: the service begins with the name of the group, the creator, which
 // neither app uses, finds them where a query names no service, and an answer shows what the app stored. The items of the
 // group iOS would have given to an unnamed one keep their names; the app may look for those without a group.
+// Not covered, because neither app does it (Claude 1.261223.19, ChatGPT 1.2026.342: every password query that names a group
+// names a service, and no change names one): a query for that first group without a service would reach all of them, and a
+// change of the service through a query without a group would take the prefix off.
 // The patched images import these functions by name (redirect_*.tsv). The interpose table below only serves images
 // that ship unpatched: dyld ignores such a table in an app that runs under the normal signing policy.
 #include <Security/Security.h>
